@@ -5,6 +5,7 @@ import { FakeFramePainter } from '../../../test/FakeFramePainter';
 import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
 import { FakeThemeEnvironment } from '../../../test/FakeThemeEnvironment';
 import { aSnapshot } from '../../../test/fixtures';
+import { flushPromises } from '../../../test/flush';
 import { LANGUAGE_KEY, THEME_KEY } from '../../../test/kept-keys';
 import { OfficeStateChanges } from '../../domain/models/OfficeStateChanges';
 import { SnapshotSharing } from '../../domain/models/SnapshotSharing';
@@ -42,23 +43,52 @@ describe('App', () => {
   });
 
   describe('Render', () => {
-    it('explains how to get in when the page has no key, and does not connect', () => {
+    it('explains how to open Cubo when the page is not paired, and does not connect', async () => {
       // Arrange
       const client = new FakeOfficeClient();
-      client.access = false;
+      client.pairing = 'unpaired';
 
       // Act
       renderApp(client);
       client.emit({ type: 'snapshot', snapshot: aSnapshot() });
 
       // Assert
-      expect(screen.getByText(/Open Cubo from the link it printed/)).toBeInTheDocument();
+      expect(await screen.findByText(/Open Cubo from the tray menu/)).toBeInTheDocument();
+    });
+
+    it('says a link that was already used cannot open the office', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.pairing = 'used';
+
+      // Act
+      renderApp(client);
+
+      // Assert
+      expect(await screen.findByText(/This link was already used/)).toBeInTheDocument();
+    });
+
+    it('shows nothing until it knows whether the page is paired', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+
+      // Act
+      const { container } = renderApp(client);
+      const before = container.childElementCount;
+      await flushPromises();
+
+      // Assert
+      expect({ before, after: container.childElementCount > 0 }).toEqual({
+        before: 0,
+        after: true,
+      });
     });
 
     it('connects and opens the office with a key', async () => {
       // Arrange
       const client = new FakeOfficeClient();
       renderApp(client);
+      await flushPromises();
 
       // Act
       act(() => client.emit({ type: 'snapshot', snapshot: aSnapshot() }));
@@ -87,10 +117,11 @@ describe('App', () => {
   });
 
   describe('Behavior', () => {
-    it('lets go of the office when it closes', () => {
+    it('lets go of the office when it closes', async () => {
       // Arrange
       const client = new FakeOfficeClient();
       const { unmount } = renderApp(client);
+      await flushPromises();
 
       // Act
       unmount();

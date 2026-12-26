@@ -17,6 +17,7 @@ import { HarnessesController } from '../../communication/controllers/harnesses/h
 import { LibraryProposalsController } from '../../communication/controllers/library-proposals/library-proposals.controller';
 import { NotebookController } from '../../communication/controllers/notebook/notebook.controller';
 import { NoticesController } from '../../communication/controllers/notices/notices.controller';
+import { PairingController } from '../../communication/controllers/pairing/pairing.controller';
 import { PlaybooksController } from '../../communication/controllers/playbooks/playbooks.controller';
 import { PreferencesController } from '../../communication/controllers/preferences/preferences.controller';
 import { ReviewsController } from '../../communication/controllers/reviews/reviews.controller';
@@ -78,6 +79,7 @@ export const communicationControllers: Type[] = [
   NotebookController,
   SpecController,
   NoticesController,
+  PairingController,
   PlaybooksController,
   PreferencesController,
   LibraryProposalsController,

@@ -3,9 +3,16 @@ import type { INestApplication } from '@nestjs/common';
 
 import { communicationTestingApp } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { RequestGuard } from './RequestGuard';
 
 const TOKEN = 'secret-token';
+
+function consoleOrigins(host: string): ConsoleOrigins {
+  const origins = new ConsoleOrigins();
+  origins.listen({ host, port: 4517 }, false);
+  return origins;
+}
 
 describe('RequestGuard', () => {
   let app: INestApplication;
@@ -15,6 +22,7 @@ describe('RequestGuard', () => {
     app = await communicationTestingApp({
       providers: [
         RequestGuard,
+        { provide: ConsoleOrigins, useValue: consoleOrigins(host) },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
       ],
     });
@@ -119,6 +127,85 @@ describe('RequestGuard', () => {
 
         // Assert
         expect(verdict).toBe('allowed');
+      });
+    });
+
+    describe('pairing', () => {
+      it('lets a console pair without the token', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'POST',
+          host: '127.0.0.1:4517',
+          url: '/api/pair',
+          authorization: undefined,
+          origin: 'http://127.0.0.1:4517',
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it.each([
+        ['another port', 'http://127.0.0.1:5173'],
+        ['none', undefined],
+        ['an opaque one', 'null'],
+      ])('refuses pairing from %s as the origin', async (_name, origin) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'POST',
+          host: '127.0.0.1:4517',
+          url: '/api/pair',
+          authorization: `Bearer ${TOKEN}`,
+          origin,
+        });
+
+        // Assert
+        expect(verdict).toBe('wrong-origin');
+      });
+
+      it('refuses pairing on a host that is not the office’s', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'POST',
+          host: 'evil.example.com',
+          url: '/api/pair',
+          authorization: undefined,
+          origin: 'http://127.0.0.1:4517',
+        });
+
+        // Assert
+        expect(verdict).toBe('wrong-host');
+      });
+
+      it.each([
+        ['GET', '/api/pair'],
+        ['GET', '/api/pair/status'],
+        ['POST', '/api/pair/status'],
+        ['POST', '/api/pairs'],
+      ])('keeps the token required for %s %s', async (method, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method,
+          host: '127.0.0.1:4517',
+          url,
+          authorization: undefined,
+          origin: 'http://127.0.0.1:4517',
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
       });
     });
 

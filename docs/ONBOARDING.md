@@ -56,11 +56,12 @@ npm start
 
 This starts the Fastify server, which also serves the built web app (the SPA) from the same address.
 
-**You should see** `Cubo is running at http://127.0.0.1:4517/?token=…`, and your browser opens at it. The page
+**You should see** `Cubo is running at http://127.0.0.1:4517/#pair=…`, and your browser opens at it. The page
 shows *An office for your AI agents* with the button **Open a folder as your first floor**.
 
-- The link holds the key to your office. The page remembers it, so you need it once per browser. If you open the
-  address without the token, the page tells you to open Cubo from the link it printed.
+- The link holds a one-time code that works for two minutes. The page swaps it for access to your office and keeps
+  that for its tab only. If you open the bare address, or an old link, the page says *Pair this browser*: press Enter
+  in the terminal where `npm start` runs for a new link.
 - `npm start -- --no-open` starts without opening the browser; `npm start -- --port 4600` uses another port. See
   the [README](../README.md#running-it) for every flag.
 - Your office's data lives in `~/.cubo`. Set `CUBO_HOME` to keep it elsewhere, for example a scratch office to try
@@ -193,7 +194,7 @@ You now have a running office. [USING-THE-OFFICE.md](USING-THE-OFFICE.md) descri
 | What you see | What to do |
 | --- | --- |
 | `npm install` fails building `node-pty` | Install the build tools of [step 1](#1-what-you-need) and run `npm install` again. |
-| The page says to open Cubo from the link it printed | Open the full link with `?token=…` from the terminal where `npm start` runs. |
+| The page says *Pair this browser* | Press Enter in the terminal where `npm start` runs, and open the new link it prints. |
 | `Cubo could not listen on 127.0.0.1:4517: … EADDRINUSE` | Another program (or another Cubo) uses the port. Stop it, or start with `npm start -- --port 4600`. |
 | A harness stays *Needs sign-in* | Choose its **Sign in: …** button again and finish the sign-in in the window or terminal it opens; then **Probe**. |
 | An agent you did not expect starts on Claude Code | *The office asks through*, or an agent type tied to it, still uses it. Switch them as in [step 5](#make-the-office-use-your-harness). |

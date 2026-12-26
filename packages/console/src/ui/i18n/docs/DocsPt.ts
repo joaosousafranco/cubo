@@ -11,7 +11,7 @@ export const docsPt: typeof docsEn = {
     'Cada pergunta tem os passos a seguir e algumas dicas. Os nomes neste estilo são os botões e os títulos que vê no ecrã.',
   firstSteps: {
     title: 'Primeiros passos',
-    s1: 'Inicie o Cubo e abra a ligação que ele escreve (a app da barra de menus abre-a por si).',
+    s1: 'Inicie o Cubo e abra, logo e uma só vez, a ligação que ele escreve (a app da barra de menus abre-a por si).',
     s2: 'Abra {nav.harnesses} e confirme que há um harness de agentes pronto; inicie sessão se o pedir.',
     s3: 'Escolha {elevator.addFloor} e selecione a pasta de um projeto: essa pasta é o seu primeiro piso.',
     s4: 'No piso, use {floor.hire} para trazer pessoas, ou deixe o escritório contratar por si.',
@@ -435,9 +435,11 @@ export const docsPt: typeof docsEn = {
         },
         newLink: {
           q: 'Como obtenho uma ligação nova para abrir o Cubo?',
-          a: 'O escritório em execução cria uma ligação nova de cada vez que a pede, pela app da barra de menus ou pelo terminal.',
+          a: 'Uma ligação abre o Cubo uma só vez e apenas durante uns minutos; por isso, uma ligação guardada ou antiga mostra Emparelhar este navegador em vez do escritório. O escritório em execução cria uma ligação nova de cada vez que a pede, pela app da barra de menus ou pelo terminal.',
           s1: 'Na app da barra de menus, escolha Abrir o Cubo no menu.',
           s2: 'No terminal onde o Cubo corre, prima Enter.',
+          t1: 'Abrir o endereço simples a partir de um marcador mostra Emparelhar este navegador: use uma das duas formas acima.',
+          t2: 'Inicie o Cubo no seu próprio terminal, não num separador de terminal do escritório: aí o Enter não faz nada e nenhuma ligação é escrita, porque os agentes podem ler esse separador. Use antes a app da barra de menus.',
         },
       },
     },

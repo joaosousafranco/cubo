@@ -31,6 +31,7 @@ const PRINT_MARKER =
     ? 'echo "CUBO_MARK<$env:ELECTRON_RUN_AS_NODE>"\r'
     : 'echo "CUBO_MARK<$ELECTRON_RUN_AS_NODE>"\r';
 
+const paired = z.object({ token: z.string() });
 const commandResult = z.object({ ok: z.literal(true), value: z.object({ id: z.string() }) });
 const history = z.object({ text: z.string() });
 
@@ -177,12 +178,23 @@ function startShell(server: RecordedServer) {
   return { app, opened, errors, click };
 }
 
-async function command(url: URL, name: string, body: object): Promise<string> {
+/** What the console does with the link it was opened with: swaps its one-time code for the office's token. */
+async function pairWith(url: URL): Promise<string> {
+  const code = url.hash.replace(/^#pair=/, '');
+  const response = await fetch(new URL('/api/pair', url), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: url.origin },
+    body: JSON.stringify({ code }),
+  });
+  return paired.parse(await response.json()).token;
+}
+
+async function command(url: URL, token: string, name: string, body: object): Promise<string> {
   const response = await fetch(new URL(`/api/commands/${name}`, url), {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      authorization: `Bearer ${url.searchParams.get('token')}`,
+      authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(body),
   });
@@ -192,24 +204,34 @@ async function command(url: URL, name: string, body: object): Promise<string> {
 // Each test starts a server of its own on a port of its own, so they run side by side: a start takes
 // a second, and one after another they were most of the package's run.
 describe.concurrent('DesktopShell with the office server run by Electron as Node', () => {
-  test('opens the running office, with its token, in the browser once', async ({ office }) => {
+  test('opens the running office, with a one-time code and no token, in the browser once', async ({
+    office,
+  }) => {
     // Act
     const { opened } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
     const url = new URL(opened[0] ?? '');
-    const snapshot = await fetch(
-      new URL(`/api/snapshot?token=${url.searchParams.get('token')}`, url),
-    );
+    const token = await pairWith(url);
+    const snapshot = await fetch(new URL('/api/snapshot', url), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const again = await fetch(new URL('/api/pair', url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: url.origin },
+      body: JSON.stringify({ code: url.hash.replace(/^#pair=/, '') }),
+    });
 
     // Assert
     expect({
       origin: url.origin,
-      hasToken: Boolean(url.searchParams.get('token')),
+      tokenInLink: opened[0]?.includes(token),
       status: snapshot.status,
+      codeUsedAgain: again.status,
     }).toEqual({
       origin: `http://127.0.0.1:${office.port}`,
-      hasToken: true,
+      tokenInLink: false,
       status: 200,
+      codeUsedAgain: 401,
     });
   });
 
@@ -298,11 +320,12 @@ describe.concurrent('DesktopShell with the office server run by Electron as Node
     const { opened } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
     const url = new URL(opened[0] ?? '');
-    const floorId = await command(url, 'floors.open', { path: project });
-    const tabId = await command(url, 'terminals.open', { floorId });
+    const token = await pairWith(url);
+    const floorId = await command(url, token, 'floors.open', { path: project });
+    const tabId = await command(url, token, 'terminals.open', { floorId });
     const printed = async () => {
       const response = await fetch(new URL(`/api/terminals/${tabId}/history`, url), {
-        headers: { authorization: `Bearer ${url.searchParams.get('token')}` },
+        headers: { authorization: `Bearer ${token}` },
       });
       return history.parse(await response.json()).text;
     };
@@ -315,7 +338,7 @@ describe.concurrent('DesktopShell with the office server run by Electron as Node
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${url.searchParams.get('token')}`,
+        authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ tabId, data: PRINT_MARKER }),
     });

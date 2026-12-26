@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { aTask } from '../../../../test/builders';
 import { communicationTestingServer } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
 import { NoticeBoard } from '../../../domain/services/notice-board/NoticeBoard';
 import { OfficeQueries } from '../../../domain/services/office-queries/OfficeQueries';
@@ -29,6 +30,7 @@ describe('EventsGateway', () => {
         EventsGateway,
         OfficeEventHub,
         RequestGuard,
+        ConsoleOrigins,
         { provide: OfficeQueries, useValue: queries },
         { provide: NoticeBoard, useValue: mock<NoticeBoard>({ heard: () => [] }) },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },

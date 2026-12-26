@@ -58,6 +58,8 @@ export class OfficeTesting {
   private app: INestApplication | undefined;
   private token = '';
   private port = 0;
+  /** What the office printed when it began listening (`start({ listen: true })`). */
+  startupLines: string[] = [];
   private started = false;
   /** The channel the person asks for a new console link on, for the test to ask on. */
   readonly consoleLinks = new FakeConsoleLinkChannel();
@@ -109,7 +111,7 @@ export class OfficeTesting {
       await app.listen(0, '127.0.0.1');
       const server: Server = app.getHttpServer();
       this.port = portOf(server.address());
-      lifecycle.listening({ host: '127.0.0.1', port: this.port });
+      this.startupLines = lifecycle.listening({ host: '127.0.0.1', port: this.port });
     } else {
       await app.init();
     }
@@ -142,6 +144,25 @@ export class OfficeTesting {
   /** A provider of the running office, to read it or spy on it. */
   get<T>(type: Type<T> | Abstract<T>): T {
     return this.running().get(type);
+  }
+
+  /** The office's own token, which only a paired console is given. */
+  get accessToken(): string {
+    return this.token;
+  }
+
+  /** The origin the console is served from on this office's port. */
+  get consoleOrigin(): string {
+    return `http://127.0.0.1:${this.port}`;
+  }
+
+  /** What `POST /api/pair` answers for a code, with no token, as a page of `origin` (the console's by default, none for `null`) sends it. */
+  async pair(code: string, origin: string | null = this.consoleOrigin) {
+    const call = request(this.running().getHttpServer()).post('/api/pair');
+    const response = await (origin === null ? call : call.set('Origin', origin)).send({
+      code,
+    });
+    return { status: response.status, body: response.body };
   }
 
   /** Runs a command through `POST /api/commands/<name>` and gives back the envelope it answered. */

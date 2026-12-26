@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { OFFICE_CONFIG_TOKEN, type OfficeConfig } from '../../app/office-configuration.service';
+import { OFFICE_TERMINAL_MARKER } from '../../domain/models/OfficeTerminalMarker';
 import { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { BrowserLauncher } from '../browser-launcher/BrowserLauncher';
@@ -15,6 +16,7 @@ export type ChannelProcess = {
   /** False once the parent closed the channel; `send` stays defined then, and sending would crash the process. */
   readonly connected?: boolean;
   on(event: 'message', listener: (message: unknown) => void): unknown;
+  readonly env: Readonly<Record<string, string | undefined>>;
   readonly stdin: Readable & { readonly isTTY?: boolean };
   readonly stdout: { write(text: string): unknown };
 };
@@ -38,9 +40,17 @@ export class ProcessConsoleLinkChannel extends ConsoleLinkChannel {
     super();
   }
 
-  /** Enter is off when stdin is not a terminal (for example Git Bash/mintty), and the hint is hidden then. */
+  /**
+   * Enter is off when stdin is not a terminal (for example Git Bash/mintty), and the hint is hidden then. It is off too
+   * in a terminal of the office's own, where agents can type: only the desktop app makes links there.
+   */
   get keyboard(): boolean {
-    return !this.host.send && this.host.stdin.isTTY === true;
+    return !this.host.send && this.host.stdin.isTTY === true && !this.inOfficeTerminal();
+  }
+
+  /** A link is written to a terminal of the office's own never, since agents read what is written there. */
+  get showsLinks(): boolean {
+    return this.host.send !== undefined || !this.inOfficeTerminal();
   }
 
   onRequest(listener: () => void): void {
@@ -62,6 +72,10 @@ export class ProcessConsoleLinkChannel extends ConsoleLinkChannel {
     this.host.stdout.write(`Cubo console link: ${url}\n`);
     // Dev opens too (the start itself leaves it to the dev server): Enter asked for a link, so the person wants the page.
     if (this.config.get<OfficeConfig>(OFFICE_CONFIG_TOKEN)!.CUBO_OPEN) this.launcher.open(url);
+  }
+
+  private inOfficeTerminal(): boolean {
+    return (this.host.env[OFFICE_TERMINAL_MARKER] ?? '') !== '';
   }
 
   private asksForTheConsole(message: unknown): boolean {

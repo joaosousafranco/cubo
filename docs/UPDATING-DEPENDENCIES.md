@@ -92,7 +92,7 @@ own agent credentials:
 CUBO_HOME=/tmp/cubo-smoke-home node packages/core-api/dist/src/main.js --port 4620 --no-open
 ```
 
-Open the link it prints (it holds the token). Check that:
+Open the link it prints (it holds a one-time code; press Enter in that terminal for a new one). Check that:
 
 - the office loads, with no console errors and no failed requests;
 - the search palette opens and runs a command (e.g. open the library);

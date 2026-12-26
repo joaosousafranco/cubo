@@ -20,6 +20,7 @@ import { ChromeTestBrowsers } from '../../adapters/chrome-test-browsers/ChromeTe
 import { PlaywrightRun } from '../../adapters/chrome-test-browsers/PlaywrightRun';
 import { ConnectorClientsByKind } from '../../adapters/connector-clients-by-kind/ConnectorClientsByKind';
 import { ConsoleBundle } from '../../adapters/console-bundle/ConsoleBundle';
+import { ConsolePairingLog } from '../../adapters/console-pairing-log/ConsolePairingLog';
 import { ContentCheckpoints } from '../../adapters/content-checkpoints/ContentCheckpoints';
 import { DeckScratch } from '../../adapters/deck-scratch/DeckScratch';
 import { DetachedProcesses } from '../../adapters/detached-processes/DetachedProcesses';
@@ -45,6 +46,7 @@ import { NodeKeptScriptFiles } from '../../adapters/node-kept-script-files/NodeK
 import { NodeMachine } from '../../adapters/node-machine/NodeMachine';
 import { NodeProcesses } from '../../adapters/node-processes/NodeProcesses';
 import { NodePseudoTerminals } from '../../adapters/node-pseudo-terminals/NodePseudoTerminals';
+import { NodeRandomSecrets } from '../../adapters/node-random-secrets/NodeRandomSecrets';
 import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
 import { NodeScratchSpace } from '../../adapters/node-scratch-space/NodeScratchSpace';
 import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
@@ -62,6 +64,7 @@ import { SystemFileOpener } from '../../adapters/system-file-opener/SystemFileOp
 import { WebSkillSources } from '../../adapters/web-skill-sources/WebSkillSources';
 import { WhisperModelLoader } from '../../adapters/whisper-model-loader/WhisperModelLoader';
 import { WhisperSpeechModel } from '../../adapters/whisper-speech-model/WhisperSpeechModel';
+import { ConsoleOrigins } from '../../domain/models/ConsoleOrigins';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { AppFolders } from '../../domain/ports/AppFolders';
@@ -86,7 +89,10 @@ import { Machine } from '../../domain/ports/Machine';
 import { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
+import { OfficeToken } from '../../domain/ports/OfficeToken';
+import { PairingLog } from '../../domain/ports/PairingLog';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
+import { RandomSecrets } from '../../domain/ports/RandomSecrets';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
 import { SkillSourceReader } from '../../domain/ports/SkillSourceReader';
@@ -107,6 +113,7 @@ import { WorkshopFolders } from '../../domain/ports/WorkshopFolders';
 import { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscriptStore';
 import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 import { Worktrees } from '../../domain/ports/Worktrees';
+import { ConsolePairing } from '../../domain/services/console-pairing/ConsolePairing';
 import { ActingRecordsRepository } from '../../repositories/acting-records-repository/ActingRecordsRepository';
 import { JsonActingRecordsRepository } from '../../repositories/acting-records-repository/JsonActingRecordsRepository';
 import { AgentTypeSeedsRepository } from '../../repositories/agent-type-seeds-repository/AgentTypeSeedsRepository';
@@ -224,6 +231,12 @@ export const adaptersProviders: Provider[] = [
   { provide: MachineAddresses, useClass: NodeMachine },
   // Not an adapter: the office's own addresses, which adapters and tools check against, built over the machine's.
   OfficeAddresses,
+  // Likewise not adapters: how a browser becomes the office's console, and the origins its console is served from.
+  ConsoleOrigins,
+  ConsolePairing,
+  { provide: OfficeToken, useExisting: AccessTokenFile },
+  { provide: PairingLog, useClass: ConsolePairingLog },
+  { provide: RandomSecrets, useClass: NodeRandomSecrets },
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },
   { provide: PseudoTerminals, useClass: NodePseudoTerminals },
