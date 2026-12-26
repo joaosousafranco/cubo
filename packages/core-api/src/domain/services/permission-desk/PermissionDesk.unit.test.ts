@@ -1,3 +1,4 @@
+import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import { anAgentType, aTask } from '../../../../test/builders';
@@ -671,7 +672,7 @@ describe('PermissionDesk', () => {
       { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
       { id: 'no', name: 'Reject', kind: 'reject_once' as const },
     ];
-    const asking = (title: string, toolKind: 'execute' | 'read', question?: true) => ({
+    const asking = (title: string, toolKind: ToolKind, question?: true) => ({
       id: 'p-1',
       title,
       toolKind,
