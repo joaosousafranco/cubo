@@ -11,7 +11,12 @@ export type PlanRequest = {
   readonly method: PackageManager;
   readonly packageId: string;
   readonly version: string;
+  /** Where winget installs: for the user (the default), or for the machine, which leaves the scope to Windows. Other managers ignore it. */
+  readonly scope?: 'user' | 'machine';
 };
+
+/** The one tap an install is named from, so a tap with a formula of the same name cannot take its place. */
+const BREW_TAP = 'homebrew/core';
 
 const PROGRAMS: Readonly<Record<PackageManager, string>> = {
   brew: 'brew',
@@ -32,7 +37,7 @@ export class InstallPlans {
     const [version, versionFailure] = this.packageIds.checkVersion(request.version);
     if (versionFailure) return Fail(versionFailure);
     const program = PROGRAMS[request.method];
-    const argv = this.argvOf(request.method, id, version);
+    const argv = this.argvOf(request.method, id, version, request.scope ?? 'user');
     return Ok({
       method: request.method,
       program,
@@ -50,10 +55,15 @@ export class InstallPlans {
       .join(' ');
   }
 
-  private argvOf(method: PackageManager, id: string, version: string): readonly string[] {
+  private argvOf(
+    method: PackageManager,
+    id: string,
+    version: string,
+    scope: 'user' | 'machine',
+  ): readonly string[] {
     switch (method) {
       case 'brew':
-        return ['install', '--formula', id];
+        return ['install', '--formula', `${BREW_TAP}/${id}`];
       case 'apt':
         return ['install', '--yes', '--no-install-recommends', `${id}=${version}`];
       case 'winget':
@@ -64,8 +74,7 @@ export class InstallPlans {
           '--exact',
           '--source',
           'winget',
-          '--scope',
-          'user',
+          ...(scope === 'user' ? ['--scope', 'user'] : []),
           '--version',
           version,
           '--accept-package-agreements',

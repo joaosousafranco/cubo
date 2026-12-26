@@ -60,6 +60,17 @@ describe('ToolCatalogue', () => {
       expect(bad).toEqual([]);
     });
 
+    it('pins a publisher for every tool that has a winget id, and for no other', () => {
+      // Act
+      const wrong = catalogue
+        .all()
+        .filter((tool) => (tool.packages.winget !== undefined) !== Boolean(tool.wingetPublisher))
+        .map((tool) => tool.name);
+
+      // Assert
+      expect(wrong).toEqual([]);
+    });
+
     it('gives every version probe a flag and a pattern that reads a version out of what the tool prints', () => {
       // Arrange
       const printed: Record<string, string> = {

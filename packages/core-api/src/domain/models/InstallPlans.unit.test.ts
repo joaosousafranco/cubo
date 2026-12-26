@@ -17,11 +17,27 @@ describe('InstallPlans', () => {
       expect(plan).toEqual({
         method: 'brew',
         program: 'brew',
-        argv: ['install', '--formula', 'jq'],
+        argv: ['install', '--formula', 'homebrew/core/jq'],
         packageId: 'jq',
         version: '1.7.1',
-        display: 'brew install --formula jq',
+        display: 'brew install --formula homebrew/core/jq',
       });
+    });
+
+    it('builds the winget argv for the machine, without a scope, when asked', () => {
+      // Act
+      const [plan] = installPlans.build({
+        method: 'winget',
+        packageId: 'jqlang.jq',
+        version: '1.7.1',
+        scope: 'machine',
+      });
+
+      // Assert
+      expect(plan?.argv).not.toContain('--scope');
+      expect(plan?.display).toBe(
+        'winget install --id jqlang.jq --exact --source winget --version 1.7.1 --accept-package-agreements --accept-source-agreements --disable-interactivity',
+      );
     });
 
     it('builds the apt argv with the exact version', () => {
