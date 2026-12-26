@@ -174,6 +174,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'eventSources.remove': 'key',
   'eventSources.resume': 'key',
   'eventSources.test': 'key',
+  'eventSources.history': 'key',
   'connectors.refresh': 'plain',
   'connectors.remove': 'key',
   'chats.start': 'plain',

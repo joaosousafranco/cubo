@@ -339,4 +339,63 @@ describe('EventHistory', () => {
       expect([recovered, admitted]).toEqual([failure, failure]);
     });
   });
+
+  describe('what the user sees', () => {
+    it('gives the last 100 lines of a source, newest first, and says nothing of a source with none', async () => {
+      // Arrange
+      const { clock, history } = historyOf();
+      for (let index = 0; index < 105; index += 1) {
+        clock.set(later(index));
+        await history.note('s1', { outcome: 'round', id: `e${index}` });
+      }
+
+      // Act
+      const [lines] = await history.lines('s1');
+      const [none] = await history.lines('other');
+
+      // Assert
+      expect({
+        count: lines?.length,
+        first: lines?.[0]?.id,
+        last: lines?.at(-1)?.id,
+        none,
+      }).toEqual({ count: 100, first: 'e104', last: 'e5', none: [] });
+    });
+
+    it('fails when the lines cannot be read', async () => {
+      // Arrange
+      const failure = new StorageFailure(new Error('disk'));
+      const { repository, history } = historyOf();
+      repository.failOn('get', failure);
+
+      // Act
+      const [, found] = await history.lines('s1');
+
+      // Assert
+      expect(found).toEqual(failure);
+    });
+
+    it('counts what a source took since midnight on this computer', async () => {
+      // Arrange
+      const { clock, history } = historyOf();
+      const midnight = new Date(2026, 11, 25, 0, 0, 0, 0).getTime();
+      clock.set(new Date(midnight - 1).toISOString());
+      await history.note('s1', { outcome: 'round' });
+      clock.set(new Date(midnight).toISOString());
+      await history.note('s1', { outcome: 'round' });
+      await history.note('s1', { outcome: 'refused', reason: 'shape' });
+      await history.note('s1', { outcome: 'duplicate' });
+      clock.set(new Date(midnight + 3_600_000).toISOString());
+
+      // Act
+      const counts = await history.today('s1');
+      const none = await history.today('other');
+
+      // Assert
+      expect([counts, none]).toEqual([
+        { accepted: 1, refused: 2 },
+        { accepted: 0, refused: 0 },
+      ]);
+    });
+  });
 });

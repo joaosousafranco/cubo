@@ -103,5 +103,52 @@ describe('EventLogs', () => {
       // Assert
       expect(log.held).toEqual([{ taskId: 't1', type: 'a', id: '1' }]);
     });
+
+    it('counts what a source took since a time: accepted and refused, each event once', () => {
+      // Arrange
+      const lines = [
+        { at: at(-1), outcome: 'round' },
+        { at: at(0), outcome: 'round' },
+        { at: at(1), outcome: 'queued' },
+        { at: at(2), outcome: 'held' },
+        { at: at(3), outcome: 'noMatch' },
+        { at: at(4), outcome: 'paused' },
+        { at: at(5), outcome: 'refused', reason: 'shape' },
+        { at: at(6), outcome: 'duplicate' },
+        { at: at(7), outcome: 'lost' },
+        { at: at(8), outcome: 'refused', reason: 'ids-evicted' },
+        { at: at(9), outcome: 'round', reason: 'hours-opened' },
+        { at: at(10), outcome: 'queued', reason: 'round-failed' },
+      ] as const;
+      const log = lines.reduce(
+        (current, line) => logs.withHistory(current, line),
+        logs.empty('s1'),
+      );
+
+      // Act
+      const counts = logs.countsSince(log, at(0));
+
+      // Assert
+      expect(counts).toEqual({ accepted: 5, refused: 2 });
+    });
+
+    it('counts nothing for a source with no history', () => {
+      // Arrange & Act
+      const counts = logs.countsSince(logs.empty('s1'), NOW);
+
+      // Assert
+      expect(counts).toEqual({ accepted: 0, refused: 0 });
+    });
+
+    it('starts a day at midnight on this computer', () => {
+      // Arrange
+      const noon = new Date(2026, 11, 25, 12, 30, 15, 500);
+
+      // Act
+      const start = logs.startOfDay(noon.toISOString());
+
+      // Assert
+      expect(start).toBe(new Date(2026, 11, 25, 0, 0, 0, 0).toISOString());
+    });
   });
 });

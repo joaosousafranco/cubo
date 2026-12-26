@@ -1,11 +1,12 @@
 import type { ConnectorView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { EventSourceView } from '@cubo/contract/kernel/EventSources';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aSnapshot } from '../../../../test/fixtures';
+import { aSnapshot, aTask } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { LibraryPage } from './LibraryPage';
 
 const TRACKER: ConnectorView = {
@@ -26,6 +27,7 @@ const DEPLOYS: EventSourceView = {
   name: 'Deploys',
   createdAt: '2026-12-01T10:00:00.000Z',
   lastEventAt: '2026-12-12T10:00:00.000Z',
+  today: { accepted: 3, refused: 1 },
 };
 
 const FLOODED: EventSourceView = {
@@ -34,6 +36,7 @@ const FLOODED: EventSourceView = {
   name: 'Alerts',
   createdAt: '2026-12-01T10:00:00.000Z',
   pausedAt: '2026-12-12T10:00:00.000Z',
+  today: { accepted: 0, refused: 0 },
 };
 
 const SECRET = 'evs_0123456789abcdef';
@@ -263,5 +266,136 @@ describe('the event sources of a connection', () => {
       kept: [],
       sent: [['eventSources.remove', { sourceId: DEPLOYS.id }]],
     });
+  });
+});
+
+describe('the history of an event source', () => {
+  const LINES = [
+    {
+      at: '2026-12-12T10:05:00.000Z',
+      outcome: 'round',
+      type: 'deploy.failed',
+      id: 'e3',
+      size: 52,
+      taskId: 'task-1',
+    },
+    { at: '2026-12-12T10:04:00.000Z', outcome: 'refused', reason: 'shape', size: 9 },
+    { at: '2026-12-12T10:03:00.000Z', outcome: 'refused', reason: 'a reason of the future' },
+    { at: '2026-12-12T10:02:00.000Z', outcome: 'refused', reason: 'flood' },
+    { at: '2026-12-12T10:02:00.000Z', outcome: 'refused', reason: 'flood' },
+    { at: '2026-12-12T10:01:00.000Z', outcome: 'noMatch', type: 'a', id: 'e2', taskId: 'gone' },
+    {
+      at: '2026-12-12T10:00:00.000Z',
+      outcome: 'lost',
+      taskId: 'task-1',
+      lost: [{ type: 'a', id: 'e1' }],
+    },
+  ];
+
+  function renderHistory(client = new FakeOfficeClient()) {
+    client.commandResults['eventSources.history'] = Ok({ lines: LINES });
+    return {
+      ...renderWithOffice(<LibraryPage />, {
+        client,
+        snapshot: aSnapshot({
+          connectors: [TRACKER],
+          eventSources: [DEPLOYS],
+          tasks: [aTask({ id: 'task-1', title: 'Triage deploys' })],
+        }),
+        route: '/library?tab=connections',
+        path: '/library',
+      }),
+    };
+  }
+
+  it('says what the source took today', () => {
+    // Act
+    renderTab([DEPLOYS, FLOODED]);
+
+    // Assert
+    expect(screen.getAllByText(/^Today: /).map((element) => element.textContent)).toEqual([
+      'Today: 3 accepted, 1 refused',
+      'Today: 0 accepted, 0 refused',
+    ]);
+  });
+
+  it('shows the last events newest first with what became of each and where it went, and hides them again', async () => {
+    // Arrange
+    const { client, user } = renderHistory();
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Show the history of Deploys' }));
+    const list = await screen.findByRole('list', { name: 'History of Deploys' });
+    const items = within(list).getAllByRole('listitem');
+    await user.click(screen.getByRole('button', { name: 'Hide the history of Deploys' }));
+
+    // Assert
+    expect({
+      sent: sent(client),
+      first: ['Started a round', 'deploy.failed', '52 bytes', 'Went to Triage deploys'].map(
+        (text) => items[0]?.textContent?.includes(text),
+      ),
+      shape: items[1]?.textContent?.includes('Not shaped as an event'),
+      unknown: items[2]?.textContent?.includes('a reason of the future'),
+      flood: items[3]?.textContent?.includes('Too many events: the source paused itself'),
+      gone: items[5]?.textContent?.includes('Went to gone'),
+      lost: items[6]?.textContent?.includes('1 held event was lost when the office restarted'),
+      count: items.length,
+      hidden: screen.queryByRole('list', { name: 'History of Deploys' }),
+    }).toEqual({
+      sent: [['eventSources.history', { sourceId: DEPLOYS.id }]],
+      first: [true, true, true, true],
+      shape: true,
+      unknown: true,
+      flood: true,
+      gone: true,
+      lost: true,
+      count: 7,
+      hidden: null,
+    });
+  });
+
+  it('says so when nothing came yet, or the office cannot say', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['eventSources.history'] = Ok({ lines: [] });
+    const { user } = renderTab([DEPLOYS], client);
+    await user.click(screen.getByRole('button', { name: 'Show the history of Deploys' }));
+    const none = await screen.findByText('Nothing has come to this source yet.');
+    await user.click(screen.getByRole('button', { name: 'Hide the history of Deploys' }));
+    client.commandResults['eventSources.history'] = Fail(
+      new OfficeFailure({ name: 'EventSourceNotFoundFailure', message: 'Gone' }),
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Show the history of Deploys' }));
+
+    // Assert
+    expect([
+      none !== null,
+      await screen.findByText('Nothing has come to this source yet.'),
+    ]).toEqual([true, expect.anything()]);
+  });
+
+  it('is in Portuguese for a user who reads Portuguese: the counts, the outcomes and the reasons', async () => {
+    // Arrange
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const { user } = renderHistory();
+
+    try {
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Mostrar o histórico de Deploys' }));
+      const list = await screen.findByRole('list', { name: 'Histórico de Deploys' });
+
+      // Assert
+      expect({
+        today: screen.getByText('Hoje: 3 aceites, 1 recusados') !== null,
+        outcome: within(list).getByText('Começou uma ronda') !== null,
+        reason: within(list).getByText('Não tem a forma de um evento') !== null,
+        lost: within(list).getByText(/perdeu-se quando o escritório reiniciou/) !== null,
+      }).toEqual({ today: true, outcome: true, reason: true, lost: true });
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
   });
 });

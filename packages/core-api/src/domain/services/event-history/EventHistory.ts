@@ -1,4 +1,4 @@
-import { MAX_EVENT_DATA_FIELDS } from '@cubo/contract/kernel/EventSources';
+import { type EventDayCounts, MAX_EVENT_DATA_FIELDS } from '@cubo/contract/kernel/EventSources';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -123,6 +123,21 @@ export class EventHistory {
   async lastEventAt(sourceId: string): Promise<string | undefined> {
     const [log] = await this.repository.get(sourceId);
     return log?.lastEventAt;
+  }
+
+  /** The source's last 100 history lines, the newest first. */
+  async lines(sourceId: string): Promise<Result<readonly EventHistoryLine[], StorageFailure>> {
+    const [log, failure] = await this.repository.get(sourceId);
+    return failure ? Fail(failure) : Ok([...(log?.history ?? [])].reverse());
+  }
+
+  /** What the source took today, since midnight on this computer. */
+  async today(sourceId: string): Promise<EventDayCounts> {
+    const [log] = await this.repository.get(sourceId);
+    return this.logs.countsSince(
+      log ?? this.logs.empty(sourceId),
+      this.logs.startOfDay(this.clock.now()),
+    );
   }
 
   /** The source is gone: its log goes with it. */

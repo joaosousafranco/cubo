@@ -1,3 +1,4 @@
+import type { EventDayCounts } from '@cubo/contract/kernel/EventSources';
 import { Injectable } from '@nestjs/common';
 import type { EventHistoryLine, EventLog, HeldEvent } from './EventSource';
 
@@ -7,6 +8,11 @@ export const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const MAX_SEEN_IDS = 10_000;
 /** The history lines kept for each source. */
 export const MAX_HISTORY_LINES = 100;
+
+/** Lines that say what became of an event the office already counted, or are not an event at all. */
+const NOT_AN_EVENT = new Set(['ids-evicted', 'hours-opened', 'round-failed']);
+const ACCEPTED = new Set(['round', 'queued', 'held', 'noMatch', 'paused']);
+const REFUSED = new Set(['refused', 'duplicate']);
 
 /** Rules for what the office keeps of a source's events: the ids seen lately, the history and what waits for a round. */
 @Injectable()
@@ -40,5 +46,24 @@ export class EventLogs {
 
   withHeld(log: EventLog, held: readonly HeldEvent[]): EventLog {
     return { ...log, held };
+  }
+
+  /** What the log's history counts from `since` on: events accepted and events refused, each once. */
+  countsSince(log: EventLog, since: string): EventDayCounts {
+    const from = Date.parse(since);
+    const events = log.history.filter(
+      (line) => Date.parse(line.at) >= from && !NOT_AN_EVENT.has(line.reason ?? ''),
+    );
+    return {
+      accepted: events.filter((line) => ACCEPTED.has(line.outcome)).length,
+      refused: events.filter((line) => REFUSED.has(line.outcome)).length,
+    };
+  }
+
+  /** The start of the day `now` falls in, by the clock of this computer. */
+  startOfDay(now: string): string {
+    const day = new Date(now);
+    day.setHours(0, 0, 0, 0);
+    return day.toISOString();
   }
 }

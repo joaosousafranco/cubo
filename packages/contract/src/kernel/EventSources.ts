@@ -58,6 +58,28 @@ export const EVENT_OUTCOMES = [
 
 export type EventOutcome = (typeof EVENT_OUTCOMES)[number];
 
+/** The events a source took today, by what became of them: nothing more is counted. */
+export type EventDayCounts = {
+  /** Events that got past the checks: they started a round, waited, did not match or met a paused automation. */
+  readonly accepted: number;
+  /** Events turned away after the sender was known: refused, or an id seen already. */
+  readonly refused: number;
+};
+
+/** One line of a source's history, as the console shows it: metadata only, never the data. */
+export type EventHistoryLineView = {
+  readonly at: string;
+  readonly outcome: EventOutcome;
+  readonly type?: string;
+  readonly id?: string;
+  readonly size?: number;
+  /** The automation the event went to. */
+  readonly taskId?: string;
+  readonly reason?: string;
+  /** For `lost`: the events that were waiting when the office stopped, by type and id. */
+  readonly lost?: readonly { readonly type: string; readonly id: string }[];
+};
+
 /** A source as the office shows it: never its secret. */
 export type EventSourceView = {
   readonly id: string;
@@ -67,6 +89,8 @@ export type EventSourceView = {
   /** Paused for flooding: nothing is accepted until the user resumes it. */
   readonly pausedAt?: string;
   readonly lastEventAt?: string;
+  /** What the source took today, since midnight on this computer. */
+  readonly today: EventDayCounts;
   /** The top-level `data` field names of the last event that held data, for the field picker; never their values. */
   readonly dataFields?: readonly string[];
 };

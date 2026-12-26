@@ -1,4 +1,4 @@
-import { MAX_EVENT_SOURCES } from '@cubo/contract/kernel/EventSources';
+import { type EventDayCounts, MAX_EVENT_SOURCES } from '@cubo/contract/kernel/EventSources';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -10,7 +10,7 @@ import { EventSourcesRepository } from '../../../repositories/event-sources-repo
 import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventRateLimits } from '../../models/EventRateLimits';
-import type { EventSource } from '../../models/EventSource';
+import type { EventHistoryLine, EventSource } from '../../models/EventSource';
 import { EventSourceNotFoundFailure } from '../../models/EventSourceNotFoundFailure';
 import { EventSourceNotPausedFailure } from '../../models/EventSourceNotPausedFailure';
 import { InvalidEventSourceFailure } from '../../models/InvalidEventSourceFailure';
@@ -28,6 +28,7 @@ const NAME_MAX = 60;
 
 /** A source as the office shows it, with the last time it heard from a sender. */
 export type EventSourceListing = EventSource & {
+  readonly today: EventDayCounts;
   readonly lastEventAt?: string;
   readonly dataFields?: readonly string[];
 };
@@ -64,8 +65,10 @@ export class EventSourcesService {
         sources.map(async (source) => {
           const lastEventAt = await this.history.lastEventAt(source.id);
           const dataFields = await this.history.dataFields(source.id);
+          const today = await this.history.today(source.id);
           return {
             ...source,
+            today,
             ...(lastEventAt ? { lastEventAt } : {}),
             ...(dataFields ? { dataFields } : {}),
           };
@@ -182,6 +185,12 @@ export class EventSourcesService {
       if (removeFailure) return Fail(removeFailure);
     }
     return Ok(undefined);
+  }
+
+  /** The source's last 100 history lines, the newest first: metadata only. */
+  async recent(sourceId: string): Promise<Result<readonly EventHistoryLine[], Failed>> {
+    const [, failure] = await this.get(sourceId);
+    return failure ? Fail(failure) : this.history.lines(sourceId);
   }
 
   /** Whether the source exists, for an automation that would start on its events. */
