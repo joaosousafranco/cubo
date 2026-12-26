@@ -17,9 +17,9 @@ const tab = z.number().int().min(1).describe('The tab number, as terminal_list s
 
 /**
  * The floor terminal, shared with the user: tabs of shells the user sees live. Listing and reading need no approval;
- * opening, typing and closing ask the user first, unless the task's run mode allows it. Agents reach only tabs they
- * opened (or other agents opened): a tab the user opened is refused for running, typing, reading and closing, whatever
- * the run mode.
+ * opening, typing and closing ask the user first, unless the task's run mode allows it. An agent reaches only the tabs
+ * its own task opened: a tab the user or another task opened is refused for running, typing, reading and closing,
+ * whatever the run mode.
  */
 @Injectable()
 export class TerminalTools extends ToolFamily {
@@ -81,7 +81,7 @@ export class TerminalTools extends ToolFamily {
         description:
           'Types a command and Enter in a tab, then answers what it printed once the tab was quiet for a moment, or after ' +
           '`wait` seconds (default 20, at most 300). A server keeps running in its tab: read the tab later, stop it with ' +
-          'terminal_send_keys "{ctrl-c}". Never type into a tab the user opened unless they asked you to.',
+          'terminal_send_keys "{ctrl-c}".',
         input: z.object({
           tab,
           command: z.string().min(1).max(10000).describe('The command line to type.'),
@@ -145,7 +145,7 @@ export class TerminalTools extends ToolFamily {
       this.define({
         name: 'terminal_close',
         description:
-          'Closes a tab: ends its shell and everything running in it. Never close a tab the user opened unless they asked.',
+          'Closes a tab: ends its shell and everything running in it.',
         input: z.object({ tab }),
         run: async ({ taskId }, { tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
@@ -169,10 +169,15 @@ export class TerminalTools extends ToolFamily {
     if (refusal) return Fail(refusal);
     const open = this.terminals.numbered(seat.floorId, number);
     if (!open) return Fail(new ToolRefusal(`There is no tab ${number}. See terminal_list.`));
-    // A tab the user opened is theirs alone: it may hold a cached sudo or secrets, and no run mode changes that.
-    return open.openedBy.kind === 'you'
-      ? Fail(new ToolRefusal("That tab is the user's; open your own with terminal_open."))
-      : Ok(open);
+    // A tab is reachable only by the task that opened it: a user's tab may hold a cached sudo or secrets, another
+    // task's tab is that task's, and no run mode changes that.
+    if (open.openedBy.kind === 'you')
+      return Fail(new ToolRefusal("That tab is the user's; open your own with terminal_open."));
+    return open.openedBy.taskId === taskId
+      ? Ok(open)
+      : Fail(
+          new ToolRefusal('That tab was opened by another task; open your own with terminal_open.'),
+        );
   }
 
   private async allowed(

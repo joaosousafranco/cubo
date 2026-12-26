@@ -18,6 +18,7 @@ const MINE = { kind: 'agent', taskId: 'task-1', name: 'Ada' } as const;
 const THEIRS = { kind: 'agent', taskId: 'task-2', name: 'Grace' } as const;
 const USERS = { kind: 'you' } as const;
 const USERS_TAB = "That tab is the user's; open your own with terminal_open.";
+const OTHERS_TAB = 'That tab was opened by another task; open your own with terminal_open.';
 
 function setup({ seated = true, allow = true } = {}) {
   const floors = new InMemoryRepository<Floor>([aFloor()]);
@@ -275,20 +276,31 @@ describe('TerminalTools', () => {
     expect([reply, ptys.last.written, asked]).toEqual([{ text: USERS_TAB, isError: true }, [], []]);
   });
 
-  it('keeps the rule for a tab another task opened: it is not refused as the user’s', async () => {
-    // Arrange
-    const { tool, terminals, ptys } = setup();
-    await terminals.start('floor-1', THEIRS);
+  it.each([
+    ['terminal_run', { tab: 1, command: 'ls' }],
+    ['terminal_read', { tab: 1 }],
+    ['terminal_send_keys', { tab: 1, keys: 'q' }],
+    ['terminal_close', { tab: 1 }],
+  ])(
+    'refuses %s on a tab another task opened, without asking and without touching it',
+    async (name, input) => {
+      // Arrange
+      const { tool, terminals, ptys, asked } = setup();
+      await terminals.start('floor-1', THEIRS);
 
-    // Act
-    const sent = await tool('terminal_send_keys').call(CALLER, { tab: 1, keys: 'q' });
+      // Act
+      const reply = await tool(name).call(CALLER, input);
 
-    // Assert
-    expect([sent, ptys.last.written]).toEqual([
-      { text: 'Typed into tab 1.', isError: false },
-      ['q'],
-    ]);
-  });
+      // Assert
+      expect([reply, ptys.last.written, ptys.last.killed, terminals.list().length, asked]).toEqual([
+        { text: OTHERS_TAB, isError: true },
+        [],
+        false,
+        1,
+        [],
+      ]);
+    },
+  );
 
   it('lets an agent use its own tab beside a user tab', async () => {
     // Arrange
