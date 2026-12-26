@@ -7,12 +7,12 @@ See [README.md](README.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 npm workspaces under `packages/`, each with its own CLAUDE.md for how it is written:
 
-| Package                                   | What it is                                                                                           |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [`contract`](packages/contract/CLAUDE.md) | `@cubo/contract`: the wire contract and shared vocabulary both apps import                           |
+| Package | What it is |
+| --- | --- |
+| [`contract`](packages/contract/CLAUDE.md) | `@cubo/contract`: the wire contract and shared vocabulary both apps import |
 | [`core-api`](packages/core-api/CLAUDE.md) | `@cubo/core-api`: the office server, NestJS on Express (`@jsfsi-core/ts-nestjs`), the `cubo` command |
-| [`console`](packages/console/CLAUDE.md)   | `@cubo/console`: the React SPA (`@jsfsi-core/ts-react`), served by core-api once built               |
-| [`desktop`](packages/desktop/CLAUDE.md)   | `@cubo/desktop`: the Electron tray app that runs the built core-api                                  |
+| [`console`](packages/console/CLAUDE.md) | `@cubo/console`: the React SPA (`@jsfsi-core/ts-react`), served by core-api once built |
+| [`desktop`](packages/desktop/CLAUDE.md) | `@cubo/desktop`: the Electron tray app that runs the built core-api |
 
 Node 26.15.1 and npm 11.21.3 (see `.nvmrc`; `engine-strict`); run `nvm use` before any npm command. Install with
 `npm run setup` (`npm ci --legacy-peer-deps`: `@jsfsi-core/ts-react` lists peers the console does not
@@ -60,7 +60,7 @@ and every dependency, follow [docs/UPDATING-DEPENDENCIES.md](docs/UPDATING-DEPEN
 
 ## Testing
 
-TDD, 100% coverage, AAA. These rules hold in every package; each package's CLAUDE.md (_Testing_) holds its helpers.
+TDD, 100% coverage, AAA. These rules hold in every package; each package's CLAUDE.md (*Testing*) holds its helpers.
 
 - **Every test runs in milliseconds and never waits on the clock.** Vitest's 5 s default is never raised: each
   package's setup file fails a test that sets its own timeout. A slow test is made fast at its cause (a fake or mock in
