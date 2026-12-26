@@ -165,6 +165,18 @@ describe('TaskRepeats', () => {
       });
     });
 
+    it('keeps the rounds an hour and the rest of the trigger when an agent reschedules, whatever it passes', async () => {
+      // Arrange
+      const trigger = { sourceId: 's1', types: ['issue.opened'], roundsPerHour: 2 };
+      const test = await office([repeating({ onEvent: trigger })]);
+
+      // Act
+      test.repeats.schedule('task-1', { instruction: 'Look again', everySeconds: 900 });
+
+      // Assert
+      expect(test.journal.get('task-1')?.repeat?.onEvent).toEqual(trigger);
+    });
+
     it('lets an agent close a floor only when none of its tasks starts on events', async () => {
       // Arrange
       const test = await office([

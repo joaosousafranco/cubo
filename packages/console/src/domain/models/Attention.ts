@@ -51,6 +51,7 @@ const HEALTH_KINDS: readonly Notice['kind'][] = [
   'taskFailed',
   'eventTriggerRemoved',
   'eventSourceRefused',
+  'eventSourcePaused',
 ];
 
 /** Notices that need a decision: the toast shows only these. */

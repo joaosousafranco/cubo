@@ -24,6 +24,8 @@ export type EventTrigger = {
   readonly conditions?: readonly EventCondition[];
   /** The top-level `data` fields the user lets through to the agent; none until the user picks some. */
   readonly fields?: readonly string[];
+  /** The most rounds events may start in an hour, 1 to 60; twelve when the user did not set it. Only the user sets it. */
+  readonly roundsPerHour?: number;
 };
 
 export const MAX_EVENT_TYPES = 20;
@@ -31,9 +33,13 @@ export const MAX_EVENT_FIELDS = 30;
 export const MAX_EVENT_CONDITIONS = 5;
 /** The longest text a condition compares with. */
 export const MAX_EVENT_CONDITION_VALUE = 200;
+/** How many data field names a source remembers of its last event, for the picker. */
+export const MAX_EVENT_DATA_FIELDS = 100;
 export const MAX_EVENT_SOURCES = 50;
-/** How many event rounds an automation may start in an hour. */
+/** How many event rounds an automation may start in an hour, unless the user set another number. */
 export const EVENT_ROUNDS_PER_HOUR = 12;
+export const MIN_EVENT_ROUNDS_PER_HOUR = 1;
+export const MAX_EVENT_ROUNDS_PER_HOUR = 60;
 
 /** The prefix of a source's secret, so it is never mistaken for the office's own token. */
 export const EVENT_SECRET_PREFIX = 'evs_';
@@ -52,6 +58,28 @@ export const EVENT_OUTCOMES = [
 
 export type EventOutcome = (typeof EVENT_OUTCOMES)[number];
 
+/** The events a source took today, by what became of them: nothing more is counted. */
+export type EventDayCounts = {
+  /** Events that got past the checks: they started a round, waited, did not match or met a paused automation. */
+  readonly accepted: number;
+  /** Events turned away after the sender was known: refused, or an id seen already. */
+  readonly refused: number;
+};
+
+/** One line of a source's history, as the console shows it: metadata only, never the data. */
+export type EventHistoryLineView = {
+  readonly at: string;
+  readonly outcome: EventOutcome;
+  readonly type?: string;
+  readonly id?: string;
+  readonly size?: number;
+  /** The automation the event went to. */
+  readonly taskId?: string;
+  readonly reason?: string;
+  /** For `lost`: the events that were waiting when the office stopped, by type and id. */
+  readonly lost?: readonly { readonly type: string; readonly id: string }[];
+};
+
 /** A source as the office shows it: never its secret. */
 export type EventSourceView = {
   readonly id: string;
@@ -61,4 +89,8 @@ export type EventSourceView = {
   /** Paused for flooding: nothing is accepted until the user resumes it. */
   readonly pausedAt?: string;
   readonly lastEventAt?: string;
+  /** What the source took today, since midnight on this computer. */
+  readonly today: EventDayCounts;
+  /** The top-level `data` field names of the last event that held data, for the field picker; never their values. */
+  readonly dataFields?: readonly string[];
 };

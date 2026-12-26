@@ -75,7 +75,7 @@ describe('WindowsInstaller', () => {
     expect(runner.runs.map((run) => [run.program, ...run.args])).toEqual([SHOW.split(' ')]);
   });
 
-  it('plans for the user, forced by the command, when the package lists no scope: it can never raise rights by itself', async () => {
+  it('plans for the user, forced by the command, but says the system may ask, when the package lists no scope: its installer can raise its own rights', async () => {
     // Arrange
     const { installer: subject } = installer({ [SHOW]: { stdout: shown() } });
 
@@ -85,7 +85,7 @@ describe('WindowsInstaller', () => {
     // Assert
     expect(resolved?.scope).toBe('user');
     expect(resolved?.plan.argv).toContain('--scope');
-    expect(resolved).toMatchObject({ elevation: 'none' });
+    expect(resolved).toMatchObject({ elevation: 'os-prompt' });
   });
 
   it('plans for the machine, without the user scope and with Windows’ own prompt, when the package lists only that', async () => {

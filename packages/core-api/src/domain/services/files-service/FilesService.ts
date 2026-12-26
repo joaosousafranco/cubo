@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import type { FileExistsFailure } from '../../models/FileExistsFailure';
 import { FileNotFoundFailure } from '../../models/FileNotFoundFailure';
+import { FileNotReadableFailure } from '../../models/FileNotReadableFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type ChangeKind,
@@ -14,6 +15,7 @@ import {
   FLOOR_WORKSPACE,
   type Listing,
   MAX_ARTIFACTS,
+  type RawFile,
   type TaskArtifact,
   type TaskArtifacts,
   type Workspace,
@@ -51,7 +53,8 @@ export type FilesFailure =
   | WorkspaceNotFoundFailure
   | StorageFailure
   | InvalidPathFailure
-  | FileNotFoundFailure;
+  | FileNotFoundFailure
+  | FileNotReadableFailure;
 
 export type FileChangesFailure = FilesFailure | FileExistsFailure;
 
@@ -109,25 +112,39 @@ export class FilesService {
     );
   }
 
+  /** A file's text. Git's own folder is not read, by its name or by a link into it. */
   async read(
     floorId: string,
     workspaceId: string,
     path: string | undefined,
   ): Promise<Result<FileContent, FilesFailure>> {
-    return this.inWorkspace(floorId, workspaceId, path, (root, relative) =>
-      this.files.read(root, relative),
-    );
+    return this.inWorkspace(floorId, workspaceId, path, async (root, relative) => {
+      const [resolved, failure] = await this.outsideGit(root, relative);
+      if (failure) return Fail(failure);
+      return this.files.read(root, resolved);
+    });
   }
 
-  /** Where a file's bytes are, for the browser to show it as it is: the workspace's folder and the file's path in it. */
+  /**
+   * A file opened once, for the browser to show it as it is. What is sent comes from what was opened: the path is not read
+   * again. The caller closes it.
+   */
   async raw(
     floorId: string,
     workspaceId: string,
     path: string | undefined,
-  ): Promise<Result<{ readonly root: string; readonly path: string }, FilesFailure>> {
+  ): Promise<Result<RawFile, FilesFailure>> {
     return this.inWorkspace(floorId, workspaceId, path, async (root, relative) => {
-      const [resolved, failure] = await this.files.resolve(root, relative);
-      return failure ? Fail(failure) : Ok({ root, path: resolved });
+      const [resolved, failure] = await this.outsideGit(root, relative);
+      if (failure) return Fail(failure);
+      const [file, openFailure] = await this.files.openRaw(root, resolved);
+      if (openFailure) return Fail(openFailure);
+      // Where the opened file really is, checked again: a swap between the first look and the open must not reach .git.
+      if (this.touchesGit(file.path)) {
+        await file.close();
+        return Fail(new FileNotReadableFailure(relative));
+      }
+      return Ok(file);
     });
   }
 
@@ -199,10 +216,12 @@ export class FilesService {
     workspaceId: string,
     path: string | undefined,
   ): Promise<Result<void, FilesFailure>> {
-    const [file, failure] = await this.raw(floorId, workspaceId, path);
-    if (failure) return Fail(failure);
-    this.opener.open(file.root, file.path);
-    return Ok(undefined);
+    return this.inWorkspace(floorId, workspaceId, path, async (root, relative) => {
+      const [resolved, failure] = await this.outsideGit(root, relative);
+      if (failure) return Fail(failure);
+      this.opener.open(root, resolved);
+      return Ok(undefined);
+    });
   }
 
   /**
@@ -427,9 +446,29 @@ export class FilesService {
       );
   }
 
-  /** Git's own folder: the office never changes what is in it. */
+  /**
+   * A file's real path in the workspace, links followed, once neither the requested path nor where it leads is git's own
+   * folder.
+   */
+  private async outsideGit(
+    root: string,
+    relative: string,
+  ): Promise<Result<string, FileFailure | FileNotReadableFailure>> {
+    if (this.touchesGit(relative)) return Fail(new FileNotReadableFailure(relative));
+    const [resolved, failure] = await this.files.resolve(root, relative);
+    if (failure) return Fail(failure);
+    if (this.touchesGit(resolved)) return Fail(new FileNotReadableFailure(relative));
+    return Ok(resolved);
+  }
+
+  /**
+   * Git's own folder: the office never changes what is in it. Case and the trailing dots and spaces Windows drops from
+   * a name do not hide it.
+   */
   private touchesGit(path: string): boolean {
-    return path.split('/').some((segment) => segment.toLowerCase() === '.git');
+    return path
+      .split(/[/\\]/)
+      .some((segment) => segment.replace(/[. ]+$/, '').toLowerCase() === '.git');
   }
 
   private floorWorkspace(floor: Floor): Workspace {

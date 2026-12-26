@@ -4,7 +4,11 @@ import {
   TRIGGER_KINDS,
   type TriggerKind,
 } from '@cubo/contract/kernel/Automations';
-import type { EventCondition } from '@cubo/contract/kernel/EventSources';
+import {
+  type EventCondition,
+  MAX_EVENT_ROUNDS_PER_HOUR,
+  MIN_EVENT_ROUNDS_PER_HOUR,
+} from '@cubo/contract/kernel/EventSources';
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
@@ -26,6 +30,7 @@ import { Switch } from '../../components/primitives/switch';
 import { Textarea } from '../../components/primitives/textarea';
 import { cn } from '../../components/primitives/utils';
 import { conditionsComplete, EventConditions } from '../../components/repeat/EventConditions';
+import { EventFields } from '../../components/repeat/EventFields';
 import { everyText, repeatStatusText } from '../../components/repeat/repeatText';
 
 /** The week as the user reads it, Monday first; 0 is Sunday. */
@@ -65,6 +70,8 @@ type Draft = {
   readonly eventFields: readonly string[] | undefined;
   /** What an event's data must meet to start a round. */
   readonly eventConditions: readonly EventCondition[];
+  /** Rounds an hour events may start, as typed; empty for the office's twelve. */
+  readonly eventRounds: string;
 };
 
 function draftOf(
@@ -93,7 +100,19 @@ function draftOf(
     eventTypes: repeat?.onEvent?.types.join(', ') ?? '',
     eventFields: repeat?.onEvent?.fields,
     eventConditions: repeat?.onEvent?.conditions ?? [],
+    eventRounds: repeat?.onEvent?.roundsPerHour?.toString() ?? '',
   };
+}
+
+/** The rounds an hour typed: none (the office's twelve), or a whole number from 1 to 60. */
+function roundsReady(typed: string): boolean {
+  const rounds = Number(typed);
+  return (
+    typed.trim() === '' ||
+    (Number.isInteger(rounds) &&
+      rounds >= MIN_EVENT_ROUNDS_PER_HOUR &&
+      rounds <= MAX_EVENT_ROUNDS_PER_HOUR)
+  );
 }
 
 /** Office hours with a day and a start before their end. */
@@ -137,6 +156,7 @@ function repeatOf(repeats: Repeats, draft: Draft) {
             types: eventTypesOf(draft),
             ...(draft.eventConditions.length > 0 ? { conditions: [...draft.eventConditions] } : {}),
             ...(draft.eventFields ? { fields: [...draft.eventFields] } : {}),
+            ...(draft.eventRounds.trim() ? { roundsPerHour: Number(draft.eventRounds) } : {}),
           },
         }
       : {}),
@@ -194,7 +214,8 @@ function AutomationForm({
     (!draft.eventOn ||
       (draft.eventSource !== '' &&
         eventTypesOf(draft).length > 0 &&
-        conditionsComplete(draft.eventConditions))) &&
+        conditionsComplete(draft.eventConditions) &&
+        roundsReady(draft.eventRounds))) &&
     (!draft.hoursOn || hoursReady(repeats, draft));
 
   const save = async (event: FormEvent) => {
@@ -363,6 +384,26 @@ function AutomationForm({
               conditions={draft.eventConditions}
               onChange={(eventConditions) => set({ eventConditions })}
             />
+            <EventFields
+              known={sources.find((source) => source.id === draft.eventSource)?.dataFields ?? []}
+              picked={draft.eventFields}
+              onChange={(eventFields) => set({ eventFields })}
+            />
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="automation-event-rounds">{t('automations.eventRounds')}</Label>
+              <Input
+                id="automation-event-rounds"
+                type="number"
+                inputMode="numeric"
+                min={MIN_EVENT_ROUNDS_PER_HOUR}
+                max={MAX_EVENT_ROUNDS_PER_HOUR}
+                step={1}
+                value={draft.eventRounds}
+                placeholder="12"
+                onChange={(event) => set({ eventRounds: event.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">{t('automations.eventRoundsHint')}</p>
+            </div>
             <p className="text-xs text-muted-foreground">
               {t('automations.eventMode')}: {t('automations.eventModeCareful')}
             </p>

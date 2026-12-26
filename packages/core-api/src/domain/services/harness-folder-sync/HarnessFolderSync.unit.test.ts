@@ -7,7 +7,7 @@ import type { AgentType } from '../../models/AgentType';
 import { FileExistsFailure } from '../../models/FileExistsFailure';
 import { FileNotFoundFailure } from '../../models/FileNotFoundFailure';
 import { FileNotReadableFailure } from '../../models/FileNotReadableFailure';
-import type { EntryKind, FileContent, Listing } from '../../models/Files';
+import type { EntryKind, FileContent, Listing, RawFile } from '../../models/Files';
 import type { Floor } from '../../models/Floor';
 import { InvalidPathFailure } from '../../models/InvalidPathFailure';
 import type { MaterializedSet } from '../../models/MaterializedSet';
@@ -149,6 +149,9 @@ class FakeFiles implements WorkspaceFiles {
     throw new Error('unused');
   }
   resolve(): Promise<Result<string, FileFailure>> {
+    throw new Error('unused');
+  }
+  openRaw(): Promise<Result<RawFile, FileFailure>> {
     throw new Error('unused');
   }
   move(): Promise<Result<void, FileChangeFailure>> {

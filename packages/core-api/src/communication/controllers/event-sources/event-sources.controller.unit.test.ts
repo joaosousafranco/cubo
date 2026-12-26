@@ -24,7 +24,9 @@ describe('EventSourcesController', () => {
       create: vi.fn().mockResolvedValue(Ok({ source: SOURCE, secret: 'evs_new' })),
       newSecret: vi.fn().mockResolvedValue(Ok({ source: SOURCE, secret: 'evs_renewed' })),
       remove: vi.fn().mockResolvedValue(Ok(undefined)),
+      resume: vi.fn(),
       get: vi.fn().mockResolvedValue(Ok(SOURCE)),
+      recent: vi.fn(),
     });
     intake = mock<EventIntake>({ sendTest: vi.fn().mockResolvedValue(Ok(undefined)) });
     app = await communicationTestingApp({
@@ -74,6 +76,40 @@ describe('EventSourcesController', () => {
       });
     });
 
+    it('resumes a source that paused itself for flooding', async () => {
+      // Arrange
+      vi.mocked(sources.resume).mockResolvedValue(Ok(SOURCE));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.resume', { sourceId: 'source-1' });
+
+      // Assert
+      expect({ result, calls: vi.mocked(sources.resume).mock.calls }).toEqual({
+        result: { ok: true, value: null },
+        calls: [['source-1']],
+      });
+    });
+
+    it('gives the history of a source', async () => {
+      // Arrange
+      const line = {
+        at: '2026-12-11T10:00:00.000Z',
+        outcome: 'round',
+        type: 'a',
+        id: '1',
+      } as const;
+      vi.mocked(sources.recent).mockResolvedValue(Ok([line]));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.history', { sourceId: 'source-1' });
+
+      // Assert
+      expect({ result, calls: vi.mocked(sources.recent).mock.calls }).toEqual({
+        result: { ok: true, value: { lines: [line] } },
+        calls: [['source-1']],
+      });
+    });
+
     it('sends a test event through the intake', async () => {
       // Act
       const result = await runCommand(app, 'eventSources.test', { sourceId: 'source-1' });
@@ -87,6 +123,17 @@ describe('EventSourcesController', () => {
   });
 
   describe('error handling', () => {
+    it('answers why a history could not be given', async () => {
+      // Arrange
+      vi.mocked(sources.recent).mockResolvedValue(Fail(new EventSourceNotFoundFailure('nope')));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.history', { sourceId: 'nope' });
+
+      // Assert
+      expect(result).toMatchObject({ ok: false, failure: { name: 'EventSourceNotFoundFailure' } });
+    });
+
     it('answers why a source could not be made', async () => {
       // Arrange
       vi.mocked(sources.create).mockResolvedValue(Fail(new InvalidEventSourceFailure('Name it.')));
@@ -102,6 +149,17 @@ describe('EventSourcesController', () => {
         ok: false,
         failure: { name: 'InvalidEventSourceFailure', message: 'Name it.' },
       });
+    });
+
+    it('answers why a source could not be resumed', async () => {
+      // Arrange
+      vi.mocked(sources.resume).mockResolvedValue(Fail(new EventSourceNotFoundFailure('nope')));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.resume', { sourceId: 'nope' });
+
+      // Assert
+      expect(result).toMatchObject({ ok: false, failure: { name: 'EventSourceNotFoundFailure' } });
     });
 
     it('answers why a new secret could not be made', async () => {

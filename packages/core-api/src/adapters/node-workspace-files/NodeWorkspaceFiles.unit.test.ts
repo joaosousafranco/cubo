@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import {
   chmod,
   mkdir,
@@ -11,6 +12,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { TestModels } from '../../../test/TestModels';
 import { FileExistsFailure } from '../../domain/models/FileExistsFailure';
 import { FileNotFoundFailure } from '../../domain/models/FileNotFoundFailure';
@@ -20,6 +22,66 @@ import { InvalidPathFailure } from '../../domain/models/InvalidPathFailure';
 import { NodeWorkspaceFiles } from './NodeWorkspaceFiles';
 
 const models = new TestModels();
+
+/** Files whose folder changes between the first look at a path and the check after the file is opened. */
+class SwappedFiles extends NodeWorkspaceFiles {
+  private looks = 0;
+
+  constructor(private readonly then: string) {
+    super(models.files);
+  }
+
+  protected override locate(
+    ...[root, path, kind]: Parameters<NodeWorkspaceFiles['locate']>
+  ): ReturnType<NodeWorkspaceFiles['locate']> {
+    this.looks += 1;
+    return super.locate(root, this.looks === 1 ? path : this.then, kind);
+  }
+}
+
+/** Files that see what a test says at the moment a file is opened or looked at. */
+class WatchedFiles extends NodeWorkspaceFiles {
+  closed = 0;
+  looks = 0;
+  onSecondLook: () => Promise<void> = async () => undefined;
+  refuseStat = false;
+
+  constructor() {
+    super(models.files);
+  }
+
+  protected override async locate(
+    ...[root, path, kind]: Parameters<NodeWorkspaceFiles['locate']>
+  ): ReturnType<NodeWorkspaceFiles['locate']> {
+    this.looks += 1;
+    if (this.looks === 2) await this.onSecondLook();
+    return super.locate(root, path, kind);
+  }
+
+  protected override async openFile(
+    ...[absolute, flags]: Parameters<NodeWorkspaceFiles['openFile']>
+  ): ReturnType<NodeWorkspaceFiles['openFile']> {
+    const handle = await super.openFile(absolute, flags);
+    const close = handle.close.bind(handle);
+    handle.close = async () => {
+      this.closed += 1;
+      return close();
+    };
+    return handle;
+  }
+
+  protected override statOf(
+    ...[absolute]: Parameters<NodeWorkspaceFiles['statOf']>
+  ): ReturnType<NodeWorkspaceFiles['statOf']> {
+    return this.refuseStat ? Promise.resolve(undefined) : super.statOf(absolute);
+  }
+}
+
+async function bytesOf(chunks: AsyncIterable<Uint8Array>): Promise<string> {
+  const read: Uint8Array[] = [];
+  for await (const chunk of chunks) read.push(chunk);
+  return Buffer.concat(read).toString();
+}
 
 describe('NodeWorkspaceFiles', () => {
   let parent: string;
@@ -210,6 +272,185 @@ describe('NodeWorkspaceFiles', () => {
 
       // Assert
       expect(failure).toBeInstanceOf(FileNotFoundFailure);
+    });
+  });
+
+  describe('openRaw', () => {
+    it('opens a file once, to read all of it or a part, and tells its size and when it changed', async () => {
+      // Arrange
+      await utimes(
+        join(root, 'README.md'),
+        new Date('2026-01-02T03:04:05Z'),
+        new Date('2026-01-02T03:04:05Z'),
+      );
+
+      // Act
+      const [file] = await files.openRaw(root, 'README.md');
+      const whole = file ? await bytesOf(file.read(0, 8)) : undefined;
+      const part = file ? await bytesOf(file.read(2, 7)) : undefined;
+      await file?.close();
+
+      // Assert
+      expect({ path: file?.path, size: file?.size, at: file?.modifiedAt, whole, part }).toEqual({
+        path: 'README.md',
+        size: 9,
+        at: new Date('2026-01-02T03:04:05Z'),
+        whole: '# Orders\n',
+        part: 'Orders',
+      });
+    });
+
+    it('keeps reading what it opened when the path is given to another file afterwards', async () => {
+      // Arrange
+      const [file] = await files.openRaw(root, 'README.md');
+      await rm(join(root, 'README.md'));
+      await writeFile(join(root, 'README.md'), 'other');
+
+      // Act
+      const text = file ? await bytesOf(file.read(0, 8)) : undefined;
+      await file?.close();
+
+      // Assert
+      expect(text).toBe('# Orders\n');
+    });
+
+    it('gives a file’s real path in the workspace, links followed', async () => {
+      // Arrange
+      await symlink(join(root, 'src', 'app.ts'), join(root, 'main.ts'));
+
+      // Act
+      const [file] = await files.openRaw(root, 'main.ts');
+      await file?.close();
+
+      // Assert
+      expect(file?.path).toBe('src/app.ts');
+    });
+
+    it('opens no file that is not there, a folder, or one a link leads out of the workspace', async () => {
+      // Arrange
+      await symlink(join(parent, 'secret.txt'), join(root, 'leak.txt'));
+
+      // Act
+      const [, missing] = await files.openRaw(root, 'nope.ts');
+      const [, folder] = await files.openRaw(root, 'src');
+      const [, leak] = await files.openRaw(root, 'leak.txt');
+
+      // Assert
+      expect([missing, folder, leak]).toEqual([
+        new FileNotFoundFailure('nope.ts'),
+        new FileNotFoundFailure('src'),
+        new InvalidPathFailure('leak.txt'),
+      ]);
+    });
+
+    it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+      'says it may not read a file the account may not open',
+      async () => {
+        // Arrange
+        await chmod(join(root, 'README.md'), 0o000);
+
+        // Act
+        const [, failure] = await files.openRaw(root, 'README.md');
+
+        // Assert
+        await chmod(join(root, 'README.md'), 0o644);
+        expect(failure).toEqual(new FileNotReadableFailure('README.md'));
+      },
+    );
+
+    it('sends nothing of a file that is not the one at the path once it is open', async () => {
+      // Arrange
+      const swapped = new SwappedFiles('src/app.ts');
+
+      // Act
+      const [file, failure] = await swapped.openRaw(root, 'README.md');
+
+      // Assert
+      expect([file, failure]).toEqual([undefined, new FileNotReadableFailure('README.md')]);
+    });
+
+    it('closes the file it opened when the path is gone by the second look', async () => {
+      // Arrange
+      const watched = new WatchedFiles();
+      watched.onSecondLook = () => rm(join(root, 'README.md'));
+
+      // Act
+      const [file, failure] = await watched.openRaw(root, 'README.md');
+
+      // Assert
+      expect({ file, failure, closed: watched.closed }).toEqual({
+        file: undefined,
+        failure: new FileNotFoundFailure('README.md'),
+        closed: 1,
+      });
+    });
+
+    it('closes the file it opened when the disk refuses to look at it the second time', async () => {
+      // Arrange
+      const watched = new WatchedFiles();
+      watched.onSecondLook = async () => {
+        watched.refuseStat = true;
+      };
+
+      // Act
+      const [file, failure] = await watched.openRaw(root, 'README.md');
+
+      // Assert
+      expect({ file, failure, closed: watched.closed }).toEqual({
+        file: undefined,
+        failure: new FileNotFoundFailure('README.md'),
+        closed: 1,
+      });
+    });
+
+    it('leaves the file open for the caller once it is handed over', async () => {
+      // Arrange
+      const watched = new WatchedFiles();
+
+      // Act
+      const [file] = await watched.openRaw(root, 'README.md');
+      const openAtHandover = watched.closed;
+      await file?.close();
+
+      // Assert
+      expect([openAtHandover, watched.closed]).toEqual([0, 1]);
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'refuses, without waiting, a pipe put at the path since the first look, and closes it',
+      async () => {
+        // Arrange
+        const swapped = new (class extends WatchedFiles {
+          protected override async openFile(
+            ...[absolute, flags]: Parameters<NodeWorkspaceFiles['openFile']>
+          ): ReturnType<NodeWorkspaceFiles['openFile']> {
+            await rm(absolute);
+            await promisify(execFile)('mkfifo', [absolute]);
+            return super.openFile(absolute, flags);
+          }
+        })();
+
+        // Act
+        const [file, failure] = await swapped.openRaw(root, 'README.md');
+
+        // Assert
+        expect({ file, failure, closed: swapped.closed }).toEqual({
+          file: undefined,
+          failure: new FileNotReadableFailure('README.md'),
+          closed: 1,
+        });
+      },
+    );
+
+    it('sends nothing when the path no longer leads into the workspace once the file is open', async () => {
+      // Arrange
+      const swapped = new SwappedFiles('../secret.txt');
+
+      // Act
+      const [file, failure] = await swapped.openRaw(root, 'README.md');
+
+      // Assert
+      expect([file, failure]).toEqual([undefined, new InvalidPathFailure('../secret.txt')]);
     });
   });
 

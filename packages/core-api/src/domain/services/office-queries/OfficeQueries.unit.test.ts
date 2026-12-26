@@ -888,7 +888,13 @@ describe('OfficeQueries', () => {
     // Assert
     expect({ sources: snapshot?.eventSources, error }).toEqual({
       sources: [
-        { id: 'source-1', connectorId: 'connector-1', name: 'Tracker', createdAt: TEST_NOW },
+        {
+          id: 'source-1',
+          connectorId: 'connector-1',
+          name: 'Tracker',
+          createdAt: TEST_NOW,
+          today: { accepted: 0, refused: 0 },
+        },
       ],
       error: failure,
     });

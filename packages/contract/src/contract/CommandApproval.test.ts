@@ -57,6 +57,7 @@ describe('COMMAND_APPROVAL', () => {
       ['tasks.create', { runMode: 'yolo' }],
       ['tasks.create', { finishOnItsOwn: true }],
       ['automations.create', { check: 'make test' }],
+      ['automations.create', { onEvent: { sourceId: 's', types: ['issue.opened'] } }],
       ['staff.update', { notes: '' }],
       ['floors.close', { deleteFolder: true }],
     ])('asks for the key for %s with %o', (name, input) => {
@@ -69,6 +70,9 @@ describe('COMMAND_APPROVAL', () => {
       ['tasks.create', { runMode: 'plan', finishOnItsOwn: false }],
       ['tasks.create', { runMode: 7 }],
       ['automations.create', { check: '  ' }],
+      ['automations.create', { instruction: 'Look', everySeconds: 60 }],
+      ['automations.create', { onEvent: null }],
+      ['automations.create', { onEvent: 'x' }],
       ['staff.update', { name: 'Ada', look: {} }],
       ['staff.update', { agentTypeId: 'a' }],
       ['floors.close', {}],

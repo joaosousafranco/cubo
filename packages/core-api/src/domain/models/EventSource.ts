@@ -43,4 +43,8 @@ export type EventLog = {
   readonly history: readonly EventHistoryLine[];
   readonly held: readonly HeldEvent[];
   readonly lastEventAt?: string;
+  /** The top-level data field names of the last event that held data; names only, cleaned, never values. */
+  readonly dataFields?: readonly string[];
+  /** What was taken on one local day, each event once, however many lines it wrote and however few the history keeps. */
+  readonly today?: { readonly day: string; readonly accepted: number; readonly refused: number };
 };

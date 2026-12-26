@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
@@ -10,6 +10,7 @@ import { FakeFolders } from '../../../../test/TestSystem';
 import { GitCommand } from '../../../adapters/git-command/GitCommand';
 import { NodeWorkspaceFiles } from '../../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { FileNotFoundFailure } from '../../models/FileNotFoundFailure';
+import { FileNotReadableFailure } from '../../models/FileNotReadableFailure';
 import { MAX_ARTIFACTS, type TaskArtifact } from '../../models/Files';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
@@ -19,7 +20,11 @@ import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { WorkspaceNotFoundFailure } from '../../models/WorkspaceNotFoundFailure';
+import type { FileOpener } from '../../ports/FileOpener';
 import type { GitChanges } from '../../ports/GitChanges';
+import type { FolderInspector } from '../../ports/System';
+import type { TaskCopies } from '../../ports/TaskCopies';
+import type { WorkspaceFiles } from '../../ports/WorkspaceFiles';
 import { FilesService } from './FilesService';
 
 const models = new TestModels();
@@ -107,13 +112,324 @@ describe('FilesService', () => {
       const [listing] = await built.filesService.list('floor-1', 'floor', undefined);
       const [content] = await built.filesService.read('floor-1', 'task-1', 'README.md');
       const [raw] = await built.filesService.raw('floor-1', 'floor', './README.md');
+      await raw?.close();
 
       // Assert
-      expect({ names: listing?.entries.map((entry) => entry.name), content, raw }).toEqual({
+      expect({
+        names: listing?.entries.map((entry) => entry.name),
+        content,
+        raw: { path: raw?.path, size: raw?.size },
+      }).toEqual({
         names: ['old.ts', 'README.md'],
         content: { kind: 'text', text: '# Orders\n', size: 9 },
-        raw: { root: folder, path: 'README.md' },
+        raw: { path: 'README.md', size: 9 },
       });
+    });
+
+    it('refuses a raw file whose real place is under .git, even by a link', async () => {
+      // Arrange
+      const built = await office();
+      await symlink(join(folder, '.git'), join(folder, 'docs'));
+      await symlink(join(folder, '.git', 'HEAD'), join(folder, 'head.txt'));
+
+      // Act
+      const [, throughFolder] = await built.filesService.raw('floor-1', 'floor', 'docs/HEAD');
+      const [, throughFile] = await built.filesService.raw('floor-1', 'floor', 'head.txt');
+
+      // Assert
+      expect([throughFolder, throughFile]).toEqual([
+        new FileNotReadableFailure('docs/HEAD'),
+        new FileNotReadableFailure('head.txt'),
+      ]);
+    });
+
+    async function serviceOver(opened: WorkspaceFiles) {
+      const built = await office();
+      return new FilesService(
+        built.floors,
+        built.journal,
+        opened,
+        mock<GitChanges>(),
+        mock<FileOpener>(),
+        mock<TaskCopies>(),
+        models.taskLifecycle,
+        models.files,
+        mock<FolderInspector>(),
+      );
+    }
+
+    it('says why a raw file cannot be opened when the open itself fails', async () => {
+      // Arrange
+      const service = await serviceOver(
+        mock<WorkspaceFiles>({
+          resolve: vi.fn(async () => Ok('README.md')),
+          openRaw: vi.fn(async () => Fail(new FileNotReadableFailure('README.md'))),
+        }),
+      );
+
+      // Act
+      const [, failure] = await service.raw('floor-1', 'floor', 'README.md');
+
+      // Assert
+      expect(failure).toEqual(new FileNotReadableFailure('README.md'));
+    });
+
+    it('closes and refuses a raw file that turns out to be under .git once it is open', async () => {
+      // Arrange
+      const close = vi.fn(async () => undefined);
+      const service = await serviceOver(
+        mock<WorkspaceFiles>({
+          resolve: vi.fn(async () => Ok('README.md')),
+          openRaw: vi.fn(async () =>
+            Ok({
+              path: '.git/HEAD',
+              size: 1,
+              modifiedAt: new Date(0),
+              read: () => (async function* () {})(),
+              close,
+            }),
+          ),
+        }),
+      );
+
+      // Act
+      const [file, failure] = await service.raw('floor-1', 'floor', 'README.md');
+
+      // Assert
+      expect({ file, failure, closed: close.mock.calls.length }).toEqual({
+        file: undefined,
+        failure: new FileNotReadableFailure('README.md'),
+        closed: 1,
+      });
+    });
+
+    it('still serves a raw file under a link to a normal folder', async () => {
+      // Arrange
+      const built = await office();
+      await mkdir(join(folder, 'real'));
+      await writeFile(join(folder, 'real', 'a.md'), 'a\n');
+      await symlink(join(folder, 'real'), join(folder, 'alias'));
+
+      // Act
+      const [raw] = await built.filesService.raw('floor-1', 'floor', 'alias/a.md');
+      await raw?.close();
+
+      // Assert
+      expect(raw?.path).toBe('real/a.md');
+    });
+
+    it('sends the bytes of the file it opened, in whole or in a range', async () => {
+      // Arrange
+      const built = await office();
+      const [raw] = await built.filesService.raw('floor-1', 'floor', 'README.md');
+      const text = async (start: number, end: number) => {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of raw?.read(start, end) ?? []) chunks.push(chunk);
+        return Buffer.concat(chunks).toString();
+      };
+
+      // Act
+      const [whole, part] = [await text(0, 8), await text(2, 4)];
+      await raw?.close();
+
+      // Assert
+      expect([whole, part]).toEqual(['# Orders\n', 'Ord']);
+    });
+
+    it('refuses to read a file whose real place is under .git, even by a link, and a path that names it', async () => {
+      // Arrange
+      const built = await office();
+      await symlink(join(folder, '.git'), join(folder, 'docs'));
+      await symlink(join(folder, '.git', 'HEAD'), join(folder, 'head.txt'));
+
+      // Act
+      const failures = await Promise.all(
+        ['.git/HEAD', '.GIT./HEAD', 'docs/HEAD', 'head.txt'].map(
+          async (path) => (await built.filesService.read('floor-1', 'floor', path))[1],
+        ),
+      );
+
+      // Assert
+      expect(failures).toEqual([
+        new FileNotReadableFailure('.git/HEAD'),
+        new FileNotReadableFailure('.GIT./HEAD'),
+        new FileNotReadableFailure('docs/HEAD'),
+        new FileNotReadableFailure('head.txt'),
+      ]);
+    });
+
+    it('still does not open, in this computer’s program, a file under .git', async () => {
+      // Arrange
+      const built = await office();
+      await symlink(join(folder, '.git', 'HEAD'), join(folder, 'head.txt'));
+
+      // Act
+      const [, failure] = await built.filesService.open('floor-1', 'floor', 'head.txt');
+
+      // Assert
+      expect(failure).toEqual(new FileNotReadableFailure('head.txt'));
+    });
+
+    it.each([
+      ['a stream of a file', 'README.md:stream'],
+      ['a stream of a folder', '.git::$INDEX_ALLOCATION/config'],
+      ['a stream named by its type', 'README.md::$DATA'],
+      ['a colon in a folder', 'a:b/c.md'],
+    ])('refuses %s: a colon in a name', async (_what, path) => {
+      // Arrange
+      const built = testOffice({ floors: [aFloor({ path: folder, git: {} })], windows: true });
+      await built.journal.load();
+
+      // Act
+      const failures = [
+        (await built.filesService.read('floor-1', 'floor', path))[1],
+        (await built.filesService.raw('floor-1', 'floor', path))[1],
+        (await built.filesService.move('floor-1', 'floor', path, 'moved.md'))[1],
+        (await built.filesService.move('floor-1', 'floor', 'README.md', path))[1],
+        (await built.filesService.commit('floor-1', 'floor', [path], 'Message'))[1],
+      ];
+
+      // Assert
+      expect(failures).toEqual(Array.from({ length: 5 }, () => new InvalidPathFailure(path)));
+    });
+
+    it('keeps a colon in a name on a system that is not Windows', async () => {
+      // Arrange
+      const built = await office();
+      await writeFile(join(folder, 'a:b.txt'), 'x');
+
+      // Act
+      const [content] = await built.filesService.read('floor-1', 'floor', 'a:b.txt');
+
+      // Assert
+      expect(content).toEqual({ kind: 'text', text: 'x', size: 1 });
+    });
+
+    describe.each([['.git.bak'], ['foo.git'], ['.gitignore'], ['.github']])(
+      'with the name %s, which is not git’s folder',
+      (name) => {
+        it('moves a file to it, and reads and sends a file called it', async () => {
+          // Arrange
+          const built = await office({ git: {} });
+
+          // Act
+          const [, moveFailure] = await built.filesService.move('floor-1', 'floor', 'old.ts', name);
+          const [content, readFailure] = await built.filesService.read('floor-1', 'floor', name);
+          const [raw, rawFailure] = await built.filesService.raw('floor-1', 'floor', name);
+          await raw?.close();
+
+          // Assert
+          expect({
+            failures: [moveFailure, readFailure, rawFailure],
+            moved: await readFile(join(folder, name), 'utf8'),
+            content,
+            path: raw?.path,
+          }).toEqual({
+            failures: [undefined, undefined, undefined],
+            moved: 'old\n',
+            content: { kind: 'text', text: 'old\n', size: 4 },
+            path: name,
+          });
+        });
+
+        it('moves a file out of it', async () => {
+          // Arrange
+          const built = await office({ git: {} });
+          await writeFile(join(folder, name), 'x');
+
+          // Act
+          const [, failure] = await built.filesService.move('floor-1', 'floor', name, 'plain.md');
+
+          // Assert
+          expect([failure, await readFile(join(folder, 'plain.md'), 'utf8')]).toEqual([
+            undefined,
+            'x',
+          ]);
+        });
+
+        it('commits a file called it', async () => {
+          // Arrange
+          await writeFile(join(folder, name), 'x');
+          const built = await office({ git: {} });
+
+          // Act
+          const [hash, failure] = await built.filesService.commit(
+            'floor-1',
+            'floor',
+            [name],
+            'Add it',
+          );
+
+          // Assert
+          expect({
+            failure,
+            hash: typeof hash,
+            tree: (await git(folder, 'ls-tree', '-r', '--name-only', 'HEAD')).split('\n'),
+          }).toEqual({
+            failure: undefined,
+            hash: 'string',
+            tree: expect.arrayContaining([name]),
+          });
+        });
+
+        it('sends a file under a folder called it, by a link whose real place holds the name', async () => {
+          // Arrange
+          const built = await office();
+          await mkdir(join(folder, name));
+          await writeFile(join(folder, name, 'a.md'), 'a\n');
+          await symlink(join(folder, name), join(folder, 'alias'));
+          await symlink(join(folder, name, 'a.md'), join(folder, 'a-link.md'));
+
+          // Act
+          const [direct, directFailure] = await built.filesService.raw(
+            'floor-1',
+            'floor',
+            `${name}/a.md`,
+          );
+          const [viaFolder, folderFailure] = await built.filesService.raw(
+            'floor-1',
+            'floor',
+            'alias/a.md',
+          );
+          const [viaFile, fileFailure] = await built.filesService.raw(
+            'floor-1',
+            'floor',
+            'a-link.md',
+          );
+          const [read, readFailure] = await built.filesService.read(
+            'floor-1',
+            'floor',
+            'alias/a.md',
+          );
+          await Promise.all([direct?.close(), viaFolder?.close(), viaFile?.close()]);
+
+          // Assert
+          expect({
+            failures: [directFailure, folderFailure, fileFailure, readFailure],
+            paths: [direct?.path, viaFolder?.path, viaFile?.path],
+            read,
+          }).toEqual({
+            failures: [undefined, undefined, undefined, undefined],
+            paths: [`${name}/a.md`, `${name}/a.md`, `${name}/a.md`],
+            read: { kind: 'text', text: 'a\n', size: 2 },
+          });
+        });
+      },
+    );
+
+    it.each([
+      ['.git.', '.git./config'],
+      ['.git ', '.git /config'],
+      ['.GIT', '.GIT/config'],
+    ])('refuses the requested path with %j as a segment', async (_name, path) => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const [, failure] = await built.filesService.raw('floor-1', 'floor', path);
+
+      // Assert
+      expect(failure).toEqual(new FileNotReadableFailure(path));
     });
 
     it('refuses a path out of the workspace, an unknown workspace and a file that is not there', async () => {
