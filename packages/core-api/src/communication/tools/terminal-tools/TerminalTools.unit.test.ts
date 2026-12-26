@@ -14,6 +14,11 @@ const models = new TestModels();
 
 const SEAT = { floorId: 'floor-1', name: 'Ada', cwd: '/work/orders-api.worktrees/fix' };
 const CALLER = { taskId: 'task-1' };
+const MINE = { kind: 'agent', taskId: 'task-1', name: 'Ada' } as const;
+const THEIRS = { kind: 'agent', taskId: 'task-2', name: 'Grace' } as const;
+const USERS = { kind: 'you' } as const;
+const USERS_TAB = "That tab is the user's; open your own with terminal_open.";
+const OTHERS_TAB = 'That tab was opened by another task; open your own with terminal_open.';
 
 function setup({ seated = true, allow = true } = {}) {
   const floors = new InMemoryRepository<Floor>([aFloor()]);
@@ -78,9 +83,9 @@ describe('describeTabs', () => {
     expect(text).toBe(
       [
         'Terminal tabs on this floor:',
-        '1. bash, opened by the user, running',
+        '1. bash, opened by the user (off limits to you), running',
         '2. bash, opened by Ada, ended (exit 1)',
-        '3. bash, opened by the user, ended (exit ?)',
+        '3. bash, opened by the user (off limits to you), ended (exit ?)',
       ].join('\n'),
     );
   });
@@ -133,7 +138,7 @@ describe('TerminalTools', () => {
   it('runs a command and answers what it printed', async () => {
     // Arrange
     const { tool, terminals, ptys, asked } = setup();
-    await terminals.start('floor-1', { kind: 'you' });
+    await terminals.start('floor-1', MINE);
     const running = tool('terminal_run').call(CALLER, { tab: 1, command: 'npm test', wait: 5 });
     await vi.advanceTimersByTimeAsync(0);
     ptys.last.print('passed\r\n');
@@ -152,7 +157,7 @@ describe('TerminalTools', () => {
   it('runs with the usual wait and says when nothing was printed', async () => {
     // Arrange
     const { tool, terminals } = setup();
-    await terminals.start('floor-1', { kind: 'you' });
+    await terminals.start('floor-1', MINE);
 
     // Act
     const running = tool('terminal_run').call(CALLER, { tab: 1, command: 'true' });
@@ -165,7 +170,7 @@ describe('TerminalTools', () => {
   it('reads a tab and says when its shell has ended', async () => {
     // Arrange
     const { tool, terminals, ptys } = setup();
-    await terminals.start('floor-1', { kind: 'you' });
+    await terminals.start('floor-1', MINE);
     ptys.last.print('a\r\nb\r\nc\r\n');
     ptys.last.exit(0);
 
@@ -179,7 +184,7 @@ describe('TerminalTools', () => {
   it('reads the usual number of lines without approval', async () => {
     // Arrange
     const { tool, terminals, ptys, asked } = setup({ allow: false });
-    await terminals.start('floor-1', { kind: 'you' });
+    await terminals.start('floor-1', MINE);
     ptys.last.print('log');
 
     // Act
@@ -192,7 +197,7 @@ describe('TerminalTools', () => {
   it('sends keys and closes a tab', async () => {
     // Arrange
     const { tool, terminals, ptys } = setup();
-    await terminals.start('floor-1', { kind: 'you' });
+    await terminals.start('floor-1', MINE);
 
     // Act
     const sent = await tool('terminal_send_keys').call(CALLER, { tab: 1, keys: '{ctrl-c}' });
@@ -215,7 +220,7 @@ describe('TerminalTools', () => {
   ])('does nothing in %s when the user does not allow it', async (name, input) => {
     // Arrange
     const { tool, terminals, ptys } = setup({ allow: false });
-    await terminals.start('floor-1', { kind: 'you' });
+    await terminals.start('floor-1', MINE);
 
     // Act
     const reply = await tool(name).call(CALLER, input);
@@ -226,6 +231,91 @@ describe('TerminalTools', () => {
       1,
       [],
       1,
+    ]);
+  });
+
+  it.each([
+    ['terminal_run', { tab: 1, command: 'sudo ls' }],
+    ['terminal_read', { tab: 1 }],
+    ['terminal_send_keys', { tab: 1, keys: 'sudo ls{enter}' }],
+    ['terminal_close', { tab: 1 }],
+  ])(
+    'refuses %s on a tab the user opened, without asking and without touching it',
+    async (name, input) => {
+      // Arrange
+      const { tool, terminals, ptys, asked } = setup();
+      await terminals.start('floor-1', USERS);
+      ptys.last.print('secret');
+
+      // Act
+      const reply = await tool(name).call(CALLER, input);
+
+      // Assert
+      expect([reply, ptys.last.written, ptys.last.killed, terminals.list().length, asked]).toEqual([
+        { text: USERS_TAB, isError: true },
+        [],
+        false,
+        1,
+        [],
+      ]);
+    },
+  );
+
+  it.each([
+    ['terminal_run', { tab: 1, command: 'sudo ls' }],
+    ['terminal_send_keys', { tab: 1, keys: 'sudo ls{enter}' }],
+  ])('refuses %s on a user tab even when the run mode allows everything', async (name, input) => {
+    // Arrange
+    const { tool, terminals, ptys, asked } = setup({ allow: true });
+    await terminals.start('floor-1', USERS);
+
+    // Act
+    const reply = await tool(name).call(CALLER, input);
+
+    // Assert
+    expect([reply, ptys.last.written, asked]).toEqual([{ text: USERS_TAB, isError: true }, [], []]);
+  });
+
+  it.each([
+    ['terminal_run', { tab: 1, command: 'ls' }],
+    ['terminal_read', { tab: 1 }],
+    ['terminal_send_keys', { tab: 1, keys: 'q' }],
+    ['terminal_close', { tab: 1 }],
+  ])(
+    'refuses %s on a tab another task opened, without asking and without touching it',
+    async (name, input) => {
+      // Arrange
+      const { tool, terminals, ptys, asked } = setup();
+      await terminals.start('floor-1', THEIRS);
+
+      // Act
+      const reply = await tool(name).call(CALLER, input);
+
+      // Assert
+      expect([reply, ptys.last.written, ptys.last.killed, terminals.list().length, asked]).toEqual([
+        { text: OTHERS_TAB, isError: true },
+        [],
+        false,
+        1,
+        [],
+      ]);
+    },
+  );
+
+  it('lets an agent use its own tab beside a user tab', async () => {
+    // Arrange
+    const { tool, terminals, ptys } = setup();
+    await terminals.start('floor-1', USERS);
+    await terminals.start('floor-1', MINE);
+
+    // Act
+    const sent = await tool('terminal_send_keys').call(CALLER, { tab: 2, keys: 'q' });
+
+    // Assert
+    expect([sent, ptys.spawned.length, ptys.last.written]).toEqual([
+      { text: 'Typed into tab 2.', isError: false },
+      2,
+      ['q'],
     ]);
   });
 
@@ -288,7 +378,7 @@ describe('TerminalTools', () => {
       new FixedClock(),
       models.terminal,
     );
-    await terminals.start('floor-1', { kind: 'you' });
+    await terminals.start('floor-1', MINE);
     const tools = new TerminalTools(
       closingTerminals(terminals),
       mock<TaskTerminalAccess>({

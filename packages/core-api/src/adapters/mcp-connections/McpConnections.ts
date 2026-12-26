@@ -9,6 +9,8 @@ import { ConnectorCallFailure } from '../../domain/models/ConnectorCallFailure';
 import { ConnectorRules } from '../../domain/models/ConnectorRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HttpApi } from '../../domain/models/HttpApi';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import type { ConnectorCall, ConnectorClients } from '../../domain/ports/ConnectorClients';
 
 /** How long the office waits for an MCP server to start and answer. */
@@ -23,6 +25,7 @@ export class McpConnections implements ConnectorClients {
   constructor(
     private readonly httpApi: HttpApi,
     private readonly connectorRules: ConnectorRules,
+    private readonly office: OfficeAddresses,
   ) {}
 
   protected readonly timeoutMs: number = MCP_TIMEOUT_MS;
@@ -60,6 +63,20 @@ export class McpConnections implements ConnectorClients {
     });
   }
 
+  /** One HTTP request, with redirects left to the SDK. */
+  protected fetching(url: string | URL, init?: RequestInit): Promise<Response> {
+    return fetch(url, init);
+  }
+
+  /**
+   * Every request of an HTTP connector goes through here, each hop of a redirect the SDK follows included, so none
+   * reaches the office. The SDK follows only a redirect within the origin it called, so the sign-in never leaves it.
+   */
+  private readonly guarded = (url: string | URL, init?: RequestInit): Promise<Response> =>
+    this.office.refuses(String(url))
+      ? Promise.reject(new Error(OFFICE_ADDRESS_REFUSAL))
+      : this.fetching(url, init);
+
   private async with<T>(
     connector: Connector,
     secret: string | undefined,
@@ -80,6 +97,8 @@ export class McpConnections implements ConnectorClients {
     if (connector.kind !== 'mcpStdio') {
       return new StreamableHTTPClientTransport(new URL(connector.address), {
         requestInit: { headers: this.httpApi.signInHeaders(connector.signIn, secret) },
+        fetch: this.guarded,
+        redirectPolicy: 'same-origin',
       });
     }
     const words = this.connectorRules.splitCommand(connector.address);

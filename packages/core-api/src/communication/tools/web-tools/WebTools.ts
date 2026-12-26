@@ -2,9 +2,16 @@ import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
-import type { BrowserInput, BrowserTab } from '../../../domain/models/Browser';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Browser, type BrowserInput, type BrowserTab } from '../../../domain/models/Browser';
 import { BrowserFailure } from '../../../domain/models/BrowserFailure';
 import type { BrowserTabNotFoundFailure } from '../../../domain/models/BrowserTabNotFoundFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import {
+  FILE_ADDRESS_REFUSAL,
+  OFFICE_ADDRESS_REFUSAL,
+  OfficeAddresses,
+} from '../../../domain/models/OfficeAddresses';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -75,6 +82,8 @@ export class WebTools extends ToolFamily {
     private readonly access: TaskTerminalAccess,
     private readonly scripts: PageScripts,
     private readonly keys: WebKeys,
+    private readonly office: OfficeAddresses,
+    private readonly browser: Browser,
   ) {
     super();
   }
@@ -119,6 +128,8 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { url }) => {
           const [seat, refusal] = await this.seated(taskId);
           if (refusal) return Fail(refusal);
+          if (url && this.reachesOffice(url)) return Fail(new ToolRefusal(OFFICE_ADDRESS_REFUSAL));
+          if (url && this.readsFiles(url)) return Fail(new ToolRefusal(FILE_ADDRESS_REFUSAL));
           const [, denied] = await this.allowed(
             taskId,
             'Open a browser tab',
@@ -149,6 +160,8 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { url, tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
+          if (this.reachesOffice(url)) return Fail(new ToolRefusal(OFFICE_ADDRESS_REFUSAL));
+          if (this.readsFiles(url)) return Fail(new ToolRefusal(FILE_ADDRESS_REFUSAL));
           const [, denied] = await this.allowed(
             taskId,
             `Go to an address in browser tab ${open.number}`,
@@ -466,6 +479,22 @@ export class WebTools extends ToolFamily {
   /** Waits between looks at a page. */
   protected sleep(ms: number): Promise<void> {
     return new Promise<void>((resolve) => setTimeout(resolve, ms));
+  }
+
+  /**
+   * Whether an address, as the agent typed it or as the browser would take it, is the office's own. Only the first hop is
+   * checked here: the browser itself refuses what a redirect, a script or a frame leads to.
+   */
+  private reachesOffice(typed: string): boolean {
+    return this.office.refuses(typed) || this.office.refuses(this.browser.addressOf(typed));
+  }
+
+  /** Whether an address reads a file of this computer, the office's own folder among them, however it is spelled. */
+  private readsFiles(typed: string): boolean {
+    let address = this.browser.addressOf(typed);
+    // view-source: shows the page of the address after it, nested ones included.
+    while (/^\s*view-source:/i.test(address)) address = address.replace(/^\s*view-source:\s*/i, '');
+    return URL.parse(address)?.protocol === 'file:';
   }
 
   private where(open: BrowserTab): string {

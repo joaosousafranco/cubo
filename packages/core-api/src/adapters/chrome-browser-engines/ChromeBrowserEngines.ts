@@ -3,6 +3,8 @@ import { Injectable } from '@nestjs/common';
 
 import type { BrowserFrame, BrowserInput } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import type {
   BrowserEngine,
   BrowserEngines,
@@ -24,7 +26,16 @@ import { QuietRemover } from '../quiet-remover/QuietRemover';
 /** JPEG quality of the pictures: text stays crisp at a size a local socket carries easily. */
 const SCREENCAST_QUALITY = 80;
 
+/** Dedicated workers have no Fetch of their own in Chrome: their requests come through the page that started them. */
+const DEDICATED_WORKERS = ['worker'];
+
+/** Ports a web address leaves out: a request to one cannot be told by its port, so every request is held to be checked. */
+const DEFAULT_WEB_PORTS = [80, 443];
+
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
+
+/** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
+const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 
 /** One page of Chrome, reached on its own DevTools session. */
 class ChromePage implements BrowserPage {
@@ -200,6 +211,7 @@ class ChromePage implements BrowserPage {
  */
 class ChromeEngine implements BrowserEngine {
   private readonly pages = new Map<string, ChromePage>();
+  private readonly guarded = new Map<string, string>();
   private closing = false;
 
   constructor(
@@ -208,9 +220,15 @@ class ChromeEngine implements BrowserEngine {
     private readonly chrome: ChromeLaunch,
     private readonly events: BrowserPageEvents,
     private readonly followed: boolean,
+    private readonly office: OfficeAddresses,
+    release: () => void = () => undefined,
   ) {
     cdp.on((event) => void this.received(event));
+    // A guard already in place follows the refused ports: another browser may launch or end after it was set.
+    const unwatch = office.onRefusedPortsChange(() => void this.reguard());
     cdp.onClose(() => {
+      unwatch();
+      release();
       chrome.stop();
       if (!this.closing) events.ended();
     });
@@ -220,6 +238,12 @@ class ChromeEngine implements BrowserEngine {
   async start(): Promise<Result<void, BrowserFailure>> {
     const [, failure] = await this.cdp.send('Target.setDiscoverTargets', { discover: true });
     if (failure) return Fail(failure);
+    // A browser the office started keeps every request off the office's own address. Each page, frame and worker is
+    // held at its start until it is guarded, so none sends a request first. One that is only followed is not ours to guard.
+    if (!this.followed) {
+      const [, guarding] = await this.cdp.send('Target.setAutoAttach', AUTO_ATTACH);
+      if (guarding) return Fail(guarding);
+    }
     const [targets] = await this.cdp.send('Target.getTargets');
     for (const target of this.fields
       .list(targets ?? {}, 'targetInfos')
@@ -281,7 +305,79 @@ class ChromeEngine implements BrowserEngine {
     return Ok(page);
   }
 
+  /**
+   * A target the browser attached to, held at its start: its requests to the office's ports pause so each, redirect hops
+   * included, is checked; the frames and workers under it are guarded the same way. Then it goes on.
+   */
+  private async guard(params: Fields): Promise<void> {
+    const sessionId = this.fields.text(params, 'sessionId');
+    this.guarded.set(
+      sessionId,
+      this.fields.text(this.fields.record(params, 'targetInfo'), 'targetId'),
+    );
+    const results = [
+      await this.cdp.send('Fetch.enable', { patterns: this.patterns() }, sessionId),
+      await this.cdp.send('Target.setAutoAttach', AUTO_ATTACH, sessionId),
+    ];
+    // A target that could not be guarded never goes on: it stays held, and is closed where it can be. That holds for
+    // shared and service workers too, which make requests of their own; only a dedicated worker is let go on unguarded.
+    const info = this.fields.record(params, 'targetInfo');
+    if (
+      !DEDICATED_WORKERS.includes(this.fields.text(info, 'type')) &&
+      results.some(([, failed]) => failed)
+    ) {
+      const targetId = this.fields.text(info, 'targetId');
+      await this.cdp.send('Target.closeTarget', { targetId });
+      return;
+    }
+    if (params.waitingForDebugger === true)
+      await this.cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
+  }
+
+  private patterns(): { urlPattern: string }[] {
+    return this.office.refusedPorts().flatMap((port) => this.patternsOf(port));
+  }
+
+  /** The refused ports changed: every target guarded so far is told the new ones. */
+  private async reguard(): Promise<void> {
+    if (this.followed) return;
+    for (const [sessionId, targetId] of this.guarded) {
+      const [, failed] = await this.cdp.send(
+        'Fetch.enable',
+        { patterns: this.patterns() },
+        sessionId,
+      );
+      // A live target the new ports could not be told to stays unguarded for them: closed where it can be.
+      if (failed) await this.cdp.send('Target.closeTarget', { targetId });
+    }
+  }
+
+  /** The requests to a refused port, whoever the host is called: the check itself reads the address. */
+  private patternsOf(port: number): { urlPattern: string }[] {
+    return [{ urlPattern: DEFAULT_WEB_PORTS.includes(port) ? '*' : `*://*:${port}/*` }];
+  }
+
+  /** A request held for its check: it fails when it goes to the office, and goes on otherwise. */
+  private async screen(params: Fields, sessionId: string | undefined): Promise<void> {
+    const requestId = this.fields.text(params, 'requestId');
+    const url = this.fields.text(this.fields.record(params, 'request'), 'url');
+    await (this.office.refuses(url)
+      ? this.cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sessionId)
+      : this.cdp.send('Fetch.continueRequest', { requestId }, sessionId));
+  }
+
   private async received({ method, params, sessionId }: CdpEvent): Promise<void> {
+    if (method === 'Fetch.requestPaused' || method === 'Target.attachedToTarget') {
+      if (this.followed) return;
+      await (method === 'Fetch.requestPaused'
+        ? this.screen(params, sessionId)
+        : this.guard(params));
+      return;
+    }
+    if (method === 'Target.detachedFromTarget') {
+      this.guarded.delete(this.fields.text(params, 'sessionId'));
+      return;
+    }
     if (method === 'Page.screencastFrame') {
       [...this.pages.values()].find((page) => page.sessionIdIs(sessionId))?.framed(params);
       return;
@@ -329,12 +425,17 @@ export class ChromeBrowserEngines implements BrowserEngines {
     private readonly sockets: CdpSockets,
     private readonly remover: QuietRemover,
     private readonly fields: CdpFields,
+    private readonly office: OfficeAddresses,
   ) {}
 
   async launch(
     profileDir: string,
     events: BrowserPageEvents,
   ): Promise<Result<BrowserEngine, BrowserFailure>> {
+    // Which requests to guard is known only once the office listens: a browser started before would never be guarded.
+    if (this.office.ports().length === 0) {
+      return Fail(new BrowserFailure('The browser cannot start before the office listens.'));
+    }
     const path = this.locations.find();
     if (!path) {
       return Fail(
@@ -345,12 +446,33 @@ export class ChromeBrowserEngines implements BrowserEngines {
     }
     const [chrome, launchFailure] = await this.chrome.launch(path, profileDir);
     if (launchFailure) return Fail(launchFailure);
+    // The browser's own debugging port is no address for an agent's tools or its pages either: refused from here on,
+    // and given back when this browser ends. The office's own client reaches it by its socket, which no guard sees.
+    // A port that cannot be read cannot be refused, so the browser does not go on without it.
+    const port = Number(URL.parse(chrome.endpoint)?.port);
+    if (!port) {
+      chrome.stop();
+      return Fail(
+        new BrowserFailure('The browser started without a debugging port the office can read.'),
+      );
+    }
+    this.office.browserListening(profileDir, port);
+    const release = () => this.office.browserEnded(profileDir, port);
     const [socket, connectFailure] = await this.sockets.open(chrome.endpoint);
     if (connectFailure) {
+      release();
       chrome.stop();
       return Fail(connectFailure);
     }
-    const engine = new ChromeEngine(new CdpConnection(socket), this.fields, chrome, events, false);
+    const engine = new ChromeEngine(
+      new CdpConnection(socket),
+      this.fields,
+      chrome,
+      events,
+      false,
+      this.office,
+      release,
+    );
     const [, startFailure] = await engine.start();
     if (startFailure) {
       await engine.close();
@@ -371,6 +493,7 @@ export class ChromeBrowserEngines implements BrowserEngines {
       this.followed(endpoint),
       events,
       true,
+      this.office,
     );
     const [, startFailure] = await engine.start();
     if (startFailure) {

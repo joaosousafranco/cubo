@@ -15,6 +15,9 @@ const KEPT_ERROR_LINES = 20;
 /** The line the server prints once it listens, with the address of the office and its access token. */
 const RUNNING_AT = /Cubo is running at (\S+)/;
 
+/** What the browser is given to open: only a web address, whatever the channel carried. */
+const WEB_ADDRESS = /^https?:\/\//;
+
 export type DesktopShellDependencies = {
   readonly server: ServerProcess;
   readonly app: AppLifecycle;
@@ -53,11 +56,18 @@ export class DesktopShell {
       output: (line) => this.heard(line),
       error: (line) => this.complained(line),
       exited: (code) => this.exited(code),
+      consoleLink: (url) => this.opened(url),
     });
   }
 
+  /** The link the server printed is good for the first opening; every later one asks the server for a fresh link. */
   private open(): void {
-    if (this.url) this.deps.browser.open(this.url);
+    if (this.url) this.deps.server.requestConsoleLink();
+  }
+
+  /** Opens a link the server made, when it is a web address. */
+  private opened(url: string): void {
+    if (WEB_ADDRESS.test(url)) this.deps.browser.open(url);
   }
 
   private quit(): void {
@@ -72,10 +82,10 @@ export class DesktopShell {
   }
 
   private heard(line: string): void {
-    const running = RUNNING_AT.exec(line);
-    if (!running || this.url) return;
-    this.url = running[1];
-    this.open();
+    const [, url] = RUNNING_AT.exec(line) ?? [];
+    if (!url || this.url) return;
+    this.url = url;
+    this.opened(url);
   }
 
   private complained(line: string): void {

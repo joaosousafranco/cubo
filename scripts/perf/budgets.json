@@ -1,13 +1,13 @@
 {
   "bundle.initial.gz": {
-    "max": 750000,
+    "max": 734710,
     "unit": "bytes",
     "baseline": 699723
   },
   "bundle.total.gz": {
-    "max": 750000,
+    "max": 774493,
     "unit": "bytes",
-    "baseline": 699723
+    "baseline": 737612
   },
   "desktop.appimage-x64.bytes": {
     "max": 417483433,

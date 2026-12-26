@@ -5,6 +5,8 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type PermissionDecision,
   PermissionPolicy,
@@ -72,6 +74,7 @@ export class PermissionDesk {
     private readonly taskLifecycle: TaskLifecycle,
     /** Approving a plan approves the task's intended change to the floor's spec. */
     private readonly specChanges: SpecChangeService,
+    private readonly office: OfficeAddresses,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
@@ -93,6 +96,15 @@ export class PermissionDesk {
       if (!full.access && task.status !== 'starting' && pin === 'free')
         void this.askDirector(task, full);
       return waiting;
+    }
+    if (this.reachesOffice(full)) {
+      this.journal.addEntry(taskId, {
+        kind: 'permission',
+        title: full.title,
+        outcome: 'auto-denied',
+        rule: OFFICE_ADDRESS_REFUSAL,
+      });
+      return this.refusalOf(full);
     }
     const limit = await this.limits.broken(task, full);
     if (limit) {
@@ -137,6 +149,18 @@ export class PermissionDesk {
       return dial.decision;
     }
     return this.wait(task, full, dial.kind);
+  }
+
+  /**
+   * Whether a fetch or a command names the office's own address. This is a nudge, not a barrier: it reads the words of the
+   * request, so a command that builds the address another way, or a harness that follows a redirect to it, gets through.
+   * The office's own browser and HTTP tools check at the protocol level; this only keeps an honest agent off it.
+   */
+  private reachesOffice({ toolKind, title, detail }: PermissionRequest): boolean {
+    return (
+      (toolKind === 'fetch' || toolKind === 'execute') &&
+      this.office.named(`${title}\n${detail ?? ''}`)
+    );
   }
 
   private wait(

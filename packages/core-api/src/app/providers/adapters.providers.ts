@@ -55,6 +55,7 @@ import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWork
 import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
 import { OfficeSecretList } from '../../adapters/office-secret-list/OfficeSecretList';
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
+import { ProcessConsoleLinkChannel } from '../../adapters/process-console-link-channel/ProcessConsoleLinkChannel';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
 import { ShellCheckCommands } from '../../adapters/shell-check-commands/ShellCheckCommands';
@@ -64,6 +65,7 @@ import { SystemFileOpener } from '../../adapters/system-file-opener/SystemFileOp
 import { WebSkillSources } from '../../adapters/web-skill-sources/WebSkillSources';
 import { WhisperModelLoader } from '../../adapters/whisper-model-loader/WhisperModelLoader';
 import { WhisperSpeechModel } from '../../adapters/whisper-speech-model/WhisperSpeechModel';
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { AppFolders } from '../../domain/ports/AppFolders';
 import { AttachmentStore } from '../../domain/ports/AttachmentStore';
@@ -74,6 +76,7 @@ import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
 import { ConnectorClients } from '../../domain/ports/ConnectorClients';
 import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
+import { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
 import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
 import { EventAudit } from '../../domain/ports/EventAudit';
 import { EventSecrets } from '../../domain/ports/EventSecrets';
@@ -85,6 +88,7 @@ import { GitChanges } from '../../domain/ports/GitChanges';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { Machine } from '../../domain/ports/Machine';
+import { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
 import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
@@ -222,6 +226,7 @@ export const adaptersProviders: Provider[] = [
   { provide: OfficeSecrets, useClass: OfficeSecretList },
   { provide: ConnectorClients, useClass: ConnectorClientsByKind },
   { provide: ConsoleBuild, useClass: ConsoleBundle },
+  { provide: ConsoleLinkChannel, useClass: ProcessConsoleLinkChannel },
   { provide: DeckRenderer, useClass: ChromeDeckRenderer },
   { provide: FileOpener, useClass: SystemFileOpener },
   { provide: FileStamps, useClass: NodeFileStamps },
@@ -231,6 +236,9 @@ export const adaptersProviders: Provider[] = [
   { provide: GitChanges, useClass: GitChangesReader },
   { provide: IdGenerator, useClass: RandomIds },
   { provide: Machine, useClass: NodeMachine },
+  { provide: MachineAddresses, useClass: NodeMachine },
+  // Not an adapter: the office's own addresses, which adapters and tools check against, built over the machine's.
+  OfficeAddresses,
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },
   { provide: PseudoTerminals, useClass: NodePseudoTerminals },

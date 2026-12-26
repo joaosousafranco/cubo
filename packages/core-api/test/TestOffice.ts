@@ -19,6 +19,7 @@ import type { Harness } from '../src/domain/models/Harness';
 import type { KeptScript } from '../src/domain/models/KeptScript';
 import type { MaterializedSet } from '../src/domain/models/MaterializedSet';
 import type { NotebookEntry } from '../src/domain/models/NotebookEntry';
+import { OfficeAddresses } from '../src/domain/models/OfficeAddresses';
 import { DEFAULT_SETTINGS, type OfficeSettings } from '../src/domain/models/OfficeSettings';
 import type { Playbook } from '../src/domain/models/Playbook';
 import type { Rule } from '../src/domain/models/Rule';
@@ -30,6 +31,7 @@ import type { StaffMember } from '../src/domain/models/StaffMember';
 import type { PermissionRequest, Task } from '../src/domain/models/Task';
 import type { FloorGit } from '../src/domain/models/Worktree';
 import type { AppCommands } from '../src/domain/ports/AppCommands';
+import type { MachineAddresses } from '../src/domain/ports/MachineAddresses';
 import type { Identified } from '../src/domain/ports/Repository';
 import { ActingLog, type ActingRecord } from '../src/domain/services/acting-log/ActingLog';
 import { AgentTypeMoves } from '../src/domain/services/agent-type-moves/AgentTypeMoves';
@@ -252,6 +254,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.permissionPolicy,
     models.taskLifecycle,
     specChanges,
+    new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] })),
     // The desk and the lead each need the other: the desk reaches the lead once it is built below.
     mock<FloorLead>({
       answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),

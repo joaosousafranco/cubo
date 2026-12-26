@@ -22,9 +22,11 @@ import { OfficeLifecycle } from '../src/app/office-lifecycle/OfficeLifecycle';
 import { OfficeEventHub } from '../src/communication/gateways/events/OfficeEventHub';
 import { EventIngress } from '../src/communication/middlewares/event-ingress/EventIngress';
 import type { Task } from '../src/domain/models/Task';
+import { ConsoleLinkChannel } from '../src/domain/ports/ConsoleLinkChannel';
 import { TestBrowsers } from '../src/domain/ports/TestBrowsers';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { quietLogger } from './CommunicationTesting';
+import { FakeConsoleLinkChannel } from './FakeConsoleLinkChannel';
 import { FakeTestBrowsers } from './FakeTestBrowsers';
 
 function portOf(address: AddressInfo | string | null): number {
@@ -59,6 +61,8 @@ export class OfficeTesting {
   private token = '';
   private port = 0;
   private started = false;
+  /** The channel the person asks for a new console link on, for the test to ask on. */
+  readonly consoleLinks = new FakeConsoleLinkChannel();
 
   private constructor(
     readonly dataDir: string,
@@ -89,7 +93,14 @@ export class OfficeTesting {
     const testingModule = await createTestingModule(
       // A person of a type that tests in a browser would start this computer's Chrome, whose launch (and, when it hangs, its
       // 15 s wait) belongs to no test of the office: only the Chrome e2e test, through FloorBrowsers, runs the real one.
-      { logger: quietLogger, providers: [{ type: TestBrowsers, value: new FakeTestBrowsers() }] },
+      {
+        logger: quietLogger,
+        providers: [
+          { type: TestBrowsers, value: new FakeTestBrowsers() },
+          // The office under test is not a person's process: nobody asks it for a link over this test's own channel.
+          { type: ConsoleLinkChannel, value: this.consoleLinks },
+        ],
+      },
       AppModule,
     );
     const existentApp = testingModule.createNestApplication();

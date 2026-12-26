@@ -1,14 +1,21 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { mock } from '@jsfsi-core/ts-crossplatform';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { listeningOffice } from '../../../test/ListeningOffice';
 import { TestModels } from '../../../test/TestModels';
 import type { Connector } from '../../domain/models/Connector';
 import { ConnectorCallFailure } from '../../domain/models/ConnectorCallFailure';
+import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../domain/models/OfficeAddresses';
+import type { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import { McpConnections } from './McpConnections';
 
 const models = new TestModels();
+
+/** The addresses of an office that listens nowhere: these tests reach their own server on a port of its choosing. */
+const silentOffice = () => new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] }));
 
 const TSX = require.resolve('tsx/esm');
 const FIXTURE = join(__dirname, '../../../test/fixtures/fake-mcp-server.mts');
@@ -74,7 +81,7 @@ describe('McpConnections', () => {
   describe('a server the office starts', () => {
     it('lists its tools, writing unless they only read, and calls them with the sign-in in its variable', async () => {
       // Arrange
-      const mcp = new McpConnections(models.httpApi, models.connectorRules);
+      const mcp = new McpConnections(models.httpApi, models.connectorRules, silentOffice());
 
       // Act
       const [operations] = await mcp.operations(connector({}), 'tok');
@@ -110,6 +117,7 @@ describe('McpConnections', () => {
       const [, failure] = await new ImpatientMcpConnections(
         models.httpApi,
         models.connectorRules,
+        silentOffice(),
       ).operations(connector({ address: 'no-such-command-anywhere' }), undefined);
 
       // Assert
@@ -133,7 +141,7 @@ describe('McpConnections', () => {
     it('lists and calls its tools signed in on each request, and says so when the sign-in is refused', async () => {
       // Arrange
       const http = connector({ kind: 'mcpHttp', address: url, signIn: { kind: 'bearer' } });
-      const mcp = new McpConnections(models.httpApi, models.connectorRules);
+      const mcp = new McpConnections(models.httpApi, models.connectorRules, silentOffice());
 
       // Act
       const [operations] = await mcp.operations(http, 'good');
@@ -150,6 +158,85 @@ describe('McpConnections', () => {
         answer: 'task-1: hi',
         refused: true,
       });
+    });
+  });
+
+  describe('the office’s own address', () => {
+    type Sent = { readonly url: string; readonly authorization: string | null };
+
+    /** HTTP calls answered by script: an answer for each address, and a record of what was sent where. */
+    class ScriptedMcpConnections extends McpConnections {
+      readonly sent: Sent[] = [];
+
+      constructor(
+        private readonly answers: Record<string, () => Response>,
+        office: OfficeAddresses = listeningOffice(),
+      ) {
+        super(models.httpApi, models.connectorRules, office);
+      }
+
+      protected override async fetching(url: string | URL, init?: RequestInit): Promise<Response> {
+        this.sent.push({
+          url: String(url),
+          authorization: new Headers(init?.headers).get('authorization'),
+        });
+        const answer = this.answers[String(url)];
+        if (!answer) throw new Error(`no answer for ${String(url)}`);
+        return answer();
+      }
+    }
+
+    const redirect = (to: string) => () =>
+      new Response(null, { status: 307, headers: { location: to } });
+    const http = (address: string) =>
+      connector({ kind: 'mcpHttp', address, signIn: { kind: 'header', header: 'X-Api-Key' } });
+    const urls = (mcp: ScriptedMcpConnections) => mcp.sent.map((one) => one.url);
+
+    it('refuses a connector whose address is the office, and sends nothing', async () => {
+      // Arrange
+      const mcp = new ScriptedMcpConnections({});
+
+      // Act
+      const [, failure] = await mcp.operations(http('http://127.0.0.1:4517/mcp'), 'key');
+
+      // Assert
+      expect({
+        failure: failure?.message.includes(OFFICE_ADDRESS_REFUSAL),
+        sent: mcp.sent,
+      }).toEqual({ failure: true, sent: [] });
+    });
+
+    it('never takes the sign-in to another origin, and never follows a redirect to the office', async () => {
+      // Arrange
+      const mcp = new ScriptedMcpConnections({
+        'https://mcp.example.com/mcp': redirect('http://127.0.0.1:4517/api/snapshot'),
+      });
+
+      // Act
+      const [, failure] = await mcp.operations(http('https://mcp.example.com/mcp'), 'key');
+
+      // Assert
+      expect({ failed: failure !== undefined, sent: mcp.sent }).toEqual({
+        failed: true,
+        sent: [{ url: 'https://mcp.example.com/mcp', authorization: null }],
+      });
+    });
+
+    it('checks the hop of a redirect that stays within the origin, such as the upgrade to https', async () => {
+      // Arrange: http://127.0.0.1 upgrades to https://127.0.0.1, which is the office when it listens on 443.
+      const mcp = new ScriptedMcpConnections(
+        { 'http://127.0.0.1/mcp': redirect('https://127.0.0.1/mcp') },
+        listeningOffice(443),
+      );
+
+      // Act
+      const [, failure] = await mcp.operations(http('http://127.0.0.1/mcp'), 'key');
+
+      // Assert
+      expect({
+        failure: failure?.message.includes(OFFICE_ADDRESS_REFUSAL),
+        sent: urls(mcp),
+      }).toEqual({ failure: true, sent: ['http://127.0.0.1/mcp'] });
     });
   });
 });
