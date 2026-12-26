@@ -4,11 +4,8 @@ const HIDDEN = '[hidden]';
 /** An office secret shorter than this would hide ordinary words; real ones are far longer. */
 const MIN_SECRET = 8;
 
-/** The quotes and backslashes a value may open with, when it is written inside JSON. */
-const QUOTES = /^[\\"']+/;
-
 const SHAPES: readonly RegExp[] = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{0,20000}?-----END [A-Z ]*PRIVATE KEY-----/g,
   /\bBearer(?:\s|\\[tnr])+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bAuthorization\s*:\s*Basic(?:\s|\\[tnr])+[A-Za-z0-9+/=._~-]{4,}/gi,
   /\b(?:Set-)?Cookie\s*:\s*[^\s"\\][^\r\n"\\]*/gi,
@@ -20,12 +17,17 @@ const SHAPES: readonly RegExp[] = [
   /\bevs_[A-Za-z0-9_-]+/g,
 ];
 
-/**
- * A key named like a password, secret, token, key, authorization, cookie, credential or auth (not author), and the value after it (`key: v`, `"key": "v"`, `key=v`), also as it
- * reads inside a JSON string that holds JSON (`\"key\":\"v\"`) and with an escaped quote in the value.
- */
-const NAMED =
-  /(\b[\w-]*(?:password|passwd|pwd|secret|token|key|authorization|cookie|credential|auth(?!or))[\w-]*\\*"?\s*[:=]\s*)("(?:\\.|[^"\\])*"|\\+"[^"]*"|'[^']*'|[^\s,;&}]+)/gi;
+/** A key's name is read this far back from its `:` or `=`, so a long run of word characters costs no more than a short one. */
+const MAX_KEY = 128;
+/** A key's name and what follows it up to its value, also as it reads inside a JSON string (`\"key\":\"`). */
+const KEYED = new RegExp(String.raw`([\w-]{1,${MAX_KEY}})(\\*"?\s*[:=]\s*)`, 'g');
+/** A key named like a password, secret, token, key, authorization, cookie, credential or auth (not author). */
+const SECRET_KEY =
+  /password|passwd|pwd|secret|token|key|authorization|cookie|credential|auth(?!or)/i;
+/** The value after such a key: quoted, quoted inside a JSON string, in single quotes, or bare. */
+const VALUE = /"(?:\\.|[^"\\])*"|\\+"[^"]*"|'[^']*'|[^\s,;&}]+/y;
+/** The quotes and backslashes a value is wrapped in when it is written inside JSON. */
+const WRAPPING = /^[\\"']+|[\\"']+$/g;
 
 /** What was hidden from a text, and how many values. */
 export type Hidden = { readonly text: string; readonly hidden: number };
@@ -46,9 +48,24 @@ export class PayloadSecrets {
       result = parts.join(HIDDEN);
     }
     for (const shape of SHAPES) result = result.replace(shape, count);
-    result = result.replace(NAMED, (match, name: string, value: string) =>
-      value.replace(QUOTES, '').startsWith(HIDDEN) ? match : `${name}${count()}`,
-    );
+    result = this.hideNamed(result, count);
     return { text: result, hidden };
+  }
+
+  /** The value after each key named like a secret, unless it is already hidden. One pass over the text. */
+  private hideNamed(text: string, count: () => string): string {
+    let result = '';
+    let cursor = 0;
+    for (const key of text.matchAll(KEYED)) {
+      if (key.index < cursor || !SECRET_KEY.test(key[1] ?? '')) continue;
+      const start = key.index + key[0].length;
+      VALUE.lastIndex = start;
+      const value = VALUE.exec(text)?.[0];
+      if (value === undefined) continue;
+      result += text.slice(cursor, start);
+      result += value.replace(WRAPPING, '') === HIDDEN ? value : count();
+      cursor = start + value.length;
+    }
+    return result + text.slice(cursor);
   }
 }

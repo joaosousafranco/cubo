@@ -68,7 +68,12 @@ export class EventHistory {
 
   /** What waits in memory for a round, for the history to say if the office stops first. */
   holding(sourceId: string, held: readonly HeldEvent[]): Promise<Result<void, StorageFailure>> {
-    return this.change(sourceId, (log) => this.logs.withHeld(log, held));
+    const tidied = held.map(({ taskId, type, id }) => ({
+      taskId,
+      type: this.tidy(type, MAX_TYPE_POINTS),
+      id: this.tidy(id, MAX_ID_POINTS),
+    }));
+    return this.change(sourceId, (log) => this.logs.withHeld(log, tidied));
   }
 
   /** At start: each automation that had events waiting when the office stopped gets one line saying they were lost. */
@@ -85,7 +90,10 @@ export class EventHistory {
             taskId,
             lost: log.held
               .filter((held) => held.taskId === taskId)
-              .map(({ type, id }) => ({ type, id })),
+              .map(({ type, id }) => ({
+                type: this.tidy(type, MAX_TYPE_POINTS),
+                id: this.tidy(id, MAX_ID_POINTS),
+              })),
           }),
         );
         const recovered = lines.reduce(

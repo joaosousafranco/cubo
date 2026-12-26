@@ -135,6 +135,55 @@ describe('EventHistory', () => {
       ]);
     });
 
+    it('hides secrets in the type and id of the events it holds, in what it keeps and in what it says was lost', async () => {
+      // Arrange
+      const { repository, history } = historyOf();
+      const held = [
+        {
+          taskId: 't1',
+          type: 'token=abc123',
+          id: `Bearer abcdefghijklmnop1234 ${'x'.repeat(300)}`,
+        },
+      ];
+
+      // Act
+      await history.holding('s1', held);
+      const kept = (await logOf(repository))?.held;
+      await history.recover();
+      const log = await logOf(repository);
+
+      // Assert
+      expect(kept).toEqual([
+        {
+          taskId: 't1',
+          type: 'token=[hidden]',
+          id: `[hidden] ${'x'.repeat(200 - '[hidden] '.length)}`,
+        },
+      ]);
+      expect(log?.history[0]?.lost).toEqual([
+        { type: 'token=[hidden]', id: `[hidden] ${'x'.repeat(200 - '[hidden] '.length)}` },
+      ]);
+    });
+
+    it('hides secrets in what an earlier run kept as held, when it says it was lost', async () => {
+      // Arrange
+      const old: EventLog = {
+        id: 's1',
+        seen: [],
+        history: [],
+        held: [{ taskId: 't1', type: 'password: hunter2', id: 'sk-abcdefghijklmnopqrstuvwx' }],
+      };
+      const { repository, history } = historyOf([old]);
+
+      // Act
+      await history.recover();
+
+      // Assert
+      expect((await logOf(repository))?.history[0]?.lost).toEqual([
+        { type: 'password: [hidden]', id: '[hidden]' },
+      ]);
+    });
+
     it('says, at the next start, that the events waiting when the office stopped were lost, by type and id', async () => {
       // Arrange
       const { repository, history, clock } = historyOf();

@@ -125,6 +125,48 @@ describe('PayloadSecrets', () => {
       },
     );
 
+    it.each([
+      ['key-', 'key-'.repeat(16_384)],
+      ['password-key', 'password-key'.repeat(5_500)],
+      ['a key name with no end', `${'k'.repeat(65_000)}token`],
+      ['private key openers', '-----BEGIN PRIVATE KEY-----'.repeat(2_400)],
+      ['bearers', 'Bearer '.repeat(9_000)],
+      ['key names followed by a quote', 'api_key"'.repeat(8_000)],
+      ['values that open a quote and never close it', 'key:"'.repeat(12_000)],
+    ])('reads 64 KB of %s in a blink, as a text that is not a secret', (_name, text) => {
+      // Arrange & Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result.text.length).toBeGreaterThan(0);
+    });
+
+    it('hides the whole value of a key named like a secret even when part of it was hidden as a shape first', () => {
+      // Arrange
+      const text = JSON.stringify({
+        cookie:
+          'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9; sid=abc',
+        credentials: 'AKIAABCDEFGHIJKLMNOP:wJalrXUtnFEMI',
+      });
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: '{"cookie":[hidden],"credentials":[hidden]}', hidden: 4 });
+    });
+
+    it('counts a value once when it was hidden by an earlier pass and is hidden again', () => {
+      // Arrange
+      const first = secrets.hide(JSON.stringify({ note: 'token: abc123' }), []);
+
+      // Act
+      const again = secrets.hide(first.text, []);
+
+      // Assert
+      expect([first.hidden, again]).toEqual([1, { text: first.text, hidden: 0 }]);
+    });
+
     it('hides the value of a key named like a password, secret, token or key', () => {
       // Arrange
       const text = 'password: hunter2 and "api_key": "abc123" and secret=xyz';

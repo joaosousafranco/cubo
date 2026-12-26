@@ -57,7 +57,7 @@ export class EventIntake {
     private readonly clock: Clock,
   ) {}
 
-  /** One wrong secret of anyone: the limit that guards the office's processor. A right secret never counts against it. */
+  /** One wrong secret of anyone, against the limit of all of them. A right secret never counts against it. */
   failedCheck(): Result<void, EventTooManyFailure> {
     return this.limits.takePreAuth();
   }

@@ -5,7 +5,7 @@ import { Injectable } from '@nestjs/common';
 import { Clock } from '../ports/System';
 import { EventTooManyFailure } from './EventTooManyFailure';
 
-/** Wrong secrets of anyone in a minute: this protects the office's processor only, and a right secret never counts. */
+/** Wrong secrets of anyone in a minute: past it, a wrong secret is told to wait. A right secret never counts, so a flood of wrong ones cannot lock a sender out. */
 export const EVENT_PREAUTH_PER_MINUTE = 300;
 /** Events a source takes in a minute, counting only requests that held its secret. */
 export const EVENT_SOURCE_PER_MINUTE = 60;
