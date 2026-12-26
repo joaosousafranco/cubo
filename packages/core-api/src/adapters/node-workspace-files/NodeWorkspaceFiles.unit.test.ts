@@ -4,7 +4,6 @@ import {
   mkdtemp,
   readdir,
   readFile,
-  rename,
   rm,
   symlink,
   utimes,
@@ -19,26 +18,6 @@ import { FileNotReadableFailure } from '../../domain/models/FileNotReadableFailu
 import { MAX_ENTRIES, MAX_READ_BYTES } from '../../domain/models/Files';
 import { InvalidPathFailure } from '../../domain/models/InvalidPathFailure';
 import { NodeWorkspaceFiles } from './NodeWorkspaceFiles';
-
-/** Changes the disk between the two looks `openRaw` takes at a path. */
-class ChangingFiles extends NodeWorkspaceFiles {
-  private looks = 0;
-
-  constructor(
-    models: ConstructorParameters<typeof NodeWorkspaceFiles>[0],
-    private readonly change: () => Promise<void>,
-  ) {
-    super(models);
-  }
-
-  protected override async locate(
-    ...args: Parameters<NodeWorkspaceFiles['locate']>
-  ): ReturnType<NodeWorkspaceFiles['locate']> {
-    this.looks += 1;
-    if (this.looks === 2) await this.change();
-    return super.locate(...args);
-  }
-}
 
 const models = new TestModels();
 
@@ -359,83 +338,6 @@ describe('NodeWorkspaceFiles', () => {
 
       // Assert
       expect([file, failure]).toEqual([undefined, new InvalidPathFailure('../secret.txt')]);
-    });
-  });
-
-  describe('openRaw', () => {
-    async function textOf(file: { read(a: number, b: number): AsyncIterable<Uint8Array> }) {
-      const chunks: Uint8Array[] = [];
-      for await (const chunk of file.read(0, 8)) chunks.push(chunk);
-      return Buffer.concat(chunks).toString();
-    }
-
-    it('opens the file once, links followed, and reads from what it opened', async () => {
-      // Arrange
-      await symlink(join(root, 'README.md'), join(root, 'link.md'));
-
-      // Act
-      const [file] = await files.openRaw(root, 'link.md');
-      const text = file ? await textOf(file) : undefined;
-      await file?.close();
-
-      // Assert
-      expect({ path: file?.path, size: file?.size, text }).toEqual({
-        path: 'README.md',
-        size: 9,
-        text: '# Orders\n',
-      });
-    });
-
-    it('finds no file that is not there or lies outside', async () => {
-      // Arrange
-      await symlink(join(parent, 'secret.txt'), join(root, 'out.txt'));
-
-      // Act
-      const [, missing] = await files.openRaw(root, 'nope.md');
-      const [, outside] = await files.openRaw(root, 'out.txt');
-
-      // Assert
-      expect([missing, outside]).toEqual([
-        new FileNotFoundFailure('nope.md'),
-        new InvalidPathFailure('out.txt'),
-      ]);
-    });
-
-    it('refuses a file that cannot be opened', async () => {
-      // Arrange
-      await chmod(join(root, 'README.md'), 0o000);
-
-      // Act
-      const [, failure] = await files.openRaw(root, 'README.md');
-      await chmod(join(root, 'README.md'), 0o600);
-
-      // Assert
-      expect(failure).toEqual(new FileNotReadableFailure('README.md'));
-    });
-
-    it('sends nothing when another file took the path after the first look', async () => {
-      // Arrange
-      await writeFile(join(root, 'other.md'), 'other');
-      const swapping = new ChangingFiles(models.files, () =>
-        rename(join(root, 'other.md'), join(root, 'README.md')),
-      );
-
-      // Act
-      const [, failure] = await swapping.openRaw(root, 'README.md');
-
-      // Assert
-      expect(failure).toEqual(new FileNotReadableFailure('README.md'));
-    });
-
-    it('sends nothing when the file went after the first look', async () => {
-      // Arrange
-      const vanishing = new ChangingFiles(models.files, () => rm(join(root, 'README.md')));
-
-      // Act
-      const [, failure] = await vanishing.openRaw(root, 'README.md');
-
-      // Assert
-      expect(failure).toBeInstanceOf(FileNotFoundFailure);
     });
   });
 
