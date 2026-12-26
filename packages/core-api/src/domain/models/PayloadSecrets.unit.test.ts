@@ -156,6 +156,17 @@ describe('PayloadSecrets', () => {
       expect(result).toEqual({ text: '{"cookie":[hidden],"credentials":[hidden]}', hidden: 4 });
     });
 
+    it('hides a value that holds another key as one value, and leaves a key with no value alone', () => {
+      // Arrange
+      const text = 'token=abc:password=x; secret: , key:';
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: 'token=[hidden]; secret: , key:', hidden: 1 });
+    });
+
     it('counts a value once when it was hidden by an earlier pass and is hidden again', () => {
       // Arrange
       const first = secrets.hide(JSON.stringify({ note: 'token: abc123' }), []);
