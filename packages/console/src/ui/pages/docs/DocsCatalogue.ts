@@ -60,7 +60,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'officeBoard', steps: 3, tips: 2 },
       { id: 'wall', steps: 3, tips: 1 },
       { id: 'followPerson', steps: 3, tips: 1 },
-      { id: 'dock', steps: 2, tips: 3 },
+      { id: 'dock', steps: 2, tips: 4 },
     ],
   },
   {

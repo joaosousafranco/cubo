@@ -5,6 +5,7 @@ import type { AccessTokenFile } from '../../adapters/access-token-file/AccessTok
 import type { BrowserLauncher } from '../../adapters/browser-launcher/BrowserLauncher';
 import type { OfficeEventHub } from '../../communication/gateways/events/OfficeEventHub';
 import type { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
+import type { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import type { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import type { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
@@ -64,6 +65,7 @@ function lifecycle({
     send: vi.fn(),
   });
   const problem = mock<DataFolderProblem>({ describe: vi.fn(() => 'Cubo cannot use /data.') });
+  const addresses = mock<OfficeAddresses>({ listening: vi.fn() });
   const office = new OfficeLifecycle(
     new ConfigService({ [OFFICE_CONFIG_TOKEN]: officeConfig }),
     mock<OfficeLoading>({ load: vi.fn(load) }),
@@ -82,6 +84,7 @@ function lifecycle({
     mock<AgentRuntime>({ shutdown: vi.fn(asyncStep('runtime')) }),
     mock<TaskJournal>({ flush: vi.fn(asyncStep('journal')) }),
     mock<OfficeEventHub>({ flush: vi.fn(asyncStep('hub')) }),
+    addresses,
     channel,
   );
   return {
@@ -91,6 +94,7 @@ function lifecycle({
     launcher,
     grants,
     problem,
+    addresses,
     channel,
     ask: () => {
       for (const request of requests) request();
@@ -125,6 +129,26 @@ describe('OfficeLifecycle', () => {
         calls: [['/my/data', failure, process.platform]],
       });
     });
+
+    it.each([
+      [false, [4517]],
+      [true, [4517, 4518]],
+    ])(
+      'tells the office’s addresses its port, and the console’s in development (%s)',
+      async (dev, ports) => {
+        // Arrange
+        const { office, addresses } = lifecycle({
+          config: { CUBO_DEV: dev, CUBO_HOST: 'office.lan' },
+        });
+        await office.start();
+
+        // Act
+        office.listening({ host: 'office.lan', port: 4517 });
+
+        // Assert
+        expect(vi.mocked(addresses.listening).mock.calls).toEqual([[ports, ['office.lan']]]);
+      },
+    );
 
     it.each([
       ['127.0.0.1', '127.0.0.1'],

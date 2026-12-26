@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import { aFloor } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
+import { listeningOffice } from '../../../../test/ListeningOffice';
 import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/TestSystem';
 import { CdpFields } from '../../../adapters/cdp-fields/CdpFields';
@@ -54,6 +55,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         new CdpSockets(),
         new QuietRemover(),
         new CdpFields(),
+        listeningOffice(),
       ),
       new RecordingEvents(),
       new SequentialIds(),
@@ -73,6 +75,8 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         }),
         new PageScripts(),
         new WebKeys(),
+        listeningOffice(),
+        models.browser,
       )
         .tools()
         .map((tool): [string, OfficeTool] => [tool.name, tool]),

@@ -1,5 +1,5 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TestModels } from '../../../test/TestModels';
 
@@ -35,6 +35,38 @@ describe('system adapters', () => {
       memoryBytes: expect.any(Number),
       load: expect.any(Number),
     });
+  });
+
+  it('lists the addresses of every interface that has any', () => {
+    // Arrange
+    const info = (address: string) => ({
+      address,
+      netmask: '255.0.0.0',
+      family: 'IPv4' as const,
+      mac: '00:00:00:00:00:00',
+      internal: true,
+      cidr: `${address}/8`,
+    });
+    class TwoInterfaces extends NodeMachine {
+      protected override interfaces() {
+        return { lo: [info('127.0.0.1'), info('127.0.0.2')], down: undefined };
+      }
+    }
+
+    // Act
+    const addresses = new TwoInterfaces().addresses();
+
+    // Assert
+    expect(addresses.slice(0, 2)).toEqual(['127.0.0.1', '127.0.0.2']);
+  });
+
+  it('knows the addresses of this computer’s interfaces, loopback included', () => {
+    // Act
+    const addresses = new NodeMachine().addresses();
+
+    // Assert
+    expect(addresses).toContain('127.0.0.1');
+    expect(addresses).toContain(`${hostname().toLowerCase()}.local`);
   });
 
   it('makes unique ids', () => {

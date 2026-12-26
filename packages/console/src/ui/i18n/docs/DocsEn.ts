@@ -198,6 +198,7 @@ export const docsEn = {
           t1: 'Pages an agent opens in the floor’s browser show as tabs with the agent’s name.',
           t2: 'The chat cannot change anything: use it to think about the floor before you give a task.',
           t3: 'Agents type only into terminal tabs they opened themselves. They cannot type into, read or close a tab you opened.',
+          t4: 'Agents cannot open Cubo’s own console in the browser. To test another Cubo, run it on another port and data folder.',
         },
       },
     },

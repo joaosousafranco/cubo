@@ -200,6 +200,7 @@ export const docsPt: typeof docsEn = {
           t1: 'As páginas que um agente abre no navegador do piso aparecem como separadores com o nome do agente.',
           t2: 'A conversa não pode alterar nada: use-a para pensar no piso antes de dar uma tarefa.',
           t3: 'Os agentes só escrevem nos separadores de terminal que eles próprios abriram. Não podem escrever, ler nem fechar um separador que abriu.',
+          t4: 'Os agentes não podem abrir a consola do próprio Cubo no navegador. Para testar outro Cubo, execute-o noutra porta e noutra pasta de dados.',
         },
       },
     },

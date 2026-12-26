@@ -10,6 +10,7 @@ import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryAttachmentStore } from '../../../../test/InMemoryAttachmentStore';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { InMemoryTranscriptStore } from '../../../../test/InMemoryTranscriptStore';
+import { listeningOffice } from '../../../../test/ListeningOffice';
 import { TestModels } from '../../../../test/TestModels';
 import {
   FakeWorktrees,
@@ -175,6 +176,7 @@ function setup(
     models.permissionPolicy,
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: async () => undefined }),
+    listeningOffice(),
     mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
