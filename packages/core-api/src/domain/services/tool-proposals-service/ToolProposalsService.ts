@@ -28,6 +28,7 @@ import { ToolNames } from '../../models/ToolNames';
 import {
   MAX_EVIDENCE,
   MAX_INSTEAD,
+  MAX_PENDING_PER_FLOOR,
   MAX_TOOL_PROPOSALS,
   MAX_WHY,
   type ToolProposal,
@@ -59,6 +60,8 @@ export type ProposalFailure = ProposalRefusal | StorageFailure;
 
 /** What a proposal came to: the proposal, and whether it joined one a task already made. */
 export type Proposed = { readonly proposal: ToolProposal; readonly joined: boolean };
+
+type PackageOf = { readonly manager: PackageManager; readonly id: string };
 
 const settled = (): void => undefined;
 
@@ -276,6 +279,15 @@ export class ToolProposalsService {
         ),
       );
     }
+    const same = this.declinedSamePackage(task.floorId, input.tool, known, ids);
+    if (same) {
+      return Fail(
+        new ProposalRefusal(
+          'declined',
+          `The user declined ${same.tool} on this floor, and ${input.tool} is the same package.`,
+        ),
+      );
+    }
     const pending = onFloor.find((proposal) => proposal.state === 'pending');
     if (pending?.taskIds.includes(task.id)) return Ok({ proposal: pending, joined: true });
     if (this.proposedBy(task.id) >= MAX_TOOL_PROPOSALS) {
@@ -287,6 +299,14 @@ export class ToolProposalsService {
       );
     }
     if (pending) return this.join(pending, task.id, ids);
+    if (this.waitingOn(task.floorId) >= MAX_PENDING_PER_FLOOR) {
+      return Fail(
+        new ProposalRefusal(
+          'limit',
+          `${MAX_PENDING_PER_FLOOR} tools already wait for the user on this floor. Carry on without ${input.tool}.`,
+        ),
+      );
+    }
     return this.create(task, input, known, ids);
   }
 
@@ -332,6 +352,46 @@ export class ToolProposalsService {
       ids[manager] = checked;
     }
     return Ok(ids);
+  }
+
+  private waitingOn(floorId: string): number {
+    return this.list().filter(
+      (proposal) => proposal.floorId === floorId && proposal.state === 'pending',
+    ).length;
+  }
+
+  /** The package each manager would install for a proposal: the catalogue's, the id named, or the tool's own name. */
+  private packagesOf(
+    tool: string,
+    known: CatalogueTool | undefined,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): PackageOf[] {
+    const packages: PackageOf[] = [];
+    for (const manager of PACKAGE_MANAGERS) {
+      const id = known ? known.packages[manager] : (ids[manager] ?? tool);
+      if (id !== undefined) packages.push({ manager, id });
+    }
+    return packages;
+  }
+
+  /** A declined proposal on the floor for a package this one would install, whatever either is called. */
+  private declinedSamePackage(
+    floorId: string,
+    tool: string,
+    known: CatalogueTool | undefined,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): ToolProposal | undefined {
+    const wanted = this.packagesOf(tool, known, ids);
+    return this.list().find((declined) => {
+      if (declined.floorId !== floorId || declined.state !== 'declined') return false;
+      const was = this.packagesOf(declined.tool, this.catalogue.find(declined.tool), declined.ids);
+      if (declined.plan) {
+        was.push({ manager: declined.plan.plan.method, id: declined.plan.plan.packageId });
+      }
+      return wanted.some((one) =>
+        was.some((other) => other.manager === one.manager && other.id === one.id),
+      );
+    });
   }
 
   private proposedBy(taskId: string): number {

@@ -11,7 +11,7 @@ import { ProposalRefusal } from '../../models/ProposalRefusal';
 import { ResolveFailure } from '../../models/ResolveFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
-import type { ToolProposal } from '../../models/ToolProposal';
+import { MAX_PENDING_PER_FLOOR, type ToolProposal } from '../../models/ToolProposal';
 import type { TaskJournal } from '../task-journal/TaskJournal';
 import { type ToolProposalInput, ToolProposalsService } from './ToolProposalsService';
 
@@ -465,6 +465,112 @@ describe('ToolProposalsService', () => {
       });
     });
 
+    it.each([
+      [
+        'an apt id of a declined catalogue tool',
+        { tool: 'rg-x', why: 'x', packages: { apt: 'ripgrep' } },
+      ],
+      [
+        'a brew id of a declined catalogue tool',
+        { tool: 'rg-x', why: 'x', packages: { brew: 'ripgrep' } },
+      ],
+    ])('refuses %s under another name', async (_name, input) => {
+      // Arrange
+      const built = await office();
+      const [first] = await built.service.propose('task-1', { tool: 'ripgrep', why: 'To search.' });
+      await built.service.decline(first?.proposal.id ?? '');
+
+      // Act
+      const [, failure] = await built.service.propose('task-2', input);
+
+      // Assert
+      expect(failure).toMatchObject({
+        why: 'declined',
+        message: 'The user declined ripgrep on this floor, and rg-x is the same package.',
+      });
+    });
+
+    it('refuses a name the user declined under another name, and a catalogue tool of a declined package', async () => {
+      // Arrange
+      const built = await office();
+      const [first] = await built.service.propose('task-1', {
+        tool: 'rg-x',
+        why: 'To search.',
+        packages: { brew: 'rg-pkg' },
+      });
+      await built.service.decline(first?.proposal.id ?? '');
+
+      // Act
+      const [, again] = await built.service.propose('task-2', {
+        tool: 'rg-y',
+        why: 'x',
+        packages: { brew: 'rg-pkg' },
+      });
+      const [other] = await built.service.propose('task-2', {
+        tool: 'rg-z',
+        why: 'x',
+        packages: { brew: 'other-pkg' },
+      });
+
+      // Assert
+      expect({ again: again?.constructor.name, other: other?.proposal.tool }).toEqual({
+        again: 'ProposalRefusal',
+        other: 'rg-z',
+      });
+    });
+
+    it('refuses the package of a declined catalogue tool under another name', async () => {
+      // Arrange
+      const built = await office();
+      const [first] = await built.service.propose('task-1', { tool: 'rg', why: 'To search.' });
+      await built.service.decline(first?.proposal.id ?? '');
+
+      // Act
+      const [, failure] = await built.service.propose('task-2', {
+        tool: 'finder',
+        why: 'x',
+        packages: { winget: 'BurntSushi.ripgrep.MSVC' },
+      });
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'declined' });
+    });
+
+    it('allows the alias again once the declined tool is allowed again', async () => {
+      // Arrange
+      const built = await office();
+      const [first] = await built.service.propose('task-1', { tool: 'ripgrep', why: 'To search.' });
+      await built.service.decline(first?.proposal.id ?? '');
+      await built.service.allowAgain('floor-1', 'ripgrep');
+
+      // Act
+      const [alias, failure] = await built.service.propose('task-2', {
+        tool: 'rg-x',
+        why: 'x',
+        packages: { apt: 'ripgrep' },
+      });
+
+      // Assert
+      expect({ failure, tool: alias?.proposal.tool }).toEqual({ failure: undefined, tool: 'rg-x' });
+    });
+
+    it('does not read a declined tool on another floor as a decline here', async () => {
+      // Arrange
+      const built = await office();
+      const [first] = await built.service.propose('task-3', { tool: 'ripgrep', why: 'To search.' });
+      await built.service.decline(first?.proposal.id ?? '');
+
+      // Act
+      const [alias, failure] = await built.service.propose('task-1', {
+        tool: 'rg-x',
+        why: 'x',
+        packages: { apt: 'ripgrep' },
+      });
+
+      // Assert
+      expect({ failure, tool: alias?.proposal.tool }).toEqual({ failure: undefined, tool: 'rg-x' });
+    });
+
     it('lets a tool the user skipped be proposed again in a later task', async () => {
       // Arrange
       const built = await office();
@@ -914,6 +1020,55 @@ describe('ToolProposalsService', () => {
 
       // Assert
       expect(failure).toBeInstanceOf(StorageFailure);
+    });
+  });
+
+  describe('a floor’s list stays short', () => {
+    const tasks = Array.from({ length: 6 }, (_, index) => aTask({ id: `cap-${index}` }));
+    const names = (count: number) => Array.from({ length: count }, (_, index) => `tool-${index}`);
+
+    it('refuses the eleventh pending proposal of a floor, joins one that waits, and counts only this floor’s', async () => {
+      // Arrange
+      const built = await office({ tasks: [...tasks, aTask({ id: 'other', floorId: 'floor-2' })] });
+      for (const [index, name] of names(10).entries()) {
+        await built.service.propose(`cap-${Math.floor(index / 2)}`, { tool: name, why: 'x' });
+      }
+
+      // Act
+      const [, over] = await built.service.propose('cap-5', { tool: 'tool-10', why: 'x' });
+      const [joined] = await built.service.propose('cap-5', { tool: 'tool-0', why: 'x' });
+      const [elsewhere] = await built.service.propose('other', { tool: 'tool-10', why: 'x' });
+
+      // Assert
+      expect(over).toMatchObject({
+        why: 'limit',
+        message: `${MAX_PENDING_PER_FLOOR} tools already wait for the user on this floor. Carry on without tool-10.`,
+      });
+      expect({ joined: joined?.joined, elsewhere: elsewhere?.proposal.floorId }).toEqual({
+        joined: true,
+        elsewhere: 'floor-2',
+      });
+    });
+
+    it('proposes again once the user decides one', async () => {
+      // Arrange
+      const built = await office({ tasks });
+      for (const [index, name] of names(10).entries()) {
+        await built.service.propose(`cap-${Math.floor(index / 2)}`, { tool: name, why: 'x' });
+      }
+      await built.service.skip(built.service.list()[0]?.id ?? '');
+
+      // Act
+      const [proposed, failure] = await built.service.propose('cap-5', {
+        tool: 'tool-10',
+        why: 'x',
+      });
+
+      // Assert
+      expect({ failure, tool: proposed?.proposal.tool }).toEqual({
+        failure: undefined,
+        tool: 'tool-10',
+      });
     });
   });
 
