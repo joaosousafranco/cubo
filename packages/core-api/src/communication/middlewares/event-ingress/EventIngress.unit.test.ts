@@ -661,6 +661,25 @@ describe('EventIngress', () => {
       );
     });
 
+    it('answers an unknown source, a bad id and a wrong secret with the same bytes once 300 wrong secrets have filled the shared bucket', async () => {
+      // Arrange
+      const test = await door();
+      for (let index = 0; index < EVENT_PREAUTH_PER_MINUTE; index += 1)
+        await test.post({ secret: `evs_wrong-${index}` });
+
+      // Act
+      const unknown = await test.post({ sourceId: 'f'.repeat(32), secret: 'evs_wrong' });
+      const badId = await test.post({ url: '/events/NOT-AN-ID' });
+      const wrong = await test.post({ secret: 'evs_wrong-again' });
+
+      // Assert
+      expect(wrong.response.statusCode).toBe(429);
+      expect([wire(unknown.response), wire(badId.response)]).toEqual([
+        wire(wrong.response),
+        wire(wrong.response),
+      ]);
+    });
+
     it('keeps answering 401, the same, once ten wrong secrets have told the user', async () => {
       // Arrange
       const test = await door();

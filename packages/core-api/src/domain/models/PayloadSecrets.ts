@@ -5,7 +5,6 @@ const HIDDEN = '[hidden]';
 const MIN_SECRET = 8;
 
 const SHAPES: readonly RegExp[] = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{0,20000}?-----END [A-Z ]*PRIVATE KEY-----/g,
   /\bBearer(?:\s|\\[tnr])+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bAuthorization\s*:\s*Basic(?:\s|\\[tnr])+[A-Za-z0-9+/=._~-]{4,}/gi,
   /\b(?:Set-)?Cookie\s*:\s*[^\s"\\][^\r\n"\\]*/gi,
@@ -17,17 +16,37 @@ const SHAPES: readonly RegExp[] = [
   /\bevs_[A-Za-z0-9_-]+/g,
 ];
 
-/** A key's name is read this far back from its `:` or `=`, so a long run of word characters costs no more than a short one. */
+const PEM_BEGIN = '-----BEGIN ';
+const PEM_END = '-----END ';
+const PEM_LABEL_END = 'PRIVATE KEY-----';
+const PEM_DASHES = 5;
+const SPACE = 0x20;
+const CAPITAL_A = 0x41;
+const CAPITAL_Z = 0x5a;
+
+/**
+ * A key's name is read this far back from its `:` or `=`, so a long run of word characters costs no more than a short one.
+ * Only the last 128 characters of a name are looked at: real names (`db_password`, `X-Api-Key`) are far shorter, and a
+ * name longer than that is the sender's own text, not a field an office tool wrote.
+ */
 const MAX_KEY = 128;
-/** A key's name and what follows it up to its value, also as it reads inside a JSON string (`\"key\":\"`). */
-const KEYED = new RegExp(String.raw`([\w-]{1,${MAX_KEY}})(\\*"?\s*[:=]\s*)`, 'g');
-/** A key named like a password, secret, token, key, authorization, cookie, credential or auth (not author). */
+/** A key's name, the backslashes and quote before its `:` or `=`, and what follows it up to its value (also as it reads inside a JSON string, `\"key\":\"`). */
+const KEYED = new RegExp(String.raw`([\w-]{1,${MAX_KEY}})(\\*)("?)(\s*[:=]\s*)`, 'g');
+/** A key named like a password, secret, token, key, authorization, cookie, credential, auth (not author), session, JWT, bearer or signature. */
 const SECRET_KEY =
-  /password|passwd|pwd|secret|token|key|authorization|cookie|credential|auth(?!or)/i;
-/** The value after such a key: quoted, quoted inside a JSON string, in single quotes, or bare. */
-const VALUE = /"(?:\\.|[^"\\])*"|\\+"[^"]*"|'[^']*'|[^\s,;&}]+/y;
+  /password|passwd|pwd|secret|token|key|authorization|cookie|credential|auth(?!or)|session|jwt|bearer|signature/i;
+/** `pass` and `sid` are secret names only as a word of the key (`user_pass`, `userPass`, `connect.sid`), not inside `passed` or `inside`. */
+const SECRET_WORDS: ReadonlySet<string> = new Set(['pass', 'sid']);
+const KEY_WORDS = /[A-Za-z][a-z0-9]*|[A-Z0-9]+(?![a-z])/g;
+/** A text that is JSON (or a JSON string), where a quote ends a bare value. */
+const JSON_LIKE = /^\s*[{["]/;
 /** A value that is only the hidden mark, with the quotes and backslashes it is wrapped in when it is written inside JSON. */
 const ALREADY_HIDDEN = /^[\\"']*\[hidden\][\\"']*$/;
+/** What ends a bare value after a quoted key: a JSON number, `true` or `null`. */
+const BARE_JSON_END = /[\s,}\]"\\]/;
+
+/** How much of a text the scans for balanced values may read in total, as a multiple of its length. */
+const SCAN_BUDGET = 2;
 
 /** What was hidden from a text, and how many values. */
 export type Hidden = { readonly text: string; readonly hidden: number };
@@ -47,25 +66,179 @@ export class PayloadSecrets {
       hidden += parts.length - 1;
       result = parts.join(HIDDEN);
     }
+    result = this.hidePrivateKeys(result, count);
     for (const shape of SHAPES) result = result.replace(shape, count);
     result = this.hideNamed(result, count);
     return { text: result, hidden };
   }
 
+  /** Each private key block, from its BEGIN to its END; a BEGIN with no END hides to the end of the text. One pass. */
+  private hidePrivateKeys(text: string, count: () => string): string {
+    let result = '';
+    let cursor = 0;
+    let begin = this.findMarker(text, PEM_BEGIN, 0);
+    while (begin !== undefined) {
+      const end = this.findMarker(text, PEM_END, begin.end);
+      result += text.slice(cursor, begin.start) + count();
+      if (end === undefined) return result;
+      cursor = end.end;
+      begin = this.findMarker(text, PEM_BEGIN, cursor);
+    }
+    return result + text.slice(cursor);
+  }
+
+  /** The first `opener`, label, `PRIVATE KEY-----` at or after `from`, found with `indexOf` so each character is read once. */
+  private findMarker(
+    text: string,
+    opener: string,
+    from: number,
+  ): { readonly start: number; readonly end: number } | undefined {
+    let closer = -1;
+    let start = text.indexOf(opener, from);
+    while (start !== -1) {
+      const label = start + opener.length;
+      if (closer < label) closer = text.indexOf(PEM_LABEL_END, label);
+      if (closer === -1) return undefined;
+      if (this.labelEnd(text, label) >= closer + PEM_LABEL_END.length - PEM_DASHES) {
+        return { start, end: closer + PEM_LABEL_END.length };
+      }
+      start = text.indexOf(opener, label);
+    }
+    return undefined;
+  }
+
+  /** Where the run of capital letters and spaces that starts at `from` ends: a label such as `RSA `, `EC ` or `ENCRYPTED `. */
+  private labelEnd(text: string, from: number): number {
+    let end = from;
+    while (end < text.length) {
+      const code = text.charCodeAt(end);
+      if (code !== SPACE && (code < CAPITAL_A || code > CAPITAL_Z)) break;
+      end += 1;
+    }
+    return end;
+  }
+
   /** The value after each key named like a secret, unless it is already hidden. One pass over the text. */
   private hideNamed(text: string, count: () => string): string {
+    const jsonLike = JSON_LIKE.test(text);
+    const budget = { left: SCAN_BUDGET * text.length };
     let result = '';
     let cursor = 0;
     for (const key of text.matchAll(KEYED)) {
-      if (key.index < cursor || !SECRET_KEY.test(String(key[1]))) continue;
+      if (key.index < cursor || !this.isSecretKey(String(key[1]))) continue;
       const start = key.index + key[0].length;
-      VALUE.lastIndex = start;
-      const value = VALUE.exec(text)?.[0];
+      const value = this.valueAt(
+        text,
+        start,
+        String(key[2]).length,
+        key[3] === '"',
+        jsonLike,
+        budget,
+      );
       if (value === undefined) continue;
+      const shown = text.slice(start, value.end);
       result += text.slice(cursor, start);
-      result += ALREADY_HIDDEN.test(value) ? value : count();
-      cursor = start + value.length;
+      result += ALREADY_HIDDEN.test(shown) ? shown : this.mark(count(), value.quote);
+      cursor = value.end;
     }
     return result + text.slice(cursor);
+  }
+
+  private isSecretKey(name: string): boolean {
+    return (
+      SECRET_KEY.test(name) ||
+      [...name.matchAll(KEY_WORDS)].some(([word]) => SECRET_WORDS.has(word.toLowerCase()))
+    );
+  }
+
+  /** The hidden mark, in the quotes of the JSON value it stands for, so that JSON stays JSON. */
+  private mark(hidden: string, quote: string): string {
+    return `${quote}${hidden}${quote}`;
+  }
+
+  /**
+   * Where the value that starts at `start` ends, and the quotes its mark is wrapped in. A string, object or array is
+   * read whole, balanced; any other value after a quoted key stops at its separator; outside JSON a value is the rest of the line.
+   */
+  private valueAt(
+    text: string,
+    start: number,
+    keyLevel: number,
+    quotedKey: boolean,
+    jsonLike: boolean,
+    budget: { left: number },
+  ): { readonly end: number; readonly quote: string } | undefined {
+    if (start >= text.length) return undefined;
+    let level = keyLevel;
+    let first = start;
+    while (text[first] === '\\') first += 1;
+    if (first > start && text[first] === '"') level = first - start;
+    const opens = text[start] === '{' || text[start] === '[' || text[first] === '"';
+    const quote = quotedKey ? `${'\\'.repeat(level)}"` : '';
+    if (opens) {
+      const end = this.balancedEnd(text, start, level, budget);
+      if (end !== undefined) return { end, quote };
+    }
+    const end = quotedKey ? this.bareJsonEnd(text, start) : this.lineEnd(text, start, jsonLike);
+    return end > start ? { end, quote } : undefined;
+  }
+
+  /** The end of the string, object or array that starts at `start`, quotes read as `level` backslashes and a `"`. */
+  private balancedEnd(
+    text: string,
+    start: number,
+    level: number,
+    budget: { left: number },
+  ): number | undefined {
+    let depth = 0;
+    let inString = false;
+    let run = 0;
+    for (let index = start; index < text.length; index += 1) {
+      budget.left -= 1;
+      if (budget.left < 0) return text.length;
+      const char = text[index];
+      if (char === '\\') {
+        run += 1;
+        continue;
+      }
+      const quoted = char === '"' && (level === 0 ? run % 2 === 0 : run === level);
+      run = 0;
+      if (quoted) {
+        inString = !inString;
+        if (!inString && depth === 0) return index + 1;
+      } else if (!inString && (char === '{' || char === '[')) {
+        depth += 1;
+      } else if (!inString && (char === '}' || char === ']')) {
+        depth -= 1;
+        if (depth <= 0) return index + 1;
+      }
+    }
+    return undefined;
+  }
+
+  private bareJsonEnd(text: string, start: number): number {
+    let end = start;
+    while (end < text.length && !BARE_JSON_END.test(String(text[end]))) end += 1;
+    return end;
+  }
+
+  /** The end of the line; inside JSON text, also where the string it sits in ends or an escaped line break starts. */
+  private lineEnd(text: string, start: number, jsonLike: boolean): number {
+    let end = start;
+    while (end < text.length) {
+      const char = text[end];
+      if (char === '\n' || char === '\r') break;
+      if (jsonLike && char === '"') break;
+      if (jsonLike && char === '\\') {
+        const next = text[end + 1];
+        if (next === '\\') {
+          end += 2;
+          continue;
+        }
+        if (next === '"' || next === 'n' || next === 'r') break;
+      }
+      end += 1;
+    }
+    return end;
   }
 }
