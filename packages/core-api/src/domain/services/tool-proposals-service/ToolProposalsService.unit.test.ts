@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import { mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { aTask } from '../../../../test/builders';
 import { FakeInstaller } from '../../../../test/FakeInstaller';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -64,9 +64,8 @@ class EditedRepository extends InMemoryRepository<ToolProposal> {
     super();
   }
 
-  override async list() {
-    const [, failure] = await super.list();
-    return failure ? Fail(failure) : Ok(this.entries.map(edited));
+  override async list(): Promise<Result<readonly ToolProposal[], StorageFailure>> {
+    return Ok(this.entries.map(edited));
   }
 }
 
@@ -1234,6 +1233,30 @@ describe('ToolProposalsService', () => {
       const declined = {
         ...aProposal({ id: 'no', state: 'declined', tool: 'rg-x' }),
         ids: { apt: 'ripgrep', brew: 'a b' },
+        why: 'w'.repeat(999),
+      };
+      const built = await office({ edited: [declined] });
+
+      // Act
+      const [, failure] = await built.service.propose('task-2', {
+        tool: 'finder',
+        why: 'x',
+        packages: { apt: 'ripgrep' },
+      });
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'declined' });
+    });
+
+    it.each([
+      ['a manager there is none of', { apt: 'ripgrep', snap: 'x' }],
+      ['an id that is no text', { apt: 'ripgrep', brew: 7 }],
+      ['an id that is no id', { apt: 'ripgrep', brew: 'a b' }],
+    ])('keeps the apt id of a damaged decline whose ids hold %s', async (_name, ids) => {
+      // Arrange
+      const declined = {
+        ...aProposal({ id: 'no', state: 'declined', tool: 'rg-x' }),
+        ids,
         why: 'w'.repeat(999),
       };
       const built = await office({ edited: [declined] });

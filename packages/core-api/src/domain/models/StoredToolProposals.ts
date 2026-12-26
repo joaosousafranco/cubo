@@ -116,13 +116,16 @@ export class StoredToolProposals {
     };
   }
 
-  /** The ids of a value that is shaped as ids: every one shaped as its manager's id, the rest left out. */
+  /** The ids of a value that may hold some: each manager's own entry is kept when it is an id shaped as its manager's, whatever else the value holds. */
   private shapedIds(value: unknown): Partial<Record<PackageManager, string>> {
-    const parsed = Ids.safeParse(value);
+    const entries =
+      typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? new Map(Object.entries(value))
+        : new Map<string, unknown>();
     const kept: Partial<Record<PackageManager, string>> = {};
     for (const manager of PACKAGE_MANAGERS) {
-      const id = parsed.success ? parsed.data[manager] : undefined;
-      if (id !== undefined && !this.packageIds.check(manager, id)[1]) kept[manager] = id;
+      const id = Text.safeParse(entries.get(manager));
+      if (id.success && !this.packageIds.check(manager, id.data)[1]) kept[manager] = id.data;
     }
     return kept;
   }

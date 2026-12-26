@@ -542,7 +542,11 @@ export class ToolProposalsService {
 
   /** A person's name as one word of the line: no control, format or separator characters, and no longer than a name is. */
   private personShown(person: string | undefined): string {
-    const clean = (person ?? '').replace(PERSON_STRIPPED, '').replace(/\s+/g, ' ').trim().slice(0, MAX_PERSON_SHOWN);
+    const clean = (person ?? '')
+      .replace(PERSON_STRIPPED, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_PERSON_SHOWN);
     return clean === '' ? '-' : clean;
   }
 
