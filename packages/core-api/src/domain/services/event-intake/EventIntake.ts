@@ -5,6 +5,8 @@ import { EventSourceSecretsRepository } from '../../../repositories/event-source
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventSourcesRepository } from '../../../repositories/event-sources-repository/EventSourcesRepository';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventFilter } from '../../models/EventFilter';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventPayload } from '../../models/EventPayload';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventRateLimits } from '../../models/EventRateLimits';
@@ -49,6 +51,7 @@ export class EventIntake {
     private readonly eventSecrets: EventSecrets,
     private readonly limits: EventRateLimits,
     private readonly payload: EventPayload,
+    private readonly filter: EventFilter,
     private readonly history: EventHistory,
     private readonly rounds: EventRounds,
     private readonly journal: TaskJournal,
@@ -150,14 +153,14 @@ export class EventIntake {
     return Ok(undefined);
   }
 
-  /** The event goes to each automation that started on its type; one that none wants is a line in the history. */
+  /** The event goes to each automation whose type and conditions it meets; one that none wants is a line in the history. */
   private async deliver(source: EventSource, event: IncomingEvent): Promise<void> {
     const wanting = this.journal
       .all()
       .filter(
         (task) =>
           task.repeat?.onEvent?.sourceId === source.id &&
-          task.repeat.onEvent.types.includes(event.type),
+          this.filter.matches(task.repeat.onEvent, event),
       );
     if (wanting.length === 0) {
       await this.history.note(source.id, {

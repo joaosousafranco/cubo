@@ -6,7 +6,13 @@ import { ACTION_KINDS, AUTONOMY_LEVELS, AUTONOMY_PRESETS } from '../kernel/Auton
 import { CONNECTOR_KINDS, WRITE_POLICIES } from '../kernel/Connectors';
 import { DEPARTMENT_COLORS } from '../kernel/DepartmentColor';
 import { EXPORT_FORMATS, EXPORT_LANGUAGES, MAX_DESIGN_TEXT } from '../kernel/Designs';
-import { MAX_EVENT_FIELDS, MAX_EVENT_TYPES } from '../kernel/EventSources';
+import {
+  EVENT_CONDITION_OPS,
+  MAX_EVENT_CONDITION_VALUE,
+  MAX_EVENT_CONDITIONS,
+  MAX_EVENT_FIELDS,
+  MAX_EVENT_TYPES,
+} from '../kernel/EventSources';
 import {
   LOOP_MINUTES,
   MAX_STARTER_HIRES,
@@ -181,6 +187,17 @@ const appGrants = z.object({
 const eventTrigger = z.object({
   sourceId: id,
   types: z.array(z.string().max(200)).max(MAX_EVENT_TYPES).readonly(),
+  conditions: z
+    .array(
+      z.object({
+        field: z.string().max(200),
+        op: z.enum(EVENT_CONDITION_OPS),
+        value: z.string().max(MAX_EVENT_CONDITION_VALUE),
+      }),
+    )
+    .max(MAX_EVENT_CONDITIONS)
+    .readonly()
+    .optional(),
   fields: z.array(z.string().max(200)).max(MAX_EVENT_FIELDS).readonly().optional(),
 });
 
@@ -332,6 +349,8 @@ export const COMMANDS = {
   'scripts.drop': z.object({ scriptId: id }),
   'scripts.remove': z.object({ scriptId: id }),
   'scripts.setScope': z.object({ scriptId: id, scope: z.enum(SCRIPT_SCOPES) }),
+  /** Looks for the tools of the catalogue on this computer again; it runs their version probes. */
+  'tools.check': z.object({}),
   /**
    * Starts a task whose person makes the app the user describes on the floor; a global one in the user's apps folder,
    * on every floor.

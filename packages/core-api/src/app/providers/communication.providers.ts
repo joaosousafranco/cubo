@@ -36,6 +36,7 @@ import { StaffController } from '../../communication/controllers/staff/staff.con
 import { TasksController } from '../../communication/controllers/tasks/tasks.controller';
 import { TerminalHistoryController } from '../../communication/controllers/terminal-history/terminal-history.controller';
 import { TerminalsController } from '../../communication/controllers/terminals/terminals.controller';
+import { ToolsController } from '../../communication/controllers/tools/tools.controller';
 import { TranscriptsController } from '../../communication/controllers/transcripts/transcripts.controller';
 import { UnknownCommandController } from '../../communication/controllers/unknown-command/unknown-command.controller';
 import { UsageController } from '../../communication/controllers/usage/usage.controller';
@@ -93,6 +94,7 @@ export const communicationControllers: Type[] = [
   ReviewsController,
   RulesController,
   ScriptsController,
+  ToolsController,
   SettingsController,
   SkillSourcesController,
   SkillsController,

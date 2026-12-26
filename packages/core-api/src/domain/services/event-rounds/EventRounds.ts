@@ -4,6 +4,8 @@ import { EventSourcesRepository } from '../../../repositories/event-sources-repo
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventBlock } from '../../models/EventBlock';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventFilter } from '../../models/EventFilter';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventRateLimits } from '../../models/EventRateLimits';
 import type { IncomingEvent } from '../../models/IncomingEvent';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -12,7 +14,7 @@ import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeSecrets } from '../../ports/OfficeSecrets';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { IdGenerator } from '../../ports/System';
+import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventHistory } from '../event-history/EventHistory';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -25,14 +27,20 @@ export const MAX_WAITING_EVENTS = 20;
 const NONCE_LENGTH = 6;
 
 /** What happened to an event given to an automation: it starts a round now, it waits for one, or the automation is paused. */
-export type Offered = 'round' | 'queued' | 'paused';
+export type Offered = 'round' | 'queued' | 'held' | 'paused';
 
-type Waiting = { readonly events: readonly IncomingEvent[]; readonly dropped: number };
+type Waiting = {
+  readonly events: readonly IncomingEvent[];
+  readonly dropped: number;
+  /** Some of these events came while the office hours were closed. */
+  readonly late: boolean;
+};
 
 /**
  * Where events wait for their round. An automation runs one round at a time: events that arrive while it works wait here, in
- * memory, and the next round takes them together, newest first. At most 12 rounds an hour start from events. What waits is
- * lost if the office stops, and the source's history says so at the next start.
+ * memory, and the next round takes them together, newest first. At most 12 rounds an hour start from events. An automation
+ * with office hours starts none outside them: what comes then is held, and one round takes it all when the hours open. What
+ * waits is lost if the office stops, and the source's history says so at the next start.
  */
 @Injectable()
 export class EventRounds {
@@ -48,16 +56,19 @@ export class EventRounds {
     private readonly sources: EventSourcesRepository,
     private readonly officeSecrets: OfficeSecrets,
     private readonly block: EventBlock,
+    private readonly filter: EventFilter,
     private readonly ids: IdGenerator,
+    private readonly clock: Clock,
   ) {}
 
   /** Gives an event to an automation that started on it; a paused automation does not even queue it. */
   async offer(task: Task, event: IncomingEvent): Promise<Offered> {
     if (task.repeat?.paused) return 'paused';
-    const waiting = this.push(task.id, event);
+    const open = this.repeat.eventHoursOpen(task, this.clock.now());
+    const waiting = this.push(task.id, event, !open);
     if (!this.ready(task)) {
       await this.mark([event.sourceId]);
-      return 'queued';
+      return open ? 'queued' : 'held';
     }
     const taken = this.take(task.id, waiting);
     await this.mark([event.sourceId]);
@@ -93,15 +104,20 @@ export class EventRounds {
       this.queues.has(task.id) &&
       !this.starting.has(task.id) &&
       this.repeat.eventRoundReady(task) &&
+      this.repeat.eventHoursOpen(task, this.clock.now()) &&
       this.limits.roundAllowed(task.id)
     );
   }
 
-  private push(taskId: string, event: IncomingEvent): Waiting {
-    const waiting = this.queues.get(taskId) ?? { events: [], dropped: 0 };
+  private push(taskId: string, event: IncomingEvent, late: boolean): Waiting {
+    const waiting = this.queues.get(taskId) ?? { events: [], dropped: 0, late: false };
     const events = [...waiting.events, event];
     const over = Math.max(0, events.length - MAX_WAITING_EVENTS);
-    const kept = { events: events.slice(over), dropped: waiting.dropped + over };
+    const kept = {
+      events: events.slice(over),
+      dropped: waiting.dropped + over,
+      late: waiting.late || late,
+    };
     this.queues.set(taskId, kept);
     return kept;
   }
@@ -140,9 +156,9 @@ export class EventRounds {
     const task = this.journal.get(taskId);
     const trigger = task?.repeat?.onEvent;
     if (!trigger) return;
-    // Events were admitted under the trigger as it was: an edit to its source or types leaves them out of this round.
+    // Events were admitted under the trigger as it was: an edit to its source, types or conditions leaves them out of this round.
     const events = taken.events.filter(
-      (event) => event.sourceId === trigger.sourceId && trigger.types.includes(event.type),
+      (event) => event.sourceId === trigger.sourceId && this.filter.matches(trigger, event),
     );
     if (events.length === 0) return;
     const [source] = await this.sources.get(trigger.sourceId);
@@ -161,17 +177,26 @@ export class EventRounds {
       nonce: this.ids.newId('event').replaceAll('-', '').slice(0, NONCE_LENGTH),
     });
     const [, failure] = await this.repeats.runEvent(taskId, block);
-    if (failure) await this.restore(taskId, taken);
+    if (failure) {
+      await this.restore(taskId, taken);
+      return;
+    }
+    if (taken.late) {
+      for (const sourceId of this.sourcesOf({ ...taken, events })) {
+        await this.history.note(sourceId, { outcome: 'round', reason: 'hours-opened', taskId });
+      }
+    }
   }
 
   /** The round did not start: its events go back in front of any that came meanwhile. */
   private async restore(taskId: string, taken: Waiting): Promise<void> {
-    const waiting = this.queues.get(taskId) ?? { events: [], dropped: 0 };
+    const waiting = this.queues.get(taskId) ?? { events: [], dropped: 0, late: false };
     const events = [...taken.events, ...waiting.events];
     const over = Math.max(0, events.length - MAX_WAITING_EVENTS);
     this.queues.set(taskId, {
       events: events.slice(over),
       dropped: taken.dropped + waiting.dropped + over,
+      late: taken.late || waiting.late,
     });
     await this.mark(this.sourcesOf(taken));
   }

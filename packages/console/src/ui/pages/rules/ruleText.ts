@@ -65,6 +65,12 @@ const BUILT_IN_TEXT = {
   },
 } as const;
 
+/** The built-in limits that come as many rules, one pattern each, and read the same: by the start of their id. */
+const BUILT_IN_GROUPS = [
+  ['builtin:install-', 'rules.builtInText.installThroughProposal.title'],
+  ['builtin:no-sudo', 'rules.builtInText.noSudo.title'],
+] as const;
+
 const isKnownBuiltIn = (id: string): id is keyof typeof BUILT_IN_TEXT =>
   Object.hasOwn(BUILT_IN_TEXT, id);
 
@@ -75,6 +81,8 @@ export function useRuleText(): (rule: RuleView) => {
 } {
   const { t } = useTranslation();
   return (rule) => {
+    const group = BUILT_IN_GROUPS.find(([start]) => rule.builtIn && rule.id.startsWith(start));
+    if (group) return { title: t(group[1]), text: rule.text };
     if (!rule.builtIn || !isKnownBuiltIn(rule.id)) return { title: rule.title, text: rule.text };
     const keys = BUILT_IN_TEXT[rule.id];
     return { title: t(keys.title), text: 'text' in keys ? t(keys.text) : rule.text };
