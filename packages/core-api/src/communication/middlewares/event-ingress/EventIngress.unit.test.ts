@@ -13,6 +13,7 @@ import { flush } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import type { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
 import { OFFICE_CONFIG_TOKEN } from '../../../app/office-configuration.service';
+import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { DEDUPE_WINDOW_MS } from '../../../domain/models/EventLogs';
 import {
   EVENT_PREAUTH_PER_MINUTE,
@@ -35,6 +36,7 @@ async function door(host = '127.0.0.1') {
   const audit = new RecordingAudit();
   const guard = new RequestGuard(
     mock<AccessTokenFile>({ token: async () => OFFICE_TOKEN }),
+    new ConsoleOrigins(),
     new ConfigService({ [OFFICE_CONFIG_TOKEN]: { CUBO_HOST: host } }),
   );
   const ingress = new EventIngress(test.eventIntake, guard, audit, test.clock);
