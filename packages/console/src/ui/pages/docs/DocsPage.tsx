@@ -1,5 +1,5 @@
 import { useInjection } from '@jsfsi-core/ts-react';
-import { SearchX } from 'lucide-react';
+import { LoaderCircle, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { DocsService } from '../../../domain/services/docs-service/DocsService';
 import { Button } from '../../components/primitives/button';
 import { Card } from '../../components/primitives/card';
 import { Input } from '../../components/primitives/input';
+import { useDocsTexts } from '../../i18n/DocsTexts';
 import { PageHeader } from '../PageHeader';
 import { DOCS_SECTIONS, FIRST_STEPS, VIDEOS_ANCHOR } from './DocsCatalogue';
 import { useDocsCopy } from './DocsCopy';
@@ -22,8 +23,34 @@ const QUESTIONS = DOCS_SECTIONS.flatMap((section) =>
   section.topics.map((topic) => `${section.id}-${topic.id}`),
 );
 
-/** The page that explains how Cubo works: first steps, a search, sections of questions and the videos. */
+/**
+ * The page that explains how Cubo works: first steps, a search, sections of questions and the videos. Its texts load
+ * on their own when it opens, so it shows the loading state until the language shown has them.
+ */
 export function DocsPage() {
+  const { t } = useTranslation();
+  const texts = useDocsTexts();
+  if (texts === 'ready') return <DocsContent />;
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+      {texts === 'failed' ? (
+        <p role="alert" className="flex flex-col items-center gap-3">
+          {t('app.updated')}
+          <a href={window.location.href} className="font-medium underline underline-offset-4">
+            {t('app.reload')}
+          </a>
+        </p>
+      ) : (
+        <p role="status" className="flex items-center gap-2">
+          <LoaderCircle className="size-4 animate-spin" />
+          {t('app.loading')}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DocsContent() {
   const { t } = useTranslation();
   const service = useInjection(DocsService);
   const copy = useDocsCopy();

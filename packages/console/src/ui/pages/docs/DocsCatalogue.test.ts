@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { docsEn } from '../../i18n/docs/DocsEn';
+import { docsPt } from '../../i18n/docs/DocsPt';
 import { en } from '../../i18n/en';
 import { pt } from '../../i18n/pt';
 import {
@@ -14,8 +16,8 @@ import { DocsCopy } from './DocsCopy';
 
 const MEDIA = join(import.meta.dirname, '../../../../../../docs/videos/media');
 const LOCALES = [
-  { name: 'English', copy: new DocsCopy(en), language: 'en' },
-  { name: 'Portuguese', copy: new DocsCopy(pt), language: 'pt' },
+  { name: 'English', copy: new DocsCopy({ ...en, docs: docsEn }), language: 'en' },
+  { name: 'Portuguese', copy: new DocsCopy({ ...pt, docs: docsPt }), language: 'pt' },
 ] as const;
 const TOKEN = /\{([A-Za-z0-9_.]+)\}/g;
 
@@ -128,7 +130,9 @@ describe('DocsCatalogue', () => {
         ]);
 
       // Assert
-      expect(shape(new DocsCopy(pt))).toEqual(shape(new DocsCopy(en)));
+      expect(shape(new DocsCopy({ ...pt, docs: docsPt }))).toEqual(
+        shape(new DocsCopy({ ...en, docs: docsEn })),
+      );
     });
 
     it('puts each group of videos under a section of the page, in the page’s order', () => {
@@ -146,8 +150,8 @@ describe('DocsCatalogue', () => {
       const ids = DOCS_VIDEOS.map((video) => video.id).sort();
 
       // Assert
-      expect(Object.keys(en.docs.videos.items).sort()).toEqual(ids);
-      expect(Object.keys(pt.docs.videos.items).sort()).toEqual(ids);
+      expect(Object.keys(docsEn.videos.items).sort()).toEqual(ids);
+      expect(Object.keys(docsPt.videos.items).sort()).toEqual(ids);
     });
 
     it('lists every question and video once', () => {
