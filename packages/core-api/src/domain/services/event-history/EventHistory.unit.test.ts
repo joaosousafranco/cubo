@@ -1,3 +1,5 @@
+import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { FixedOfficeSecrets } from '../../../../test/FixedOfficeSecrets';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { FixedClock, TEST_NOW } from '../../../../test/TestSystem';
 import { DEDUPE_WINDOW_MS, EventLogs, MAX_SEEN_IDS } from '../../models/EventLogs';
@@ -9,17 +11,19 @@ import { EventHistory } from './EventHistory';
 
 const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
 
-function historyOf(logs: EventLog[] = []) {
+function historyOf(logs: EventLog[] = [], secrets: readonly string[] = []) {
   const clock = new FixedClock(TEST_NOW);
   const repository = new InMemoryRepository<EventLog>(logs);
+  const officeSecrets = new FixedOfficeSecrets(secrets);
   const history = new EventHistory(
     repository,
     new EventLogs(),
     new OutsideText(),
     new PayloadSecrets(),
+    officeSecrets,
     clock,
   );
-  return { clock, repository, history };
+  return { clock, repository, history, officeSecrets };
 }
 
 const logOf = async (repository: InMemoryRepository<EventLog>, id = 's1') =>
@@ -48,13 +52,12 @@ describe('EventHistory', () => {
       ]);
     });
 
-    it("keeps the names of the last event's data fields, cleaned, hidden of secrets and cut, and keeps them when a later event has none", async () => {
+    it("keeps the names of the last event's data fields as they are, and keeps them when a later event has none", async () => {
       // Arrange
       const { history } = historyOf();
-      const long = 'x'.repeat(150);
 
       // Act
-      await history.admit('s1', 'd1', ['title', 'evs_abcdef123456', 'a\u202eb', long]);
+      await history.admit('s1', 'd1', ['title', 'body']);
       const first = await history.dataFields('s1');
       await history.admit('s1', 'd2', []);
       const second = await history.dataFields('s1');
@@ -62,10 +65,77 @@ describe('EventHistory', () => {
       const third = await history.dataFields('s1');
 
       // Assert
-      expect([first, second, third]).toEqual([
-        ['title', '[hidden]', 'ab', 'x'.repeat(100)],
-        ['title', '[hidden]', 'ab', 'x'.repeat(100)],
-        ['label'],
+      expect([first, second, third]).toEqual([['title', 'body'], ['title', 'body'], ['label']]);
+    });
+
+    it('leaves out a name that cleaning, hiding or cutting would change, and the office’s own secrets', async () => {
+      // Arrange
+      const { history } = historyOf([], ['office-secret-value']);
+      const long = 'x'.repeat(150);
+      const edge = 'y'.repeat(100);
+
+      // Act
+      await history.admit('s1', 'd1', [
+        'title',
+        'evs_abcdef123456',
+        'a\u202eb',
+        long,
+        'office-secret-value',
+        edge,
+        'z'.repeat(101),
+      ]);
+
+      // Assert
+      expect(await history.dataFields('s1')).toEqual(['title', edge]);
+    });
+
+    it('keeps no names when every name of an event with data would change', async () => {
+      // Arrange
+      const { history } = historyOf();
+      await history.admit('s1', 'd1', ['title']);
+
+      // Act
+      await history.admit('s1', 'd2', ['a\u202eb']);
+
+      // Assert
+      expect(await history.dataFields('s1')).toEqual([]);
+    });
+
+    it('looks at only the first 1,000 names, and passes over a very long one without cleaning it', async () => {
+      // Arrange
+      const { history } = historyOf();
+      const names = [
+        'x'.repeat(100_000),
+        ...Array.from({ length: 1_500 }, (_, i) => `a\u202e${i}`),
+      ];
+      names[1_000] = 'late';
+
+      // Act
+      await history.admit('s1', 'd1', names);
+
+      // Assert
+      expect(await history.dataFields('s1')).toEqual([]);
+    });
+
+    it('hides the office’s own secrets in the type and id of a line, of what it holds and of what was lost', async () => {
+      // Arrange
+      const { repository, history } = historyOf([], ['office-secret-value']);
+
+      // Act
+      await history.note('s1', {
+        outcome: 'refused',
+        type: 'a-office-secret-value',
+        id: 'b-office-secret-value',
+      });
+      await history.holding('s1', [{ taskId: 't1', type: 'office-secret-value', id: '1' }]);
+      await history.recover();
+      const log = await logOf(repository);
+
+      // Assert
+      expect(JSON.stringify(log)).not.toContain('office-secret-value');
+      expect(log?.history.map((line) => [line.type, line.id])).toEqual([
+        ['a-[hidden]', 'b-[hidden]'],
+        [undefined, undefined],
       ]);
     });
 
@@ -309,6 +379,27 @@ describe('EventHistory', () => {
 
       // Assert
       expect(results).toEqual([failure, failure, failure, failure]);
+    });
+
+    it('writes nothing the sender chose when the office’s secrets cannot be read', async () => {
+      // Arrange
+      const failure = new StorageFailure(new Error('keychain'));
+      const { repository, history, officeSecrets } = historyOf();
+      vi.spyOn(officeSecrets, 'list').mockResolvedValue(Fail(failure));
+
+      // Act
+      const results = [
+        (await history.admit('s1', 'd1', ['title']))[1],
+        (await history.note('s1', { outcome: 'round', type: 't' }))[1],
+        (await history.holding('s1', [{ taskId: 't1', type: 'a', id: '1' }]))[1],
+        (await history.recover())[1],
+      ];
+
+      // Assert
+      expect({ results, log: await logOf(repository) }).toEqual({
+        results: [failure, failure, failure, failure],
+        log: undefined,
+      });
     });
 
     it('keeps serving the calls that follow one whose storage threw', async () => {
