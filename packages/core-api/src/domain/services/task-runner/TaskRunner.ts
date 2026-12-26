@@ -1192,13 +1192,14 @@ export class TaskRunner {
     if (!context) {
       return;
     }
-    // Read anew: reports that came while the context resolved have moved the mode.
-    const controls = this.taskLifecycle.controlsOf(this.journal.get(taskId)!);
+    // Read anew: reports and an approved plan that came while the context resolved have moved the mode and the dial.
+    const current = this.journal.get(taskId)!;
+    const controls = this.taskLifecycle.controlsOf(current);
     // The harness runs in the mode that asks, so the office's dial and limits decide; plan first runs in plan mode until its
     // plan is approved, which clears the flag.
     const modeId = this.harnessRules.resolveModeId(
       context.harness,
-      this.permissionPolicy.autonomyOf(task).planFirst ? 'plan' : 'manual',
+      this.permissionPolicy.autonomyOf(current).planFirst ? 'plan' : 'manual',
       controls.modes,
     );
     if (reason === 'reset') {

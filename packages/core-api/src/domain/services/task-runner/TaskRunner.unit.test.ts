@@ -3808,6 +3808,27 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.controls).toEqual(runtime.controls);
     });
 
+    it('does not set plan mode again when the plan is approved while the context resolves', async () => {
+      // Arrange
+      const { runtime, runner, journal } = await started({ tasks: [aTask({ planFirst: true })] });
+      runtime.lastSession.modes.length = 0;
+      const resolve = TaskContextResolver.prototype.resolve;
+      vi.spyOn(TaskContextResolver.prototype, 'resolve').mockImplementation(async function (
+        this: TaskContextResolver,
+        task,
+      ) {
+        journal.save({ ...journal.get('task-1')!, planFirst: false });
+        journal.record('task-1', { type: 'controls', controls: { currentModeId: 'default' } });
+        return resolve.call(this, task);
+      });
+
+      // Act
+      await runner.setRunMode('task-1', 'plan');
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual([]);
+    });
+
     it('skips the mode change when the task context is gone', async () => {
       const { runtime, runner, staff } = await started();
       await staff.remove('staff-1');
