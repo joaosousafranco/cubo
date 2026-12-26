@@ -459,6 +459,19 @@ describe('ConsoleKeyGuard decisions on a context of its own', () => {
     expect(records).toEqual([{ command: 'unknown.command', verdict: 'refused', by: 'token-only' }]);
   });
 
+  it('asks for the key for a sensitive route that names no command, and records its path', () => {
+    // Arrange
+    const records: ApprovalRecord[] = [];
+    const guard = guardFor({ when: 'sensitive' }, records);
+
+    // Act
+    const act = () => guard.canActivate(contextOf('http', {}));
+
+    // Assert
+    expect(act).toThrow();
+    expect(records).toEqual([{ command: '/api/x', verdict: 'refused', by: 'token-only' }]);
+  });
+
   it('takes a body that is not an object as having nothing sensitive in it', () => {
     // Arrange
     const records: ApprovalRecord[] = [];
