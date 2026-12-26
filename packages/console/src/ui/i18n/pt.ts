@@ -2147,6 +2147,8 @@ export const pt: Dictionary = {
       pipeToShellWget: {
         title: 'Nunca enviar uma transferência diretamente para uma shell (wget)',
       },
+      installThroughProposal: { title: 'Instalar ferramentas através de uma proposta' },
+      noSudo: { title: 'Sem sudo' },
       noVerify: { title: 'Nunca saltar os hooks do git' },
       chmod777: { title: 'Nunca abrir as permissões de ficheiros a toda a gente' },
       npmPublish: { title: 'Nunca publicar um pacote' },

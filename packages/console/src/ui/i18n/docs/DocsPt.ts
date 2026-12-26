@@ -354,6 +354,7 @@ export const docsPt: typeof docsEn = {
           s2: 'Escolha {rules.addInstruction} e escreva a regra.',
           s3: 'Ative-a para toda a nova tarefa, ou escolha regras ao dar uma tarefa.',
           t1: 'O seletor de autonomia ({autonomy.careful}, {autonomy.balanced} ou {autonomy.autopilot}) decide o que os agentes podem fazer sem perguntar. Só uma consola emparelhada pode alterar as regras e o seletor.',
+          t2: 'Dois limites integrados apanham comandos de instalação comuns (por exemplo, a instalação de um gestor de pacotes ou uma instalação global com npm ou pip) e todos os sudo, mesmo em confiança total. São um empurrão, não uma garantia: o cartão de proposta é o caminho para instalar uma ferramenta. Cada padrão tem o seu próprio interruptor em {nav.library}, {library.tabRules}.',
         },
         scripts: {
           q: 'Como é que os agentes usam scripts?',
