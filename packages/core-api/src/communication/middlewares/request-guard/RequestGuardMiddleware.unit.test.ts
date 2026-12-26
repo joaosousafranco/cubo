@@ -122,6 +122,43 @@ describe('RequestGuardMiddleware', () => {
         });
       });
 
+      it.each([
+        ['upper case', '/API/snapshot'],
+        ['mixed case', '/Api/snapshot'],
+        ['a trailing slash', '/api/snapshot/'],
+        ['an encoded letter', '/%61pi/snapshot'],
+        ['an encoded slash', '/api%2Fsnapshot'],
+        ['a doubled slash', '//api/snapshot'],
+        ['a doubled slash inside', '/api//snapshot'],
+        ['no slash after api', '/api'],
+      ])('refuses an API path written with %s without the token', async (_name, path) => {
+        // Act
+        const response = await request(app.getHttpServer()).get(path).set('host', '127.0.0.1:4517');
+
+        // Assert
+        expect({ status: response.status, body: response.body }).toEqual({
+          status: 401,
+          body: { name: 'UnauthorizedFailure' },
+        });
+      });
+
+      it.each([['/API/snapshot'], ['/Api/snapshot/']])(
+        'answers the route written as %s only with the token',
+        async (path) => {
+          // Act
+          const response = await request(app.getHttpServer())
+            .get(path)
+            .set('host', '127.0.0.1:4517')
+            .set('authorization', `Bearer ${TOKEN}`);
+
+          // Assert
+          expect({ status: response.status, body: response.body }).toEqual({
+            status: 200,
+            body: { floors: [] },
+          });
+        },
+      );
+
       it('refuses requests for another host, even to an address no route answers', async () => {
         // Act
         const response = await request(app.getHttpServer())

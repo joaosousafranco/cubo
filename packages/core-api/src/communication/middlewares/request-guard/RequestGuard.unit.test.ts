@@ -260,35 +260,6 @@ describe('RequestGuard', () => {
         expect(verdict).toBe('unauthorized');
       });
 
-      it.each([['/API/snapshot'], ['/Api/commands/floors.open'], ['/API/RAW/wrong/floor-1/x.md']])(
-        'refuses %s without the token, whatever the case of the api’s letters',
-        async (url) => {
-          // Arrange
-          const guard = await guardOn();
-
-          // Act
-          const verdict = await guard.check({ host: 'localhost', url, authorization: undefined });
-
-          // Assert
-          expect(verdict).toBe('unauthorized');
-        },
-      );
-
-      it('accepts a raw file with the token in its path, whatever the case of the api’s letters', async () => {
-        // Arrange
-        const guard = await guardOn();
-
-        // Act
-        const verdict = await guard.check({
-          host: 'localhost',
-          url: `/API/Raw/${TOKEN}/floor-1/floor/index.html`,
-          authorization: undefined,
-        });
-
-        // Assert
-        expect(verdict).toBe('allowed');
-      });
-
       it('refuses a raw file with the wrong token in its path', async () => {
         // Arrange
         const guard = await guardOn();
@@ -298,6 +269,111 @@ describe('RequestGuard', () => {
           host: 'localhost',
           url: '/api/raw/wrong/floor-1/floor/README.md',
           authorization: `Bearer ${TOKEN}`,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it.each([
+        ['upper case', '/API/snapshot'],
+        ['mixed case', '/Api/snapshot'],
+        ['an odd case', '/aPi/snapshot'],
+        ['a trailing slash', '/api/snapshot/'],
+        ['no slash after api', '/api'],
+        ['only a slash after api', '/api/'],
+        ['an encoded letter', '/%61pi/snapshot'],
+        ['an encoded upper case letter', '/%41PI/snapshot'],
+        ['an encoded slash', '/api%2Fsnapshot'],
+        ['a doubled slash', '//api/snapshot'],
+        ['a doubled slash inside', '/api//snapshot'],
+        ['many slashes', '///api///snapshot'],
+      ])('asks for the token on an API path written with %s', async (_name, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: '127.0.0.1:4517',
+          url,
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it.each([['/API/snapshot'], ['/%61pi/snapshot'], ['//api/snapshot']])(
+        'accepts the token on the API path %s',
+        async (url) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            host: '127.0.0.1:4517',
+            url,
+            authorization: `Bearer ${TOKEN}`,
+          });
+
+          // Assert
+          expect(verdict).toBe('allowed');
+        },
+      );
+
+      it.each([
+        ['upper case', `/API/RAW/${TOKEN}/floor-1/index.html`],
+        ['a doubled slash', `//api/raw/${TOKEN}/floor-1/index.html`],
+      ])('keeps the token’s own letters in a raw file path written with %s', async (_name, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({ host: 'localhost', url, authorization: undefined });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it('refuses a raw file whose token differs only in case', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: `/API/raw/${TOKEN.toUpperCase()}/floor-1/index.html`,
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it('asks for the token on an API path sent with its full address', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: '127.0.0.1:4517',
+          url: 'http://127.0.0.1:4517/API/snapshot',
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it('reads a path with a broken escape as it is written', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: '/API/snapshot%zz',
+          authorization: undefined,
         });
 
         // Assert

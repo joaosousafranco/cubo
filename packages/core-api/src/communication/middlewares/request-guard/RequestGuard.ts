@@ -51,21 +51,47 @@ export class RequestGuard {
 
   async check(request: GuardedRequest): Promise<GuardVerdict> {
     if (!this.allowAnyHost && !this.isLoopback(request.host)) return 'wrong-host';
-    const url = new URL(request.url, 'http://localhost');
-    // The router matches a path whatever its letters' case, so the guard reads it the same way.
-    const path = url.pathname.toLowerCase();
-    if (!path.startsWith('/api/')) return 'allowed';
-    if (request.method === 'POST' && path === PAIRING_PATH)
+    const url = this.parsed(request.url);
+    // The request guard matches API paths the way the router does: whatever the letters' case, a trailing or doubled
+    // slash, or an escaped character.
+    const path = this.canonicalPath(url.pathname);
+    if (!this.isApiPath(path)) return 'allowed';
+    if (request.method === 'POST' && path.toLowerCase() === PAIRING_PATH)
       return this.origins.allows(request.origin, request.host) ? 'allowed' : 'wrong-origin';
     const token = Buffer.from(await this.tokenFile.token());
     // A raw file carries the token in its path, where a page's relative links keep it.
-    const raw = /^\/api\/raw\/([^/]+)\//i.exec(url.pathname);
+    const raw = /^\/api\/raw\/([^/]+)\//i.exec(path);
     if (raw) return this.matches(raw[1]!, token) ? 'allowed' : 'unauthorized';
     // A page the office showed sandboxed has an opaque origin: it may not drive the office.
     if (request.origin === 'null') return 'unauthorized';
     const presented =
       this.bearerToken(request.authorization) ?? url.searchParams.get('token') ?? '';
     return this.matches(presented, token) ? 'allowed' : 'unauthorized';
+  }
+
+  /** A path that starts with two slashes is still a path here, not the address of another host. */
+  private parsed(target: string): URL {
+    return target.startsWith('/')
+      ? new URL(`http://localhost${target}`)
+      : new URL(target, 'http://localhost');
+  }
+
+  /** The path with its escapes decoded and its slashes collapsed; the letters keep their case, a token is one of them. */
+  private canonicalPath(pathname: string): string {
+    return this.decoded(pathname).replace(/\/{2,}/g, '/');
+  }
+
+  private decoded(pathname: string): string {
+    try {
+      return decodeURIComponent(pathname);
+    } catch {
+      return pathname;
+    }
+  }
+
+  private isApiPath(path: string): boolean {
+    const lower = path.toLowerCase();
+    return lower === '/api' || lower.startsWith('/api/');
   }
 
   private matches(presented: string, token: Buffer): boolean {
