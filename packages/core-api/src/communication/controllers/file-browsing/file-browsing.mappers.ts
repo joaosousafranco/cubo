@@ -99,6 +99,9 @@ export function byteRange(header: string | undefined, size: number): ByteRange |
   return { start, end: last === '' ? size - 1 : Math.min(Number(last), size - 1) };
 }
 
+/** The most of a web page held in memory to be shown as a page; a bigger one is sent as a download. */
+export const MAX_PAGE_BYTES = 10 * 1024 * 1024;
+
 /** A file's weak validator, from its size and the moment it last changed. */
 export function rawEtag(file: { readonly size: number; readonly modifiedAt: Date }): string {
   return `W/"${file.size.toString(16)}-${file.modifiedAt.getTime().toString(16)}"`;

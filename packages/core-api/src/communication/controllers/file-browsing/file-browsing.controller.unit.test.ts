@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -20,7 +20,12 @@ import { RawToken } from '../../../domain/ports/RawToken';
 import { FilesService } from '../../../domain/services/files-service/FilesService';
 import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 import { FileBrowsingController } from './file-browsing.controller';
-import { RAW_SANDBOX, STORAGE_FALLBACK, WEB_PAGE_POLICY } from './file-browsing.mappers';
+import {
+  MAX_PAGE_BYTES,
+  RAW_SANDBOX,
+  STORAGE_FALLBACK,
+  WEB_PAGE_POLICY,
+} from './file-browsing.mappers';
 
 /** Tokens that name their workspace, and the one `token` that opens every file. */
 class FakeRawToken extends RawToken {
@@ -397,17 +402,18 @@ describe('FileBrowsingController', () => {
         ]);
       });
 
-      it('keeps a range for the file it was asked of, and sends the whole of one that changed', async () => {
+      it('keeps a range for the file it was asked of by its date, and sends the whole of one that changed', async () => {
         // Arrange
-        const { etag } = (await get('/api/raw/token/floor-1/floor/README.md')).headers;
+        const { 'last-modified': modified } = (await get('/api/raw/token/floor-1/floor/README.md'))
+          .headers;
 
         // Act
         const same = await get('/api/raw/token/floor-1/floor/README.md')
           .set('range', 'bytes=2-7')
-          .set('if-range', etag ?? '');
+          .set('if-range', modified ?? '');
         const changed = await get('/api/raw/token/floor-1/floor/README.md')
           .set('range', 'bytes=2-7')
-          .set('if-range', 'W/"other"');
+          .set('if-range', 'Thu, 01 Jan 2026 00:00:00 GMT');
 
         // Assert
         expect([same.status, same.text, changed.status, changed.text]).toEqual([
@@ -416,6 +422,42 @@ describe('FileBrowsingController', () => {
           200,
           '# Orders\n',
         ]);
+      });
+
+      it('sends the whole file when If-Range names its weak ETag, which cannot resume a range', async () => {
+        // Arrange
+        const { etag } = (await get('/api/raw/token/floor-1/floor/README.md')).headers;
+
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/README.md')
+          .set('range', 'bytes=2-7')
+          .set('if-range', etag ?? '');
+
+        // Assert
+        expect([response.status, response.text]).toEqual([200, '# Orders\n']);
+      });
+
+      it('sends a web page over the limit as a download, not as a page held in memory', async () => {
+        // Arrange
+        await writeFile(join(folder, 'big.html'), '');
+        await truncate(join(folder, 'big.html'), MAX_PAGE_BYTES + 1);
+
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/big.html').set(
+          'range',
+          'bytes=0-3',
+        );
+
+        // Assert
+        expect({
+          status: response.status,
+          csp: response.headers['content-security-policy'],
+          disposition: response.headers['content-disposition'],
+        }).toEqual({
+          status: 206,
+          csp: RAW_SANDBOX,
+          disposition: 'attachment; filename=big.html',
+        });
       });
 
       it('answers HEAD with the headers of the file and no body', async () => {

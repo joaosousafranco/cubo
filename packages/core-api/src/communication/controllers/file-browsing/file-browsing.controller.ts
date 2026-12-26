@@ -26,6 +26,7 @@ import {
   byteRange,
   filesException,
   INLINE_RAW,
+  MAX_PAGE_BYTES,
   RAW_SANDBOX,
   rawEtag,
   UNSANDBOXED_RAW,
@@ -162,11 +163,14 @@ export class FileBrowsingController {
     if (failure) throw filesException(failure);
     try {
       response.setHeader('X-Content-Type-Options', 'nosniff');
-      if (WEB_PAGE.test(file.path)) response.setHeader('Content-Security-Policy', WEB_PAGE_POLICY);
+      const asPage = WEB_PAGE.test(file.path) && file.size <= MAX_PAGE_BYTES;
+      if (asPage) response.setHeader('Content-Security-Policy', WEB_PAGE_POLICY);
       else if (!UNSANDBOXED_RAW.test(file.path))
         response.setHeader('Content-Security-Policy', RAW_SANDBOX);
-      if (!INLINE_RAW.test(file.path)) response.attachment(basename(file.path));
-      if (WEB_PAGE.test(file.path)) {
+      // A page too big to hold in memory to add its stores is a download, streamed, and never a page.
+      if (!INLINE_RAW.test(file.path) || (WEB_PAGE.test(file.path) && !asPage))
+        response.attachment(basename(file.path));
+      if (asPage) {
         const page = await this.page(file);
         response.type('text/html; charset=utf-8').send(withStorageFallback(page));
         return;
@@ -189,10 +193,11 @@ export class FileBrowsingController {
       response.status(304).end();
       return;
     }
-    // A range holds only for the file it was asked of: one that changed since is sent whole.
+    // A range holds only for the file it was asked of: one that changed since is sent whole. The condition is the date, as
+    // a validator that is weak (ours) is never enough to resume a range.
     const condition = request.headers['if-range'];
     const asked =
-      condition === undefined || condition === etag || condition === modified
+      condition === undefined || condition === modified
         ? byteRange(request.headers.range, file.size)
         : undefined;
     if (asked === 'unsatisfiable') {

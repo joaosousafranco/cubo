@@ -32,7 +32,6 @@ import { EventFilter } from '../../domain/models/EventFilter';
 import { EventLogs } from '../../domain/models/EventLogs';
 import { EventPayload } from '../../domain/models/EventPayload';
 import { EventPin } from '../../domain/models/EventPin';
-import { Files } from '../../domain/models/Files';
 import { Fingerprint } from '../../domain/models/Fingerprint';
 import { FloorChatPersona } from '../../domain/models/FloorChatPersona';
 import { FloorChatText } from '../../domain/models/FloorChatText';
@@ -155,7 +154,6 @@ export const modelsProviders: Provider[] = [
   EventLogs,
   EventPayload,
   EventPin,
-  Files,
   Fingerprint,
   FloorChatPersona,
   FloorChatText,

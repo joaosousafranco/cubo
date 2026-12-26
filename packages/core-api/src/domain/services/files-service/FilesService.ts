@@ -137,7 +137,14 @@ export class FilesService {
     return this.inWorkspace(floorId, workspaceId, path, async (root, relative) => {
       const [resolved, failure] = await this.outsideGit(root, relative);
       if (failure) return Fail(failure);
-      return this.files.openRaw(root, resolved);
+      const [file, openFailure] = await this.files.openRaw(root, resolved);
+      if (openFailure) return Fail(openFailure);
+      // Where the opened file really is, checked again: a swap between the first look and the open must not reach .git.
+      if (this.touchesGit(file.path)) {
+        await file.close();
+        return Fail(new FileNotReadableFailure(relative));
+      }
+      return Ok(file);
     });
   }
 

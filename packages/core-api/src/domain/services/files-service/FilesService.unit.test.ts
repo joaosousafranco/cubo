@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
@@ -20,7 +20,11 @@ import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { WorkspaceNotFoundFailure } from '../../models/WorkspaceNotFoundFailure';
+import type { FileOpener } from '../../ports/FileOpener';
 import type { GitChanges } from '../../ports/GitChanges';
+import type { FolderInspector } from '../../ports/System';
+import type { TaskCopies } from '../../ports/TaskCopies';
+import type { WorkspaceFiles } from '../../ports/WorkspaceFiles';
 import { FilesService } from './FilesService';
 
 const models = new TestModels();
@@ -139,6 +143,66 @@ describe('FilesService', () => {
       ]);
     });
 
+    async function serviceOver(opened: WorkspaceFiles) {
+      const built = await office();
+      return new FilesService(
+        built.floors,
+        built.journal,
+        opened,
+        mock<GitChanges>(),
+        mock<FileOpener>(),
+        mock<TaskCopies>(),
+        models.taskLifecycle,
+        models.files,
+        mock<FolderInspector>(),
+      );
+    }
+
+    it('says why a raw file cannot be opened when the open itself fails', async () => {
+      // Arrange
+      const service = await serviceOver(
+        mock<WorkspaceFiles>({
+          resolve: vi.fn(async () => Ok('README.md')),
+          openRaw: vi.fn(async () => Fail(new FileNotReadableFailure('README.md'))),
+        }),
+      );
+
+      // Act
+      const [, failure] = await service.raw('floor-1', 'floor', 'README.md');
+
+      // Assert
+      expect(failure).toEqual(new FileNotReadableFailure('README.md'));
+    });
+
+    it('closes and refuses a raw file that turns out to be under .git once it is open', async () => {
+      // Arrange
+      const close = vi.fn(async () => undefined);
+      const service = await serviceOver(
+        mock<WorkspaceFiles>({
+          resolve: vi.fn(async () => Ok('README.md')),
+          openRaw: vi.fn(async () =>
+            Ok({
+              path: '.git/HEAD',
+              size: 1,
+              modifiedAt: new Date(0),
+              read: () => (async function* () {})(),
+              close,
+            }),
+          ),
+        }),
+      );
+
+      // Act
+      const [file, failure] = await service.raw('floor-1', 'floor', 'README.md');
+
+      // Assert
+      expect({ file, failure, closed: close.mock.calls.length }).toEqual({
+        file: undefined,
+        failure: new FileNotReadableFailure('README.md'),
+        closed: 1,
+      });
+    });
+
     it('still serves a raw file under a link to a normal folder', async () => {
       // Arrange
       const built = await office();
@@ -213,7 +277,8 @@ describe('FilesService', () => {
       ['a colon in a folder', 'a:b/c.md'],
     ])('refuses %s: a colon in a name', async (_what, path) => {
       // Arrange
-      const built = await office({ git: {} });
+      const built = testOffice({ floors: [aFloor({ path: folder, git: {} })], windows: true });
+      await built.journal.load();
 
       // Act
       const failures = [
@@ -226,6 +291,18 @@ describe('FilesService', () => {
 
       // Assert
       expect(failures).toEqual(Array.from({ length: 5 }, () => new InvalidPathFailure(path)));
+    });
+
+    it('keeps a colon in a name on a system that is not Windows', async () => {
+      // Arrange
+      const built = await office();
+      await writeFile(join(folder, 'a:b.txt'), 'x');
+
+      // Act
+      const [content] = await built.filesService.read('floor-1', 'floor', 'a:b.txt');
+
+      // Assert
+      expect(content).toEqual({ kind: 'text', text: 'x', size: 1 });
     });
 
     describe.each([['.git.bak'], ['foo.git'], ['.gitignore'], ['.github']])(
