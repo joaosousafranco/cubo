@@ -1,4 +1,6 @@
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { createHash } from 'node:crypto';
+
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aTask } from '../../../../test/builders';
 import { FakeInstaller } from '../../../../test/FakeInstaller';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -56,8 +58,26 @@ function aProposal(overrides: Partial<ToolProposal> = {}): ToolProposal {
   };
 }
 
+/** A repository whose file holds what it is given, even what is no proposal. */
+class EditedRepository extends InMemoryRepository<ToolProposal> {
+  constructor(private readonly entries: readonly unknown[]) {
+    super();
+  }
+
+  override async list() {
+    const [, failure] = await super.list();
+    return failure ? Fail(failure) : Ok(this.entries.map(edited));
+  }
+}
+
+/** What a file gives back is JSON of any shape. */
+function edited(value: unknown): ToolProposal {
+  return JSON.parse(JSON.stringify(value ?? null));
+}
+
 type Options = {
   readonly proposals?: ToolProposal[];
+  readonly edited?: readonly unknown[];
   readonly tasks?: Task[];
 };
 
@@ -75,6 +95,7 @@ function newService(
     models.packageIds,
     models.lookAlikes,
     models.proposedPlans,
+    models.storedToolProposals,
     models.toolProposalStates,
     journal,
     new SequentialIds(),
@@ -84,7 +105,9 @@ function newService(
 }
 
 async function office(options: Options = {}) {
-  const repository = new InMemoryRepository<ToolProposal>(options.proposals ?? []);
+  const repository = options.edited
+    ? new EditedRepository(options.edited)
+    : new InMemoryRepository<ToolProposal>(options.proposals ?? []);
   const installer = new FakeInstaller(models.installPlans);
   const tasks = options.tasks ?? [
     aTask({ id: 'task-1' }),
@@ -405,7 +428,9 @@ describe('ToolProposalsService', () => {
 
     it('refuses a tool the user approved while it is being installed', async () => {
       // Arrange
-      const built = await office({ proposals: [aProposal({ state: 'approved' })] });
+      const built = await office();
+      // The service only approves in the next slice; until then the state is put where its own map keeps it.
+      built.service['proposals'].set('tool-proposal-9', aProposal({ state: 'approved' }));
 
       // Act
       const [, failure] = await built.service.propose('task-2', JQ);
@@ -690,7 +715,7 @@ describe('ToolProposalsService', () => {
       expect(built.events.events).toHaveLength(2);
     });
 
-    it('refuses a decision on a proposal that is decided, approved or gone', async () => {
+    it('refuses a decision on a proposal that is decided, expired or gone', async () => {
       // Arrange
       const built = await office({
         proposals: [
@@ -717,7 +742,7 @@ describe('ToolProposalsService', () => {
           .list()
           .map((proposal) => proposal.state)
           .sort(),
-      ).toEqual(['approved', 'declined']);
+      ).toEqual(['declined', 'expired']);
     });
 
     it('keeps a proposal as it was when the decision cannot be saved', async () => {
@@ -889,6 +914,196 @@ describe('ToolProposalsService', () => {
 
       // Assert
       expect(failure).toBeInstanceOf(StorageFailure);
+    });
+  });
+
+  describe('loading a file someone edited', () => {
+    const good = aProposal();
+    const cannotInstallWith = (cannotInstall: unknown) => ({
+      ...good,
+      id: 'x',
+      state: 'cannot-install',
+      plan: undefined,
+      cannotInstall,
+    });
+    const loadedIds = async (...entries: unknown[]) => {
+      const built = await office({ edited: [good, ...entries] });
+      return built.service.list().map((proposal) => proposal.id);
+    };
+
+    it.each([
+      ['null', null],
+      ['a number', 7],
+      ['a text', 'proposal'],
+      ['an empty object', {}],
+      ['an unknown state', { ...good, id: 'x', state: 'approvedd' }],
+      ['no state', { ...good, id: 'x', state: undefined }],
+      ['an id that is no text', { ...good, id: 5 }],
+      ['no floor', { ...good, id: 'x', floorId: undefined }],
+      ['a tool that is no name', { ...good, id: 'x', tool: '../etc/passwd' }],
+      ['a tool that is no text', { ...good, id: 'x', tool: ['jq'] }],
+      ['a brew id that is no id', { ...good, id: 'x', ids: { brew: 'a;b' } }],
+      ['an id for a manager there is none of', { ...good, id: 'x', ids: { snap: 'jq' } }],
+      ['ids that are no object', { ...good, id: 'x', ids: 'jq' }],
+      [
+        'an id other than the catalogue’s for a listed tool',
+        { ...good, id: 'x', ids: { brew: 'jqq' } },
+      ],
+      ['a why that is too long', { ...good, id: 'x', why: 'w'.repeat(301) }],
+      ['an instead that is too long', { ...good, id: 'x', instead: 'w'.repeat(201) }],
+      ['an evidence that is too long', { ...good, id: 'x', evidence: 'w'.repeat(501) }],
+      ['task ids that are no list', { ...good, id: 'x', taskIds: 'task-1' }],
+      ['a date that is too long', { ...good, id: 'x', createdAt: 'd'.repeat(41) }],
+      [
+        'a cannot-install reason that is none',
+        cannotInstallWith({ why: 'because', message: 'No.', ids: {} }),
+      ],
+      [
+        'a cannot-install id that is no id',
+        cannotInstallWith({ why: 'manager-missing', message: 'No.', ids: { apt: 'A B' } }),
+      ],
+    ])('skips a proposal with %s, and keeps the good ones', async (_name, entry) => {
+      // Act
+      const ids = await loadedIds(entry);
+
+      // Assert
+      expect(ids).toEqual(['tool-proposal-9']);
+    });
+
+    it('skips a valid plan that sits on a proposal for another package', async () => {
+      // Arrange
+      const other = { ...aProposal({ id: 'other', tool: 'git' }), plan: good.plan };
+
+      // Act
+      const ids = await loadedIds(other);
+
+      // Assert
+      expect(ids).toEqual(['tool-proposal-9']);
+    });
+
+    it('skips a pending proposal whose plan is for another floor', async () => {
+      // Arrange
+      const moved = { ...aProposal({ id: 'moved' }), floorId: 'floor-2' };
+
+      // Act
+      const ids = await loadedIds(moved);
+
+      // Assert
+      expect(ids).toEqual(['tool-proposal-9']);
+    });
+
+    it('skips a pending proposal whose digest is the plain hash of its plan', async () => {
+      // Arrange
+      const { digest: _digest, ...install } = good.plan!;
+      const sorted = Object.fromEntries(
+        Object.entries(install).sort(([a], [b]) => a.localeCompare(b)),
+      );
+      const plain = createHash('sha256').update(JSON.stringify(sorted)).digest('hex');
+
+      // Act
+      const ids = await loadedIds({
+        ...aProposal({ id: 'plain' }),
+        plan: { ...install, digest: plain },
+      });
+
+      // Assert
+      expect(ids).toEqual(['tool-proposal-9']);
+    });
+
+    it('keeps a tool that is only a name with the ids it names', async () => {
+      // Arrange
+      const named = aProposal({ id: 'named', tool: 'rg-x', ids: { brew: 'rg-pkg' } });
+
+      // Act
+      const built = await office({ edited: [named] });
+
+      // Assert
+      expect(built.service.list()).toEqual([named]);
+    });
+
+    it('leaves out keys it does not know', async () => {
+      // Arrange
+      const extra = {
+        ...aProposal({ id: 'extra' }),
+        command: 'delete everything',
+        ids: { brew: undefined },
+      };
+
+      // Act
+      const built = await office({ edited: [extra] });
+
+      // Assert
+      expect(built.service.list()).toEqual([aProposal({ id: 'extra' })]);
+    });
+
+    it.each(['approved', 'installing'] as const)(
+      'expires a stored %s proposal, drops its plan and writes that back',
+      async (state) => {
+        // Arrange
+        const repository = new InMemoryRepository<ToolProposal>([aProposal({ state })]);
+        const built = await office();
+        const service = newService(
+          repository,
+          built.installer,
+          mock<TaskJournal>(),
+          new RecordingEvents(),
+        );
+
+        // Act
+        await service.load();
+
+        // Assert
+        const [listed] = service.list();
+        expect(listed).toMatchObject({
+          id: 'tool-proposal-9',
+          state: 'expired',
+          updatedAt: TEST_NOW,
+        });
+        expect({ plan: listed?.plan, saved: repository.find('tool-proposal-9')?.state }).toEqual({
+          plan: undefined,
+          saved: 'expired',
+        });
+      },
+    );
+
+    it('expires an approved proposal even when the file cannot be written, and a pending one stays pending', async () => {
+      // Arrange
+      const repository = new InMemoryRepository<ToolProposal>([
+        aProposal({ id: 'a', state: 'approved' }),
+        aProposal({ id: 'p' }),
+      ]);
+      repository.failOn('save', new StorageFailure('disk'));
+      const built = await office();
+      const service = newService(
+        repository,
+        built.installer,
+        mock<TaskJournal>(),
+        new RecordingEvents(),
+      );
+
+      // Act
+      const [, failure] = await service.load();
+
+      // Assert
+      const states = service
+        .list()
+        .map((proposal) => proposal.state)
+        .sort();
+      expect({ failure, states }).toEqual({ failure: undefined, states: ['expired', 'pending'] });
+    });
+
+    it('does not let an expired proposal be decided again', async () => {
+      // Arrange
+      const built = await office({ proposals: [aProposal({ state: 'approved' })] });
+
+      // Act
+      const [skipped, failure] = await built.service.skip('tool-proposal-9');
+
+      // Assert
+      expect({ skipped, refused: failure instanceof ProposalRefusal }).toEqual({
+        skipped: undefined,
+        refused: true,
+      });
     });
   });
 

@@ -81,6 +81,7 @@ import { Staffing } from '../src/domain/models/Staffing';
 import { StaffingPolicies } from '../src/domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../src/domain/models/StaffMemberRules';
 import { StillScreens } from '../src/domain/models/StillScreens';
+import { StoredToolProposals } from '../src/domain/models/StoredToolProposals';
 import { TaskCards } from '../src/domain/models/TaskCard';
 import { TaskCopyMerge } from '../src/domain/models/TaskCopyMerge';
 import { TaskLifecycle } from '../src/domain/models/TaskLifecycle';
@@ -173,6 +174,11 @@ export class TestModels {
     this.installPlans,
     this.toolCatalogue,
     new FixedProposalKey(),
+  );
+  readonly storedToolProposals = new StoredToolProposals(
+    this.toolCatalogue,
+    this.toolNames,
+    this.packageIds,
   );
   readonly libraryProposals = new LibraryProposals(this.officeTools);
   readonly eventPin = new EventPin();

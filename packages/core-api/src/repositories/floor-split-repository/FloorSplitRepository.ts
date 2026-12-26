@@ -146,7 +146,10 @@ export abstract class FloorSplitRepository<T extends Identified>
     paths.sort();
     const contents = await Promise.all(paths.map((path) => this.loadFile(loaded, path)));
     paths.forEach((path, index) => {
-      for (const item of contents[index] ?? []) this.index(loaded, path, item);
+      for (const item of contents[index] ?? []) {
+        // A file anyone can edit: an entry that is no record with an id is no record, and the next write leaves it out.
+        if (typeof item?.id === 'string') this.index(loaded, path, item);
+      }
     });
     return loaded;
   }

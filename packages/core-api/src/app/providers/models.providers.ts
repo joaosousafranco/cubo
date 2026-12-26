@@ -86,6 +86,7 @@ import { StaffingPolicies } from '../../domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../../domain/models/StaffMemberRules';
 import { StillScreens } from '../../domain/models/StillScreens';
 import { StoredIds } from '../../domain/models/StoredIds';
+import { StoredToolProposals } from '../../domain/models/StoredToolProposals';
 import { SystemPrograms } from '../../domain/models/SystemPrograms';
 import { TaskCards } from '../../domain/models/TaskCard';
 import { TaskCopyMerge } from '../../domain/models/TaskCopyMerge';
@@ -137,6 +138,7 @@ export const modelsProviders: Provider[] = [
   LookAlikes,
   ToolProposalStates,
   ProposedPlans,
+  StoredToolProposals,
   SystemPrograms,
   ProgramEnvironment,
   TrustedToolFolders,

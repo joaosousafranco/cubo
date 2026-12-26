@@ -13,6 +13,8 @@ import { ProposalRefusal } from '../../models/ProposalRefusal';
 import { ProposedPlans } from '../../models/ProposedPlans';
 import type { ResolveFailure } from '../../models/ResolveFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StoredToolProposals } from '../../models/StoredToolProposals';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
@@ -82,6 +84,7 @@ export class ToolProposalsService {
     private readonly packageIds: PackageIds,
     private readonly lookAlikes: LookAlikes,
     private readonly plans: ProposedPlans,
+    private readonly checked: StoredToolProposals,
     private readonly states: ToolProposalStates,
     private readonly journal: TaskJournal,
     private readonly ids: IdGenerator,
@@ -90,14 +93,18 @@ export class ToolProposalsService {
   ) {}
 
   /**
-   * Reads the stored proposals. Each plan is checked again: it must be one `InstallPlans` builds, with its own digest. A
-   * proposal that waits for a decision or an install without one is left out, and a decided one loses its plan: a file
-   * someone edited never gives the office a command.
+   * Reads the stored proposals. A file is data anyone can edit, so each proposal is parsed again, and what is not one (a
+   * `null`, an unknown state, a tool or ids that are not shaped as the office's, texts too long) is left out. Its plan must
+   * be one `InstallPlans` builds, for its own package, with the office's digest: a proposal that waits for a decision
+   * without one is left out, and a decided one loses its plan. One approved or installing when the office stopped is no
+   * longer so: nothing here knows what became of the install, so it is expired, and the user proposes it again.
    */
   async load(): Promise<Result<void, StorageFailure>> {
     const [stored, failure] = await this.repository.list();
     if (failure) return Fail(failure);
-    for (const proposal of stored) {
+    for (const entry of stored) {
+      const proposal = this.checked.read(entry);
+      if (!proposal) continue;
       const { plan: unchecked, ...rest } = proposal;
       const plan = this.plans.read(unchecked, {
         floorId: proposal.floorId,
@@ -106,9 +113,20 @@ export class ToolProposalsService {
       });
       const live = ['pending', 'approved', 'installing'].includes(proposal.state);
       if (live && !plan) continue;
+      if (proposal.state === 'approved' || proposal.state === 'installing') {
+        await this.expire({ ...rest, state: 'expired', updatedAt: this.clock.now() });
+        continue;
+      }
       this.proposals.set(proposal.id, plan ? { ...rest, plan } : rest);
     }
     return Ok(undefined);
+  }
+
+  /** An install the office cannot know the end of is expired, in memory and, when it can, in the file. */
+  private async expire(proposal: ToolProposal): Promise<void> {
+    this.proposals.set(proposal.id, proposal);
+    // Not saving is no harm: the next load expires it again.
+    await this.repository.save(proposal);
   }
 
   /** Every proposal and decline, oldest first. */

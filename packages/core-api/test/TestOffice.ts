@@ -349,6 +349,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.packageIds,
     models.lookAlikes,
     models.proposedPlans,
+    models.storedToolProposals,
     models.toolProposalStates,
     journal,
     ids,
