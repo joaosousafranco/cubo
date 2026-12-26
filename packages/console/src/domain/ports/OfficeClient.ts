@@ -74,8 +74,11 @@ export type OfficeClient = {
   usage(query: UsageQuery): Promise<Result<UsageReportView, OfficeFailure>>;
   /** How many people may work at once, how busy they are, and what the office suggests. */
   slots(): Promise<Result<SlotsView, OfficeFailure>>;
-  /** Where the browser loads a file as it is: a picture, a video, a page. */
-  rawUrl(file: FileAddress): string;
+  /**
+   * Where the browser loads a file as it is: a picture, a video, a page. The address carries the token raw files have of
+   * their own, which the office gives over the authenticated channel; it never carries the office's token.
+   */
+  rawUrl(file: FileAddress): Promise<Result<string, OfficeFailure>>;
   /** Streams office events; the first event after each (re)connection is a full snapshot. */
   events(handlers: EventHandlers): () => void;
 };

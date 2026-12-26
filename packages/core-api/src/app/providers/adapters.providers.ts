@@ -67,6 +67,7 @@ import { ProcessConsoleLinkChannel } from '../../adapters/process-console-link-c
 import { ProgramToolVersions } from '../../adapters/program-tool-versions/ProgramToolVersions';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
+import { RawFileToken } from '../../adapters/raw-file-token/RawFileToken';
 import { ShellCheckCommands } from '../../adapters/shell-check-commands/ShellCheckCommands';
 import { StdioBridge } from '../../adapters/stdio-bridge/StdioBridge';
 import { SystemClock } from '../../adapters/system-clock/SystemClock';
@@ -107,6 +108,7 @@ import { PairingLog } from '../../domain/ports/PairingLog';
 import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { RandomSecrets } from '../../domain/ports/RandomSecrets';
+import { RawToken } from '../../domain/ports/RawToken';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SecurityLog } from '../../domain/ports/SecurityLog';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
@@ -208,6 +210,7 @@ export function toolFinderFor(platform: NodeJS.Platform): ToolFinder {
 export const adaptersProviders: Provider[] = [
   NodeRuntime,
   AccessTokenFile,
+  RawFileToken,
   DetachedProcesses,
   BrowserLauncher,
   McpShimLocator,
@@ -273,6 +276,7 @@ export const adaptersProviders: Provider[] = [
   ConsoleOrigins,
   ConsolePairing,
   { provide: OfficeToken, useExisting: AccessTokenFile },
+  { provide: RawToken, useExisting: RawFileToken },
   { provide: PairingLog, useClass: ConsolePairingLog },
   { provide: SecurityLog, useClass: LoggerSecurityLog },
   { provide: RandomSecrets, useClass: NodeRandomSecrets },

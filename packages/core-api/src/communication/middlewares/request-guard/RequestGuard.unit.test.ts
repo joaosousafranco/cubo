@@ -3,10 +3,14 @@ import type { INestApplication } from '@nestjs/common';
 
 import { communicationTestingApp } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
+import { RawToken } from '../../../domain/ports/RawToken';
 import { RequestGuard } from './RequestGuard';
 
 const TOKEN = 'secret-token';
+const rawTokens = new RawFileToken();
+const RAW = rawTokens.tokenFor('floor-1', 'floor');
 
 function consoleOrigins(host: string, configured: readonly string[]): ConsoleOrigins {
   const origins = new ConsoleOrigins();
@@ -27,6 +31,7 @@ describe('RequestGuard', () => {
         RequestGuard,
         { provide: ConsoleOrigins, useValue: consoleOrigins(host, configured) },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
+        { provide: RawToken, useValue: rawTokens },
       ],
     });
     return app.get(RequestGuard);
@@ -165,21 +170,25 @@ describe('RequestGuard', () => {
         },
       );
 
-      it('accepts a raw file with the token in its path, whatever page asks for it', async () => {
-        // Arrange
-        const guard = await guardOn();
+      it.each(['GET', 'HEAD'])(
+        'accepts a raw file with the raw token in its path on %s, whatever page asks for it',
+        async (method) => {
+          // Arrange
+          const guard = await guardOn();
 
-        // Act
-        const verdict = await guard.check({
-          host: 'localhost',
-          url: `/api/raw/${TOKEN}/floor-1/floor/index.html`,
-          authorization: undefined,
-          origin: 'null',
-        });
+          // Act
+          const verdict = await guard.check({
+            method,
+            host: 'localhost',
+            url: `/api/raw/${RAW}/floor-1/floor/index.html`,
+            authorization: undefined,
+            origin: 'null',
+          });
 
-        // Assert
-        expect(verdict).toBe('allowed');
-      });
+          // Assert
+          expect(verdict).toBe('allowed');
+        },
+      );
     });
 
     describe('pairing', () => {
@@ -364,15 +373,97 @@ describe('RequestGuard', () => {
         expect(verdict).toBe('unauthorized');
       });
 
-      it('refuses a raw file with the wrong token in its path', async () => {
+      it.each([
+        ['the wrong token', 'wrong'],
+        ['the office token', TOKEN],
+      ])(
+        'refuses a raw file with %s in its path, even with the office token as a header',
+        async (_name, inPath) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            method: 'GET',
+            host: 'localhost',
+            url: `/api/raw/${inPath}/floor-1/floor/README.md`,
+            authorization: `Bearer ${TOKEN}`,
+          });
+
+          // Assert
+          expect(verdict).toBe('unauthorized');
+        },
+      );
+
+      it.each(['POST', 'PUT', 'DELETE', 'PATCH', undefined])(
+        'refuses a raw file asked for with %s',
+        async (method) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            method,
+            host: 'localhost',
+            url: `/api/raw/${RAW}/floor-1/floor/README.md`,
+            authorization: undefined,
+          });
+
+          // Assert
+          expect(verdict).toBe('unauthorized');
+        },
+      );
+
+      it.each([
+        ['a command', 'POST', '/api/commands/files.write'],
+        ['the snapshot', 'GET', '/api/snapshot'],
+        ['the raw token route', 'GET', '/api/raw-token'],
+      ])('refuses the raw token as a bearer header on %s', async (_name, method, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method,
+          host: 'localhost',
+          url,
+          authorization: `Bearer ${RAW}`,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it.each(['/api/events', '/api/browser?tabId=t1'])(
+        'refuses the raw token in the address of the live socket %s',
+        async (url) => {
+          // Arrange
+          const guard = await guardOn();
+          const separator = url.includes('?') ? '&' : '?';
+
+          // Act
+          const verdict = await guard.check({
+            host: 'localhost',
+            url: `${url}${separator}token=${RAW}`,
+            authorization: undefined,
+            upgrade: 'websocket',
+          });
+
+          // Assert
+          expect(verdict).toBe('unauthorized');
+        },
+      );
+
+      it('refuses a socket opened on a raw file path', async () => {
         // Arrange
         const guard = await guardOn();
 
         // Act
         const verdict = await guard.check({
           host: 'localhost',
-          url: '/api/raw/wrong/floor-1/floor/README.md',
-          authorization: `Bearer ${TOKEN}`,
+          url: `/api/raw/${RAW}/floor-1/floor/index.html`,
+          authorization: undefined,
+          upgrade: 'websocket',
         });
 
         // Assert
@@ -426,14 +517,136 @@ describe('RequestGuard', () => {
       );
 
       it.each([
-        ['upper case', `/API/RAW/${TOKEN}/floor-1/index.html`],
-        ['a doubled slash', `//api/raw/${TOKEN}/floor-1/index.html`],
+        ['upper case', `/API/RAW/${RAW}/floor-1/floor/index.html`],
+        ['a doubled slash', `//api/raw/${RAW}/floor-1/floor/index.html`],
       ])('keeps the token’s own letters in a raw file path written with %s', async (_name, url) => {
         // Arrange
         const guard = await guardOn();
 
         // Act
-        const verdict = await guard.check({ host: 'localhost', url, authorization: undefined });
+        const verdict = await guard.check({
+          method: 'GET',
+          host: 'localhost',
+          url,
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it('refuses a raw file asked for with the token of another floor or workspace', async () => {
+        // Arrange
+        const guard = await guardOn();
+        const check = (floorId: string, workspaceId: string) =>
+          guard.check({
+            method: 'GET',
+            host: 'localhost',
+            url: `/api/raw/${RAW}/${floorId}/${workspaceId}/index.html`,
+            authorization: undefined,
+          });
+
+        // Act
+        const verdicts = await Promise.all([
+          check('floor-2', 'floor'),
+          check('floor-1', 'task-1'),
+          check('floor-1', 'floor'),
+        ]);
+
+        // Assert
+        expect(verdicts).toEqual(['unauthorized', 'unauthorized', 'allowed']);
+      });
+
+      it.each([
+        [
+          'a relative path out of the workspace',
+          `/api/raw/${RAW}/floor-1/floor/../../../floor-2/floor/a.html`,
+        ],
+        [
+          'a relative path into another floor',
+          `/api/raw/${RAW}/floor-1/floor/../../floor-2/floor/a.html`,
+        ],
+        ['an escaped dot segment', `/api/raw/${RAW}/floor-1/floor/%2e%2e/%2E%2e/a.html`],
+        ['an escaped slash and dots', `/api/raw/${RAW}/floor-1/floor/..%2F..%2Fa.html`],
+        [
+          'a dot segment before the raw route',
+          `/api/floors/../raw/${RAW}/floor-1/floor/index.html`,
+        ],
+        [
+          'an escaped dot segment before the raw route',
+          `/api/floors/%2e%2e/raw/${RAW}/floor-1/floor/index.html`,
+        ],
+        ['a dot segment under the API', '/api/./snapshot'],
+        [
+          'a dot segment from outside the API into it',
+          `/x/../api/raw/${RAW}/floor-1/floor/index.html`,
+        ],
+        [
+          'a full address with a dot segment',
+          `http://localhost/api/floors/../raw/${RAW}/floor-1/floor/index.html`,
+        ],
+      ])('refuses an API path with %s', async (_name, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'GET',
+          host: 'localhost',
+          url,
+          authorization: `Bearer ${TOKEN}`,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it.each(['/api/raw', '/api/raw/', `/api/raw/${RAW}`, `/api/raw/${RAW}/floor-1`])(
+        'refuses %s, which is no file of a workspace, even with the office token',
+        async (url) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            method: 'GET',
+            host: 'localhost',
+            url,
+            authorization: `Bearer ${TOKEN}`,
+          });
+
+          // Assert
+          expect(verdict).toBe('unauthorized');
+        },
+      );
+
+      it('lets a request line that names no path through, as it names no API path', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'OPTIONS',
+          host: 'localhost',
+          url: '*',
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it('lets a page outside the API keep its dot segments', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'GET',
+          host: 'localhost',
+          url: '/assets/../index.html',
+          authorization: undefined,
+        });
 
         // Assert
         expect(verdict).toBe('allowed');
@@ -445,8 +658,9 @@ describe('RequestGuard', () => {
 
         // Act
         const verdict = await guard.check({
+          method: 'GET',
           host: 'localhost',
-          url: `/API/raw/${TOKEN.toUpperCase()}/floor-1/index.html`,
+          url: `/API/raw/${RAW.toUpperCase()}/floor-1/floor/index.html`,
           authorization: undefined,
         });
 

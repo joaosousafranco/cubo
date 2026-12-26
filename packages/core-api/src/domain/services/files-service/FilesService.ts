@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import type { FileExistsFailure } from '../../models/FileExistsFailure';
 import { FileNotFoundFailure } from '../../models/FileNotFoundFailure';
+import { FileNotReadableFailure } from '../../models/FileNotReadableFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type ChangeKind,
@@ -51,7 +52,8 @@ export type FilesFailure =
   | WorkspaceNotFoundFailure
   | StorageFailure
   | InvalidPathFailure
-  | FileNotFoundFailure;
+  | FileNotFoundFailure
+  | FileNotReadableFailure;
 
 export type FileChangesFailure = FilesFailure | FileExistsFailure;
 
@@ -126,8 +128,12 @@ export class FilesService {
     path: string | undefined,
   ): Promise<Result<{ readonly root: string; readonly path: string }, FilesFailure>> {
     return this.inWorkspace(floorId, workspaceId, path, async (root, relative) => {
+      if (this.touchesGit(relative)) return Fail(new FileNotReadableFailure(relative));
       const [resolved, failure] = await this.files.resolve(root, relative);
-      return failure ? Fail(failure) : Ok({ root, path: resolved });
+      if (failure) return Fail(failure);
+      // Links are followed by now: a link into git's folder is judged by where it leads.
+      if (this.touchesGit(resolved)) return Fail(new FileNotReadableFailure(relative));
+      return Ok({ root, path: resolved });
     });
   }
 
@@ -427,9 +433,14 @@ export class FilesService {
       );
   }
 
-  /** Git's own folder: the office never changes what is in it. */
+  /**
+   * Git's own folder: the office never changes what is in it. Case and the trailing dots and spaces Windows drops from
+   * a name do not hide it.
+   */
   private touchesGit(path: string): boolean {
-    return path.split('/').some((segment) => segment.toLowerCase() === '.git');
+    return path
+      .split(/[/\\]/)
+      .some((segment) => segment.replace(/[. ]+$/, '').toLowerCase() === '.git');
   }
 
   private floorWorkspace(floor: Floor): Workspace {

@@ -14,10 +14,22 @@ import { StorageFailure } from '../../../domain/models/StorageFailure';
 import { TaskNotFoundFailure } from '../../../domain/models/TaskNotFoundFailure';
 import { WorkspaceFailure } from '../../../domain/models/WorkspaceFailure';
 import { WorkspaceNotFoundFailure } from '../../../domain/models/WorkspaceNotFoundFailure';
+import { RawToken } from '../../../domain/ports/RawToken';
 import { FilesService } from '../../../domain/services/files-service/FilesService';
 import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 import { FileBrowsingController } from './file-browsing.controller';
-import { RAW_SANDBOX, STORAGE_FALLBACK } from './file-browsing.mappers';
+import { RAW_SANDBOX, STORAGE_FALLBACK, WEB_PAGE_POLICY } from './file-browsing.mappers';
+
+/** Tokens that name their workspace, and the one `token` that opens every file. */
+class FakeRawToken extends RawToken {
+  tokenFor(floorId: string, workspaceId: string): string {
+    return `raw-${floorId}-${workspaceId}`;
+  }
+
+  accepts(token: string, floorId: string, workspaceId: string): boolean {
+    return token === 'token' || token === this.tokenFor(floorId, workspaceId);
+  }
+}
 
 describe('FileBrowsingController', () => {
   let app: INestApplication;
@@ -65,6 +77,10 @@ describe('FileBrowsingController', () => {
       providers: [
         { provide: FilesService, useValue: files },
         { provide: ReviewDesk, useValue: review },
+        {
+          provide: RawToken,
+          useValue: new FakeRawToken(),
+        },
       ],
     });
   });
@@ -187,6 +203,47 @@ describe('FileBrowsingController', () => {
     });
   });
 
+  describe('#rawToken', () => {
+    describe('happy path', () => {
+      it('tells the console the token raw files carry in their address', async () => {
+        // Act
+        const response = await get('/api/raw-token?floorId=floor-1&workspaceId=floor');
+
+        // Assert
+        expect([response.status, response.body]).toEqual([200, { token: 'raw-floor-1-floor' }]);
+      });
+    });
+
+    describe('unhappy path', () => {
+      it.each([
+        [
+          'a workspace the floor does not have',
+          '/api/raw-token?floorId=floor-1&workspaceId=nope',
+          404,
+        ],
+        ['no workspace', '/api/raw-token?floorId=floor-1', 400],
+        ['no floor', '/api/raw-token?workspaceId=floor', 400],
+      ])('gives no token for %s', async (_name, url, status) => {
+        // Act
+        const response = await get(url);
+
+        // Assert
+        expect([response.status, response.body.token]).toEqual([status, undefined]);
+      });
+
+      it('gives no token for a floor that is not there', async () => {
+        // Arrange
+        vi.mocked(files.workspaces).mockResolvedValue(Fail(new FloorNotFoundFailure('floor-9')));
+
+        // Act
+        const response = await get('/api/raw-token?floorId=floor-9&workspaceId=floor');
+
+        // Assert
+        expect([response.status, response.body.token]).toEqual([404, undefined]);
+      });
+    });
+  });
+
   describe('#raw', () => {
     describe('happy path', () => {
       it('sends a raw file as it is, never sniffed, part of it when asked', async () => {
@@ -211,6 +268,69 @@ describe('FileBrowsingController', () => {
         });
       });
 
+      it('sends the web page policy exactly: the sandbox, then nothing from the web but the same office and data', () => {
+        // Assert
+        expect(WEB_PAGE_POLICY).toBe(
+          `${RAW_SANDBOX}; default-src 'none'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
+        );
+      });
+
+      it.each([
+        ['index.html', WEB_PAGE_POLICY],
+        ['PAGE.HTML', WEB_PAGE_POLICY],
+        ['logo.svg', RAW_SANDBOX],
+        ['page.shtml', RAW_SANDBOX],
+        ['pic.png', RAW_SANDBOX],
+        ['README.md', RAW_SANDBOX],
+        ['doc.pdf', undefined],
+      ])('sends %s with the policy %s', async (name, policy) => {
+        // Act
+        const response = await get(`/api/raw/token/floor-1/floor/${name}`);
+
+        // Assert
+        expect(response.headers['content-security-policy']).toBe(policy);
+      });
+
+      it.each([
+        ['a web page', 'index.html', WEB_PAGE_POLICY],
+        ['a text file', 'README.md', RAW_SANDBOX],
+        ['a PDF', 'doc.pdf', undefined],
+      ])('keeps the headers of %s on HEAD', async (_what, name, policy) => {
+        // Act
+        const response = await request(app.getHttpServer()).head(
+          `/api/raw/token/floor-1/floor/${name}`,
+        );
+
+        // Assert
+        expect({
+          status: response.status,
+          csp: response.headers['content-security-policy'],
+          nosniff: response.headers['x-content-type-options'],
+        }).toEqual({ status: 200, csp: policy, nosniff: 'nosniff' });
+      });
+
+      it('keeps the headers on a range answer and on a not-modified answer', async () => {
+        // Arrange
+        const first = await get('/api/raw/token/floor-1/floor/index.html');
+        const etag = first.headers.etag;
+
+        // Act
+        const part = await get('/api/raw/token/floor-1/floor/pic.png').set('range', 'bytes=0-0');
+        const again = await get('/api/raw/token/floor-1/floor/index.html').set(
+          'if-none-match',
+          etag ?? '',
+        );
+
+        // Assert
+        expect({
+          part: [part.status, part.headers['content-security-policy']],
+          again: [again.status, again.headers['content-security-policy']],
+        }).toEqual({
+          part: [206, RAW_SANDBOX],
+          again: [304, WEB_PAGE_POLICY],
+        });
+      });
+
       it('sends dotfiles like any other file', async () => {
         // Act
         const response = await get('/api/raw/token/floor-1/floor/.env.example');
@@ -231,7 +351,7 @@ describe('FileBrowsingController', () => {
           body: response.text,
         }).toEqual({
           type: 'text/html; charset=utf-8',
-          csp: RAW_SANDBOX,
+          csp: WEB_PAGE_POLICY,
           nosniff: 'nosniff',
           body: `${STORAGE_FALLBACK}<h1>Hi</h1>`,
         });
@@ -286,7 +406,7 @@ describe('FileBrowsingController', () => {
           csp: response.headers['content-security-policy'],
           disposition: response.headers['content-disposition'],
           body: response.text,
-        }).toEqual({ csp: RAW_SANDBOX, disposition: undefined, body: `${STORAGE_FALLBACK}x` });
+        }).toEqual({ csp: WEB_PAGE_POLICY, disposition: undefined, body: `${STORAGE_FALLBACK}x` });
       });
 
       it.each(['pic.png', 'notes.txt', 'README.md'])(
@@ -358,6 +478,40 @@ describe('FileBrowsingController', () => {
           status: 404,
           body: { name: 'NotFoundFailure' },
         });
+      });
+
+      it('refuses a file whose token is not the one of the floor and workspace in its path', async () => {
+        // Act
+        const response = await get('/api/raw/raw-floor-2-floor/floor-1/floor/README.md');
+
+        // Assert
+        expect([response.status, vi.mocked(files.raw).mock.calls.length]).toEqual([401, 0]);
+      });
+
+      it.each([
+        '.git/config',
+        '.GIT/config',
+        'site/.Git/HEAD',
+        'a/b/.git',
+        '.git%5Cconfig',
+        '.git./config',
+        '.git%20/config',
+        'a/.GIT.%20/x',
+        'a/.git%2Fconfig',
+      ])('refuses %s, a repository’s own folder', async (path) => {
+        // Act
+        const response = await get(`/api/raw/token/floor-1/floor/${path}`);
+
+        // Assert
+        expect([response.status, vi.mocked(files.raw).mock.calls.length]).toEqual([403, 0]);
+      });
+
+      it('still sends a file whose name only starts like the repository’s folder', async () => {
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/.env.example');
+
+        // Assert
+        expect(response.status).toBe(200);
       });
 
       it('asks for the workspace’s top when the address names no file', async () => {

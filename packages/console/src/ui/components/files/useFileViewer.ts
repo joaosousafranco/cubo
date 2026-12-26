@@ -53,15 +53,16 @@ export function useFileViewer(floorId: string, workspaceId: string) {
   const show = async (path: string) => {
     const asked = start(path);
     const kind = fileKinds.kindOf(path);
-    if (kind === 'html')
-      return settle(asked, {
-        kind: 'page',
-        path,
-        url: files.rawUrl(address(path)),
-        tab: 'preview',
-      });
-    if (kind !== 'text')
-      return settle(asked, { kind: 'media', path, media: kind, url: files.rawUrl(address(path)) });
+    if (kind !== 'text') {
+      const [url] = await files.rawUrl(address(path));
+      if (!url) return settle(asked, { kind: 'failed', path });
+      return settle(
+        asked,
+        kind === 'html'
+          ? { kind: 'page', path, url, tab: 'preview' }
+          : { kind: 'media', path, media: kind, url },
+      );
+    }
     const [content] = await files.readFile(address(path));
     settle(asked, content ? { kind: 'text', path, content } : { kind: 'failed', path });
   };

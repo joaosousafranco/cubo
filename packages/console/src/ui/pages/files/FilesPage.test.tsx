@@ -317,6 +317,26 @@ describe('FilesPage', () => {
       );
     });
 
+    it.each([['logo.png'], ['index.html']])(
+      'says %s could not be shown when the office gives no address for it',
+      async (name) => {
+        // Arrange
+        const client = aClient();
+        client.rawUrlFailure = new OfficeFailure({ name: 'UnauthorizedFailure' });
+        client.listings['floor:'] = {
+          entries: [{ name, path: name, kind: 'file', size: 1 }],
+          truncated: false,
+        };
+        const { user } = renderPage(client);
+
+        // Act
+        await user.click(await within(tree()).findByRole('treeitem', { name }));
+
+        // Assert
+        expect(await within(viewer()).findByText('This could not be read.')).toBeTruthy();
+      },
+    );
+
     it('draws slides', async () => {
       // Arrange
       const client = aClient();

@@ -304,9 +304,29 @@ describe('HttpOfficeClient', () => {
     const stop = new HttpOfficeClient('', accessToken(), stream, schemas).events(handlers);
 
     // Assert
-    expect({ opened: open.mock.calls[0], stop }).toEqual({
-      opened: ['ws://office/api/events?token=tok', handlers],
+    expect({ opened: open.mock.calls[0]?.[0], stop }).toEqual({
+      opened: 'ws://office/api/events?token=tok',
       stop: close,
+    });
+  });
+
+  it('hands the event stream’s events and status on to its handlers', () => {
+    // Arrange
+    const stream = new ServerEventStream(schemas);
+    const open = vi.spyOn(stream, 'open').mockReturnValue(vi.fn());
+    const handlers = { onEvent: vi.fn(), onStatus: vi.fn() };
+    new HttpOfficeClient('', accessToken(), stream, schemas).events(handlers);
+    const opened = open.mock.calls[0]![1];
+
+    // Act
+    opened.onStatus('online');
+    opened.onStatus('offline');
+    opened.onEvent({ type: 'tasks', tasks: [] });
+
+    // Assert
+    expect({ status: handlers.onStatus.mock.calls, events: handlers.onEvent.mock.calls }).toEqual({
+      status: [['online'], ['offline']],
+      events: [[{ type: 'tasks', tasks: [] }]],
     });
   });
 
@@ -515,16 +535,124 @@ describe('HttpOfficeClient', () => {
       });
     });
 
-    it('gives a file’s raw address with the token in its path', () => {
+    it('gives a file’s raw address with the raw file token in its path, never the office token', async () => {
+      // Arrange
+      const calls = stubFetch(200, { token: 'raw-tok' });
+
       // Act
-      const url = client().rawUrl({
+      const url = await client().rawUrl({
         floorId: 'f',
         workspaceId: 'floor',
         path: 'site/my page.html',
       });
 
       // Assert
-      expect(url).toBe('http://office/api/raw/tok/f/floor/site/my%20page.html');
+      expect({
+        url,
+        asked: calls.map(({ url: asked, headers }) => [asked, headers.authorization]),
+      }).toEqual({
+        url: Ok('http://office/api/raw/raw-tok/f/floor/site/my%20page.html'),
+        asked: [['http://office/api/raw-token?floorId=f&workspaceId=floor', 'Bearer tok']],
+      });
+    });
+
+    it('asks for the raw file token of each workspace, once for each', async () => {
+      // Arrange
+      const calls = stubFetch(200, { token: 'raw-tok' });
+      const office = client();
+
+      // Act
+      await Promise.all([
+        office.rawUrl({ floorId: 'f', workspaceId: 'floor', path: 'a.png' }),
+        office.rawUrl({ floorId: 'f', workspaceId: 'task-1', path: 'a.png' }),
+        office.rawUrl({ floorId: 'g', workspaceId: 'floor', path: 'a.png' }),
+        office.rawUrl({ floorId: 'f', workspaceId: 'floor', path: 'b.png' }),
+      ]);
+
+      // Assert
+      expect(calls.map(({ url }) => url)).toEqual([
+        'http://office/api/raw-token?floorId=f&workspaceId=floor',
+        'http://office/api/raw-token?floorId=f&workspaceId=task-1',
+        'http://office/api/raw-token?floorId=g&workspaceId=floor',
+      ]);
+    });
+
+    it('asks for the raw file token once, for every address', async () => {
+      // Arrange
+      const calls = stubFetch(200, { token: 'raw-tok' });
+      const office = client();
+
+      // Act
+      const urls = await Promise.all([
+        office.rawUrl({ floorId: 'f', workspaceId: 'floor', path: 'a.png' }),
+        office.rawUrl({ floorId: 'f', workspaceId: 'floor', path: 'b.png' }),
+      ]);
+
+      // Assert
+      expect({ urls, asked: calls.length }).toEqual({
+        urls: [
+          Ok('http://office/api/raw/raw-tok/f/floor/a.png'),
+          Ok('http://office/api/raw/raw-tok/f/floor/b.png'),
+        ],
+        asked: 1,
+      });
+    });
+
+    it('asks again when the office was away, as its raw file token is new at each start', async () => {
+      // Arrange
+      const stream = new ServerEventStream(schemas);
+      let status: (status: 'online' | 'offline') => void = () => {};
+      vi.spyOn(stream, 'open').mockImplementation((_url, handlers) => {
+        status = handlers.onStatus;
+        return vi.fn();
+      });
+      const office = new HttpOfficeClient('http://office', accessToken(), stream, schemas);
+      office.events({ onEvent: vi.fn(), onStatus: vi.fn() });
+      const file = { floorId: 'f', workspaceId: 'floor', path: 'a.png' };
+      stubFetch(200, { token: 'before' });
+      const before = await office.rawUrl(file);
+
+      // Act
+      status('offline');
+      stubFetch(200, { token: 'after' });
+      const after = await office.rawUrl(file);
+
+      // Assert
+      expect({ before, after }).toEqual({
+        before: Ok('http://office/api/raw/before/f/floor/a.png'),
+        after: Ok('http://office/api/raw/after/f/floor/a.png'),
+      });
+    });
+
+    it('fails when the office does not give the raw file token, and asks again next time', async () => {
+      // Arrange
+      const office = client();
+      const file = { floorId: 'f', workspaceId: 'floor', path: 'a.png' };
+      stubFetch(401, { name: 'UnauthorizedFailure' });
+      const refused = await office.rawUrl(file);
+      stubFetch(200, { token: 'raw-tok' });
+
+      // Act
+      const retried = await office.rawUrl(file);
+
+      // Assert
+      expect({ refused, retried }).toEqual({
+        refused: Fail(new OfficeFailure({ name: 'UnauthorizedFailure' })),
+        retried: Ok('http://office/api/raw/raw-tok/f/floor/a.png'),
+      });
+    });
+
+    it('fails when the office answers something else for the raw file token', async () => {
+      // Arrange
+      stubFetch(200, { nope: true });
+
+      // Act
+      const result = await client().rawUrl({ floorId: 'f', workspaceId: 'floor', path: 'a.png' });
+
+      // Assert
+      expect(result).toEqual(
+        Fail(new OfficeFailure({ name: 'ServerReplyFailure', message: 'Invalid response body' })),
+      );
     });
   });
 });
