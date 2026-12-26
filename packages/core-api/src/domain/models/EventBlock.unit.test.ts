@@ -93,7 +93,7 @@ describe('EventBlock', () => {
 
     it('says how many values were hidden in the plural', () => {
       // Arrange
-      const event = anEvent({ summary: 'token: abc123 password: x' });
+      const event = anEvent({ summary: 'token: abc123\npassword: x' });
 
       // Act
       const text = build([event]);

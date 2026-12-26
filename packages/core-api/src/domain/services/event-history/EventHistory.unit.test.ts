@@ -123,14 +123,14 @@ describe('EventHistory', () => {
       // Act
       await history.note('s1', {
         outcome: 'noMatch',
-        type: 'token=abc123 Bearer abcdefghijklmnop1234',
+        type: 'Bearer abcdefghijklmnop1234 token=abc123',
         id: `${key} ${'i'.repeat(300)}`,
       });
 
       // Assert
       const [line] = (await logOf(repository))?.history ?? [];
       expect([line?.type, line?.id]).toEqual([
-        'token=[hidden] [hidden]',
+        '[hidden] token=[hidden]',
         `[hidden] ${'i'.repeat(200 - '[hidden] '.length)}`,
       ]);
     });
