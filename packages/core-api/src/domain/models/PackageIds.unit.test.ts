@@ -68,22 +68,28 @@ describe('PackageIds', () => {
   });
 
   describe('checkVersion', () => {
-    it.each(['1.7.1', '1.7.1-3', '2:1.7~rc1+dfsg', 'v22.1.0'])('accepts %s', (version) => {
-      // Act
-      const [ok, failure] = packageIds.checkVersion(version);
+    it.each(['1.7.1', '1.7.1-3', '2:1.7~rc1+dfsg', 'v22.1.0', '1', '1.0~', '1'.repeat(64)])(
+      'accepts %s',
+      (version) => {
+        // Act
+        const [ok, failure] = packageIds.checkVersion(version);
 
-      // Assert
-      expect(failure).toBeUndefined();
-      expect(ok).toBe(version);
-    });
+        // Assert
+        expect(failure).toBeUndefined();
+        expect(ok).toBe(version);
+      },
+    );
 
-    it.each(['', '-1', '1 2', '1;rm', '1\n', '$(x)', '1'.repeat(65)])('refuses %j', (version) => {
-      // Act
-      const [ok, failure] = packageIds.checkVersion(version);
+    it.each(['', '-1', '1 2', '1;rm', '1\n', '$(x)', '1'.repeat(65), '1.0-', '1.0+', '-', '+'])(
+      'refuses %j',
+      (version) => {
+        // Act
+        const [ok, failure] = packageIds.checkVersion(version);
 
-      // Assert
-      expect(ok).toBeUndefined();
-      expect(failure?.why).toBe('version');
-    });
+        // Assert
+        expect(ok).toBeUndefined();
+        expect(failure?.why).toBe('version');
+      },
+    );
   });
 });

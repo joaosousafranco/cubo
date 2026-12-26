@@ -10,9 +10,17 @@ export const LOOK_ALIKE_DISTANCE = 2;
 export class LookAlikes {
   constructor(private readonly catalogue: ToolCatalogue) {}
 
-  /** The catalogue tools that the proposed name, or any of its package ids, looks like; none when it is a tool the catalogue has. */
+  /**
+   * The catalogue tools that the proposed name, or any of its package ids, looks like. A name the catalogue has is
+   * that tool, and any id the agent supplies that is not the catalogue's own for it makes the proposal pass for the
+   * tool without being it: the tool is named.
+   */
   of(name: string, ids: readonly string[]): readonly string[] {
-    if (this.catalogue.find(name)) return [];
+    const known = this.catalogue.find(name);
+    if (known) {
+      const own = Object.values(known.packages).map((id) => id.toLowerCase());
+      return ids.some((id) => !own.includes(id.toLowerCase())) ? [known.name] : [];
+    }
     const proposed = [name, ...ids].map((text) => text.toLowerCase());
     return this.catalogue
       .all()

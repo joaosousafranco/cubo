@@ -35,6 +35,26 @@ describe('LookAlikes', () => {
     expect(found).toEqual([]);
   });
 
+  it.each([
+    ['brew', 'jqq'],
+    ['apt', 'jq-evil'],
+    ['winget', 'evil.jq'],
+  ])('flags a catalogue name whose %s id is not the catalogue one (%s)', (_manager, id) => {
+    // Act
+    const found = lookAlikes.of('jq', [id]);
+
+    // Assert
+    expect(found).toEqual(['jq']);
+  });
+
+  it('flags a catalogue name when one id of several differs', () => {
+    // Act
+    const found = lookAlikes.of('jq', ['jq', 'evil.jq']);
+
+    // Assert
+    expect(found).toEqual(['jq']);
+  });
+
   it('says nothing of a name far from every entry', () => {
     // Act
     const found = lookAlikes.of('terraform', []);

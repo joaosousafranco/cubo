@@ -10,8 +10,8 @@ const ID_SHAPES: Readonly<Record<PackageManager, RegExp>> = {
   winget: /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/,
 };
 
-/** A version as the managers print it: `1.7.1`, `1.7.1-3`, `2:1.7~rc1+dfsg`. */
-const VERSION_SHAPE = /^[A-Za-z0-9][A-Za-z0-9.+:~_-]{0,63}$/;
+/** A version as the managers print it: `1.7.1`, `1.7.1-3`, `2:1.7~rc1+dfsg`. It ends in a letter, digit or `~`: apt reads a trailing `-` or `+` as remove or install. */
+const VERSION_SHAPE = /^[A-Za-z0-9](?:[A-Za-z0-9.+:~_-]{0,62}[A-Za-z0-9~])?$/;
 
 /** Checks the package ids and versions an agent names, before any install is built from them. */
 @Injectable()
