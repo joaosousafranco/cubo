@@ -7,11 +7,19 @@ import { Test } from '@nestjs/testing';
 import { ACPAgentRuntime } from '../../adapters/acp-agent-runtime/ACPAgentRuntime';
 import { AppCheckCommands } from '../../adapters/app-check-commands/AppCheckCommands';
 import { FolderCheckpoints } from '../../adapters/folder-checkpoints/FolderCheckpoints';
+import { NodeProgramRunner } from '../../adapters/node-program-runner/NodeProgramRunner';
+import { LinuxToolFinder } from '../../adapters/path-tool-finder/LinuxToolFinder';
+import { MacToolFinder } from '../../adapters/path-tool-finder/MacToolFinder';
+import { WindowsToolFinder } from '../../adapters/path-tool-finder/WindowsToolFinder';
+import { ProgramToolVersions } from '../../adapters/program-tool-versions/ProgramToolVersions';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
 import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
+import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
+import { ToolFinder } from '../../domain/ports/ToolFinder';
+import { ToolVersions } from '../../domain/ports/ToolVersions';
 import { TranscriptStore } from '../../domain/ports/TranscriptStore';
 import { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscriptStore';
 import { FloorDataFiles } from '../../repositories/floor-split-repository/FloorDataFiles';
@@ -20,7 +28,7 @@ import { JsonChatTranscriptStore } from '../../repositories/json-chat-transcript
 import { JsonTaskTranscriptStore } from '../../repositories/json-task-transcript-store/JsonTaskTranscriptStore';
 import { OFFICE_CONFIG_TOKEN } from '../office-configuration.service';
 import { OfficeDataFolder } from '../office-data-folder/OfficeDataFolder';
-import { adaptersProviders } from './adapters.providers';
+import { adaptersProviders, toolFinderFor } from './adapters.providers';
 import { modelsProviders } from './models.providers';
 
 const tokenOf = (provider: Provider) => ('provide' in provider ? provider.provide : provider);
@@ -80,6 +88,46 @@ describe('adapters providers', () => {
 
       // Assert
       expect(folders).toBe(module.get(FloorDataFiles));
+      await module.close();
+    });
+
+    it('picks the tool finder of the system the office runs on, and Linux’s for any other', () => {
+      // Act
+      const finders = [
+        toolFinderFor('darwin'),
+        toolFinderFor('win32'),
+        toolFinderFor('linux'),
+        toolFinderFor('freebsd'),
+      ];
+
+      // Assert
+      expect(finders.map((finder) => finder.constructor)).toEqual([
+        MacToolFinder,
+        WindowsToolFinder,
+        LinuxToolFinder,
+        LinuxToolFinder,
+      ]);
+      expect(finders.map((finder) => finder.platform)).toEqual([
+        'darwin',
+        'win32',
+        'linux',
+        'linux',
+      ]);
+    });
+
+    it('binds the tool ports to the adapters, and the finder to the one of this system', async () => {
+      // Arrange
+      const module = await compiled();
+
+      // Act
+      const runner = module.get(ProgramRunner);
+      const versions = module.get(ToolVersions);
+      const finder = module.get(ToolFinder);
+
+      // Assert
+      expect(runner).toBeInstanceOf(NodeProgramRunner);
+      expect(versions).toBeInstanceOf(ProgramToolVersions);
+      expect(finder.platform).toBe(toolFinderFor(process.platform).platform);
       await module.close();
     });
 

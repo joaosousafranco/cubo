@@ -52,6 +52,7 @@ import { StaffReservations } from '../../domain/services/staff-reservations/Staf
 import { StaffService } from '../../domain/services/staff-service/StaffService';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
+import { ToolsService } from '../../domain/services/tools-service/ToolsService';
 import { VisitorsService } from '../../domain/services/visitors-service/VisitorsService';
 import { Workshops } from '../../domain/services/workshops/Workshops';
 import { ActingRecordsRepository } from '../../repositories/acting-records-repository/ActingRecordsRepository';
@@ -101,6 +102,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   IdGenerator,
   Machine,
   KeptScriptsService,
+  ToolsService,
   NotebookService,
   NoticeStore,
   OfficeAddresses,
