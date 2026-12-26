@@ -40,7 +40,8 @@ export class TaskFresh {
     const now = this.journal.get(taskId);
     if (!now || this.taskLifecycle.isActive(now))
       return Fail(new InvalidFreshStartFailure('Stop the task before starting it fresh.'));
-    await this.checkpoints.drop(this.taskLifecycle.placeOf(now));
+    // Nothing is awaited between that re-read and the rewrite, so no round can slip in between.
+    const place = this.taskLifecycle.placeOf(now);
     this.journal.rewrite(taskId, []);
     this.journal.addEntry(taskId, {
       kind: 'notice',
@@ -60,6 +61,8 @@ export class TaskFresh {
       ...rest
     } = this.journal.get(taskId)!;
     this.journal.save({ ...rest, queuedMessages: [], plan: [] });
+    // Dropped last: a round that starts during this await finds the task already fresh.
+    await this.checkpoints.drop(place);
     return Ok(undefined);
   }
 }

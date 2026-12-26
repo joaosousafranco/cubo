@@ -141,6 +141,30 @@ describe('TaskFresh', () => {
     });
   });
 
+  it('drops checkpoints only after the conversation is wiped, so a round started meanwhile is kept', async () => {
+    // Arrange
+    const office = await afterEventRound();
+    vi.spyOn(office.checkpoints, 'drop').mockImplementation(async () => {
+      office.journal.save({ ...office.journal.get('auto')!, status: 'working' });
+      return undefined as never;
+    });
+
+    // Act
+    const [, failure] = await office.fresh.startFresh('auto');
+    const [entries] = await office.journal.transcript('auto');
+
+    // Assert
+    expect({
+      failure,
+      status: office.journal.get('auto')?.status,
+      entries: entries?.length,
+    }).toEqual({
+      failure: undefined,
+      status: 'working',
+      entries: 1,
+    });
+  });
+
   it('refuses a task that is not there, one that works and one that is closed', async () => {
     // Arrange
     const office = testOffice({
