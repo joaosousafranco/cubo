@@ -2423,7 +2423,7 @@ export const en = {
     eventSource: 'Event source',
     eventSourceNone: 'Add an event source in Library, Connections first.',
     eventTypes: 'Event types',
-    eventTypesHint: 'Comma separated. Leave empty for every type.',
+    eventTypesHint: 'Comma separated. Name at least one type.',
     eventCareful:
       'While this automation starts on events, every round runs in careful mode: commands, edits and network calls ask first, and “always allow” rules cover only reads.',
     eventMode: 'Run mode',

@@ -2465,7 +2465,7 @@ export const pt: Dictionary = {
     eventSource: 'Fonte de eventos',
     eventSourceNone: 'Adiciona primeiro uma fonte de eventos em Biblioteca, Ligações.',
     eventTypes: 'Tipos de evento',
-    eventTypesHint: 'Separados por vírgulas. Deixa vazio para todos os tipos.',
+    eventTypesHint: 'Separados por vírgulas. Indica pelo menos um tipo.',
     eventCareful:
       'Enquanto este automatismo começa com eventos, todas as rondas correm em modo cuidadoso: comandos, edições e chamadas de rede pedem primeiro, e as regras “permitir sempre” cobrem só leituras.',
     eventMode: 'Modo de execução',

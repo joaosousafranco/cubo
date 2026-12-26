@@ -295,6 +295,53 @@ describe('EventRounds', () => {
     expect(test.prompts()).toEqual([]);
   });
 
+  it('leaves out of a round the events its trigger no longer wants', async () => {
+    // Arrange
+    const both = { sourceId: SOURCE_ID, types: ['issue.opened', 'issue.closed'] };
+    const test = await office([anAutomation({ onEvent: both })], true);
+    await test.send('evt-1', 'issue.opened', { summary: 'Opened one' });
+    await test.send('evt-2', 'issue.closed', { summary: 'Closed one' });
+    // The user narrows the trigger to closed issues while the events wait.
+    test.journal.change('task-1', (task) => ({
+      ...task,
+      repeat: task.repeat && { ...task.repeat, onEvent: { ...both, types: ['issue.closed'] } },
+    }));
+    test.between();
+
+    // Act
+    await test.eventRounds.drain();
+    await flush();
+
+    // Assert
+    const round = test.prompts()[0] ?? '';
+    expect({
+      closed: round.includes('Closed one'),
+      opened: round.includes('Opened one'),
+      rounds: test.prompts().length,
+    }).toEqual({ closed: true, opened: false, rounds: 1 });
+  });
+
+  it('starts no round when its trigger moved to another source while the events waited', async () => {
+    // Arrange
+    const test = await office([anAutomation()], true);
+    await test.send('evt-1');
+    test.journal.change('task-1', (task) => ({
+      ...task,
+      repeat: task.repeat && {
+        ...task.repeat,
+        onEvent: { sourceId: 'other-source', types: ['issue.opened'] },
+      },
+    }));
+    test.between();
+
+    // Act
+    await test.eventRounds.drain();
+    await flush();
+
+    // Assert
+    expect(test.prompts()).toEqual([]);
+  });
+
   it('does not start a round for an automation whose trigger went away between the check and the round', async () => {
     // Arrange
     const test = await office();

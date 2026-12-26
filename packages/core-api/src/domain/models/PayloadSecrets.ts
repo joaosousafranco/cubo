@@ -15,9 +15,12 @@ const SHAPES: readonly RegExp[] = [
   /\bevs_[A-Za-z0-9_-]+/g,
 ];
 
-/** A key named like a password, secret, token or key, and the value after it (`key: v`, `"key": "v"`, `key=v`). */
+/**
+ * A key named like a password, secret, token or key, and the value after it (`key: v`, `"key": "v"`, `key=v`), also as it
+ * reads inside a JSON string that holds JSON (`\"key\":\"v\"`) and with an escaped quote in the value.
+ */
 const NAMED =
-  /(\b[\w-]*(?:password|passwd|secret|token|key)[\w-]*"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/gi;
+  /(\b[\w-]*(?:password|passwd|secret|token|key)[\w-]*\\*"?\s*[:=]\s*)("(?:\\.|[^"\\])*"|\\+"[^"]*"|'[^']*'|[^\s,;&}]+)/gi;
 
 /** What was hidden from a text, and how many values. */
 export type Hidden = { readonly text: string; readonly hidden: number };

@@ -52,6 +52,21 @@ describe('PayloadSecrets', () => {
       });
     });
 
+    it('hides a secret in JSON held inside a JSON string, and a value with an escaped quote', () => {
+      // Arrange
+      const nested = JSON.stringify({ note: '{"token":"abc123"}' });
+      const quoted = JSON.stringify({ password: 'ab"cd' });
+
+      // Act
+      const results = [secrets.hide(nested, []), secrets.hide(quoted, [])];
+
+      // Assert
+      expect(results).toEqual([
+        { text: '{"note":"{\\"token\\":[hidden]}"}', hidden: 1 },
+        { text: '{"password":[hidden]}', hidden: 1 },
+      ]);
+    });
+
     it('counts a value once when its shape and its key name both match', () => {
       // Arrange & Act
       const result = secrets.hide('secret=evs_abcdef0123456789', []);

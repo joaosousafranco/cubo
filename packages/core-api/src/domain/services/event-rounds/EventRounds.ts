@@ -119,10 +119,15 @@ export class EventRounds {
       const task = this.journal.get(taskId);
       const trigger = task?.repeat?.onEvent;
       if (!trigger) return;
+      // Events were admitted under the trigger as it was: an edit to its source or types leaves them out of this round.
+      const events = taken.events.filter(
+        (event) => event.sourceId === trigger.sourceId && trigger.types.includes(event.type),
+      );
+      if (events.length === 0) return;
       const [source] = await this.sources.get(trigger.sourceId);
       const block = this.block.build({
         sourceName: source?.name ?? '',
-        events: [...taken.events].reverse(),
+        events: [...events].reverse(),
         fields: trigger.fields ?? [],
         dropped: taken.dropped,
         officeSecrets: await this.officeSecrets.list(),

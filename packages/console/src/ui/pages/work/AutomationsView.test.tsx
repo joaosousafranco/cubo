@@ -528,6 +528,9 @@ describe('AutomationsView', () => {
     // Act
     await user.click(within(form).getByRole('switch', { name: 'Start on events' }));
     type('Event source', 'src-2');
+    const blank = within(form)
+      .getByRole('button', { name: 'Create automation' })
+      .hasAttribute('disabled');
     type('Event types', ' deploy.failed, ,alert ');
     const careful = [
       within(form).getByText('Run mode: Careful while it starts on events').textContent,
@@ -536,8 +539,9 @@ describe('AutomationsView', () => {
     await user.click(within(form).getByRole('button', { name: 'Create automation' }));
 
     // Assert
-    expect({ hiddenBefore, careful, sent: sent(client) }).toEqual({
+    expect({ hiddenBefore, blank, careful, sent: sent(client) }).toEqual({
       hiddenBefore: null,
+      blank: true,
       careful: [
         'Run mode: Careful while it starts on events',
         'While this automation starts on events, every round runs in careful mode: commands, edits and network calls ask first, and “always allow” rules cover only reads.',

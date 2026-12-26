@@ -1,5 +1,6 @@
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aStaffMember, aTask } from '../../../../test/builders';
+import { anAutomation } from '../../../../test/EventTesting';
 import { TestModels } from '../../../../test/TestModels';
 import { answerOracle, flush, testOffice } from '../../../../test/TestOffice';
 import { FixedClock, TEST_NOW } from '../../../../test/TestSystem';
@@ -105,6 +106,47 @@ describe('TurnReader', () => {
     });
   });
 
+  it.each([
+    ['an automation that starts on events', [anAutomation({}, { turns: 1 })]],
+    [
+      'a task an automation that starts on events gave',
+      [
+        anAutomation({}, { id: 'automation', status: 'closed' }),
+        aTask({ status: 'idle', turns: 1, startedFrom: 'automation' }),
+      ],
+    ],
+  ])(
+    'does not let the floor’s lead answer %s: its questions are the user’s',
+    async (_name, tasks) => {
+      // Arrange
+      const built = testOffice({
+        tasks,
+        floors: [aFloor({ lead: { staffId: 'staff-2', since: TEST_NOW } })],
+        staff: [aStaffMember(), aStaffMember({ id: 'staff-2', name: 'Marta' })],
+      });
+      await built.journal.load();
+      built.journal.addEntry('task-1', { kind: 'user', text: 'Triage the issue' });
+      built.journal.addEntry('task-1', { kind: 'agent', text: ASKS });
+
+      // Act
+      const reading = built.reader.read(built.journal.get('task-1')!);
+      await answerOracle(built, 'ask: Update the docs too?');
+      await reading;
+      await flush();
+
+      // Assert
+      expect({
+        needsReply: built.journal.get('task-1')?.needsReply,
+        oracleSessions: built.oracleRuntime.sessions.length,
+        log: built.lead.list().map((entry) => entry.kind),
+      }).toEqual({
+        needsReply: [{ text: 'Update the docs too?', options: [] }],
+        oracleSessions: 1,
+        log: [],
+      });
+    },
+  );
+
   it('leaves the task as it is when the reply asks nothing', async () => {
     // Arrange
     const built = await office();
@@ -168,6 +210,7 @@ describe('TurnReader', () => {
       built.tasksService,
       models.taskLifecycle,
       models.turnReading,
+      models.permissionPolicy,
     );
     const unread = new TurnReader(
       built.journal,
@@ -177,6 +220,7 @@ describe('TurnReader', () => {
       built.tasksService,
       models.taskLifecycle,
       models.turnReading,
+      models.permissionPolicy,
     );
     vi.spyOn(built.journal, 'transcript').mockResolvedValueOnce(Fail(new StorageFailure('disk')));
 

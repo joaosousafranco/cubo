@@ -1,4 +1,6 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PermissionPolicy } from '../../models/PermissionPolicy';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
@@ -30,6 +32,7 @@ export class TurnReader {
     @Inject(forwardRef(() => TasksService)) private readonly messages: TasksService,
     private readonly taskLifecycle: TaskLifecycle,
     private readonly turnReading: TurnReading,
+    private readonly permissionPolicy: PermissionPolicy,
   ) {}
 
   async read(task: Task): Promise<void> {
@@ -45,8 +48,10 @@ export class TurnReader {
     });
     if (failure) return;
     const read = this.turnReading.parseTurnReading(answer);
+    // A task that starts on events, or came from one, is the user's to answer: the floor's lead does not.
+    const pinned = this.permissionPolicy.pinOf(task, (id) => this.journal.get(id)) !== 'free';
     const decision: LeadDecision =
-      read.length > 0
+      read.length > 0 && !pinned
         ? await this.desk.answer(task, reply, read)
         : { kind: 'user', questions: read };
     const current = this.journal.get(task.id);

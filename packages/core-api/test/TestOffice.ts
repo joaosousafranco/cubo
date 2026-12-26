@@ -672,6 +672,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     tasksService,
     models.taskLifecycle,
     models.turnReading,
+    models.permissionPolicy,
   );
   const playbooks = new PlaybookRunner(
     journal,

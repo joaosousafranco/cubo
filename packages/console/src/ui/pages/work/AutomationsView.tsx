@@ -98,6 +98,14 @@ function hoursReady(repeats: Repeats, draft: Draft): boolean {
   return draft.days.length > 0 && from !== undefined && to !== undefined && from < to;
 }
 
+/** The event types the draft names: each trimmed, none empty. */
+function eventTypesOf(draft: Draft): string[] {
+  return draft.eventTypes
+    .split(',')
+    .map((type) => type.trim())
+    .filter((type) => type !== '');
+}
+
 /** What the draft asks the office to keep; the office checks the rest and says what it cannot keep. */
 function repeatOf(repeats: Repeats, draft: Draft) {
   const trigger =
@@ -121,10 +129,7 @@ function repeatOf(repeats: Repeats, draft: Draft) {
       ? {
           onEvent: {
             sourceId: draft.eventSource,
-            types: draft.eventTypes
-              .split(',')
-              .map((type) => type.trim())
-              .filter((type) => type !== ''),
+            types: eventTypesOf(draft),
             ...(draft.eventFields ? { fields: [...draft.eventFields] } : {}),
           },
         }
@@ -180,7 +185,7 @@ function AutomationForm({
     minutes <= 1440 &&
     (draft.trigger !== 'failingCheck' || draft.ruleId !== '') &&
     (draft.trigger !== 'app' || draft.appStep !== '') &&
-    (!draft.eventOn || draft.eventSource !== '') &&
+    (!draft.eventOn || (draft.eventSource !== '' && eventTypesOf(draft).length > 0)) &&
     (!draft.hoursOn || hoursReady(repeats, draft));
 
   const save = async (event: FormEvent) => {
