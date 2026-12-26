@@ -355,6 +355,38 @@ describe('the history of an event source', () => {
     });
   });
 
+  it('keeps the newer list when an older read answers late', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const answers: ((value: ReturnType<typeof Ok<unknown>>) => void)[] = [];
+    vi.spyOn(client, 'command').mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    const { user } = renderWithOffice(<LibraryPage />, {
+      client,
+      snapshot: aSnapshot({ connectors: [TRACKER], eventSources: [DEPLOYS] }),
+      route: '/library?tab=connections',
+      path: '/library',
+    });
+    await user.click(screen.getByRole('button', { name: 'Show the history of Deploys' }));
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({
+          connectors: [TRACKER],
+          eventSources: [{ ...DEPLOYS, today: { accepted: 4, refused: 1 } }],
+        }),
+      }),
+    );
+
+    // Act
+    await act(async () => answers[1]?.(Ok({ lines: [LINES[0]] })));
+    await act(async () => answers[0]?.(Ok({ lines: [] })));
+
+    // Assert
+    expect(await screen.findByRole('list', { name: 'History of Deploys' })).toBeDefined();
+  });
+
   it('says so when nothing came yet, or the office cannot say', async () => {
     // Arrange
     const client = new FakeOfficeClient();

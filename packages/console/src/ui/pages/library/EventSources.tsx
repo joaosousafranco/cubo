@@ -136,10 +136,16 @@ function SourceHistory({ source }: { source: EventSourceView }) {
   const version = `${source.lastEventAt}|${source.today.accepted}|${source.today.refused}`;
 
   useEffect(() => {
+    // A late answer to an older read must not overwrite a newer one.
+    let current = true;
     void run('eventSources.history', { sourceId: source.id }).then(([value, failure]) => {
+      if (!current) return;
       const answer = HISTORY.safeParse(value);
       setRead({ of: version, lines: !failure && answer.success ? answer.data.lines : [] });
     });
+    return () => {
+      current = false;
+    };
   }, [run, source.id, version]);
 
   if (!read) return null;

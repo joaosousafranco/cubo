@@ -1,4 +1,5 @@
 import { DEDUPE_WINDOW_MS, EventLogs, MAX_HISTORY_LINES, MAX_SEEN_IDS } from './EventLogs';
+import type { EventLog } from './EventSource';
 
 const logs = new EventLogs();
 const NOW = '2026-12-25T10:00:00.000Z';
@@ -104,10 +105,9 @@ describe('EventLogs', () => {
       expect(log.held).toEqual([{ taskId: 't1', type: 'a', id: '1' }]);
     });
 
-    it('counts what a source took since a time: accepted and refused, each event once', () => {
+    it('counts what a source took on a day: accepted and refused, each event once', () => {
       // Arrange
       const lines = [
-        { at: at(-1), outcome: 'round' },
         { at: at(0), outcome: 'round' },
         { at: at(1), outcome: 'queued' },
         { at: at(2), outcome: 'held' },
@@ -126,15 +126,61 @@ describe('EventLogs', () => {
       );
 
       // Act
-      const counts = logs.countsSince(log, at(0));
+      const counts = logs.countsOn(log, at(10));
 
       // Assert
       expect(counts).toEqual({ accepted: 5, refused: 2 });
     });
 
+    it('counts past the 100 lines the history keeps', () => {
+      // Arrange
+      const log = Array.from({ length: MAX_HISTORY_LINES + 50 }).reduce<EventLog>(
+        (current) => logs.withHistory(current, { at: NOW, outcome: 'round' }),
+        logs.empty('s1'),
+      );
+
+      // Act
+      const counts = logs.countsOn(log, NOW);
+
+      // Assert
+      expect({ counts, lines: log.history.length }).toEqual({
+        counts: { accepted: MAX_HISTORY_LINES + 50, refused: 0 },
+        lines: MAX_HISTORY_LINES,
+      });
+    });
+
+    it('leaves a line of an event already counted out of the totals', () => {
+      // Arrange
+      const first = logs.withHistory(logs.empty('s1'), { at: NOW, outcome: 'round' });
+
+      // Act
+      const log = logs.withHistory(first, { at: NOW, outcome: 'queued' }, false);
+
+      // Assert
+      expect({ counts: logs.countsOn(log, NOW), lines: log.history.length }).toEqual({
+        counts: { accepted: 1, refused: 0 },
+        lines: 2,
+      });
+    });
+
+    it('starts the totals again on a new day, and reads another day as none', () => {
+      // Arrange
+      const nextDay = new Date(Date.parse(NOW) + 48 * 3_600_000).toISOString();
+      const yesterday = logs.withHistory(logs.empty('s1'), { at: NOW, outcome: 'round' });
+
+      // Act
+      const today = logs.withHistory(yesterday, { at: nextDay, outcome: 'duplicate' });
+
+      // Assert
+      expect([logs.countsOn(today, nextDay), logs.countsOn(yesterday, nextDay)]).toEqual([
+        { accepted: 0, refused: 1 },
+        { accepted: 0, refused: 0 },
+      ]);
+    });
+
     it('counts nothing for a source with no history', () => {
       // Arrange & Act
-      const counts = logs.countsSince(logs.empty('s1'), NOW);
+      const counts = logs.countsOn(logs.empty('s1'), NOW);
 
       // Assert
       expect(counts).toEqual({ accepted: 0, refused: 0 });

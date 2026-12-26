@@ -337,8 +337,8 @@ describe('EventRounds', () => {
     });
   });
 
-  /** The office's secrets are read while an event is taken in and noted, and then by its round: this read is the round's. */
-  const ROUND_READ = 3;
+  /** The office's secrets are read while an event is taken in and while the events it holds are noted, and then by its round: this read is the round's. */
+  const ROUND_READ = 2;
 
   /** Makes the round's own read of the office's secrets answer `answer`; every other read answers as usual. */
   const answerRoundRead = (

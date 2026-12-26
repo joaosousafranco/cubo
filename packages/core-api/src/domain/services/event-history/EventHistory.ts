@@ -64,26 +64,32 @@ export class EventHistory {
     });
   }
 
-  /** Adds a line to the source's history; a type and an id, which the sender chose, are cleaned, hidden of secrets and cut. */
+  /** Adds a line to the source's history (`counted` false: it is one more line of an event already counted); a type and an id, which the sender chose, are cleaned, hidden of secrets and cut. */
   note(
     sourceId: string,
     line: Omit<EventHistoryLine, 'at'>,
+    counted = true,
   ): Promise<Result<void, StorageFailure>> {
-    return this.change(sourceId, (log, secrets) =>
-      this.logs.withHistory(log, {
-        ...line,
-        at: this.clock.now(),
-        ...(line.type !== undefined
-          ? { type: this.tidy(line.type, MAX_TYPE_POINTS, secrets) }
-          : {}),
-        ...(line.id !== undefined ? { id: this.tidy(line.id, MAX_ID_POINTS, secrets) } : {}),
-      }),
+    const sensitive = line.type !== undefined || line.id !== undefined;
+    return this.change(sourceId, sensitive, (log, secrets) =>
+      this.logs.withHistory(
+        log,
+        {
+          ...line,
+          at: this.clock.now(),
+          ...(line.type !== undefined
+            ? { type: this.tidy(line.type, MAX_TYPE_POINTS, secrets) }
+            : {}),
+          ...(line.id !== undefined ? { id: this.tidy(line.id, MAX_ID_POINTS, secrets) } : {}),
+        },
+        counted,
+      ),
     );
   }
 
   /** What waits in memory for a round, for the history to say if the office stops first. */
   holding(sourceId: string, held: readonly HeldEvent[]): Promise<Result<void, StorageFailure>> {
-    return this.change(sourceId, (log, secrets) =>
+    return this.change(sourceId, held.length > 0, (log, secrets) =>
       this.logs.withHeld(
         log,
         held.map(({ taskId, type, id }) => ({
@@ -149,10 +155,7 @@ export class EventHistory {
   /** What the source took today, since midnight on this computer. */
   async today(sourceId: string): Promise<EventDayCounts> {
     const [log] = await this.repository.get(sourceId);
-    return this.logs.countsSince(
-      log ?? this.logs.empty(sourceId),
-      this.logs.startOfDay(this.clock.now()),
-    );
+    return this.logs.countsOn(log ?? this.logs.empty(sourceId), this.clock.now());
   }
 
   /** The source is gone: its log goes with it. */
@@ -179,7 +182,8 @@ export class EventHistory {
       kept.add(name);
       if (kept.size === MAX_EVENT_DATA_FIELDS) break;
     }
-    return { ...log, dataFields: [...kept] };
+    // Every name filtered out: a hostile event must not clear the picker the user has.
+    return kept.size === 0 ? log : { ...log, dataFields: [...kept] };
   }
 
   /** What a sender chose, cleaned, then hidden of secrets (the office's own too) while it is whole, and only then cut. */
@@ -190,13 +194,16 @@ export class EventHistory {
 
   private change(
     sourceId: string,
+    needsSecrets: boolean,
     change: (log: EventLog, secrets: readonly string[]) => EventLog,
   ): Promise<Result<void, StorageFailure>> {
     return this.serially(async () => {
       const [log, failure] = await this.read(sourceId);
       if (failure) return Fail(failure);
-      // Without every secret nothing the sender chose is written: a name or id could carry one.
-      const [secrets, secretsFailure] = await this.officeSecrets.list();
+      // Without every secret nothing the sender chose is written: a name or id could carry one. A line with none is saved anyway.
+      const [secrets, secretsFailure] = needsSecrets
+        ? await this.officeSecrets.list()
+        : Ok([] as readonly string[]);
       if (secretsFailure) return Fail(secretsFailure);
       return this.repository.save(change(log, secrets));
     });

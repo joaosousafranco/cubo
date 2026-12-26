@@ -2,7 +2,7 @@ import type { EventDayCounts } from '@cubo/contract/kernel/EventSources';
 import { Injectable } from '@nestjs/common';
 import type { EventHistoryLine, EventLog, HeldEvent } from './EventSource';
 
-/** How long an event id is remembered, so a replay is refused. */
+/** How long an event id is remembered, current a replay is refused. */
 export const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** The ids kept for each source; at the cap the oldest goes first. */
 export const MAX_SEEN_IDS = 10_000;
@@ -40,24 +40,27 @@ export class EventLogs {
     return { log: { ...log, seen: [...kept, { digest, at: now }], lastEventAt: now }, evicted };
   }
 
-  withHistory(log: EventLog, line: EventHistoryLine): EventLog {
-    return { ...log, history: [...log.history, line].slice(-MAX_HISTORY_LINES) };
+  /**
+   * The log with the line added. A line counts toward today's totals unless `counted` is false (an event that wrote
+   * a line for each automation counts once) or it only says what became of an event already counted.
+   */
+  withHistory(log: EventLog, line: EventHistoryLine, counted = true): EventLog {
+    const history = [...log.history, line].slice(-MAX_HISTORY_LINES);
+    const day = this.startOfDay(line.at);
+    const current = log.today?.day === day ? log.today : { day, accepted: 0, refused: 0 };
+    const counts = counted && !NOT_AN_EVENT.has(line.reason ?? '') ? this.add(current, line) : current;
+    return { ...log, history, today: { day, ...counts } };
   }
 
   withHeld(log: EventLog, held: readonly HeldEvent[]): EventLog {
     return { ...log, held };
   }
 
-  /** What the log's history counts from `since` on: events accepted and events refused, each once. */
-  countsSince(log: EventLog, since: string): EventDayCounts {
-    const from = Date.parse(since);
-    const events = log.history.filter(
-      (line) => Date.parse(line.at) >= from && !NOT_AN_EVENT.has(line.reason ?? ''),
-    );
-    return {
-      accepted: events.filter((line) => ACCEPTED.has(line.outcome)).length,
-      refused: events.filter((line) => REFUSED.has(line.outcome)).length,
-    };
+  /** What the log counted on the local day `now` falls in: events accepted and events refused, each once. */
+  countsOn(log: EventLog, now: string): EventDayCounts {
+    return log.today?.day === this.startOfDay(now)
+      ? { accepted: log.today.accepted, refused: log.today.refused }
+      : { accepted: 0, refused: 0 };
   }
 
   /** The start of the day `now` falls in, by the clock of this computer. */
@@ -65,5 +68,12 @@ export class EventLogs {
     const day = new Date(now);
     day.setHours(0, 0, 0, 0);
     return day.toISOString();
+  }
+
+  private add(counts: EventDayCounts, line: EventHistoryLine): EventDayCounts {
+    return {
+      accepted: counts.accepted + (ACCEPTED.has(line.outcome) ? 1 : 0),
+      refused: counts.refused + (REFUSED.has(line.outcome) ? 1 : 0),
+    };
   }
 }

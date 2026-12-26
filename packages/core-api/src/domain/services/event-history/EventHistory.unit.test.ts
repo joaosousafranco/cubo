@@ -89,7 +89,7 @@ describe('EventHistory', () => {
       expect(await history.dataFields('s1')).toEqual(['title', edge]);
     });
 
-    it('keeps no names when every name of an event with data would change', async () => {
+    it('leaves the names as they were when every name of an event with data would change', async () => {
       // Arrange
       const { history } = historyOf();
       await history.admit('s1', 'd1', ['title']);
@@ -98,7 +98,7 @@ describe('EventHistory', () => {
       await history.admit('s1', 'd2', ['a\u202eb']);
 
       // Assert
-      expect(await history.dataFields('s1')).toEqual([]);
+      expect(await history.dataFields('s1')).toEqual(['title']);
     });
 
     it('looks at only the first 1,000 names, and passes over a very long one without cleaning it', async () => {
@@ -114,7 +114,7 @@ describe('EventHistory', () => {
       await history.admit('s1', 'd1', names);
 
       // Assert
-      expect(await history.dataFields('s1')).toEqual([]);
+      expect(await history.dataFields('s1')).toBeUndefined();
     });
 
     it('hides the office’s own secrets in the type and id of a line, of what it holds and of what was lost', async () => {
@@ -402,6 +402,31 @@ describe('EventHistory', () => {
       });
     });
 
+    it('saves a line with no type, id or held events though the office’s secrets cannot be read', async () => {
+      // Arrange
+      const { repository, history, officeSecrets } = historyOf();
+      const list = vi
+        .spyOn(officeSecrets, 'list')
+        .mockResolvedValue(Fail(new StorageFailure(new Error('keychain'))));
+
+      // Act
+      const [, failure] = await history.note('s1', { outcome: 'refused', reason: 'flood' });
+      const [, clearing] = await history.holding('s1', []);
+
+      // Assert
+      expect({
+        failure,
+        clearing,
+        reads: list.mock.calls.length,
+        history: (await logOf(repository))?.history.map(({ outcome, reason }) => [outcome, reason]),
+      }).toEqual({
+        failure: undefined,
+        clearing: undefined,
+        reads: 0,
+        history: [['refused', 'flood']],
+      });
+    });
+
     it('keeps serving the calls that follow one whose storage threw', async () => {
       // Arrange
       const { repository, history } = historyOf();
@@ -464,6 +489,32 @@ describe('EventHistory', () => {
 
       // Assert
       expect(found).toEqual(failure);
+    });
+
+    it('counts every event of a day, though the history keeps only the last 100 lines', async () => {
+      // Arrange
+      const { history } = historyOf();
+      for (let index = 0; index < 120; index++) await history.note('s1', { outcome: 'round' });
+
+      // Act
+      const counts = await history.today('s1');
+      const lines = await history.lines('s1');
+
+      // Assert
+      expect([counts, lines[0]?.length]).toEqual([{ accepted: 120, refused: 0 }, 100]);
+    });
+
+    it('counts a line of an event already counted no more', async () => {
+      // Arrange
+      const { history } = historyOf();
+      await history.note('s1', { outcome: 'round', taskId: 't1' });
+      await history.note('s1', { outcome: 'queued', taskId: 't2' }, false);
+
+      // Act
+      const counts = await history.today('s1');
+
+      // Assert
+      expect(counts).toEqual({ accepted: 1, refused: 0 });
     });
 
     it('counts what a source took since midnight on this computer', async () => {
