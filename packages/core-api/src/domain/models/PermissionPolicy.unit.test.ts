@@ -260,6 +260,7 @@ describe('PermissionPolicy', () => {
       'connections_list',
       'browser_run_tests',
       'scripts_propose',
+      'tools_propose',
     ];
 
     const ANNOUNCED: (ToolKind | undefined)[] = [undefined, 'other', 'fetch', 'execute'];

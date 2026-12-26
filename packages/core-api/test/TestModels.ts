@@ -62,6 +62,7 @@ import { PackageIds } from '../src/domain/models/PackageIds';
 import { PayloadSecrets } from '../src/domain/models/PayloadSecrets';
 import { PermissionPolicy } from '../src/domain/models/PermissionPolicy';
 import { PlaybookRules } from '../src/domain/models/PlaybookRules';
+import { ProposedPlans } from '../src/domain/models/ProposedPlans';
 import { RegistryPage } from '../src/domain/models/RegistryPage';
 import { Repeat } from '../src/domain/models/Repeat';
 import { RepositorySkills } from '../src/domain/models/RepositorySkills';
@@ -167,6 +168,7 @@ export class TestModels {
   readonly installPlans = new InstallPlans(this.packageIds);
   readonly lookAlikes = new LookAlikes(this.toolCatalogue);
   readonly toolProposalStates = new ToolProposalStates();
+  readonly proposedPlans = new ProposedPlans(this.installPlans);
   readonly libraryProposals = new LibraryProposals(this.officeTools);
   readonly eventPin = new EventPin();
   readonly outsideText = new OutsideText();

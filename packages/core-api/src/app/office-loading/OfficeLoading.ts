@@ -48,6 +48,8 @@ import { TasksService } from '../../domain/services/tasks-service/TasksService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolProposalsService } from '../../domain/services/tool-proposals-service/ToolProposalsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolsService } from '../../domain/services/tools-service/ToolsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { UsageLedger } from '../../domain/services/usage-ledger/UsageLedger';
@@ -93,6 +95,7 @@ export class OfficeLoading {
     private readonly temporaryStaff: TemporaryStaff,
     private readonly leaving: PeopleLeaving,
     private readonly scripts: KeptScriptsService,
+    private readonly toolProposals: ToolProposalsService,
     private readonly tools: ToolsService,
     private readonly director: FloorDirector,
     private readonly spec: SpecService,
@@ -121,6 +124,7 @@ export class OfficeLoading {
       () => this.spec.load(),
       () => this.specChanges.load(),
       () => this.scripts.load(),
+      () => this.toolProposals.load(),
       () => this.apps.load(),
       () => this.designs.load(),
       () => this.skills.seed(BUILT_IN_SKILLS, this.skillSeeds),

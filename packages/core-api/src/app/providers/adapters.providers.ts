@@ -22,6 +22,7 @@ import { ConnectorClientsByKind } from '../../adapters/connector-clients-by-kind
 import { ConsoleBundle } from '../../adapters/console-bundle/ConsoleBundle';
 import { ConsolePairingLog } from '../../adapters/console-pairing-log/ConsolePairingLog';
 import { ContentCheckpoints } from '../../adapters/content-checkpoints/ContentCheckpoints';
+import { DebianInstaller } from '../../adapters/debian-installer/DebianInstaller';
 import { DeckScratch } from '../../adapters/deck-scratch/DeckScratch';
 import { DetachedProcesses } from '../../adapters/detached-processes/DetachedProcesses';
 import { DiskWorkshopFolders } from '../../adapters/disk-workshop-folders/DiskWorkshopFolders';
@@ -37,14 +38,17 @@ import { GitWorktrees } from '../../adapters/git-worktrees/GitWorktrees';
 import { HttpApis } from '../../adapters/http-apis/HttpApis';
 import { LoggedEventAudit } from '../../adapters/logged-event-audit/LoggedEventAudit';
 import { LoggerSecurityLog } from '../../adapters/logger-security-log/LoggerSecurityLog';
+import { MacInstaller } from '../../adapters/mac-installer/MacInstaller';
 import { McpConnections } from '../../adapters/mcp-connections/McpConnections';
 import { McpShimLocator } from '../../adapters/mcp-shim-locator/McpShimLocator';
+import { NoInstaller } from '../../adapters/no-installer/NoInstaller';
 import { NodeAppFolders } from '../../adapters/node-app-folders/NodeAppFolders';
 import { NodeEventSecrets } from '../../adapters/node-event-secrets/NodeEventSecrets';
 import { NodeFileStamps } from '../../adapters/node-file-stamps/NodeFileStamps';
 import { NodeFolderBrowser } from '../../adapters/node-folder-browser/NodeFolderBrowser';
 import { NodeFolderInspector } from '../../adapters/node-folder-inspector/NodeFolderInspector';
 import { NodeFolderRemover } from '../../adapters/node-folder-remover/NodeFolderRemover';
+import { NodeInstallHost } from '../../adapters/node-install-host/NodeInstallHost';
 import { NodeKeptScriptFiles } from '../../adapters/node-kept-script-files/NodeKeptScriptFiles';
 import { NodeMachine } from '../../adapters/node-machine/NodeMachine';
 import { NodeProcesses } from '../../adapters/node-processes/NodeProcesses';
@@ -59,6 +63,7 @@ import { NodeToolPathTrust } from '../../adapters/node-tool-path-trust/NodeToolP
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
 import { OfficeSecretList } from '../../adapters/office-secret-list/OfficeSecretList';
+import { OsRelease } from '../../adapters/os-release/OsRelease';
 import { LinuxToolFinder } from '../../adapters/path-tool-finder/LinuxToolFinder';
 import { MacToolFinder } from '../../adapters/path-tool-finder/MacToolFinder';
 import { WindowsToolFinder } from '../../adapters/path-tool-finder/WindowsToolFinder';
@@ -74,6 +79,7 @@ import { SystemFileOpener } from '../../adapters/system-file-opener/SystemFileOp
 import { WebSkillSources } from '../../adapters/web-skill-sources/WebSkillSources';
 import { WhisperModelLoader } from '../../adapters/whisper-model-loader/WhisperModelLoader';
 import { WhisperSpeechModel } from '../../adapters/whisper-speech-model/WhisperSpeechModel';
+import { WindowsInstaller } from '../../adapters/windows-installer/WindowsInstaller';
 import { ConsoleOrigins } from '../../domain/models/ConsoleOrigins';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { AppCommands } from '../../domain/ports/AppCommands';
@@ -96,6 +102,8 @@ import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
 import { FolderBrowser } from '../../domain/ports/FolderBrowser';
 import { GitChanges } from '../../domain/ports/GitChanges';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
+import { Installer } from '../../domain/ports/Installer';
+import { InstallHost } from '../../domain/ports/InstallHost';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { Machine } from '../../domain/ports/Machine';
 import { MachineAddresses } from '../../domain/ports/MachineAddresses';
@@ -132,6 +140,7 @@ import { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscriptSt
 import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 import { Worktrees } from '../../domain/ports/Worktrees';
 import { ConsolePairing } from '../../domain/services/console-pairing/ConsolePairing';
+import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 import { ActingRecordsRepository } from '../../repositories/acting-records-repository/ActingRecordsRepository';
 import { JsonActingRecordsRepository } from '../../repositories/acting-records-repository/JsonActingRecordsRepository';
 import { AgentTypeSeedsRepository } from '../../repositories/agent-type-seeds-repository/AgentTypeSeedsRepository';
@@ -196,12 +205,38 @@ import { JsonStaffRepository } from '../../repositories/staff-repository/JsonSta
 import { StaffRepository } from '../../repositories/staff-repository/StaffRepository';
 import { JsonTasksRepository } from '../../repositories/tasks-repository/JsonTasksRepository';
 import { TasksRepository } from '../../repositories/tasks-repository/TasksRepository';
+import { JsonToolProposalsRepository } from '../../repositories/tool-proposals-repository/JsonToolProposalsRepository';
+import { ToolProposalsRepository } from '../../repositories/tool-proposals-repository/ToolProposalsRepository';
 
 /** The finder for the system the office runs on: macOS and Windows have their own, and any other system is read as Linux. */
 export function toolFinderFor(platform: NodeJS.Platform): ToolFinder {
   if (platform === 'darwin') return new MacToolFinder();
   if (platform === 'win32') return new WindowsToolFinder();
   return new LinuxToolFinder();
+}
+
+/** What each installer of the office is, to pick the one for this system. */
+export type InstallerChoices = {
+  readonly mac: Installer;
+  readonly windows: Installer;
+  readonly debian: Installer;
+  readonly none: Installer;
+};
+
+/**
+ * The installer for the system the office runs on: Homebrew on macOS, winget on Windows, apt on a Debian or Ubuntu system
+ * (or one based on them, by its os-release file), and none on any other: that one lists the package ids and builds no command.
+ */
+export async function installerFor(
+  platform: NodeJS.Platform,
+  host: InstallHost,
+  osRelease: OsRelease,
+  choices: InstallerChoices,
+): Promise<Installer> {
+  if (platform === 'darwin') return choices.mac;
+  if (platform === 'win32') return choices.windows;
+  if (platform !== 'linux') return choices.none;
+  return osRelease.parse((await host.osRelease()) ?? '').archive ? choices.debian : choices.none;
 }
 
 /** Every adapter and repository of the office, and the port each one stands behind. */
@@ -263,6 +298,27 @@ export const adaptersProviders: Provider[] = [
   { provide: IdGenerator, useClass: RandomIds },
   { provide: Machine, useClass: NodeMachine },
   { provide: ProgramRunner, useClass: NodeProgramRunner },
+  // Not an adapter: the questions the installers put to a package manager, through the program runner.
+  PackageProbes,
+  OsRelease,
+  MacInstaller,
+  WindowsInstaller,
+  DebianInstaller,
+  NoInstaller,
+  { provide: InstallHost, useClass: NodeInstallHost },
+  {
+    provide: Installer,
+    inject: [InstallHost, OsRelease, MacInstaller, WindowsInstaller, DebianInstaller, NoInstaller],
+    useFactory: (
+      host: InstallHost,
+      osRelease: OsRelease,
+      mac: MacInstaller,
+      windows: WindowsInstaller,
+      debian: DebianInstaller,
+      none: NoInstaller,
+    ) => installerFor(process.platform, host, osRelease, { mac, windows, debian, none }),
+  },
+  { provide: ToolProposalsRepository, useClass: JsonToolProposalsRepository },
   { provide: ToolFinder, useFactory: () => toolFinderFor(process.platform) },
   { provide: ToolPathTrust, useClass: NodeToolPathTrust },
   { provide: ToolVersions, useClass: ProgramToolVersions },

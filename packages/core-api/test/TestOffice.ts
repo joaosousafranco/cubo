@@ -30,6 +30,7 @@ import type { SpecChange } from '../src/domain/models/SpecChange';
 import type { StaffMember } from '../src/domain/models/StaffMember';
 import type { PermissionRequest, Task } from '../src/domain/models/Task';
 import { ToolCatalogue } from '../src/domain/models/ToolCatalogue';
+import type { ToolProposal } from '../src/domain/models/ToolProposal';
 import type { FloorGit } from '../src/domain/models/Worktree';
 import type { AppCommands } from '../src/domain/ports/AppCommands';
 import type { MachineAddresses } from '../src/domain/ports/MachineAddresses';
@@ -105,6 +106,7 @@ import { TaskTurns } from '../src/domain/services/task-turns/TaskTurns';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { TeamworkService } from '../src/domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../src/domain/services/temporary-staff/TemporaryStaff';
+import { ToolProposalsService } from '../src/domain/services/tool-proposals-service/ToolProposalsService';
 import { ToolsService } from '../src/domain/services/tools-service/ToolsService';
 import { TurnReader } from '../src/domain/services/turn-reader/TurnReader';
 import { TurnWatch } from '../src/domain/services/turn-watch/TurnWatch';
@@ -126,6 +128,7 @@ import { FakeConnectorClients } from './FakeConnectorClients';
 import { FakeDeckRenderer } from './FakeDeckRenderer';
 import { FakeFileStamps } from './FakeFileStamps';
 import { FakeFloorDataFolders } from './FakeFloorDataFolders';
+import { FakeInstaller } from './FakeInstaller';
 import { FakeKeptScriptFiles } from './FakeKeptScriptFiles';
 import { FakeMachine } from './FakeMachine';
 import { FakePseudoTerminals } from './FakePseudoTerminals';
@@ -174,6 +177,7 @@ export type TestOfficeOptions = {
   readonly spec?: SpecCapability[];
   readonly specChanges?: SpecChange[];
   readonly scripts?: KeptScript[];
+  readonly toolProposals?: ToolProposal[];
   readonly apps?: App[];
   readonly designs?: Design[];
   /** Tasks' prompts carry their rules, as in the office; left out so other tests see their prompts as sent. */
@@ -334,6 +338,22 @@ export function testOffice(options: TestOfficeOptions = {}) {
     events,
     clock,
     models.keptScripts,
+  );
+  const toolProposalRecords = new InMemoryRepository<ToolProposal>(options.toolProposals ?? []);
+  const installer = new FakeInstaller(models.installPlans);
+  const toolProposals = new ToolProposalsService(
+    toolProposalRecords,
+    installer,
+    models.toolCatalogue,
+    models.toolNames,
+    models.packageIds,
+    models.lookAlikes,
+    models.proposedPlans,
+    models.toolProposalStates,
+    journal,
+    ids,
+    events,
+    clock,
   );
   const toolFinder = new FakeToolFinder();
   const toolVersions = new FakeToolVersions();
@@ -796,6 +816,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.folderDeletion,
     models.folderAccess,
     scripts,
+    toolProposals,
     spec,
     specChanges,
     floorData,
@@ -1004,6 +1025,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     scripts,
     scriptRecords,
     scriptFiles,
+    toolProposals,
+    toolProposalRecords,
+    installer,
     tools,
     toolFinder,
     toolVersions,

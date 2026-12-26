@@ -27,6 +27,7 @@ import { StaffService } from '../../domain/services/staff-service/StaffService';
 import { TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
+import { ToolProposalsService } from '../../domain/services/tool-proposals-service/ToolProposalsService';
 import { ToolsService } from '../../domain/services/tools-service/ToolsService';
 import { OfficeSessions } from '../../domain/services/visitors-service/OfficeSessions';
 import { VisitorsService } from '../../domain/services/visitors-service/VisitorsService';
@@ -62,6 +63,7 @@ export const peopleProviders: Provider[] = [
   TaskRepeats,
   TeamworkService,
   TemporaryStaff,
+  ToolProposalsService,
   ToolsService,
   VisitorsService,
 ];
