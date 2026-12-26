@@ -552,6 +552,23 @@ describe('ToolProposalsService', () => {
       expect(failure).toMatchObject({ why: 'declined' });
     });
 
+    it('refuses the package of a declined catalogue tool that has no id for one manager', async () => {
+      // Arrange
+      const built = await office();
+      const [first] = await built.service.propose('task-1', { tool: 'awk', why: 'To cut.' });
+      await built.service.decline(first?.proposal.id ?? '');
+
+      // Act
+      const [, failure] = await built.service.propose('task-2', {
+        tool: 'cutter',
+        why: 'x',
+        packages: { brew: 'gawk' },
+      });
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'declined' });
+    });
+
     it('allows the alias again once the declined tool is allowed again', async () => {
       // Arrange
       const built = await office();
@@ -1285,6 +1302,17 @@ describe('ToolProposalsService', () => {
 
       // Assert
       expect(ids).toEqual(['tool-proposal-9']);
+    });
+
+    it('keeps the instead and the evidence of a proposal', async () => {
+      // Arrange
+      const full = aProposal({ id: 'full', instead: 'Use node.', evidence: 'Checked.' });
+
+      // Act
+      const built = await office({ edited: [full] });
+
+      // Assert
+      expect(built.service.list()).toEqual([full]);
     });
 
     it('skips a valid plan that sits on a proposal for another package', async () => {
