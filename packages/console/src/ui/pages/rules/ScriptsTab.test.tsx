@@ -2,7 +2,7 @@ import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aFloor, aKeptScript, aSnapshot } from '../../../../test/fixtures';
+import { aFloor, aKeptScript, aSnapshot, aToolProposal } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import i18n from '../../i18n/i18n';
@@ -228,5 +228,32 @@ describe('ScriptsTab', () => {
     expect(text).toEqual([
       'csv-cleanTodos os pisosO ficheiro desapareceuCleans a CSV.Correr: python3 {path} in.csvEscrito por siGuardado em 01/12/2026Ver o códigoGuardar só para este piso',
     ]);
+  });
+
+  it('shows the tools waiting for you on this floor with the scripts, and the tools declined on it', () => {
+    // Arrange & Act
+    renderScripts({
+      scripts: [],
+      toolProposals: [
+        aToolProposal({ id: 'waiting', tool: 'jq' }),
+        aToolProposal({ id: 'other-floor', tool: 'rg', floorId: 'floor-2' }),
+        aToolProposal({ id: 'declined', tool: 'git', state: 'declined' }),
+      ],
+    });
+
+    // Assert
+    expect({
+      count: screen.getByRole('radio', { name: 'Proposals1' }).textContent,
+      cards: screen.getAllByRole('region').map((region) => region.getAttribute('aria-label')),
+      empty: screen.queryByText('No script is waiting for you.'),
+    }).toEqual({
+      count: 'Proposals1',
+      cards: expect.arrayContaining(['Tool proposal: jq', 'Declined tools']),
+      empty: null,
+    });
+    expect(screen.queryByRole('region', { name: 'Tool proposal: rg' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Allow proposals of git again' }),
+    ).toBeInTheDocument();
   });
 });

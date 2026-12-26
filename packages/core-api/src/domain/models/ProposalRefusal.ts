@@ -14,6 +14,7 @@ import type { PackageManager } from './ToolCatalogue';
  * - `ids-differ`: a pending proposal for the tool names other ids;
  * - `plan`: what the manager found cannot be turned into a plan the office builds itself;
  * - `state`: the proposal is not where the move needs it to be;
+ * - `digest`: the plan the user approved is not the one stored;
  * or why the manager's own answer refused it.
  */
 export type RefusalWhy =
@@ -28,6 +29,7 @@ export type RefusalWhy =
   | 'ids-differ'
   | 'plan'
   | 'state'
+  | 'digest'
   | ResolveWhy;
 
 /** A proposal or a decision the office refuses, with a reason an agent and a person can read. */

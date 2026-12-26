@@ -1,4 +1,4 @@
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aTask } from '../../../../test/builders';
 import { FakeInstaller } from '../../../../test/FakeInstaller';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -9,8 +9,10 @@ import { ProposalRefusal } from '../../models/ProposalRefusal';
 import { ResolveFailure } from '../../models/ResolveFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
+import { ToolDecisionMessages } from '../../models/ToolDecisionMessages';
 import type { ToolProposal } from '../../models/ToolProposal';
 import type { TaskJournal } from '../task-journal/TaskJournal';
+import type { TasksService } from '../tasks-service/TasksService';
 import { type ToolProposalInput, ToolProposalsService } from './ToolProposalsService';
 
 const models = new TestModels();
@@ -58,6 +60,7 @@ function newService(
   installer: FakeInstaller,
   journal: TaskJournal,
   events: RecordingEvents,
+  tasks: TasksService,
 ) {
   return new ToolProposalsService(
     repository,
@@ -72,6 +75,8 @@ function newService(
     new SequentialIds(),
     events,
     new FixedClock(),
+    new ToolDecisionMessages(),
+    tasks,
   );
 }
 
@@ -89,9 +94,16 @@ async function office(options: Options = {}) {
     record: (taskId: string, activity: unknown) => void records.push({ taskId, activity }),
   });
   const events = new RecordingEvents();
-  const service = newService(repository, installer, journal, events);
+  const sent: { taskId: string; text: string }[] = [];
+  const sender = mock<TasksService>({
+    send: async (taskId: string, text: string) => {
+      sent.push({ taskId, text });
+      return taskId === 'task-over' ? Fail(new StorageFailure('closed')) : Ok(undefined);
+    },
+  });
+  const service = newService(repository, installer, journal, events, sender);
   await service.load();
-  return { service, repository, installer, events, records, journal };
+  return { service, repository, installer, events, records, journal, sent };
 }
 
 /** The text of every line the office wrote to the tasks' records. */
@@ -678,6 +690,40 @@ describe('ToolProposalsService', () => {
       expect(built.events.events).toHaveLength(2);
     });
 
+    it('tells every task that asked, in the office’s words, when the tool is skipped or declined', async () => {
+      // Arrange
+      const built = await office({
+        proposals: [
+          aProposal({ id: 'a', taskIds: ['task-1', 'task-over'] }),
+          aProposal({ id: 'b', tool: 'git', taskIds: ['task-2'] }),
+        ],
+      });
+
+      // Act
+      await built.service.skip('a');
+      await built.service.decline('b');
+
+      // Assert
+      expect(built.sent).toEqual([
+        { taskId: 'task-1', text: new ToolDecisionMessages().skipped('jq') },
+        { taskId: 'task-over', text: new ToolDecisionMessages().skipped('jq') },
+        { taskId: 'task-2', text: new ToolDecisionMessages().declined('git') },
+      ]);
+    });
+
+    it('tells no task when the decision cannot be saved or is refused', async () => {
+      // Arrange
+      const built = await office({ proposals: [aProposal({ id: 'a' })] });
+      built.repository.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      await built.service.decline('a');
+      await built.service.skip('gone');
+
+      // Assert
+      expect(built.sent).toEqual([]);
+    });
+
     it('refuses a decision on a proposal that is decided, approved or gone', async () => {
       // Arrange
       const built = await office({
@@ -756,6 +802,84 @@ describe('ToolProposalsService', () => {
       // Assert
       expect(failure).toBeInstanceOf(StorageFailure);
       expect(built.service.list()).toHaveLength(1);
+    });
+  });
+
+  describe('approve (SC-17)', () => {
+    it('moves a pending proposal to approved when the digest is the stored plan’s, and tells no task', async () => {
+      // Arrange
+      const proposal = aProposal();
+      const built = await office({ proposals: [proposal] });
+      built.events.events.length = 0;
+
+      // Act
+      const [approved, failure] = await built.service.approve(
+        proposal.id,
+        proposal.plan?.digest ?? '',
+      );
+
+      // Assert
+      expect({ failure, state: approved?.state }).toEqual({
+        failure: undefined,
+        state: 'approved',
+      });
+      expect(built.service.list()[0]?.state).toBe('approved');
+      expect(built.sent).toEqual([]);
+      expect(built.installer.requests).toEqual([]);
+      expect(built.events.events).toEqual([{ type: 'office.changed' }]);
+    });
+
+    it('refuses a digest that is not the stored plan’s, and keeps the proposal pending', async () => {
+      // Arrange
+      const built = await office({ proposals: [aProposal()] });
+
+      // Act
+      const [, failure] = await built.service.approve('tool-proposal-9', 'f'.repeat(64));
+
+      // Assert
+      expect(failure).toMatchObject({
+        why: 'digest',
+        message: 'The plan changed: review it again.',
+      });
+      expect(built.service.list()[0]?.state).toBe('pending');
+    });
+
+    it('refuses a second approval, a decided proposal and a proposal that is gone', async () => {
+      // Arrange
+      const proposal = aProposal();
+      const built = await office({
+        proposals: [proposal, aProposal({ id: 'done', state: 'declined', tool: 'git' })],
+      });
+      const digest = proposal.plan?.digest ?? '';
+      await built.service.approve(proposal.id, digest);
+
+      // Act
+      const answers = [
+        await built.service.approve(proposal.id, digest),
+        await built.service.approve('done', digest),
+        await built.service.approve('gone', digest),
+      ];
+
+      // Assert
+      expect(answers.map(([, failure]) => failure)).toEqual([
+        expect.objectContaining({ why: 'state' }),
+        expect.objectContaining({ why: 'state' }),
+        expect.objectContaining({ why: 'state' }),
+      ]);
+    });
+
+    it('fails with the storage failure when the approval cannot be saved', async () => {
+      // Arrange
+      const proposal = aProposal();
+      const built = await office({ proposals: [proposal] });
+      built.repository.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await built.service.approve(proposal.id, proposal.plan?.digest ?? '');
+
+      // Assert
+      expect(failure).toBeInstanceOf(StorageFailure);
+      expect(built.service.list()[0]?.state).toBe('pending');
     });
   });
 
@@ -870,6 +994,7 @@ describe('ToolProposalsService', () => {
         built.installer,
         mock<TaskJournal>(),
         new RecordingEvents(),
+        mock<TasksService>(),
       );
 
       // Act

@@ -339,22 +339,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.keptScripts,
   );
-  const toolProposalRecords = new InMemoryRepository<ToolProposal>(options.toolProposals ?? []);
-  const installer = new FakeInstaller(models.installPlans);
-  const toolProposals = new ToolProposalsService(
-    toolProposalRecords,
-    installer,
-    models.toolCatalogue,
-    models.toolNames,
-    models.packageIds,
-    models.lookAlikes,
-    models.proposedPlans,
-    models.toolProposalStates,
-    journal,
-    ids,
-    events,
-    clock,
-  );
   const toolFinder = new FakeToolFinder();
   const toolVersions = new FakeToolVersions();
   const tools = new ToolsService(
@@ -798,6 +782,24 @@ export function testOffice(options: TestOfficeOptions = {}) {
     runner,
   );
   const floorData = new FakeFloorDataFolders();
+  const toolProposalRecords = new InMemoryRepository<ToolProposal>(options.toolProposals ?? []);
+  const installer = new FakeInstaller(models.installPlans);
+  const toolProposals = new ToolProposalsService(
+    toolProposalRecords,
+    installer,
+    models.toolCatalogue,
+    models.toolNames,
+    models.packageIds,
+    models.lookAlikes,
+    models.proposedPlans,
+    models.toolProposalStates,
+    journal,
+    ids,
+    events,
+    clock,
+    models.toolDecisionMessages,
+    tasksService,
+  );
   const floorsService = new FloorsService(
     floors,
     staff,

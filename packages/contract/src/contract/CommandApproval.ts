@@ -72,6 +72,12 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'scripts.remove': 'plain',
   // Runs the catalogue's programs to read their versions.
   'tools.check': 'key',
+  // Decides what the office may install (S4b), so only the paired console approves. Declining and allowing again
+  // widen or narrow what agents may propose, so they take the key too. Skipping only turns a tool down for one task.
+  'toolProposals.approve': 'key',
+  'toolProposals.skip': 'plain',
+  'toolProposals.decline': 'key',
+  'tools.allowAgain': 'key',
   // Starts a workshop where an agent writes the app: no command list is set here.
   'apps.create': 'plain',
   'apps.change': 'plain',

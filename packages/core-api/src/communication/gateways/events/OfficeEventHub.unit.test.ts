@@ -37,6 +37,7 @@ const SNAPSHOT: OfficeSnapshot = {
   specChanges: [],
   scripts: [],
   tools: { tools: [] },
+  toolProposals: [],
   apps: [],
   visitors: [],
   designs: [],

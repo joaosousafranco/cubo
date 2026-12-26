@@ -351,6 +351,14 @@ export const COMMANDS = {
   'scripts.setScope': z.object({ scriptId: id, scope: z.enum(SCRIPT_SCOPES) }),
   /** Looks for the tools of the catalogue on this computer again; it runs their version probes. */
   'tools.check': z.object({}),
+  /** Approves the install a proposal shows: the digest is the plan's, so a plan that changed since the card was drawn is refused. */
+  'toolProposals.approve': z.object({ proposalId: id, digest: z.string().regex(/^[0-9a-f]{64}$/) }),
+  /** Keeps the tool from this task only. */
+  'toolProposals.skip': z.object({ proposalId: id }),
+  /** Declines the tool on its floor until the user allows proposals of it again. */
+  'toolProposals.decline': z.object({ proposalId: id }),
+  /** Allows proposals of a tool declined on a floor again. */
+  'tools.allowAgain': z.object({ floorId: id, tool: z.string().min(1).max(100) }),
   /**
    * Starts a task whose person makes the app the user describes on the floor; a global one in the user's apps folder,
    * on every floor.
