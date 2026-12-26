@@ -22,6 +22,8 @@ import { OfficeQueries } from './OfficeQueries';
 
 const models = new TestModels();
 
+const withoutEnv = ({ env: _env, ...rest }: ReturnType<typeof aHarness>) => rest;
+
 function queriesFor(
   office: ReturnType<typeof testOffice>,
   usage = false,
@@ -102,7 +104,7 @@ describe('OfficeQueries', () => {
       floors: [aFloor()],
       staff: [aStaffMember()],
       agentTypes: [anAgentType()],
-      harnesses: [aHarness()],
+      harnesses: [{ ...withoutEnv(aHarness()), envNames: [] }],
       tasks: [aTask({ status: 'idle' })],
       settings: DEFAULT_SETTINGS,
       notices: [],
@@ -761,6 +763,23 @@ describe('OfficeQueries', () => {
         createdAt: TEST_NOW,
       },
     ]);
+  });
+
+  it('shows a harness’s environment by its variables’ names only, never their values', async () => {
+    // Arrange
+    const office = testOffice({
+      harnesses: [aHarness({ env: { API_KEY: 'sk-secret-value', BASE_URL: 'http://gateway' } })],
+    });
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect({
+      envNames: snapshot?.harnesses[0]?.envNames,
+      leaks: JSON.stringify(snapshot).includes('sk-secret-value'),
+      hasEnv: snapshot?.harnesses[0] !== undefined && 'env' in snapshot.harnesses[0],
+    }).toEqual({ envNames: ['API_KEY', 'BASE_URL'], leaks: false, hasEnv: false });
   });
 
   it('shows a type on any harness on the office’s harness, and says it runs on any', async () => {

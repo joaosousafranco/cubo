@@ -80,7 +80,8 @@ describe('Harness workshops (end to end with a real ACP agent process)', () => {
       inWorkshop: JSON.stringify(open.workshops).includes(KEY),
       saved: saved.ok,
       launch: added?.launch,
-      env: added?.env,
+      envNames: added?.envNames,
+      snapshotHoldsValue: JSON.stringify(snapshot.harnesses).includes(KEY),
       workshops: snapshot.workshops ?? [],
       files: await office.filesHolding(KEY),
     }).toEqual({
@@ -88,7 +89,8 @@ describe('Harness workshops (end to end with a real ACP agent process)', () => {
       inWorkshop: false,
       saved: true,
       launch: { kind: 'command', command: 'gateway-agent', args: ['--acp'] },
-      env: { API_KEY: KEY },
+      envNames: ['API_KEY'],
+      snapshotHoldsValue: false,
       workshops: [],
       files: [HARNESSES],
     });
@@ -126,12 +128,14 @@ describe('Harness workshops (end to end with a real ACP agent process)', () => {
       baseHoldsValue: base?.includes(KEY),
       asked,
       saved,
-      harness: [harness?.name, harness?.env],
+      harness: [harness?.name, harness?.envNames],
+      valueKept: await office.filesHolding(KEY),
     }).toEqual({
       baseHoldsValue: false,
       asked: [{ name: 'API_KEY', kept: true }],
       saved: { ok: true, value: { id: added.id } },
-      harness: ['Our gateway', { API_KEY: KEY }],
+      harness: ['Our gateway', ['API_KEY']],
+      valueKept: [HARNESSES],
     });
   });
 

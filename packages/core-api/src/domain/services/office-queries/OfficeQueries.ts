@@ -138,7 +138,10 @@ export class OfficeQueries {
       agentTypeProposals: agentTypes.flatMap(({ proposal, ...type }) =>
         proposal ? [{ ...this.typeView(type, settings.officeHarnessId), proposal }] : [],
       ),
-      harnesses,
+      harnesses: harnesses.map(({ env, ...harness }) => ({
+        ...harness,
+        envNames: Object.keys(env),
+      })),
       tasks,
       settings,
       notices: this.notices.list(),

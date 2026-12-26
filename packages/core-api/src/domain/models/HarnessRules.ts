@@ -203,7 +203,7 @@ export class HarnessRules {
       name: valid.name,
       description: valid.description ?? harness.description,
       launch: { kind: 'command', command: valid.command, args: valid.args ?? [] },
-      env: valid.env ?? harness.env,
+      env: valid.env ? this.keepStored(harness.env, valid.env) : harness.env,
       modeMap: valid.modeMap ?? harness.modeMap,
     });
   }
@@ -224,7 +224,7 @@ export class HarnessRules {
     if (failure) {
       return Fail(failure);
     }
-    return Ok({ ...this.withoutProbe(harness), env });
+    return Ok({ ...this.withoutProbe(harness), env: this.keepStored(harness.env, env) });
   }
 
   /** Sets the model each tier runs on, also on a built-in harness: which models there are depends on the user's setup. */
@@ -260,6 +260,19 @@ export class HarnessRules {
   private withoutProbe(harness: Harness): Harness {
     const { probe: _probe, ...rest } = harness;
     return rest;
+  }
+
+  /** A variable sent with no value keeps the one it has: the office never shows a value, so an editor cannot send it back. */
+  private keepStored(
+    stored: Readonly<Record<string, string>>,
+    env: Readonly<Record<string, string>>,
+  ): Readonly<Record<string, string>> {
+    return Object.fromEntries(
+      Object.entries(env).map(([name, value]) => [
+        name,
+        value === '' ? (stored[name] ?? '') : value,
+      ]),
+    );
   }
 
   private environmentFailure(
