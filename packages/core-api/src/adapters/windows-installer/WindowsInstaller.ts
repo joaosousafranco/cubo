@@ -82,7 +82,7 @@ export class WindowsInstaller implements Installer {
       );
     }
     // The plan asks for the user's scope. A package that lists scopes and not that one installs for the machine, and Windows asks.
-    // A package that lists none keeps the user's scope too: the command forces it, so it can never raise rights by itself, and at worst winget finds no installer for it.
+    // A package that lists none keeps the user's scope too, but its installer may raise its own rights, so the plan says the system may ask.
     const machine = found.scopes.length > 0 && !found.scopes.includes('user');
     const [plan, planFailure] = this.plans.build({
       method: 'winget',
@@ -97,7 +97,7 @@ export class WindowsInstaller implements Installer {
       ...(found.publisher ? { publisher: found.publisher } : {}),
       publisherVerified: request.known !== undefined,
       scope: machine ? 'machine' : 'user',
-      elevation: this.elevation(request, machine),
+      elevation: this.elevation(request, found.scopes),
       command: plan.display,
       known: request.known !== undefined,
       managerSays: this.probes.says({
@@ -108,9 +108,10 @@ export class WindowsInstaller implements Installer {
     });
   }
 
-  private elevation(request: PackageRequest, machine: boolean): InstallElevation {
+  /** Only a package that lists the user's scope, and no other claim, is sure never to ask: with no scope listed, or the machine's alone, Windows may show a prompt. */
+  private elevation(request: PackageRequest, scopes: string[]): InstallElevation {
     if (!request.known) return 'you-run-it';
-    return machine ? 'os-prompt' : 'none';
+    return !scopes.includes('user') ? 'os-prompt' : 'none';
   }
 
   /** What `winget show` printed, as data: the package it found, its version, publisher, homepage, description, source and the scopes it lists. */

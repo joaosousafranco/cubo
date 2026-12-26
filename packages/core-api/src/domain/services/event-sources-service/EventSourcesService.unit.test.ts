@@ -8,7 +8,9 @@ import {
 } from '../../../../test/EventTesting';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
+import { EVENT_FLOOD_EVENTS } from '../../models/EventRateLimits';
 import { EventSourceNotFoundFailure } from '../../models/EventSourceNotFoundFailure';
+import { EventSourceNotPausedFailure } from '../../models/EventSourceNotPausedFailure';
 import { InvalidEventSourceFailure } from '../../models/InvalidEventSourceFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import { EventSourcesService } from './EventSourcesService';
@@ -184,6 +186,34 @@ describe('EventSourcesService', () => {
       ]);
     });
 
+    it('adds the data field names of the last event for the field picker', async () => {
+      // Arrange
+      const test = await office([]);
+      await test.eventHistory.admit(SOURCE_ID, 'digest-1', ['title', 'label']);
+
+      // Act
+      const [sources] = await test.sources.list();
+
+      // Assert
+      expect(sources!.find(({ id }) => id === SOURCE_ID)?.dataFields).toEqual(['title', 'label']);
+    });
+
+    it('adds what each source took today', async () => {
+      // Arrange
+      const test = await office([]);
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'round' });
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'refused', reason: 'shape' });
+
+      // Act
+      const [sources] = await test.sources.list();
+
+      // Assert
+      expect(sources!.find(({ id }) => id === SOURCE_ID)?.today).toEqual({
+        accepted: 1,
+        refused: 1,
+      });
+    });
+
     it('says so when the sources cannot be read', async () => {
       // Arrange
       const test = await office();
@@ -194,6 +224,35 @@ describe('EventSourcesService', () => {
 
       // Assert
       expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('recent', () => {
+    it('gives the history of a source, the newest first', async () => {
+      // Arrange
+      const test = await office([]);
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'round', id: 'a' });
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'noMatch', id: 'b' });
+
+      // Act
+      const [lines] = await test.sources.recent(SOURCE_ID);
+
+      // Assert
+      expect(lines?.map(({ id }) => id)).toEqual(['b', 'a']);
+    });
+
+    it('says so when the source is not there, or its history cannot be read', async () => {
+      // Arrange
+      const test = await office([]);
+      const failure = new StorageFailure('disk');
+
+      // Act
+      const [, missing] = await test.sources.recent('nope');
+      test.eventLogRecords.failOn('get', failure);
+      const [, unreadable] = await test.sources.recent(SOURCE_ID);
+
+      // Assert
+      expect([missing, unreadable]).toEqual([new EventSourceNotFoundFailure('nope'), failure]);
     });
   });
 
@@ -257,6 +316,76 @@ describe('EventSourcesService', () => {
 
       // Assert
       expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('resume', () => {
+    it('lets a source paused for flooding take events again, and counts its flood from nothing', async () => {
+      // Arrange
+      const test = await office();
+      for (let index = 0; index <= EVENT_FLOOD_EVENTS; index += 1)
+        await test.eventIntake.take(test.eventSourceRecords.find(SOURCE_ID)!);
+      const pausedAt = test.eventSourceRecords.find(SOURCE_ID)?.pausedAt;
+
+      // Act
+      const [resumed, failure] = await test.sources.resume(SOURCE_ID);
+      const [, again] = await test.eventIntake.take(test.eventSourceRecords.find(SOURCE_ID)!);
+
+      // Assert
+      expect({
+        pausedAt,
+        failure,
+        resumed: resumed?.pausedAt,
+        kept: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt,
+        again,
+      }).toEqual({
+        pausedAt: TEST_NOW,
+        failure: undefined,
+        resumed: undefined,
+        kept: undefined,
+        again: undefined,
+      });
+    });
+
+    it('says so for a source that is not paused, and does nothing', async () => {
+      // Arrange
+      const test = await office();
+      const before = test.eventSourceRecords.find(SOURCE_ID);
+      test.eventSourceRecords.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.resume(SOURCE_ID);
+
+      // Assert
+      expect({ failure, kept: test.eventSourceRecords.find(SOURCE_ID) }).toEqual({
+        failure: new EventSourceNotPausedFailure(SOURCE_ID),
+        kept: before,
+      });
+    });
+
+    it('says so for a source that is not there, and keeps the pause when it cannot be saved', async () => {
+      // Arrange
+      const test = await office();
+      await test.eventSourceRecords.save({
+        ...test.eventSourceRecords.find(SOURCE_ID)!,
+        pausedAt: TEST_NOW,
+      });
+
+      // Act
+      const [, missing] = await test.sources.resume('nope');
+      test.eventSourceRecords.failOn('save', new StorageFailure('disk'));
+      const [, unsaved] = await test.sources.resume(SOURCE_ID);
+
+      // Assert
+      expect({
+        missing,
+        unsaved,
+        pausedAt: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt,
+      }).toEqual({
+        missing: new EventSourceNotFoundFailure('nope'),
+        unsaved: new StorageFailure('disk'),
+        pausedAt: TEST_NOW,
+      });
     });
   });
 

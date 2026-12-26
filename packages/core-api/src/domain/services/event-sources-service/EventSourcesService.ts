@@ -1,4 +1,4 @@
-import { MAX_EVENT_SOURCES } from '@cubo/contract/kernel/EventSources';
+import { type EventDayCounts, MAX_EVENT_SOURCES } from '@cubo/contract/kernel/EventSources';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -10,8 +10,9 @@ import { EventSourcesRepository } from '../../../repositories/event-sources-repo
 import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventRateLimits } from '../../models/EventRateLimits';
-import type { EventSource } from '../../models/EventSource';
+import type { EventHistoryLine, EventSource } from '../../models/EventSource';
 import { EventSourceNotFoundFailure } from '../../models/EventSourceNotFoundFailure';
+import { EventSourceNotPausedFailure } from '../../models/EventSourceNotPausedFailure';
 import { InvalidEventSourceFailure } from '../../models/InvalidEventSourceFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -26,12 +27,17 @@ import { TaskRepeats } from '../task-repeats/TaskRepeats';
 const NAME_MAX = 60;
 
 /** A source as the office shows it, with the last time it heard from a sender. */
-export type EventSourceListing = EventSource & { readonly lastEventAt?: string };
+export type EventSourceListing = EventSource & {
+  readonly today: EventDayCounts;
+  readonly lastEventAt?: string;
+  readonly dataFields?: readonly string[];
+};
 
 /** A source just made or given a new secret: the secret is shown this once and kept nowhere. */
 export type SourceWithSecret = { readonly source: EventSource; readonly secret: string };
 
 type Failed = EventSourceNotFoundFailure | StorageFailure;
+type ResumeFailed = Failed | EventSourceNotPausedFailure;
 
 /**
  * The event sources: addresses on this computer where programs the user runs may post events. Only the user makes, renews and
@@ -58,7 +64,14 @@ export class EventSourcesService {
       await Promise.all(
         sources.map(async (source) => {
           const lastEventAt = await this.history.lastEventAt(source.id);
-          return lastEventAt ? { ...source, lastEventAt } : source;
+          const dataFields = await this.history.dataFields(source.id);
+          const today = await this.history.today(source.id);
+          return {
+            ...source,
+            today,
+            ...(lastEventAt ? { lastEventAt } : {}),
+            ...(dataFields ? { dataFields } : {}),
+          };
         }),
       ),
     );
@@ -119,6 +132,18 @@ export class EventSourcesService {
     return secretFailure ? Fail(secretFailure) : Ok({ source, secret });
   }
 
+  /** A source paused for flooding takes events again, and its flood is counted from nothing. */
+  async resume(sourceId: string): Promise<Result<EventSource, ResumeFailed>> {
+    const [source, failure] = await this.get(sourceId);
+    if (failure) return Fail(failure);
+    if (!source.pausedAt) return Fail(new EventSourceNotPausedFailure(sourceId));
+    const { pausedAt: _paused, ...running } = source;
+    const [, saveFailure] = await this.sources.save(running);
+    if (saveFailure) return Fail(saveFailure);
+    this.limits.forget(sourceId);
+    return Ok(running);
+  }
+
   /**
    * Removes a source: its secret goes first, so a sender holding it is refused from this moment; then the source, its log and
    * what the office counted for it. Each automation that started on its events keeps its schedule and says so.
@@ -160,6 +185,12 @@ export class EventSourcesService {
       if (removeFailure) return Fail(removeFailure);
     }
     return Ok(undefined);
+  }
+
+  /** The source's last 100 history lines, the newest first: metadata only. */
+  async recent(sourceId: string): Promise<Result<readonly EventHistoryLine[], Failed>> {
+    const [, failure] = await this.get(sourceId);
+    return failure ? Fail(failure) : this.history.lines(sourceId);
   }
 
   /** Whether the source exists, for an automation that would start on its events. */

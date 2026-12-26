@@ -169,6 +169,12 @@ export function noticeView(
         detail: t('toast.eventSourceRefusedDetail', { count: notice.count }),
         tone: 'warning',
       };
+    case 'eventSourcePaused':
+      return {
+        title: t('toast.eventSourcePaused', { name: notice.sourceName }),
+        detail: t('toast.eventSourcePausedDetail'),
+        tone: 'warning',
+      };
     case 'playbook':
       return {
         title: t(`toast.playbook.${notice.event}`, {

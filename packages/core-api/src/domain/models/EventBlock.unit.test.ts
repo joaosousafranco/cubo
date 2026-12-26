@@ -317,6 +317,41 @@ describe('EventBlock', () => {
       expect(lines(text)[2]).toContain('3 values that looked like secrets were hidden');
     });
 
+    it('hides the office token, a connection secret and any evs_ value, even where nothing else looks like a secret (TM-34)', () => {
+      // Arrange
+      const officeToken = 'officeTokenOfficeToken1234567890';
+      const connectionSecret = 'connectionSecretValue987654321';
+      const event = anEvent({
+        data: {
+          note: `a ${officeToken} b`,
+          other: `c ${connectionSecret} d`,
+          header: 'evs_AbCdEf0123456789xyz',
+        },
+      });
+
+      // Act
+      const text = build([event], {
+        fields: ['note', 'other', 'header'],
+        secrets: [officeToken, connectionSecret],
+      });
+
+      // Assert
+      expect(text).not.toMatch(/officeToken|connectionSecret|evs_/);
+      expect(lines(text)[2]).toContain('3 values that looked like secrets were hidden');
+    });
+
+    it('never writes a field that was not picked (SR-17)', () => {
+      // Arrange
+      const event = anEvent({ data: { title: 'shown', body: 'not-picked-text' } });
+
+      // Act
+      const text = build([event], { fields: ['title'] });
+
+      // Assert
+      expect(text).toContain('shown');
+      expect(text).not.toContain('not-picked-text');
+    });
+
     it('cleans the source name and the occurred time as outside text, too', () => {
       // Arrange
       const event = anEvent({ type: 'a​b', occurredAt: 'December 25, 2026 10:00:00 UTC' });

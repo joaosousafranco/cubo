@@ -145,7 +145,12 @@ describe('ScheduleTools', () => {
 
   it('keeps the event trigger, its types and its fields when the agent repeats the task again or sets the next run, and refuses to stop it', async () => {
     // Arrange
-    const onEvent = { sourceId: 'source-1', types: ['issue.opened'], fields: ['title'] };
+    const onEvent = {
+      sourceId: 'source-1',
+      types: ['issue.opened'],
+      conditions: [{ field: 'label', op: 'equals' as const, value: 'bug' }],
+      fields: ['title'],
+    };
     const { repeat, next, stop, office } = await setup([
       aTask({ status: 'idle', repeat: { ...REPEAT, onEvent, eventRuns: 2 } }),
     ]);

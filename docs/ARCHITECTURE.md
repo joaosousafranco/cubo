@@ -139,6 +139,7 @@ A real ACP agent fixture (`packages/core-api/test/fixtures/fake-acp-agent.mts`) 
 - `GET /api/tasks/:id/transcript` (a task's or a floor chat's, through `Conversations`)
 - `POST /api/pair` (no token: the console swaps the one-time code of its link for the token and a console key) and `GET /api/pair/status`
 - `GET /api/folders?path=`, for the folder picker
+- `GET /api/raw-token?floorId=&workspaceId=`, the token the raw files of one workspace carry in their address (`/api/raw/<token>/<floor>/<workspace>/…`, `GET` and `HEAD` only; the office token is refused there)
 - `WS /api/events`
 - the files, usage and terminal-history reads, and `/mcp` for the agents' office tools
 - the built console (`packages/console/dist`), with an `index.html` fallback for client-side routes

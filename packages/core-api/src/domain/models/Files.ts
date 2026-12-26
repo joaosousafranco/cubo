@@ -1,6 +1,8 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HostPlatform } from '../ports/HostPlatform';
 import { InvalidPathFailure } from './InvalidPathFailure';
 
 /** The most entries a folder listing shows. */
@@ -44,6 +46,20 @@ export type FileContent =
 /** What is at a path itself, links not followed: a plain file, a link, or anything else (a folder). */
 export type EntryKind = 'file' | 'link' | 'other';
 
+/**
+ * A file opened once, to be sent as it is: everything read from it comes from the file that was opened, never from its
+ * path again. Whoever opens it closes it.
+ */
+export type RawFile = {
+  /** The file's path as it is on disk, relative to the workspace's top, links followed. */
+  readonly path: string;
+  readonly size: number;
+  readonly modifiedAt: Date;
+  /** The bytes from `start` to `end`, both included. */
+  read(start: number, end: number): AsyncIterable<Uint8Array>;
+  close(): Promise<void>;
+};
+
 export type ChangeKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'renamed';
 
 export type FileChange = {
@@ -84,16 +100,23 @@ const STATUS_CHANGE: Readonly<Record<string, ChangeKind>> = {
 /** Paths, listings, contents and diffs of the files a floor and its tasks work on. */
 @Injectable()
 export class Files {
+  constructor(private readonly host: HostPlatform) {}
+
   /**
    * A path inside a workspace, as the office keeps it: "/" between folders, no leading or trailing slash, "" for the top.
-   * Absolute paths, drive letters and ".." are refused, so a path never leaves its workspace by its spelling.
+   * Absolute paths, drive letters, colons in a name (on Windows) and ".." are refused, so a path never leaves its workspace by its spelling.
    */
   relativePath(raw: string | undefined): Result<string, InvalidPathFailure> {
     const text = (raw ?? '').replaceAll('\\', '/');
-    if (text.includes('\0') || text.startsWith('/') || /^[a-zA-Z]:/.test(text))
+    const windows = this.host.isWindows();
+    if (text.includes('\0') || text.startsWith('/') || (windows && /^[a-zA-Z]:/.test(text)))
       return Fail(new InvalidPathFailure(text));
     const segments = text.split('/').filter((segment) => segment !== '' && segment !== '.');
     if (segments.includes('..')) return Fail(new InvalidPathFailure(text));
+    // On Windows a colon in a name is a drive or, on NTFS, a data stream (`name:stream`): both reach what the name does not
+    // show. Elsewhere it is an ordinary character (`a:b.txt`).
+    if (windows && segments.some((segment) => segment.includes(':')))
+      return Fail(new InvalidPathFailure(text));
     return Ok(segments.join('/'));
   }
 

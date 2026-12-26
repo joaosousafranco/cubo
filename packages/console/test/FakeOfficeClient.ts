@@ -30,6 +30,8 @@ export class FakeOfficeClient implements OfficeClient {
   readonly commands: SentCommand[] = [];
   readonly transcriptRequests: string[] = [];
   readonly folderRequests: (string | undefined)[] = [];
+  /** Set when the office does not give the token raw files carry in their address. */
+  rawUrlFailure: OfficeFailure | undefined;
   commandResults: Partial<Record<CommandName, Result<unknown, OfficeFailure>>> = {};
   /** What `apps.state` answers for an app on a floor, by "appId@floorId", when commandResults sets no answer. */
   appStates: Record<string, string> = {};
@@ -261,8 +263,9 @@ export class FakeOfficeClient implements OfficeClient {
     return this.slotsResult;
   }
 
-  rawUrl({ workspaceId, path }: FileAddress): string {
-    return `/raw/${workspaceId}/${path}`;
+  async rawUrl({ workspaceId, path }: FileAddress): Promise<Result<string, OfficeFailure>> {
+    if (this.rawUrlFailure) return Fail(this.rawUrlFailure);
+    return Ok(`/raw/${workspaceId}/${path}`);
   }
 
   private found<T>(
