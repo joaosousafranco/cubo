@@ -1,3 +1,4 @@
+import { DOCS_MEDIA_URL } from '@cubo/contract/kernel/DocsMedia';
 import {
   BookOpen,
   CircleHelp,
@@ -67,7 +68,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     icon: Rocket,
     topics: [
       { id: 'newTask', steps: 4, tips: 2 },
-      { id: 'attachments', steps: 2, tips: 2 },
+      { id: 'attachments', steps: 2, tips: 3 },
       { id: 'interruptSteer', steps: 3, tips: 1 },
       { id: 'needsReply', steps: 3, tips: 1 },
       { id: 'palette', steps: 2, tips: 1 },
@@ -129,9 +130,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
 /** The id of the section of videos in links (`#videos`, `#videos-<id>`). */
 export const VIDEOS_ANCHOR = 'videos';
 
-/** Where the videos live: the repository's `main` branch on GitHub, so they do not grow the installer. */
-export const DOCS_MEDIA_URL =
-  'https://raw.githubusercontent.com/joaosousafranco/cubo/main/docs/videos/media';
+export { DOCS_MEDIA_URL };
 
 const recording = (id: string, language: 'en' | 'pt', minutes: number) => ({
   src: `${DOCS_MEDIA_URL}/cubo-${id}-${language}.mp4`,
