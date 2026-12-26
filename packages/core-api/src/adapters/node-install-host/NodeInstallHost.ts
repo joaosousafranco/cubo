@@ -82,11 +82,11 @@ export class NodeInstallHost implements InstallHost {
     const uris: string[] = [];
     let inField = false;
     for (const line of stanza.split(/\r?\n/)) {
-      const field = /^URIs:(.*)$/i.exec(line);
+      const field = /^URIs:/i.test(line);
       const continued = inField && /^[ \t]/.test(line) && !line.trim().startsWith('#');
-      inField = field !== null || (inField && /^[ \t]/.test(line));
-      const value = field ? field[1] : continued ? line : '';
-      uris.push(...(value ?? '').split(/\s+/).filter((word) => word !== ''));
+      inField = field || (inField && /^[ \t]/.test(line));
+      const value = field ? line.slice(line.indexOf(':') + 1) : continued ? line : '';
+      uris.push(...value.split(/\s+/).filter((word) => word !== ''));
     }
     return uris;
   }
