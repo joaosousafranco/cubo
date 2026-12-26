@@ -626,6 +626,36 @@ describe('PermissionDesk', () => {
         }).toEqual({ statuses: ['waiting', 'waiting'], recommendedBy: ['choice:0'] });
       });
 
+      it('drops the director’s answer when the task became a sub-task of an event automation while it thought', async () => {
+        // Arrange
+        const answering = later();
+        const { journal, permissions } = await asked(answering.answerMidTurn);
+        void permissions.ask('task-1', QUESTION);
+        await flush();
+
+        // Act
+        journal.save(
+          aTask({
+            id: 'parent',
+            status: 'working',
+            repeat: {
+              instruction: 'Watch',
+              everySeconds: 600,
+              paused: false,
+              runs: 0,
+              quietRuns: 0,
+              onEvent: { sourceId: 's1', types: ['issue.opened'] },
+            },
+          }),
+        );
+        journal.save({ ...journal.get('task-1')!, parentTaskId: 'parent' });
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        await flush();
+
+        // Assert
+        expect(journal.get('task-1')?.status).toBe('waiting');
+      });
+
       it('leaves the question unanswered when the task is gone while the director thinks', async () => {
         // Arrange
         const answering = later();
