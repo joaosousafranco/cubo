@@ -93,6 +93,8 @@ export class PermissionPolicy {
     request: Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'>,
   ): boolean {
     if (pin === 'free') return true;
+    // A plan is the user's to approve: a rule that names the same title never stands in for it.
+    if (request.toolKind === 'switch_mode') return false;
     return pin === 'careful' && this.actionKindOf(request, false) === 'read';
   }
 
