@@ -186,6 +186,26 @@ describe('RequestGuard', () => {
         expect(verdict).toBe('wrong-host');
       });
 
+      it.each([['/API/pair'], ['/Api/Pair']])(
+        'reads %s as the pairing route, whatever the case of its letters',
+        async (url) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            method: 'POST',
+            host: '127.0.0.1:4517',
+            url,
+            authorization: undefined,
+            origin: 'http://127.0.0.1:5173',
+          });
+
+          // Assert
+          expect(verdict).toBe('wrong-origin');
+        },
+      );
+
       it.each([
         ['GET', '/api/pair'],
         ['GET', '/api/pair/status'],
@@ -238,6 +258,35 @@ describe('RequestGuard', () => {
 
         // Assert
         expect(verdict).toBe('unauthorized');
+      });
+
+      it.each([['/API/snapshot'], ['/Api/commands/floors.open'], ['/API/RAW/wrong/floor-1/x.md']])(
+        'refuses %s without the token, whatever the case of the api’s letters',
+        async (url) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({ host: 'localhost', url, authorization: undefined });
+
+          // Assert
+          expect(verdict).toBe('unauthorized');
+        },
+      );
+
+      it('accepts a raw file with the token in its path, whatever the case of the api’s letters', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: `/API/Raw/${TOKEN}/floor-1/floor/index.html`,
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
       });
 
       it('refuses a raw file with the wrong token in its path', async () => {

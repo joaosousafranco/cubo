@@ -122,22 +122,34 @@ describe('ConsolePairing', () => {
       expect(held).toEqual([false, ...Array.from({ length: MAX_CONSOLE_KEYS }, () => true)]);
     });
 
-    it('lets a swap work again a minute after the failures', () => {
+    it('hears an unknown code again a minute after the failures', () => {
       // Arrange
       const { office, later } = pairing();
       for (let tries = 0; tries < PAIRING_FAILURES_PER_MINUTE; tries++) office.exchange('wrong');
-      const code = office.mintCode();
-      const blocked = office.exchange(code);
+      const blocked = office.exchange('wrong');
 
       // Act
       later(60_000);
-      const again = office.exchange(code);
+      const again = office.exchange('wrong');
 
       // Assert
-      expect({ blocked, ok: again[1] }).toEqual({
+      expect({ blocked, again }).toEqual({
         blocked: Fail(new PairingFailure('too-many')),
-        ok: undefined,
+        again: Fail(new PairingFailure('unknown')),
       });
+    });
+
+    it('swaps a code it made while it refuses unknown ones, so wrong codes cannot lock the person out', () => {
+      // Arrange
+      const { office } = pairing();
+      for (let tries = 0; tries < PAIRING_FAILURES_PER_MINUTE; tries++) office.exchange('wrong');
+      const code = office.mintCode();
+
+      // Act
+      const result = office.exchange(code);
+
+      // Assert
+      expect(result[1]).toBeUndefined();
     });
 
     it('holds only digests, never a plain code or key', () => {
@@ -187,32 +199,33 @@ describe('ConsolePairing', () => {
       });
     });
 
-    it('keeps a key held when its code is shown again only after its time is up', () => {
+    it('revokes the key of a used code shown again after its time is up, even while wrong codes are being refused', () => {
       // Arrange
-      const { office, later } = pairing();
-      const [first] = office.exchange(office.mintCode());
+      const { office, later, reused } = pairing();
       const code = office.mintCode();
-      office.exchange(code);
+      const [first] = office.exchange(code);
+      for (let tries = 0; tries < PAIRING_FAILURES_PER_MINUTE; tries++) office.exchange('wrong');
 
       // Act
       later(LAUNCH_CODE_TTL_MS);
       const second = office.exchange(code);
 
       // Assert
-      expect({ second, holds: office.holds(first?.key) }).toEqual({
-        second: Fail(new PairingFailure('expired')),
-        holds: true,
+      expect({ second, holds: office.holds(first?.key), reused }).toEqual({
+        second: Fail(new PairingFailure('used')),
+        holds: false,
+        reused: ['reused'],
       });
     });
 
-    it('refuses the next try after too many failures in a minute, for any caller', () => {
+    it('refuses the next unknown code after too many failures in a minute, for any caller', () => {
       // Arrange
       const { office, later } = pairing();
       for (let tries = 0; tries < PAIRING_FAILURES_PER_MINUTE; tries++) office.exchange('wrong');
 
       // Act
       later(59_999);
-      const result = office.exchange(office.mintCode());
+      const result = office.exchange('guess');
 
       // Assert
       expect(result).toEqual(Fail(new PairingFailure('too-many')));

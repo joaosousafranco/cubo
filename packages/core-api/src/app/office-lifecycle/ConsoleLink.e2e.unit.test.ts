@@ -109,5 +109,24 @@ describe('A new console link (end to end)', () => {
         none: { status: 403, body: { name: 'WrongOriginFailure' } },
       });
     });
+
+    it('asks for the token and the console’s origin however the letters of /api are cased', async () => {
+      // Arrange
+      await office.start({ listen: true });
+
+      // Act
+      const snapshot = await fetch(`${office.consoleOrigin}/API/snapshot`);
+      const pair = await fetch(`${office.consoleOrigin}/Api/pair`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:5173' },
+        body: JSON.stringify({ code: codeOf(office.startupLines[0]) }),
+      });
+
+      // Assert
+      expect({ snapshot: snapshot.status, pair: pair.status }).toEqual({
+        snapshot: 401,
+        pair: 403,
+      });
+    });
   });
 });

@@ -52,12 +52,14 @@ export class RequestGuard {
   async check(request: GuardedRequest): Promise<GuardVerdict> {
     if (!this.allowAnyHost && !this.isLoopback(request.host)) return 'wrong-host';
     const url = new URL(request.url, 'http://localhost');
-    if (!url.pathname.startsWith('/api/')) return 'allowed';
-    if (request.method === 'POST' && url.pathname === PAIRING_PATH)
+    // The router matches a path whatever its letters' case, so the guard reads it the same way.
+    const path = url.pathname.toLowerCase();
+    if (!path.startsWith('/api/')) return 'allowed';
+    if (request.method === 'POST' && path === PAIRING_PATH)
       return this.origins.allows(request.origin, request.host) ? 'allowed' : 'wrong-origin';
     const token = Buffer.from(await this.tokenFile.token());
     // A raw file carries the token in its path, where a page's relative links keep it.
-    const raw = /^\/api\/raw\/([^/]+)\//.exec(url.pathname);
+    const raw = /^\/api\/raw\/([^/]+)\//i.exec(url.pathname);
     if (raw) return this.matches(raw[1]!, token) ? 'allowed' : 'unauthorized';
     // A page the office showed sandboxed has an opaque origin: it may not drive the office.
     if (request.origin === 'null') return 'unauthorized';

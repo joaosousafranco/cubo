@@ -46,22 +46,21 @@ export class ConsolePairing {
   }
 
   /**
-   * Swaps a code for a new console key, and uses the code up. A used code shown again within its time revokes the key it
-   * was swapped for: whoever raced the person to the link does not keep what they got.
+   * Swaps a code for a new console key, and uses the code up. A used code shown again revokes the key it was swapped for
+   * (for as long as the office remembers the code): whoever raced the person to the link does not keep what they got.
    */
   exchange(code: string): Result<{ readonly key: string }, PairingFailure> {
     const now = this.now();
-    this.failures = this.failures.filter((at) => now - at < FAILURE_WINDOW_MS);
-    if (this.failures.length >= PAIRING_FAILURES_PER_MINUTE)
-      return Fail(new PairingFailure('too-many'));
     const held = this.codes.get(this.digests.digest(code));
-    if (!held) return this.refused('unknown', now);
-    if (now >= held.expiresAt) return this.refused('expired', now);
+    // A code this office made is always answered, so a flood of wrong codes can neither lock the person out nor keep a
+    // second swap of a used code from revoking the key it made.
+    if (!held) return this.unknown(now);
     if (held.keyDigest !== undefined) {
       this.keys.delete(held.keyDigest);
       this.log.codeReused();
-      return this.refused('used', now);
+      return Fail(new PairingFailure('used'));
     }
+    if (now >= held.expiresAt) return Fail(new PairingFailure('expired'));
     const key = this.secrets.bytes(SECRET_BYTES);
     held.keyDigest = this.digests.digest(key);
     this.keys.add(held.keyDigest);
@@ -74,12 +73,13 @@ export class ConsolePairing {
     return key !== undefined && this.keys.has(this.digests.digest(key));
   }
 
-  private refused(
-    reason: 'unknown' | 'expired' | 'used',
-    now: number,
-  ): Result<{ readonly key: string }, PairingFailure> {
+  /** A code this office never made: it counts toward the failures a minute allows, then is refused unheard. */
+  private unknown(now: number): Result<{ readonly key: string }, PairingFailure> {
+    this.failures = this.failures.filter((at) => now - at < FAILURE_WINDOW_MS);
+    if (this.failures.length >= PAIRING_FAILURES_PER_MINUTE)
+      return Fail(new PairingFailure('too-many'));
     this.failures.push(now);
-    return Fail(new PairingFailure(reason));
+    return Fail(new PairingFailure('unknown'));
   }
 
   private dropOldest(
