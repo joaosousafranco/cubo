@@ -26,8 +26,8 @@ const SECRET_KEY =
   /password|passwd|pwd|secret|token|key|authorization|cookie|credential|auth(?!or)/i;
 /** The value after such a key: quoted, quoted inside a JSON string, in single quotes, or bare. */
 const VALUE = /"(?:\\.|[^"\\])*"|\\+"[^"]*"|'[^']*'|[^\s,;&}]+/y;
-/** The quotes and backslashes a value is wrapped in when it is written inside JSON. */
-const WRAPPING = /^[\\"']+|[\\"']+$/g;
+/** A value that is only the hidden mark, with the quotes and backslashes it is wrapped in when it is written inside JSON. */
+const ALREADY_HIDDEN = /^[\\"']*\[hidden\][\\"']*$/;
 
 /** What was hidden from a text, and how many values. */
 export type Hidden = { readonly text: string; readonly hidden: number };
@@ -57,13 +57,13 @@ export class PayloadSecrets {
     let result = '';
     let cursor = 0;
     for (const key of text.matchAll(KEYED)) {
-      if (key.index < cursor || !SECRET_KEY.test(key[1] ?? '')) continue;
+      if (key.index < cursor || !SECRET_KEY.test(String(key[1]))) continue;
       const start = key.index + key[0].length;
       VALUE.lastIndex = start;
       const value = VALUE.exec(text)?.[0];
       if (value === undefined) continue;
       result += text.slice(cursor, start);
-      result += value.replace(WRAPPING, '') === HIDDEN ? value : count();
+      result += ALREADY_HIDDEN.test(value) ? value : count();
       cursor = start + value.length;
     }
     return result + text.slice(cursor);

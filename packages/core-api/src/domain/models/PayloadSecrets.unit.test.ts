@@ -132,6 +132,8 @@ describe('PayloadSecrets', () => {
       ['private key openers', '-----BEGIN PRIVATE KEY-----'.repeat(2_400)],
       ['bearers', 'Bearer '.repeat(9_000)],
       ['key names followed by a quote', 'api_key"'.repeat(8_000)],
+      ['a value of quotes with a word at its end', `key=a${"'".repeat(64_000)}a`],
+      ['a value of backslashes with a word at its end', `key=a${'\\'.repeat(64_000)}a`],
       ['values that open a quote and never close it', 'key:"'.repeat(12_000)],
     ])('reads 64 KB of %s in a blink, as a text that is not a secret', (_name, text) => {
       // Arrange & Act
