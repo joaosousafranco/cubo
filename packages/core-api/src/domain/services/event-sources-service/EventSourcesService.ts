@@ -12,6 +12,7 @@ import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure'
 import { EventRateLimits } from '../../models/EventRateLimits';
 import type { EventSource } from '../../models/EventSource';
 import { EventSourceNotFoundFailure } from '../../models/EventSourceNotFoundFailure';
+import { EventSourceNotPausedFailure } from '../../models/EventSourceNotPausedFailure';
 import { InvalidEventSourceFailure } from '../../models/InvalidEventSourceFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -32,6 +33,7 @@ export type EventSourceListing = EventSource & { readonly lastEventAt?: string }
 export type SourceWithSecret = { readonly source: EventSource; readonly secret: string };
 
 type Failed = EventSourceNotFoundFailure | StorageFailure;
+type ResumeFailed = Failed | EventSourceNotPausedFailure;
 
 /**
  * The event sources: addresses on this computer where programs the user runs may post events. Only the user makes, renews and
@@ -120,9 +122,10 @@ export class EventSourcesService {
   }
 
   /** A source paused for flooding takes events again, and its flood is counted from nothing. */
-  async resume(sourceId: string): Promise<Result<EventSource, Failed>> {
+  async resume(sourceId: string): Promise<Result<EventSource, ResumeFailed>> {
     const [source, failure] = await this.get(sourceId);
     if (failure) return Fail(failure);
+    if (!source.pausedAt) return Fail(new EventSourceNotPausedFailure(sourceId));
     const { pausedAt: _paused, ...running } = source;
     const [, saveFailure] = await this.sources.save(running);
     if (saveFailure) return Fail(saveFailure);

@@ -210,7 +210,10 @@ const looserWork = (input: object): boolean => {
  */
 export const KEY_WHEN_SENSITIVE: { readonly [name: string]: (input: object) => boolean } = {
   'tasks.create': looserWork,
-  'automations.create': looserWork,
+  // An automation that starts on events from a program on this computer acts without the user at the keyboard.
+  'automations.create': (input) =>
+    looserWork(input) ||
+    (typeof Reflect.get(input, 'onEvent') === 'object' && Reflect.get(input, 'onEvent') !== null),
   // Deleting the floor's folder cannot be undone.
   'floors.close': (input) => Reflect.get(input, 'deleteFolder') === true,
   // A person's notes go into their instructions. Their type needs no key: hiring and creating a task for a type reach the same.

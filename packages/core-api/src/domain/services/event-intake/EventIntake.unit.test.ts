@@ -324,7 +324,7 @@ describe('EventIntake', () => {
         }).toEqual({ pausedAt: undefined, paused: [] });
       });
 
-      it('answers paused all the same when the pause could not be kept', async () => {
+      it('answers paused all the same when the pause could not be kept, tells nothing, and tries again on the next request', async () => {
         // Arrange
         const test = await office();
         await flood(test, EVENT_FLOOD_EVENTS);
@@ -332,9 +332,59 @@ describe('EventIntake', () => {
 
         // Act
         const [, tripped] = await test.eventIntake.take(test.source);
+        const unkept = {
+          pausedAt: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt,
+          notices: test.notices.list().filter((notice) => notice.kind === 'eventSourcePaused'),
+          history: test.eventLogRecords
+            .find(SOURCE_ID)
+            ?.history.filter((line) => line.reason === 'flood'),
+        };
+        test.eventSourceRecords.recover('save');
+        const [, retried] = await test.eventIntake.take(test.source);
 
         // Assert
-        expect(tripped).toEqual(new EventSourcePausedFailure());
+        expect({
+          tripped,
+          unkept,
+          retried,
+          pausedAt: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt,
+          notices: test.notices.list().filter((notice) => notice.kind === 'eventSourcePaused')
+            .length,
+        }).toEqual({
+          tripped: new EventSourcePausedFailure(),
+          unkept: { pausedAt: undefined, notices: [], history: undefined },
+          retried: new EventSourcePausedFailure(),
+          pausedAt: TEST_NOW,
+          notices: 1,
+        });
+      });
+
+      it('does not bring back a source removed meanwhile, nor pause again one a racing request paused', async () => {
+        // Arrange
+        const test = await office();
+        await flood(test, EVENT_FLOOD_EVENTS);
+        await test.eventSourceRecords.remove(SOURCE_ID);
+
+        // Act
+        const [, removed] = await test.eventIntake.take(test.source);
+        await test.eventSourceRecords.save({ ...test.source, pausedAt: TEST_NOW });
+        const [, racing] = await test.eventIntake.take(test.source);
+        await test.eventSourceRecords.save({ ...test.source });
+        test.eventSourceRecords.failOn('get', new StorageFailure('disk'));
+        const [, unread] = await test.eventIntake.take(test.source);
+
+        // Assert
+        expect({
+          removed,
+          racing,
+          unread,
+          notices: test.notices.list().filter((notice) => notice.kind === 'eventSourcePaused'),
+        }).toEqual({
+          removed: new EventSourcePausedFailure(),
+          racing: new EventSourcePausedFailure(),
+          unread: new EventSourcePausedFailure(),
+          notices: [],
+        });
       });
     });
   });

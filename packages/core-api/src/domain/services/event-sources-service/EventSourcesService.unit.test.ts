@@ -10,6 +10,7 @@ import { TEST_NOW } from '../../../../test/TestSystem';
 import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
 import { EVENT_FLOOD_EVENTS } from '../../models/EventRateLimits';
 import { EventSourceNotFoundFailure } from '../../models/EventSourceNotFoundFailure';
+import { EventSourceNotPausedFailure } from '../../models/EventSourceNotPausedFailure';
 import { InvalidEventSourceFailure } from '../../models/InvalidEventSourceFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import { EventSourcesService } from './EventSourcesService';
@@ -286,6 +287,22 @@ describe('EventSourcesService', () => {
         resumed: undefined,
         kept: undefined,
         again: undefined,
+      });
+    });
+
+    it('says so for a source that is not paused, and does nothing', async () => {
+      // Arrange
+      const test = await office();
+      const before = test.eventSourceRecords.find(SOURCE_ID);
+      test.eventSourceRecords.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.resume(SOURCE_ID);
+
+      // Assert
+      expect({ failure, kept: test.eventSourceRecords.find(SOURCE_ID) }).toEqual({
+        failure: new EventSourceNotPausedFailure(SOURCE_ID),
+        kept: before,
       });
     });
 

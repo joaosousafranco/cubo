@@ -98,8 +98,8 @@ export class EventIntake {
     if (source.pausedAt) return Fail(new EventSourcePausedFailure());
     const count = this.limits.noteFlood(source.id);
     if (count > EVENT_FLOOD_EVENTS) {
-      // Only the request that crosses the line pauses the source: those racing it just find it paused.
-      if (count === EVENT_FLOOD_EVENTS + 1) await this.pause(source);
+      // Each request over the line tries the pause until it is kept: one that could not be saved is tried again by the next.
+      await this.pause(source);
       return Fail(new EventSourcePausedFailure());
     }
     return this.limits.takeSource(source.id);
@@ -195,9 +195,16 @@ export class EventIntake {
     }
   }
 
-  /** The source takes nothing more until the user resumes it; if the pause cannot be kept, the count still refuses for ten minutes. */
+  /**
+   * The source takes nothing more until the user resumes it. It is read again first, so a source removed (or paused) meanwhile is
+   * not brought back; if the pause cannot be kept, nothing is told and the next request over the line tries again, while the
+   * count still refuses for ten minutes.
+   */
   private async pause(source: EventSource): Promise<void> {
-    await this.sources.save({ ...source, pausedAt: this.clock.now() });
+    const [current] = await this.sources.get(source.id);
+    if (!current || current.pausedAt) return;
+    const [, saveFailure] = await this.sources.save({ ...current, pausedAt: this.clock.now() });
+    if (saveFailure) return;
     await this.history.note(source.id, { outcome: 'refused', reason: 'flood' });
     this.events.publish({
       type: 'notice',
