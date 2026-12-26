@@ -4,7 +4,10 @@ import {
   type OfficeHours,
 } from '@cubo/contract/kernel/Automations';
 import {
+  type EventCondition,
   type EventTrigger,
+  MAX_EVENT_CONDITION_VALUE,
+  MAX_EVENT_CONDITIONS,
   MAX_EVENT_FIELDS,
   MAX_EVENT_TYPES,
 } from '@cubo/contract/kernel/EventSources';
@@ -192,7 +195,41 @@ export class Repeat {
           `Keep each event type and field under ${EVENT_NAME_MAX} characters.`,
         ),
       );
-    return Ok({ sourceId, types, ...(fields.length > 0 ? { fields } : {}) });
+    const [conditions, badConditions] = this.conditionsOf(onEvent.conditions);
+    if (badConditions) return Fail(badConditions);
+    return Ok({
+      sourceId,
+      types,
+      ...(conditions.length > 0 ? { conditions } : {}),
+      ...(fields.length > 0 ? { fields } : {}),
+    });
+  }
+
+  /** The conditions as they can be kept: a field and a value each, the field trimmed, at most five. */
+  private conditionsOf(
+    conditions: readonly EventCondition[] | undefined,
+  ): Result<readonly EventCondition[], InvalidRepeatFailure> {
+    const given = (conditions ?? []).map((condition) => ({
+      ...condition,
+      field: condition.field.trim(),
+    }));
+    if (given.length > MAX_EVENT_CONDITIONS)
+      return Fail(new InvalidRepeatFailure(`Use at most ${MAX_EVENT_CONDITIONS} conditions.`));
+    if (given.some((condition) => !condition.field || !condition.value))
+      return Fail(new InvalidRepeatFailure('Give each condition a field and a value.'));
+    if (
+      given.some(
+        (condition) =>
+          condition.field.length > EVENT_NAME_MAX ||
+          condition.value.length > MAX_EVENT_CONDITION_VALUE,
+      )
+    )
+      return Fail(
+        new InvalidRepeatFailure(
+          `Keep each condition’s field under ${EVENT_NAME_MAX} characters and its value under ${MAX_EVENT_CONDITION_VALUE}.`,
+        ),
+      );
+    return Ok(given);
   }
 
   /** What an automation does, how often, its check, trigger and hours, as they can be kept; why not, when they cannot. */
@@ -408,6 +445,12 @@ export class Repeat {
     );
   }
 
+  /** Whether the automation takes events at that moment: it keeps no office hours, or they are open. */
+  eventHoursOpen(task: Task, now: string): boolean {
+    const hours = task.repeat?.hours;
+    return !hours || this.officeClock.hoursOpen(hours, new Date(now));
+  }
+
   /**
    * An event starts a round between the schedule's: "[Event run N] instruction", then the event block. Like a scheduled run it
    * starts only between turns, and not while the repeat is paused. It does not move the next scheduled round.
@@ -588,10 +631,17 @@ export class Repeat {
         'Before each run the office runs an app’s command; a run starts only when what it prints changed.',
       );
     }
-    if (repeat.onEvent)
+    if (repeat.onEvent) {
+      const count = repeat.onEvent.conditions?.length ?? 0;
+      const conditions =
+        count > 0 ? `, one whose data meets all ${count} condition${count === 1 ? '' : 's'}` : '';
+      const held = repeat.hours
+        ? ' Events that arrive outside the office hours are held, and one round takes them when the hours open.'
+        : '';
       lines.push(
-        'A round also starts when a matching event arrives; every round runs in careful mode.',
+        `A round also starts when a matching event arrives${conditions}; every round runs in careful mode.${held}`,
       );
+    }
     if (repeat.hours) {
       const days = repeat.hours.days.map((day) => DAY_NAMES[day]).join(', ');
       lines.push(

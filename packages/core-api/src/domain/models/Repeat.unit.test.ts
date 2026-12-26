@@ -590,6 +590,67 @@ describe('Repeat', () => {
       expect(failure).toEqual(new InvalidRepeatFailure(message));
     });
 
+    it('keeps the conditions, their fields trimmed, beside the types', () => {
+      // Arrange & Act
+      const [kept] = schedule({
+        onEvent: {
+          ...ON_EVENT,
+          conditions: [
+            { field: ' label ', op: 'equals', value: 'bug' },
+            { field: 'title', op: 'contains', value: ' crash ' },
+          ],
+        },
+      });
+      const [none] = schedule({ onEvent: { ...ON_EVENT, conditions: [] } });
+
+      // Assert
+      expect([kept?.repeat.onEvent?.conditions, none?.repeat.onEvent]).toEqual([
+        [
+          { field: 'label', op: 'equals', value: 'bug' },
+          { field: 'title', op: 'contains', value: ' crash ' },
+        ],
+        ON_EVENT,
+      ]);
+    });
+
+    it.each([
+      [
+        'more than five conditions',
+        Array.from({ length: 6 }, (_, i) => ({
+          field: `f${i}`,
+          op: 'equals' as const,
+          value: 'x',
+        })),
+        'Use at most 5 conditions.',
+      ],
+      [
+        'a condition with no field',
+        [{ field: ' ', op: 'equals' as const, value: 'x' }],
+        'Give each condition a field and a value.',
+      ],
+      [
+        'a condition with no value',
+        [{ field: 'label', op: 'equals' as const, value: '' }],
+        'Give each condition a field and a value.',
+      ],
+      [
+        'a very long field',
+        [{ field: 'f'.repeat(201), op: 'equals' as const, value: 'x' }],
+        'Keep each condition’s field under 200 characters and its value under 200.',
+      ],
+      [
+        'a very long value',
+        [{ field: 'label', op: 'contains' as const, value: 'v'.repeat(201) }],
+        'Keep each condition’s field under 200 characters and its value under 200.',
+      ],
+    ])('refuses an event trigger with %s', (_name, conditions, message) => {
+      // Arrange & Act
+      const [, failure] = schedule({ onEvent: { ...ON_EVENT, conditions } });
+
+      // Assert
+      expect(failure).toEqual(new InvalidRepeatFailure(message));
+    });
+
     it('keeps the events’ own count when the repeat is scheduled again', () => {
       // Arrange
       const task = repeating({ onEvent: ON_EVENT, eventRuns: 3 });
@@ -669,6 +730,36 @@ describe('Repeat', () => {
 
         // Assert
         expect(failure).toEqual(new InvalidRepeatFailure(message));
+      });
+    });
+
+    describe('eventHoursOpen', () => {
+      // Local time, as the office's hours are: a Saturday and a Monday of December 2026.
+      const saturday = new Date(2026, 11, 12, 10, 0).toISOString();
+      const monday = new Date(2026, 11, 14, 9, 0).toISOString();
+      const workdays = { days: [1, 2, 3, 4, 5], from: 540, to: 1080 };
+
+      it.each([
+        ['has no office hours', repeating({ onEvent: ON_EVENT }), saturday, true],
+        [
+          'keeps hours that are closed',
+          repeating({ onEvent: ON_EVENT, hours: workdays }),
+          saturday,
+          false,
+        ],
+        [
+          'keeps hours that open now',
+          repeating({ onEvent: ON_EVENT, hours: workdays }),
+          monday,
+          true,
+        ],
+        ['has no repeat', aTask(), saturday, true],
+      ])('says whether a task that %s takes events at that moment', (_name, task, now, open) => {
+        // Arrange & Act
+        const result = models.repeat.eventHoursOpen(task, now);
+
+        // Assert
+        expect(result).toBe(open);
       });
     });
 
@@ -756,6 +847,23 @@ describe('Repeat', () => {
       // Assert
       expect(text).toContain(
         'A round also starts when a matching event arrives; every round runs in careful mode.',
+      );
+    });
+
+    it('adds that conditions narrow the events, and that hours hold them, when it has them', () => {
+      // Arrange & Act
+      const text = models.repeat.describeRepeat(
+        repeating({
+          onEvent: { ...ON_EVENT, conditions: [{ field: 'label', op: 'equals', value: 'bug' }] },
+          hours: { days: [1], from: 540, to: 1020 },
+          nextRunAt: at(60),
+        }),
+        NOW,
+      );
+
+      // Assert
+      expect(text).toContain(
+        'A round also starts when a matching event arrives, one whose data meets all 1 condition; every round runs in careful mode. Events that arrive outside the office hours are held, and one round takes them when the hours open.',
       );
     });
   });

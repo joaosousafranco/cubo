@@ -561,6 +561,123 @@ describe('AutomationsView', () => {
     });
   });
 
+  it('creates one that starts only on events whose data meets conditions, and says what hours do to events', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderView([], { client, sources: [DEPLOYS] });
+    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    const form = screen.getByRole('form', { name: 'New automation' });
+    type('What to do each round', 'Triage the deploy');
+    await user.click(within(form).getByRole('switch', { name: 'Start on events' }));
+    type('Event types', 'deploy.failed');
+    const noHint = within(form).queryByText(/Events that arrive outside the hours are held/);
+
+    // Act
+    await user.click(within(form).getByRole('button', { name: 'Add a condition' }));
+    const blank = within(form)
+      .getByRole('button', { name: 'Create automation' })
+      .hasAttribute('disabled');
+    type('Condition 1: field', 'service');
+    type('Condition 1: value', 'api');
+    await user.click(within(form).getByRole('button', { name: 'Add a condition' }));
+    type('Condition 2: field', 'env');
+    type('Condition 2: test', 'contains');
+    type('Condition 2: value', 'prod');
+    await user.click(within(form).getByRole('switch', { name: 'Only in office hours' }));
+    const hint = within(form).getByText(
+      /Events that arrive outside the hours are held/,
+    ).textContent;
+    await user.click(within(form).getByRole('button', { name: 'Create automation' }));
+
+    // Assert
+    expect({ noHint, blank, hint, sent: sent(client) }).toEqual({
+      noHint: null,
+      blank: true,
+      hint: 'Events that arrive outside the hours are held, up to 20 (older ones are dropped). One round takes them when the hours open. They are lost if the office stops first.',
+      sent: [
+        [
+          'automations.create',
+          {
+            floorId: 'floor-1',
+            target: { kind: 'auto' },
+            instruction: 'Triage the deploy',
+            everySeconds: 3600,
+            onEvent: {
+              sourceId: 'src-1',
+              types: ['deploy.failed'],
+              conditions: [
+                { field: 'service', op: 'equals', value: 'api' },
+                { field: 'env', op: 'contains', value: 'prod' },
+              ],
+            },
+            hours: { days: [1, 2, 3, 4, 5], from: 540, to: 1080 },
+          },
+        ],
+      ],
+    });
+  });
+
+  it('shows the conditions of one it edits, takes one away, and stops at five', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const task = aTask({
+      id: 'deploys',
+      title: 'Deploys',
+      status: 'idle',
+      repeat: {
+        ...REPEAT,
+        onEvent: {
+          sourceId: 'src-1',
+          types: ['deploy.failed'],
+          conditions: [
+            { field: 'service', op: 'equals', value: 'api' },
+            { field: 'env', op: 'contains', value: 'prod' },
+          ],
+        },
+      },
+    });
+    const { user } = renderView([task], { client, sources: [DEPLOYS] });
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Edit Deploys' });
+    const shown = [
+      (within(form).getByLabelText('Condition 1: field') as HTMLInputElement).value,
+      (within(form).getByLabelText('Condition 2: test') as HTMLSelectElement).value,
+      (within(form).getByLabelText('Condition 2: value') as HTMLInputElement).value,
+    ];
+
+    // Act
+    await user.click(within(form).getByRole('button', { name: 'Remove condition 1' }));
+    for (let index = 0; index < 4; index += 1)
+      await user.click(within(form).getByRole('button', { name: 'Add a condition' }));
+    const full = within(form)
+      .getByRole('button', { name: 'Add a condition' })
+      .hasAttribute('disabled');
+    for (let index = 5; index >= 2; index -= 1)
+      await user.click(within(form).getByRole('button', { name: `Remove condition ${index}` }));
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ shown, full, sent: sent(client) }).toEqual({
+      shown: ['service', 'contains', 'prod'],
+      full: true,
+      sent: [
+        [
+          'automations.update',
+          {
+            taskId: 'deploys',
+            instruction: 'Answer the new issues',
+            everySeconds: 3600,
+            onEvent: {
+              sourceId: 'src-1',
+              types: ['deploy.failed'],
+              conditions: [{ field: 'env', op: 'contains', value: 'prod' }],
+            },
+          },
+        ],
+      ],
+    });
+  });
+
   it('cannot start on events while there is no event source, and says where to add one', async () => {
     // Arrange
     const { user } = renderView([]);
