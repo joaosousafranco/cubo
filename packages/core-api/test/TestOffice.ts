@@ -628,6 +628,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.eventLogs,
     models.outsideText,
     models.payloadSecrets,
+    officeSecrets,
     clock,
   );
   const eventSources = new EventSourcesService(
