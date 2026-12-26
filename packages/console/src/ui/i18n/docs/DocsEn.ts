@@ -455,7 +455,7 @@ export const docsEn = {
         },
         approvals: {
           q: 'Why does Cubo ask me to open it again before I approve?',
-          a: 'Approvals (answering an agent, rules, run modes, kept scripts, installs, merges) only go through from a console the office paired with a link. A restart ends that pairing; reading and chatting carry on without it.',
+          a: 'Approvals (answering an agent, rules, run modes, kept scripts, installs, merges, opening a file, deleting a floor’s folder when closing it) only go through from a console the office paired with a link. A restart ends that pairing; reading and chatting carry on without it.',
           s1: 'When the banner says approvals need this browser paired again, open Cubo from the tray menu, or press Enter in the terminal where Cubo runs.',
           s2: 'Click the approval again: it is never sent for you.',
           t1: 'Start Cubo in your own terminal, not in a terminal tab of the office, so agents cannot read its links.',

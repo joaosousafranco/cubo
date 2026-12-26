@@ -26,13 +26,23 @@ not enough to make that promise.
   the browser's other Cubo tabs.
 - The server keeps only a digest of each key, in memory. A restart ends every key.
 - Commands that decide for agents, widen what they may do, change what runs, change standing instructions, or act as the
-  user outside the permission desk need the key as well as the token. The list is `COMMAND_APPROVAL` in the contract,
-  which every new command must classify; a test fails for a command it does not list, or whose handler does not carry
-  what the list says.
-- A command that is looser only in some inputs (a task created in a run mode that does not ask first, or one the office
-  may accept on its own) needs the key only then.
+  user outside the permission desk need the key as well as the token. That includes opening a file with the system's
+  opener (`files.open`) and writing, renaming, removing or committing files. The list is `COMMAND_APPROVAL` in the
+  contract, which every new command must classify; a test fails for a command it does not list, or whose handler does
+  not carry what the list says.
+- A command that is looser only in some inputs needs the key only then: a task or automation in a run mode that does
+  not ask first, one the office may accept on its own or that has a command to run, a person's notes, and closing a
+  floor while deleting its folder (`deleteFolder`). Changing a person's type needs no key: hiring a person and creating a
+  task for a type reach the same result.
 - A message sent to an agent without the key is not refused: the conversation marks it as not from the console.
-- A task pinned to careful mode is answered by the user alone, never by the floor's director.
+- The floor's director answers questions, not permission requests, and only for tasks that are not pinned. A task
+  pinned by an event trigger is answered by the user alone.
+- Raw workspace files never run at the office's origin. Every raw response carries a CSP `sandbox` directive without
+  `allow-same-origin` (PDFs aside: a browser draws none inside a sandbox) and `X-Content-Type-Options: nosniff`. Only
+  pictures, plain text, PDFs, sound, video and web pages are shown inline; any other type, including SVG and XML, is
+  sent as a download.
+- The office's snapshot lists a harness's environment by variable names only. The console treats values as write-only:
+  a value left blank keeps the one the office holds.
 - The tray asks the office for a fresh link over its process channel. The terminal does so with Enter.
 - Agent web and HTTP tools refuse the office's own addresses and ports, including redirects.
 - The key is a header, not a cookie, because browsers send cookies to every port on the same host.

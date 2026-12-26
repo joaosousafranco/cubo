@@ -457,7 +457,7 @@ export const docsPt: typeof docsEn = {
         },
         approvals: {
           q: 'Porque é que o Cubo me pede para o abrir de novo antes de aprovar?',
-          a: 'As aprovações (responder a um agente, regras, modos de execução, scripts guardados, instalações, integrações) só passam a partir de uma consola que o escritório emparelhou com uma ligação. Um reinício termina esse emparelhamento; ler e conversar continuam sem ele.',
+          a: 'As aprovações (responder a um agente, regras, modos de execução, scripts guardados, instalações, integrações, abrir um ficheiro, apagar a pasta de um piso ao fechá-lo) só passam a partir de uma consola que o escritório emparelhou com uma ligação. Um reinício termina esse emparelhamento; ler e conversar continuam sem ele.',
           s1: 'Quando o aviso disser que as aprovações precisam que este navegador seja emparelhado de novo, abra o Cubo a partir do menu do ícone do Cubo, ou prima Enter no terminal onde o Cubo está a correr.',
           s2: 'Clique outra vez na aprovação: nunca é enviada por si.',
           t1: 'Inicie o Cubo no seu próprio terminal, não num separador de terminal do escritório, para que os agentes não possam ler as suas ligações.',
