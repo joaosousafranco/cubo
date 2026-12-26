@@ -3,17 +3,12 @@ import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Automations } from '../../../domain/services/automations/Automations';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 import { Command, CommandInput, CommandsController } from '../commands/command.decorator';
 import { commandResult, settled } from '../commands/commands.mappers';
 
 @CommandsController()
 export class AutomationsController {
-  constructor(
-    private readonly automations: Automations,
-    private readonly repeats: TaskRepeats,
-  ) {}
+  constructor(private readonly automations: Automations) {}
 
   @Command('automations.create')
   async create(
@@ -37,6 +32,6 @@ export class AutomationsController {
   async update(
     @CommandInput('automations.update') { taskId, ...repeat }: ParsedCommand<'automations.update'>,
   ): Promise<CommandResult> {
-    return commandResult(settled(this.repeats.edit(taskId, repeat)));
+    return commandResult(settled(await this.automations.update(taskId, repeat)));
   }
 }

@@ -95,6 +95,8 @@ export type NewTaskInput = {
   readonly maySplit?: boolean;
   /** The task whose person started this one, when the office split the user's request. */
   readonly startedFrom?: string;
+  /** Set when the task it came from is in a round that took in event content: it starts held to careful mode too. */
+  readonly eventRound?: true;
   /** The app whose lead this task was handed to, when an app asked its lead. */
   readonly startedByApp?: string;
   /** The floor director who starts it for the user, from what the user told them. */
@@ -604,6 +606,7 @@ export class TasksService {
       finishOnItsOwn: input.finishOnItsOwn ?? this.settings.current().finishOnItsOwn,
       now,
       ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
+      ...(input.eventRound ? { eventRound: true as const } : {}),
       ...(input.startedByApp ? { startedByApp: input.startedByApp } : {}),
       ...(input.givenByDirector ? { givenByDirector: input.givenByDirector } : {}),
       ...(input.desk ? { desk: true } : {}),

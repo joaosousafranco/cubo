@@ -6,6 +6,7 @@ import { ACTION_KINDS, AUTONOMY_LEVELS, AUTONOMY_PRESETS } from '../kernel/Auton
 import { CONNECTOR_KINDS, WRITE_POLICIES } from '../kernel/Connectors';
 import { DEPARTMENT_COLORS } from '../kernel/DepartmentColor';
 import { EXPORT_FORMATS, EXPORT_LANGUAGES, MAX_DESIGN_TEXT } from '../kernel/Designs';
+import { MAX_EVENT_FIELDS, MAX_EVENT_TYPES } from '../kernel/EventSources';
 import {
   LOOP_MINUTES,
   MAX_STARTER_HIRES,
@@ -176,6 +177,13 @@ const appGrants = z.object({
   commands: z.array(z.string().max(80)).max(MAX_APP_COMMANDS).readonly(),
 });
 
+/** The events that also start an automation's rounds: the source and the types; the fields the user lets through. */
+const eventTrigger = z.object({
+  sourceId: id,
+  types: z.array(z.string().max(200)).max(MAX_EVENT_TYPES).readonly(),
+  fields: z.array(z.string().max(200)).max(MAX_EVENT_FIELDS).readonly().optional(),
+});
+
 const automation = {
   instruction: z.string().max(4000),
   everySeconds: z.number().int(),
@@ -195,6 +203,7 @@ const automation = {
       to: z.number().int().min(0).max(1440),
     })
     .optional(),
+  onEvent: eventTrigger.optional(),
 };
 
 export const COMMANDS = {
@@ -598,6 +607,10 @@ export const COMMANDS = {
   }),
   'rules.accept': z.object({ ruleId: id }),
   'rules.remove': z.object({ ruleId: id }),
+  'eventSources.create': z.object({ connectorId: id, name: z.string().max(60) }),
+  'eventSources.newSecret': z.object({ sourceId: id }),
+  'eventSources.remove': z.object({ sourceId: id }),
+  'eventSources.test': z.object({ sourceId: id }),
   'connectors.add': z.object({
     name: z.string().max(60),
     kind: connectorKind,

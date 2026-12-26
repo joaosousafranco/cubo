@@ -394,6 +394,48 @@ describe('ConnectionsTab', () => {
     });
   });
 
+  it('says in the removal question that the event sources of the connection go with it, and how many', async () => {
+    // Arrange
+    const source = (id: string, connectorId: string) => ({
+      id,
+      connectorId,
+      name: id,
+      createdAt: '2026-12-01T10:00:00.000Z',
+    });
+    const { user } = renderTab([TRACKER], new FakeOfficeClient(), {
+      eventSources: [source('a', 'c-1'), source('b', 'c-1'), source('c', 'other')],
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Remove Tracker' }));
+
+    // Assert
+    expect(
+      screen.getByText(
+        'Remove Tracker and its sign-in? Its 2 event sources go too, and automations that start on them stop starting.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('uses the singular in the removal question when the connection has one event source', async () => {
+    // Arrange
+    const { user } = renderTab([TRACKER], new FakeOfficeClient(), {
+      eventSources: [
+        { id: 'a', connectorId: 'c-1', name: 'a', createdAt: '2026-12-01T10:00:00.000Z' },
+      ],
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Remove Tracker' }));
+
+    // Assert
+    expect(
+      screen.getByText(
+        'Remove Tracker and its sign-in? Its 1 event source goes too, and automations that start on it stop starting.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   describe('with an agent', () => {
     it('puts writing a connection with an agent first and highlighted, and adding one by hand after it', () => {
       // Act

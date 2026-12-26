@@ -230,6 +230,40 @@ describe('RequestGuard', () => {
     });
 
     describe('error handling', () => {
+      it.each([
+        ['[::1].evil.example'],
+        ['[::1]evil'],
+        ['[::1]:'],
+        ['[::1]:45x'],
+        ['[::1'],
+        ['localhost:evil'],
+        ['localhost.evil.example'],
+        ['127.0.0.1.evil.example'],
+      ])('refuses the host %s, which only starts like this computer', async (host) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({ host, url: '/', authorization: undefined });
+
+        // Assert
+        expect(verdict).toBe('wrong-host');
+      });
+
+      it.each([['[::1]'], ['[::1]:4517'], ['localhost'], ['LOCALHOST:80'], ['127.0.0.1:4517']])(
+        'says the host %s is this computer',
+        async (host) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const loopback = guard.isLoopback(host);
+
+          // Assert
+          expect(loopback).toBe(true);
+        },
+      );
+
       it.each([['evil.example.com'], ['192.168.1.4:4517'], [undefined]])(
         'refuses the host %s',
         async (host) => {
@@ -255,6 +289,24 @@ describe('RequestGuard', () => {
 
         // Act
         const verdict = await guard.check({ host: 'localhost', url, authorization });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it.each([
+        ['a task’s tool key', 'tool-key-of-a-task-0123456789'],
+        ['an event source’s secret', 'evs_a-source-secret'],
+      ])('refuses %s on the command that makes an event source', async (_name, presented) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: '/api/commands/eventSources.create',
+          authorization: `Bearer ${presented}`,
+        });
 
         // Assert
         expect(verdict).toBe('unauthorized');

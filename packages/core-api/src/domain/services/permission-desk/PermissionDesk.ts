@@ -87,11 +87,14 @@ export class PermissionDesk {
       return CANCELLED;
     }
     const full: PermissionRequest = { ...request, requestedAt: this.clock.now() };
+    // An automation that starts on events, and what comes of it, runs careful: only the user answers, no director.
+    const pin = this.permissionPolicy.pinOf(task, (id) => this.journal.get(id));
     // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
     // the floor's director as well, without keeping it waiting any longer.
     if (full.question) {
       const waiting = this.wait(task, full, 'shape');
-      if (!full.access && task.status !== 'starting') void this.askDirector(task, full);
+      if (!full.access && task.status !== 'starting' && pin === 'free')
+        void this.askDirector(task, full);
       return waiting;
     }
     if (this.reachesOffice(full)) {
@@ -123,9 +126,11 @@ export class PermissionDesk {
       });
       return refusal;
     }
-    const standing = await this.limits.allowed(task, full);
+    const found = await this.limits.allowed(task, full);
+    // Pinned careful, a standing rule covers reads only.
+    const standing = found && this.permissionPolicy.standingCovers(pin, full) ? found : undefined;
     const dial = this.permissionPolicy.dialDecision(
-      standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task),
+      standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
       full,
     );
     if (dial.decision?.outcome === 'selected') {

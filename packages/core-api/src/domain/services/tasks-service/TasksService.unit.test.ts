@@ -555,6 +555,25 @@ describe('TasksService', () => {
       });
     });
 
+    it('starts a task another task started in a round that took in event content marked, held to careful mode', async () => {
+      // Arrange
+      const office = await loaded({ agentTypes: [anAgentType()] });
+
+      // Act
+      const creating = office.tasksService.create({
+        ...AUTO,
+        prompt: 'Fix item 12',
+        maySplit: false,
+        startedFrom: 'task-0',
+        eventRound: true,
+      });
+      await answerOracle(office, 'type: software-engineer\nname: Item 12');
+      const [start] = await creating;
+
+      // Assert
+      expect(start?.task.eventRound).toBe(true);
+    });
+
     it('keeps who gave the task for the user when the floor director started it', async () => {
       // Arrange
       const office = await loaded({ agentTypes: [anAgentType()] });

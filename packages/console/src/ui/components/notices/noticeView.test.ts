@@ -279,6 +279,39 @@ describe('noticeView', () => {
     });
   });
 
+  it('tells of an event trigger that ended, and of an event source that refused wrong secrets', () => {
+    // Act
+    const removed = viewOf({
+      kind: 'eventTriggerRemoved',
+      taskId: 'task-1',
+      title: 'Fix',
+      staffId: 'staff-1',
+      sourceName: 'Deploys',
+    });
+    const refused = viewOf({
+      kind: 'eventSourceRefused',
+      sourceId: 'src1',
+      sourceName: 'Deploys',
+      count: 10,
+    });
+
+    // Assert
+    expect({ removed, refused }).toEqual({
+      removed: {
+        title: '“Fix” no longer starts on events',
+        detail: 'The event source Deploys was removed.',
+        tone: 'warning',
+        person: aPerson(),
+        open: { staffId: 'staff-1', taskId: 'task-1' },
+      },
+      refused: {
+        title: 'Deploys refused wrong secrets',
+        detail: '10 wrong secrets in a row. Check what is sending to it.',
+        tone: 'warning',
+      },
+    });
+  });
+
   it('tells where a task’s playbook got to: your step, a gate that kept failing, or the end', () => {
     // Arrange
     const about = {

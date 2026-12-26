@@ -159,6 +159,7 @@ export function aSnapshot(overrides: Partial<OfficeSnapshot> = {}): OfficeSnapsh
     acting: [],
     leadLog: [],
     connectors: [],
+    eventSources: [],
     playbooks: [],
     skills: [],
     skillSources: [],

@@ -1,0 +1,450 @@
+import { MAX_EVENT_SOURCES } from '@cubo/contract/kernel/EventSources';
+import {
+  aConnector,
+  anAutomation,
+  eventOffice,
+  SOURCE_ID,
+  UuidLikeIds,
+} from '../../../../test/EventTesting';
+import { TEST_NOW } from '../../../../test/TestSystem';
+import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
+import { EventSourceNotFoundFailure } from '../../models/EventSourceNotFoundFailure';
+import { InvalidEventSourceFailure } from '../../models/InvalidEventSourceFailure';
+import { StorageFailure } from '../../models/StorageFailure';
+import { EventSourcesService } from './EventSourcesService';
+
+async function office(tasks = [anAutomation()]) {
+  const test = await eventOffice(tasks);
+  const sources = new EventSourcesService(
+    test.eventSourceRecords,
+    test.eventSourceSecrets,
+    test.connectorRecords,
+    test.eventSecrets,
+    test.eventHistory,
+    test.eventRateLimits,
+    test.repeats,
+    new UuidLikeIds(),
+    test.clock,
+  );
+  return { ...test, sources };
+}
+
+describe('EventSourcesService', () => {
+  describe('create', () => {
+    it('gives a source a random address and shows its secret once, keeping only a digest of it', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [made] = await test.sources.create('connector-1', '  Build bot  ');
+
+      // Assert
+      const kept = test.eventSourceSecrets.find(made!.source.id)!;
+      expect({
+        source: made!.source,
+        secretStart: made!.secret.slice(0, 4),
+        digest: kept.secretDigest === test.eventSecrets.digest(made!.secret),
+        fileHoldsSecret: JSON.stringify(test.eventSourceSecrets.all()).includes(made!.secret),
+        sourcesHoldSecret: JSON.stringify(test.eventSourceRecords.all()).includes(made!.secret),
+      }).toEqual({
+        source: {
+          id: '00000000000040008000000000000001',
+          connectorId: 'connector-1',
+          name: 'Build bot',
+          createdAt: TEST_NOW,
+        },
+        secretStart: 'evs_',
+        digest: true,
+        fileHoldsSecret: false,
+        sourcesHoldSecret: false,
+      });
+    });
+
+    it('gives two sources with the same name different addresses', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [first] = await test.sources.create('connector-1', 'Tracker');
+      const [second] = await test.sources.create('connector-1', 'Tracker');
+
+      // Assert
+      expect(first!.source.id).not.toEqual(second!.source.id);
+    });
+
+    it('makes a secret that the intake accepts for the source', async () => {
+      // Arrange
+      const test = await office();
+      const [made] = await test.sources.create('connector-1', 'Build bot');
+
+      // Act
+      const [source, failure] = await test.eventIntake.authenticate(made!.source.id, made!.secret);
+
+      // Assert
+      expect([source?.id, failure]).toEqual([made!.source.id, undefined]);
+    });
+
+    it('refuses a connection that is not there', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [, failure] = await test.sources.create('nope', 'Build bot');
+
+      // Assert
+      expect(failure).toEqual(new ConnectorNotFoundFailure('nope'));
+    });
+
+    it.each(['', '   ', 'x'.repeat(61)])('refuses the name %j', async (name) => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [, failure] = await test.sources.create('connector-1', name);
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidEventSourceFailure('Name the source in 1 to 60 characters.'),
+      );
+    });
+
+    it('keeps at most 50 sources', async () => {
+      // Arrange
+      const test = await office();
+      for (let index = 0; index < MAX_EVENT_SOURCES - 1; index += 1) {
+        await test.eventSourceRecords.save({
+          id: `source-${index}`,
+          connectorId: 'connector-1',
+          name: 'Other',
+          createdAt: TEST_NOW,
+        });
+      }
+
+      // Act
+      const [, failure] = await test.sources.create('connector-1', 'One too many');
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidEventSourceFailure('The office keeps at most 50 event sources.'),
+      );
+    });
+
+    it('does not keep a source whose secret could not be kept', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceSecrets.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.create('connector-1', 'Build bot');
+
+      // Assert
+      expect({ failure, sources: test.eventSourceRecords.all().map(({ id }) => id) }).toEqual({
+        failure: new StorageFailure('disk'),
+        sources: [SOURCE_ID],
+      });
+    });
+
+    it.each([
+      ['connectors', 'get'],
+      ['sources', 'list'],
+      ['sources', 'save'],
+    ] as const)('says so when the %s cannot %s', async (which, operation) => {
+      // Arrange
+      const test = await office();
+      const records = which === 'connectors' ? test.connectorRecords : test.eventSourceRecords;
+      records.failOn(operation, new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.create('connector-1', 'Build bot');
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('list', () => {
+    it('adds the time of the last event a source took', async () => {
+      // Arrange
+      const test = await office([]);
+      await test.eventHistory.admit(SOURCE_ID, 'digest-1');
+      await test.eventSourceRecords.save({
+        id: 'other',
+        connectorId: 'connector-1',
+        name: 'Other',
+        createdAt: TEST_NOW,
+      });
+
+      // Act
+      const [sources] = await test.sources.list();
+
+      // Assert
+      expect(sources!.map(({ id, lastEventAt }) => [id, lastEventAt])).toEqual([
+        [SOURCE_ID, TEST_NOW],
+        ['other', undefined],
+      ]);
+    });
+
+    it('says so when the sources cannot be read', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceRecords.failOn('list', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.list();
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('newSecret', () => {
+    it('ends the old secret at once and shows the new one once', async () => {
+      // Arrange
+      const test = await office();
+      const [first] = await test.sources.create('connector-1', 'Build bot');
+
+      // Act
+      const [renewed] = await test.sources.newSecret(first!.source.id);
+      const afterwards = await Promise.all([
+        test.eventIntake.authenticate(first!.source.id, first!.secret),
+        test.eventIntake.authenticate(first!.source.id, renewed!.secret),
+      ]);
+
+      // Assert
+      expect({
+        differs: renewed!.secret !== first!.secret,
+        old: afterwards[0][1]?.name,
+        renewed: afterwards[1][0]?.id,
+        fileHoldsSecret: JSON.stringify(test.eventSourceSecrets.all()).includes(renewed!.secret),
+      }).toEqual({
+        differs: true,
+        old: 'EventUnauthorizedFailure',
+        renewed: first!.source.id,
+        fileHoldsSecret: false,
+      });
+    });
+
+    it('refuses a source that is not there', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [, failure] = await test.sources.newSecret('nope');
+
+      // Assert
+      expect(failure).toEqual(new EventSourceNotFoundFailure('nope'));
+    });
+
+    it('says so when the new secret cannot be kept', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceSecrets.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.newSecret(SOURCE_ID);
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+
+    it('says so when the source cannot be read', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceRecords.failOn('get', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.newSecret(SOURCE_ID);
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('remove', () => {
+    it('refuses its secret first, then removes the source and its log, and tells each automation that started on it', async () => {
+      // Arrange
+      const test = await office();
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'noMatch' });
+
+      // Act
+      const [, failure] = await test.sources.remove(SOURCE_ID);
+
+      // Assert
+      expect({
+        failure,
+        secrets: test.eventSourceSecrets.all(),
+        sources: test.eventSourceRecords.all(),
+        logs: test.eventLogRecords.all(),
+        trigger: test.journal.get('task-1')?.repeat?.onEvent,
+        notice: test.notices.list()[0],
+      }).toEqual({
+        failure: undefined,
+        secrets: [],
+        sources: [],
+        logs: [],
+        trigger: undefined,
+        notice: expect.objectContaining({ kind: 'eventTriggerRemoved', sourceName: 'Tracker' }),
+      });
+    });
+
+    it('keeps the source when its secret could not be removed, so nothing half-removed stays live', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceSecrets.failOn('remove', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.remove(SOURCE_ID);
+
+      // Assert
+      expect({ failure, sources: test.eventSourceRecords.all().length }).toEqual({
+        failure: new StorageFailure('disk'),
+        sources: 1,
+      });
+    });
+
+    it('says so when the source cannot be removed', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceRecords.failOn('remove', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.remove(SOURCE_ID);
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+
+    it('refuses a source that is not there', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [, failure] = await test.sources.remove('nope');
+
+      // Assert
+      expect(failure).toEqual(new EventSourceNotFoundFailure('nope'));
+    });
+
+    it('refuses its sender from this moment', async () => {
+      // Arrange
+      const test = await office();
+      const [made] = await test.sources.create('connector-1', 'Build bot');
+
+      // Act
+      await test.sources.remove(made!.source.id);
+      const [, failure] = await test.eventIntake.authenticate(made!.source.id, made!.secret);
+
+      // Assert
+      expect(failure?.name).toEqual('EventUnauthorizedFailure');
+    });
+  });
+
+  describe('removeForConnector', () => {
+    it('removes the sources on that connection and no others', async () => {
+      // Arrange
+      const test = await office();
+      await test.eventSourceRecords.save({
+        id: 'on-another',
+        connectorId: 'connector-2',
+        name: 'Other',
+        createdAt: TEST_NOW,
+      });
+
+      // Act
+      const [, failure] = await test.sources.removeForConnector('connector-1');
+
+      // Assert
+      expect({ failure, left: test.eventSourceRecords.all().map(({ id }) => id) }).toEqual({
+        failure: undefined,
+        left: ['on-another'],
+      });
+    });
+
+    it('says so when a source cannot be removed', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceSecrets.failOn('remove', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.removeForConnector('connector-1');
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+
+    it('says so when the sources cannot be read', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceRecords.failOn('list', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.removeForConnector('connector-1');
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('prune', () => {
+    it('removes the sources whose connection is gone, and keeps the rest', async () => {
+      // Arrange
+      const test = await office();
+      await test.eventSourceRecords.save({
+        id: 'orphan',
+        connectorId: 'gone',
+        name: 'Orphan',
+        createdAt: TEST_NOW,
+      });
+      await test.connectorRecords.save(aConnector({ id: 'connector-1' }));
+
+      // Act
+      const [, failure] = await test.sources.prune();
+
+      // Assert
+      expect({ failure, left: test.eventSourceRecords.all().map(({ id }) => id) }).toEqual({
+        failure: undefined,
+        left: [SOURCE_ID],
+      });
+    });
+
+    it.each([
+      ['sources', 'list'],
+      ['connectors', 'list'],
+      ['secrets', 'remove'],
+    ] as const)('says so when the %s cannot %s', async (which, operation) => {
+      // Arrange
+      const test = await office();
+      await test.eventSourceRecords.save({
+        id: 'orphan',
+        connectorId: 'gone',
+        name: 'Orphan',
+        createdAt: TEST_NOW,
+      });
+      const records = {
+        sources: test.eventSourceRecords,
+        connectors: test.connectorRecords,
+        secrets: test.eventSourceSecrets,
+      }[which];
+      records.failOn(operation, new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.prune();
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('exists', () => {
+    it('tells whether a source is there', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const found = [await test.sources.exists(SOURCE_ID), await test.sources.exists('nope')];
+
+      // Assert
+      expect(found).toEqual([true, false]);
+    });
+  });
+});

@@ -1,0 +1,135 @@
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import type { INestApplication } from '@nestjs/common';
+import { communicationTestingApp, runCommand } from '../../../../test/CommunicationTesting';
+import { EventSourceNotFoundFailure } from '../../../domain/models/EventSourceNotFoundFailure';
+import { InvalidEventSourceFailure } from '../../../domain/models/InvalidEventSourceFailure';
+import { EventIntake } from '../../../domain/services/event-intake/EventIntake';
+import { EventSourcesService } from '../../../domain/services/event-sources-service/EventSourcesService';
+import { EventSourcesController } from './event-sources.controller';
+
+const SOURCE = {
+  id: 'source-1',
+  connectorId: 'c-1',
+  name: 'Tracker',
+  createdAt: '2026-12-11T10:00:00.000Z',
+};
+
+describe('EventSourcesController', () => {
+  let app: INestApplication;
+  let sources: EventSourcesService;
+  let intake: EventIntake;
+
+  beforeEach(async () => {
+    sources = mock<EventSourcesService>({
+      create: vi.fn().mockResolvedValue(Ok({ source: SOURCE, secret: 'evs_new' })),
+      newSecret: vi.fn().mockResolvedValue(Ok({ source: SOURCE, secret: 'evs_renewed' })),
+      remove: vi.fn().mockResolvedValue(Ok(undefined)),
+      get: vi.fn().mockResolvedValue(Ok(SOURCE)),
+    });
+    intake = mock<EventIntake>({ sendTest: vi.fn().mockResolvedValue(Ok(undefined)) });
+    app = await communicationTestingApp({
+      controllers: [EventSourcesController],
+      providers: [
+        { provide: EventSourcesService, useValue: sources },
+        { provide: EventIntake, useValue: intake },
+      ],
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  describe('happy path', () => {
+    it('makes a source and answers with its id and its secret, once', async () => {
+      // Act
+      const result = await runCommand(app, 'eventSources.create', {
+        connectorId: 'c-1',
+        name: 'Tracker',
+      });
+
+      // Assert
+      expect({ result, calls: vi.mocked(sources.create).mock.calls }).toEqual({
+        result: { ok: true, value: { id: 'source-1', secret: 'evs_new' } },
+        calls: [['c-1', 'Tracker']],
+      });
+    });
+
+    it('gives a source a new secret', async () => {
+      // Act
+      const result = await runCommand(app, 'eventSources.newSecret', { sourceId: 'source-1' });
+
+      // Assert
+      expect(result).toEqual({ ok: true, value: { id: 'source-1', secret: 'evs_renewed' } });
+    });
+
+    it('removes a source', async () => {
+      // Act
+      const result = await runCommand(app, 'eventSources.remove', { sourceId: 'source-1' });
+
+      // Assert
+      expect({ result, calls: vi.mocked(sources.remove).mock.calls }).toEqual({
+        result: { ok: true, value: null },
+        calls: [['source-1']],
+      });
+    });
+
+    it('sends a test event through the intake', async () => {
+      // Act
+      const result = await runCommand(app, 'eventSources.test', { sourceId: 'source-1' });
+
+      // Assert
+      expect({ result, calls: vi.mocked(intake.sendTest).mock.calls }).toEqual({
+        result: { ok: true, value: null },
+        calls: [[SOURCE]],
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('answers why a source could not be made', async () => {
+      // Arrange
+      vi.mocked(sources.create).mockResolvedValue(Fail(new InvalidEventSourceFailure('Name it.')));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.create', {
+        connectorId: 'c-1',
+        name: 'x',
+      });
+
+      // Assert
+      expect(result).toEqual({
+        ok: false,
+        failure: { name: 'InvalidEventSourceFailure', message: 'Name it.' },
+      });
+    });
+
+    it('answers why a new secret could not be made', async () => {
+      // Arrange
+      vi.mocked(sources.newSecret).mockResolvedValue(Fail(new EventSourceNotFoundFailure('nope')));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.newSecret', { sourceId: 'nope' });
+
+      // Assert
+      expect(result).toEqual({
+        ok: false,
+        failure: expect.objectContaining({ name: 'EventSourceNotFoundFailure' }),
+      });
+    });
+
+    it('answers why a test event could not be sent', async () => {
+      // Arrange
+      vi.mocked(sources.get).mockResolvedValue(Fail(new EventSourceNotFoundFailure('nope')));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.test', { sourceId: 'nope' });
+
+      // Assert
+      expect(result).toEqual({
+        ok: false,
+        failure: expect.objectContaining({ name: 'EventSourceNotFoundFailure' }),
+      });
+    });
+  });
+});

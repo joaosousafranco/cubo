@@ -182,13 +182,21 @@ function ColleagueCard({ text, from }: { text: string; from: ColleagueOrigin }) 
 }
 
 /** A repeat's run in the conversation: a marker with its number, and what the run asked. */
-function ScheduledRunMarker({ number, instruction }: { number: number; instruction: string }) {
+function ScheduledRunMarker({
+  number,
+  instruction,
+  event,
+}: {
+  number: number;
+  instruction: string;
+  event: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center gap-1 text-center text-xs text-muted-foreground">
       <p className="flex items-center gap-1.5 font-medium text-brand">
         <Clock className="size-3.5" />
-        {t('repeat.scheduledRun', { n: number })}
+        {t(event ? 'repeat.eventRun' : 'repeat.scheduledRun', { n: number })}
       </p>
       <p className="max-w-[85%] whitespace-pre-wrap">{instruction}</p>
     </div>
@@ -239,7 +247,10 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
       if (entry.from?.kind === 'office') return <OfficeNote text={entry.text} />;
       if (entry.from) return <ColleagueCard text={entry.text} from={entry.from} />;
       const run = repeats.scheduledRun(entry.text);
-      if (run) return <ScheduledRunMarker number={run.number} instruction={run.instruction} />;
+      if (run)
+        return (
+          <ScheduledRunMarker number={run.number} instruction={run.instruction} event={run.event} />
+        );
       return (
         <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm border border-primary/20 bg-primary/10 px-4 py-2 text-sm whitespace-pre-wrap text-foreground">
           {entry.text}
