@@ -5,12 +5,14 @@ import { TrayLanguage } from '../tray-language/TrayLanguage';
 import { DesktopShell, STOP_TIMEOUT_MS } from './DesktopShell';
 
 const URL = 'http://127.0.0.1:4517/?token=abc';
+const FRESH = 'http://127.0.0.1:4517/?token=abc&fresh=1';
 
 class FakeServer implements ServerProcess {
   listener: ServerListener | undefined;
   starts = 0;
   stops = 0;
   kills = 0;
+  linkRequests = 0;
   start(listener: ServerListener): void {
     this.starts += 1;
     this.listener = listener;
@@ -20,6 +22,12 @@ class FakeServer implements ServerProcess {
   }
   kill(): void {
     this.kills += 1;
+  }
+  requestConsoleLink(): void {
+    this.linkRequests += 1;
+  }
+  link(url: string): void {
+    this.listener?.consoleLink(url);
   }
   say(line: string): void {
     this.listener?.output(line);
@@ -131,21 +139,40 @@ describe('DesktopShell', () => {
     expect(opened).toEqual([URL]);
   });
 
-  it('opens the office again from the tray, and does nothing before it runs', () => {
+  it('asks the server for a fresh link from the tray, and does nothing before it runs', () => {
     // Arrange
     const { shell, server, opened, click } = setup();
     shell.start();
 
     // Act
     click('Open Cubo');
+    const askedBeforeRunning = server.linkRequests;
     server.say(`Cubo is running at ${URL}`);
     click('Open Cubo');
 
     // Assert
-    expect(opened).toEqual([URL, URL]);
+    expect({ askedBeforeRunning, asked: server.linkRequests, opened }).toEqual({
+      askedBeforeRunning: 0,
+      asked: 1,
+      opened: [URL],
+    });
   });
 
-  it('opens the office when the user starts the app again', () => {
+  it('opens the link the server made for the tray, not the one it printed at the start', () => {
+    // Arrange
+    const { shell, server, opened, click } = setup();
+    shell.start();
+    server.say(`Cubo is running at ${URL}`);
+    click('Open Cubo');
+
+    // Act
+    server.link(FRESH);
+
+    // Assert
+    expect(opened).toEqual([URL, FRESH]);
+  });
+
+  it('asks the server for a fresh link when the user starts the app again', () => {
     // Arrange
     const { shell, server, app, opened } = setup();
     shell.start();
@@ -153,9 +180,27 @@ describe('DesktopShell', () => {
 
     // Act
     app.secondInstance?.();
+    server.link(FRESH);
 
     // Assert
-    expect(opened).toEqual([URL, URL]);
+    expect({ asked: server.linkRequests, opened }).toEqual({ asked: 1, opened: [URL, FRESH] });
+  });
+
+  it.each([
+    ['a file', 'file:///etc/passwd'],
+    ['a program', 'ms-msdt:/id'],
+    ['nothing', ''],
+  ])('opens no link that is %s', (_name, link) => {
+    // Arrange
+    const { shell, server, opened } = setup();
+    shell.start();
+    server.say(`Cubo is running at ${URL}`);
+
+    // Act
+    server.link(link);
+
+    // Assert
+    expect(opened).toEqual([URL]);
   });
 
   it('stops the server on Quit and quits once it has ended', () => {

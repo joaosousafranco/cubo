@@ -50,8 +50,7 @@ New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you to a first finished
 ## Download
 
 Cubo comes as a desktop app for macOS, Windows and Linux. It lives in the tray (the menu bar on macOS): it starts the
-office, opens it in your browser, and its menu has **Open Cubo** and **Quit**. Starting it again opens the browser at the
-running office.
+office, opens it in your browser, and its menu has **Open Cubo** and **Quit**. Starting it again, or choosing **Open Cubo**, opens the browser at a fresh link the running office makes.
 
 | System | Package |
 | --- | --- |
@@ -108,7 +107,7 @@ npm run build
 npm start
 ```
 
-Cubo prints a link like `http://127.0.0.1:4517/?token=…` and opens your browser at it. The link holds the key to your office; the page remembers it, so you only need it once per browser.
+Cubo prints a link like `http://127.0.0.1:4517/?token=…` and opens your browser at it. The link holds the key to your office; the page remembers it, so you only need it once per browser. Press Enter in the terminal where Cubo runs to print a new link.
 
 Options:
 

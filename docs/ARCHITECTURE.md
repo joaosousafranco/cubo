@@ -162,10 +162,12 @@ The browser side has the same hexagonal shape:
 that only owns a tray icon and the server's lifecycle, and never opens a window.
 
 - `domain/services/desktop-shell/DesktopShell` starts the server, opens the URL from its `Cubo is running at …` line once, and runs the
-  tray menu (**Open Cubo**, **Quit**; pt-PT through `TrayLanguage`). A second launch opens the browser. If the server ends
+  tray menu (**Open Cubo**, **Quit**; pt-PT through `TrayLanguage`). *Open Cubo* and a second launch ask the server, over the IPC channel below, for a fresh link and open the one it
+  answers with (only a web address). If the server ends
   by itself, the app shows its last error lines and quits.
 - `adapters/child-server-process/ChildServerProcess` runs core-api's built `dist/src/main.js --no-open` with the app's own executable and
-  `ELECTRON_RUN_AS_NODE=1`, over an IPC channel. Quit closes the channel and the server stops cleanly on every OS
+  `ELECTRON_RUN_AS_NODE=1`, over an IPC channel (`open-console` goes in, `console-link` comes back; `ProcessConsoleLinkChannel` in core-api is the other end, and in a
+  terminal Enter asks instead). Quit closes the channel and the server stops cleanly on every OS
   (`AppFactory` stops the office on `disconnect`); after 5 s it is killed. `LoginShellPath` gives the server the
   user's terminal `PATH`, because apps started from the Finder or a launcher get a bare one.
 - `adapters/electron-adapters/` and `main.ts` only call Electron and are left out of coverage; everything else is tested.

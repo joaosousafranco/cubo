@@ -15,6 +15,8 @@ import { StorageFailure } from '../../domain/models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorChats } from '../../domain/services/floor-chats/FloorChats';
@@ -71,6 +73,7 @@ export class OfficeLifecycle {
     private readonly runtime: AgentRuntime,
     private readonly journal: TaskJournal,
     private readonly hub: OfficeEventHub,
+    private readonly consoleLinks: ConsoleLinkChannel,
   ) {
     this.config = configService.get<OfficeConfig>(OFFICE_CONFIG_TOKEN)!;
   }
@@ -102,15 +105,16 @@ export class OfficeLifecycle {
     this.grants.listen(`http://${this.bracketed(toolsHost)}:${port}${MCP_PATH}`);
 
     const remote = !LOOPBACKS.includes(host);
-    const shownHost = remote ? this.bracketed(host) : '127.0.0.1';
-    const webPort = this.config.CUBO_DEV ? port + DEV_WEB_PORT_OFFSET : port;
-    const url = `http://${shownHost}:${webPort}/?token=${this.token}`;
+    const url = this.consoleLink({ host, port });
     if (this.config.CUBO_OPEN && !this.config.CUBO_DEV) this.browserLauncher.open(url);
+    // From now on whoever runs the office can ask for a new link, on a channel only they hold.
+    this.consoleLinks.onRequest(() => this.consoleLinks.send(this.consoleLink({ host, port })));
     return [
       `Cubo is running at ${url}`,
       ...(remote
         ? ['Remote access is on: anyone who has this link can run agents on this computer.']
         : []),
+      ...(this.consoleLinks.keyboard ? ['Press Enter for a new console link.'] : []),
     ];
   }
 
@@ -128,6 +132,13 @@ export class OfficeLifecycle {
     await this.runtime.shutdown();
     await this.journal.flush();
     await this.hub.flush();
+  }
+
+  /** The link that opens the console of the office listening here. */
+  private consoleLink({ host, port }: ListeningAddress): string {
+    const shownHost = LOOPBACKS.includes(host) ? '127.0.0.1' : this.bracketed(host);
+    const webPort = this.config.CUBO_DEV ? port + DEV_WEB_PORT_OFFSET : port;
+    return `http://${shownHost}:${webPort}/?token=${this.token}`;
   }
 
   private bracketed(host: string): string {

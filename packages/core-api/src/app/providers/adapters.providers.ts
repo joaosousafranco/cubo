@@ -52,6 +52,7 @@ import { NodeTextDigest } from '../../adapters/node-text-digest/NodeTextDigest';
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
+import { ProcessConsoleLinkChannel } from '../../adapters/process-console-link-channel/ProcessConsoleLinkChannel';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
 import { ShellCheckCommands } from '../../adapters/shell-check-commands/ShellCheckCommands';
@@ -71,6 +72,7 @@ import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
 import { ConnectorClients } from '../../domain/ports/ConnectorClients';
 import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
+import { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
 import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
 import { FileOpener } from '../../domain/ports/FileOpener';
 import { FileStamps } from '../../domain/ports/FileStamps';
@@ -207,6 +209,7 @@ export const adaptersProviders: Provider[] = [
   { provide: TextDigest, useClass: NodeTextDigest },
   { provide: ConnectorClients, useClass: ConnectorClientsByKind },
   { provide: ConsoleBuild, useClass: ConsoleBundle },
+  { provide: ConsoleLinkChannel, useClass: ProcessConsoleLinkChannel },
   { provide: DeckRenderer, useClass: ChromeDeckRenderer },
   { provide: FileOpener, useClass: SystemFileOpener },
   { provide: FileStamps, useClass: NodeFileStamps },
