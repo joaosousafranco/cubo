@@ -46,7 +46,7 @@ function factory({
     }),
     problem: vi.fn(() => 'Cubo cannot use its data folder.'),
     listening: vi.fn(() => [
-      'Cubo is running at http://127.0.0.1:4517/?token=t',
+      'Cubo is running at http://127.0.0.1:4517/#pair=t',
       'Remote access is on.',
     ]),
   });
@@ -125,10 +125,7 @@ describe('AppFactory', () => {
         started: app,
         listen: [[4517, '127.0.0.1']],
         listening: [[{ host: '127.0.0.1', port: 4517 }]],
-        calls: [
-          'say Cubo is running at http://127.0.0.1:4517/?token=t',
-          'say Remote access is on.',
-        ],
+        calls: ['say Cubo is running at http://127.0.0.1:4517/#pair=t', 'say Remote access is on.'],
       });
     });
 

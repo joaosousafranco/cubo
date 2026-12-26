@@ -5,7 +5,10 @@ export class FakeConsoleLinkChannel extends ConsoleLinkChannel {
   readonly sent: string[] = [];
   private readonly listeners: Array<() => void> = [];
 
-  constructor(readonly keyboard = false) {
+  constructor(
+    readonly keyboard = false,
+    readonly showsLinks = true,
+  ) {
     super();
   }
 

@@ -1,8 +1,7 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { aConsoleSession } from '../../../test/aConsoleSession';
 import { anAgentEntry } from '../../../test/fixtures';
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
-import { AccessToken } from '../access-token/AccessToken';
-import { LocalStore } from '../local-store/LocalStore';
 import { ResponseSchemas } from '../response-schemas/ResponseSchemas';
 import { ServerEventStream } from '../server-event-stream/ServerEventStream';
 import { HttpOfficeClient } from './HttpOfficeClient';
@@ -23,13 +22,8 @@ function stubFetch(status: number, body: unknown) {
   return calls;
 }
 
-function accessToken(href = 'http://office/?token=tok') {
-  const items = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
-  };
-  return new AccessToken({ href }, { replaceState: () => undefined }, new LocalStore(storage));
+function accessToken(href = 'http://office/', token = 'tok') {
+  return aConsoleSession({ href, token });
 }
 
 const schemas = new ResponseSchemas();
@@ -99,7 +93,11 @@ describe('HttpOfficeClient', () => {
         {
           url: 'http://office/api/commands/floors.open',
           method: 'POST',
-          headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
+          headers: {
+            authorization: 'Bearer tok',
+            'content-type': 'application/json',
+            'cubo-console-key': 'key',
+          },
           body: '{"path":"/work"}',
         },
       ],
@@ -258,12 +256,21 @@ describe('HttpOfficeClient', () => {
     });
   });
 
-  it('has access only with a key', () => {
+  it('pairs through its session', async () => {
+    // Arrange
+    const session = accessToken();
+    const start = vi.spyOn(session, 'start').mockResolvedValue('used');
+
     // Act
-    const access = [client().hasAccess(), client(accessToken('http://office/')).hasAccess()];
+    const outcome = await new HttpOfficeClient(
+      'http://office',
+      session,
+      new ServerEventStream(schemas),
+      schemas,
+    ).pair();
 
     // Assert
-    expect(access).toEqual([true, false]);
+    expect({ outcome, started: start.mock.calls }).toEqual({ outcome: 'used', started: [[]] });
   });
 
   it('asks with an empty key when the browser has none, so the office refuses it', async () => {
@@ -271,10 +278,12 @@ describe('HttpOfficeClient', () => {
     const calls = stubFetch(200, { ok: true, value: [] });
 
     // Act
-    await client(accessToken('http://office/')).workspaces('floor-1');
+    await client(aConsoleSession()).workspaces('floor-1');
 
     // Assert
-    expect(calls.map((call) => call.headers.authorization)).toEqual(['Bearer']);
+    expect(
+      calls.map((call) => [call.headers.authorization, call.headers['cubo-console-key']]),
+    ).toEqual([['Bearer', undefined]]);
   });
 
   it('starts a task and reads how it found its person', async () => {

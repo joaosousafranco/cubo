@@ -1,19 +1,28 @@
 import { mock } from '@jsfsi-core/ts-crossplatform';
-import { Controller, Get, type INestApplication } from '@nestjs/common';
+import { Controller, Get, type INestApplication, Post } from '@nestjs/common';
 import request from 'supertest';
 
 import { communicationTestingApp } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { RequestGuard } from './RequestGuard';
 import { RequestGuardMiddleware } from './RequestGuardMiddleware';
 
 const TOKEN = 'test-token';
+
+const consoleOrigins = new ConsoleOrigins();
+consoleOrigins.listen({ host: '127.0.0.1', port: 4517 }, false);
 
 @Controller()
 class OfficeRoutesController {
   @Get('api/snapshot')
   snapshot(): object {
     return { floors: [] };
+  }
+
+  @Post('api/pair')
+  pair(): object {
+    return { paired: true };
   }
 
   @Get('page')
@@ -30,6 +39,7 @@ describe('RequestGuardMiddleware', () => {
       controllers: [OfficeRoutesController],
       providers: [
         RequestGuard,
+        { provide: ConsoleOrigins, useValue: consoleOrigins },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
       ],
       middlewares: [RequestGuardMiddleware],
@@ -53,6 +63,20 @@ describe('RequestGuardMiddleware', () => {
         expect({ status: response.status, body: response.body }).toEqual({
           status: 200,
           body: { floors: [] },
+        });
+      });
+
+      it('lets the console’s own page pair without the token', async () => {
+        // Act
+        const response = await request(app.getHttpServer())
+          .post('/api/pair')
+          .set('host', '127.0.0.1:4517')
+          .set('origin', 'http://127.0.0.1:4517');
+
+        // Assert
+        expect({ status: response.status, body: response.body }).toEqual({
+          status: 201,
+          body: { paired: true },
         });
       });
 
@@ -81,6 +105,20 @@ describe('RequestGuardMiddleware', () => {
         expect({ status: response.status, body: response.body }).toEqual({
           status: 401,
           body: { name: 'UnauthorizedFailure' },
+        });
+      });
+
+      it('refuses pairing from a page that is not the console', async () => {
+        // Act
+        const response = await request(app.getHttpServer())
+          .post('/api/pair')
+          .set('host', '127.0.0.1:4517')
+          .set('origin', 'http://127.0.0.1:5173');
+
+        // Assert
+        expect({ status: response.status, body: response.body }).toEqual({
+          status: 403,
+          body: { name: 'WrongOriginFailure' },
         });
       });
 

@@ -12,6 +12,7 @@ import type { Result } from '@jsfsi-core/ts-crossplatform';
 import type { OfficeFailure } from '../../models/OfficeFailure';
 import { INITIAL_STATE, type OfficeState, type StartTarget } from '../../models/OfficeState';
 import type { OfficeStateChanges } from '../../models/OfficeStateChanges';
+import type { PairingOutcome } from '../../models/PairingOutcome';
 import type {
   BrowserStreamHandle,
   BrowserStreamHandlers,
@@ -73,9 +74,9 @@ export class OfficeStore {
     this.usage = client;
   }
 
-  /** Whether this page holds a key to the office; without one it cannot be opened. */
-  hasAccess(): boolean {
-    return this.client.hasAccess();
+  /** Pairs this page with the office; unless it is paired it cannot be opened. */
+  pair(): Promise<PairingOutcome> {
+    return this.client.pair();
   }
 
   readonly getState = (): OfficeState => this.state;

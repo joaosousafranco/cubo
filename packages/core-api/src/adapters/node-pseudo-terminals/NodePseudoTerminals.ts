@@ -5,6 +5,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { spawn as ptySpawn } from 'node-pty';
 
+import { OFFICE_TERMINAL_MARKER } from '../../domain/models/OfficeTerminalMarker';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
 import type {
   PseudoTerminal,
@@ -93,12 +94,20 @@ export class NodePseudoTerminals implements PseudoTerminals {
     return ['/bin/bash', '/bin/sh'].find((path) => this.exists(path)) ?? '/bin/sh';
   }
 
-  /** The environment a terminal's shell starts with: the office's own, saying the terminal speaks colour. */
+  /**
+   * The environment a terminal's shell starts with: the office's own, saying the terminal speaks colour, and marking the
+   * terminal as the office's (so a `cubo` run inside it prints no console link).
+   */
   shellEnvironment(): Record<string, string> {
     const result: Record<string, string> = {};
     for (const [key, value] of Object.entries(this.environment))
       if (value !== undefined) result[key] = value;
-    return { ...result, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
+    return {
+      ...result,
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      [OFFICE_TERMINAL_MARKER]: '1',
+    };
   }
 
   /**

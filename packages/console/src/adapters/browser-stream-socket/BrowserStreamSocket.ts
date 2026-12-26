@@ -9,7 +9,7 @@ import type {
   BrowserStreamHandlers,
   BrowserStreams,
 } from '../../domain/ports/BrowserStreams';
-import type { AccessToken } from '../access-token/AccessToken';
+import type { ConsoleSession } from '../console-session/ConsoleSession';
 
 /** The part of a WebSocket the stream uses. */
 export type StreamSocketLike = {
@@ -32,14 +32,12 @@ const OPEN = 1;
  */
 export class BrowserStreamSocket implements BrowserStreams {
   constructor(
-    private readonly accessToken: AccessToken,
+    private readonly session: ConsoleSession,
     private readonly createSocket: StreamSocketFactory = (url) => new WebSocket(url),
   ) {}
 
   open(tabId: string, handlers: BrowserStreamHandlers): BrowserStreamHandle {
-    const socket = this.createSocket(
-      this.accessToken.browserUrl(this.accessToken.read() ?? '', tabId),
-    );
+    const socket = this.createSocket(this.session.browserUrl(this.session.token() ?? '', tabId));
     socket.binaryType = 'arraybuffer';
     const waiting: string[] = [];
     let closed = false;

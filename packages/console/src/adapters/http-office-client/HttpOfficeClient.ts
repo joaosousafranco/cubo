@@ -28,10 +28,14 @@ import { Fail, Failure, HttpSafeClient, Ok, type Result } from '@jsfsi-core/ts-c
 import { z } from 'zod';
 
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
+import type { PairingOutcome } from '../../domain/models/PairingOutcome';
 import type { EventHandlers, FileAddress, OfficeClient } from '../../domain/ports/OfficeClient';
-import type { AccessToken } from '../access-token/AccessToken';
+import type { ConsoleSession } from '../console-session/ConsoleSession';
 import type { ResponseSchemas } from '../response-schemas/ResponseSchemas';
 import type { ServerEventStream } from '../server-event-stream/ServerEventStream';
+
+/** The header that carries the console key. */
+const CONSOLE_KEY_HEADER = 'Cubo-Console-Key';
 
 class ServerReplyFailure extends Failure {
   constructor(
@@ -48,22 +52,26 @@ type HttpFailure = Failure & { readonly error?: unknown };
 export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
   constructor(
     private readonly origin: string,
-    private readonly accessToken: AccessToken,
+    private readonly session: ConsoleSession,
     private readonly stream: ServerEventStream,
     private readonly schemas: ResponseSchemas,
   ) {
     super(origin);
   }
 
-  hasAccess(): boolean {
-    return this.accessToken.read() !== undefined;
+  pair(): Promise<PairingOutcome> {
+    return this.session.start();
   }
 
   protected async getHeaders(): Promise<Set<[string, string]>> {
-    return new Set([
+    const headers = new Set<[string, string]>([
       ['Authorization', `Bearer ${this.token()}`],
       ['Content-Type', 'application/json'],
     ]);
+    // What commands that need the paired console will check; the office ignores it for every other request.
+    const key = this.session.key();
+    if (key) headers.add([CONSOLE_KEY_HEADER, key]);
+    return headers;
   }
 
   async command<N extends CommandName>(
@@ -199,7 +207,7 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
   }
 
   events(handlers: EventHandlers): () => void {
-    return this.stream.open(this.accessToken.eventsUrl(this.token()), handlers);
+    return this.stream.open(this.session.eventsUrl(this.token()), handlers);
   }
 
   private async typedCommand<N extends CommandName, T>(
@@ -225,7 +233,7 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
   }
 
   private token(): string {
-    return this.accessToken.read() ?? '';
+    return this.session.token() ?? '';
   }
 
   private workspacePath({ floorId, workspaceId, path }: FileAddress, action: string): string {

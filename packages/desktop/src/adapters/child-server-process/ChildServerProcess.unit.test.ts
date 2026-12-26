@@ -28,7 +28,7 @@ class CountingProcess extends ChildServerProcess {
 
 /** A stand-in for the office's server: says where it runs, complains once, and stops when its app lets go of it. */
 const STUB_SERVER = `
-process.stdout.write('Cubo is running at http://127.0.0.1:4517/?token=t\\nsecond line\\n');
+process.stdout.write('Cubo is running at http://127.0.0.1:4517/#pair=t\\nsecond line\\n');
 process.stderr.write('a warning\\n');
 process.stdout.write('marker=' + (process.env.CUBO_STUB_MARK ?? '') + '\\n');
 process.on('message', (message) => {
@@ -108,7 +108,7 @@ describe('ChildServerProcess', () => {
     // Assert
     expect({ heard, complaints, code }).toEqual({
       heard: [
-        'Cubo is running at http://127.0.0.1:4517/?token=t',
+        'Cubo is running at http://127.0.0.1:4517/#pair=t',
         'second line',
         'marker=desktop',
         'stopping',

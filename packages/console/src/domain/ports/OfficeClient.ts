@@ -21,6 +21,7 @@ import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { OfficeFailure } from '../models/OfficeFailure';
+import type { PairingOutcome } from '../models/PairingOutcome';
 
 /** A file, or a folder, in one of a floor's workspaces. */
 export type FileAddress = {
@@ -35,8 +36,8 @@ export type EventHandlers = {
 };
 
 export type OfficeClient = {
-  /** Whether this page holds a key to the office; without one nothing can be asked. */
-  hasAccess(): boolean;
+  /** Pairs this page with the office (from its link, or from another tab), and tells how it stands; without it nothing can be asked. */
+  pair(): Promise<PairingOutcome>;
   command<N extends CommandName>(
     name: N,
     input: CommandInput<N>,
