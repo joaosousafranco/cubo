@@ -2453,6 +2453,18 @@ export const en = {
     eventSourceNone: 'Add an event source in Library, Connections first.',
     eventTypes: 'Event types',
     eventTypesHint: 'Comma separated. Name at least one type.',
+    conditions: 'Only when the event’s data matches',
+    conditionsHint:
+      'Optional, up to 5. Every condition must hold. A field is a top-level field of the event’s data; letters must match exactly. An event that does not match starts nothing and shows as “no match” in its source’s history.',
+    conditionField: 'Condition {{n}}: field',
+    conditionFieldPlaceholder: 'field, e.g. label',
+    conditionOp: 'Condition {{n}}: test',
+    conditionValue: 'Condition {{n}}: value',
+    conditionAdd: 'Add a condition',
+    conditionRemove: 'Remove condition {{n}}',
+    condition: { equals: 'equals', contains: 'contains' },
+    eventHoursHint:
+      'Events that arrive outside the hours are held, up to 20 (older ones are dropped). One round takes them when the hours open. They are lost if the office stops first.',
     eventCareful:
       'While this automation starts on events, every round runs in careful mode: commands, edits and network calls ask first, and “always allow” rules cover only reads. Once a round started by an event ran, it stays careful until you start the task fresh, and agents cannot stop, pause or remove it.',
     eventMode: 'Run mode',

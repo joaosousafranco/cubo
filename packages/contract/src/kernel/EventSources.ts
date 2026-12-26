@@ -3,17 +3,34 @@
  * a secret of its own. An automation may also start a round when a matching event arrives.
  */
 
+/** How a condition reads a top-level `data` field of an event: its whole text, or a part of it. */
+export const EVENT_CONDITION_OPS = ['equals', 'contains'] as const;
+
+export type EventConditionOp = (typeof EVENT_CONDITION_OPS)[number];
+
+/** One test on a top-level `data` field of an event: its text equals the value, or holds it. Never an expression. */
+export type EventCondition = {
+  readonly field: string;
+  readonly op: EventConditionOp;
+  readonly value: string;
+};
+
 /** What starts an automation's round besides its schedule: events of some types from a source. */
 export type EventTrigger = {
   readonly sourceId: string;
   /** The event types that start a round, matched exactly. */
   readonly types: readonly string[];
+  /** Up to five tests on `data` fields that must all hold; an event that fails one starts nothing. */
+  readonly conditions?: readonly EventCondition[];
   /** The top-level `data` fields the user lets through to the agent; none until the user picks some. */
   readonly fields?: readonly string[];
 };
 
 export const MAX_EVENT_TYPES = 20;
 export const MAX_EVENT_FIELDS = 30;
+export const MAX_EVENT_CONDITIONS = 5;
+/** The longest text a condition compares with. */
+export const MAX_EVENT_CONDITION_VALUE = 200;
 export const MAX_EVENT_SOURCES = 50;
 /** How many event rounds an automation may start in an hour. */
 export const EVENT_ROUNDS_PER_HOUR = 12;
@@ -25,6 +42,7 @@ export const EVENT_SECRET_PREFIX = 'evs_';
 export const EVENT_OUTCOMES = [
   'round',
   'queued',
+  'held',
   'noMatch',
   'paused',
   'duplicate',

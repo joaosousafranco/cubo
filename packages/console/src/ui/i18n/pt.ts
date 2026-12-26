@@ -2497,6 +2497,18 @@ export const pt: Dictionary = {
     eventSourceNone: 'Adiciona primeiro uma fonte de eventos em Biblioteca, Ligações.',
     eventTypes: 'Tipos de evento',
     eventTypesHint: 'Separados por vírgulas. Indica pelo menos um tipo.',
+    conditions: 'Só quando os dados do evento correspondem',
+    conditionsHint:
+      'Opcional, até 5. Todas as condições têm de se cumprir. Um campo é um campo de topo dos dados do evento; as maiúsculas e minúsculas contam. Um evento que não corresponde não começa nada e aparece como “sem correspondência” no histórico da fonte.',
+    conditionField: 'Condição {{n}}: campo',
+    conditionFieldPlaceholder: 'campo, ex.: label',
+    conditionOp: 'Condição {{n}}: teste',
+    conditionValue: 'Condição {{n}}: valor',
+    conditionAdd: 'Adicionar condição',
+    conditionRemove: 'Remover condição {{n}}',
+    condition: { equals: 'é igual a', contains: 'contém' },
+    eventHoursHint:
+      'Os eventos que chegam fora do horário ficam retidos, até 20 (os mais antigos são descartados). Uma só ronda trata deles quando o horário abre. Perdem-se se o escritório parar antes.',
     eventCareful:
       'Enquanto este automatismo começa com eventos, todas as rondas correm em modo cuidadoso: comandos, edições e chamadas de rede pedem primeiro, e as regras “permitir sempre” cobrem só leituras. Depois de correr uma ronda começada por um evento, fica cuidadoso até recomeçar a tarefa do zero, e os agentes não o podem parar, pausar nem remover.',
     eventMode: 'Modo de execução',
