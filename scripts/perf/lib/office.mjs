@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   assertFakeOfficeHome,
+  assertTestOfficeHome,
   fakeHarnessRecord,
   seedFakeOfficeHome,
 } from '../../lib/fake-office-home.mjs';
@@ -44,6 +45,7 @@ export function fakeHarness(name, env = {}) {
  * a floor on this computer's real agent.
  */
 export async function ensureFakeOffice(dataDir) {
+  await assertTestOfficeHome(dataDir);
   const settings = join(dataDir, 'global', 'settings.json');
   if (!(await readFile(settings, 'utf8').catch(() => ''))) {
     const { args } = fakeHarness('Fake agent');
