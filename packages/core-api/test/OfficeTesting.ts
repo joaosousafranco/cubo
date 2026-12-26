@@ -20,8 +20,8 @@ import { AccessTokenFile } from '../src/adapters/access-token-file/AccessTokenFi
 import { AppModule } from '../src/app/app.module';
 import { OfficeLifecycle } from '../src/app/office-lifecycle/OfficeLifecycle';
 import { OfficeEventHub } from '../src/communication/gateways/events/OfficeEventHub';
-import { ConsoleOrigins } from '../src/domain/models/ConsoleOrigins';
 import { EventIngress } from '../src/communication/middlewares/event-ingress/EventIngress';
+import { ConsoleOrigins } from '../src/domain/models/ConsoleOrigins';
 import type { Task } from '../src/domain/models/Task';
 import { ConsoleLinkChannel } from '../src/domain/ports/ConsoleLinkChannel';
 import { TestBrowsers } from '../src/domain/ports/TestBrowsers';

@@ -985,7 +985,7 @@ describe('PermissionDesk', () => {
     it('never gives its questions to the floor’s director: only the user answers', async () => {
       // Arrange
       const automation = aTask({ id: 'task-1', status: 'working', repeat: watching });
-      const free = aTask({ id: 'task-2', status: 'working' });
+      const free = aTask({ id: 'task-2', status: 'working', runMode: 'streamlined' });
       const { permissions, answerMidTurn } = await pinnedOffice([automation, free]);
 
       // Act
