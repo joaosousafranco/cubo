@@ -70,6 +70,8 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'scripts.setScope': 'key',
   'scripts.drop': 'plain',
   'scripts.remove': 'plain',
+  // Runs the catalogue's programs to read their versions.
+  'tools.check': 'key',
   // Starts a workshop where an agent writes the app: no command list is set here.
   'apps.create': 'plain',
   'apps.change': 'plain',
