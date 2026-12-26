@@ -90,7 +90,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     id: 'review',
     icon: ClipboardCheck,
     topics: [
-      { id: 'attention', steps: 3, tips: 2 },
+      { id: 'attention', steps: 3, tips: 3 },
       { id: 'reviewDesk', steps: 3, tips: 1 },
       { id: 'merge', steps: 3, tips: 2 },
       { id: 'rewind', steps: 2, tips: 1 },

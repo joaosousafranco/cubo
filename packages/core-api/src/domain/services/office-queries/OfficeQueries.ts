@@ -66,6 +66,8 @@ import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TasksService } from '../tasks-service/TasksService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolsService } from '../tools-service/ToolsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { UsageLedger } from '../usage-ledger/UsageLedger';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { VisitorsService } from '../visitors-service/VisitorsService';
@@ -103,6 +105,7 @@ export class OfficeQueries {
     private readonly appRules: AppRules,
     private readonly designRules: DesignRules,
     private readonly scripts: KeptScriptsService,
+    private readonly tools: ToolsService,
     private readonly spec: SpecService,
     private readonly specChanges: SpecChangeService,
     private readonly consoleBuild: ConsoleBuild,
@@ -174,6 +177,7 @@ export class OfficeQueries {
       }),
       spec: this.spec.list(),
       specChanges: this.specChanges.views(),
+      tools: this.tools.snapshot(),
       scripts: this.scripts.list().map((script) => {
         const { text: _text, stagedPath: _staged, taskId: _task, ...view } = script;
         const path = this.scripts.pathOf(script);

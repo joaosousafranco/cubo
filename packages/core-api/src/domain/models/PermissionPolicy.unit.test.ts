@@ -308,6 +308,8 @@ describe('PermissionPolicy', () => {
       ['careful', 'execute', false],
       ['careful', 'edit', false],
       ['unreadable', 'read', false],
+      ['careful', 'switch_mode', false],
+      ['free', 'switch_mode', true],
     ] as const)(
       'lets a standing rule stand in for a %s task’s dial on a %s request: %s',
       (pin, kind, covers) => {
@@ -363,7 +365,7 @@ describe('PermissionPolicy', () => {
       expect(dial).toEqual({ kind: 'plan', level: 'ask' });
     });
 
-    it('falls back to allow always, and asks when no option allows the call', () => {
+    it('never answers always: with only an always option on offer, or none, it asks', () => {
       // Arrange
       const autopilot = models.permissionPolicy.autonomyOf({ runMode: 'yolo' });
 
@@ -375,8 +377,8 @@ describe('PermissionPolicy', () => {
       const none = models.permissionPolicy.dialDecision(autopilot, request('edit', [OPTIONS[2]!]));
 
       // Assert
-      expect([always.decision, none]).toEqual([
-        { outcome: 'selected', optionId: 'always' },
+      expect([always, none]).toEqual([
+        { kind: 'edit', level: 'ask' },
         { kind: 'edit', level: 'ask' },
       ]);
     });
@@ -386,13 +388,13 @@ describe('PermissionPolicy', () => {
     it.each<[ToolKind | undefined, PermissionOption[], PermissionDecision]>([
       ['read', OPTIONS, { outcome: 'selected', optionId: 'once' }],
       ['fetch', OPTIONS, { outcome: 'selected', optionId: 'once' }],
-      ['search', [OPTIONS[0]!], { outcome: 'selected', optionId: 'always' }],
+      ['search', [OPTIONS[0]!], { outcome: 'cancelled' }],
       ['edit', OPTIONS, { outcome: 'selected', optionId: 'no' }],
       [undefined, OPTIONS, { outcome: 'selected', optionId: 'no' }],
       [
         'execute',
         [{ id: 'never', name: 'Never', kind: 'reject_always' }],
-        { outcome: 'selected', optionId: 'never' },
+        { outcome: 'cancelled' },
       ],
       ['execute', [OPTIONS[1]!], { outcome: 'cancelled' }],
       ['read', [OPTIONS[2]!], { outcome: 'cancelled' }],
@@ -408,7 +410,7 @@ describe('PermissionPolicy', () => {
   describe('abilityRefusal', () => {
     const options: PermissionOption[] = [
       { id: 'yes', name: 'Allow', kind: 'allow_once' },
-      { id: 'never', name: 'Never', kind: 'reject_always' },
+      { id: 'never', name: 'Never', kind: 'reject_once' },
     ];
     const refuse = (
       abilities: Parameters<PermissionPolicy['abilityRefusal']>[0],
@@ -444,17 +446,17 @@ describe('PermissionPolicy', () => {
       ]);
     });
 
-    it('prefers refusing once, and cancels when the request offers no refusal', () => {
+    it('refuses once, and cancels when the request offers no once-refusal, even an always one', () => {
       // Act
-      const once = refuse({ mayRun: false }, 'execute', [
-        ...options,
-        { id: 'no', name: 'No', kind: 'reject_once' },
+      const once = refuse({ mayRun: false }, 'execute');
+      const none = refuse({ mayRun: false }, 'execute', [
+        options[0]!,
+        { id: 'forever', name: 'Never', kind: 'reject_always' },
       ]);
-      const none = refuse({ mayRun: false }, 'execute', [options[0]!]);
 
       // Assert
       expect({ once, none }).toEqual({
-        once: { outcome: 'selected', optionId: 'no' },
+        once: { outcome: 'selected', optionId: 'never' },
         none: { outcome: 'cancelled' },
       });
     });

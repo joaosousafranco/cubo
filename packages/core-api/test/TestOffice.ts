@@ -29,6 +29,7 @@ import type { SpecCapability } from '../src/domain/models/SpecCapability';
 import type { SpecChange } from '../src/domain/models/SpecChange';
 import type { StaffMember } from '../src/domain/models/StaffMember';
 import type { PermissionRequest, Task } from '../src/domain/models/Task';
+import { ToolCatalogue } from '../src/domain/models/ToolCatalogue';
 import type { FloorGit } from '../src/domain/models/Worktree';
 import type { AppCommands } from '../src/domain/ports/AppCommands';
 import type { MachineAddresses } from '../src/domain/ports/MachineAddresses';
@@ -90,6 +91,7 @@ import { StaffService } from '../src/domain/services/staff-service/StaffService'
 import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
 import { TaskCardBoard } from '../src/domain/services/task-card-board/TaskCardBoard';
 import { TaskContextResolver } from '../src/domain/services/task-context-resolver/TaskContextResolver';
+import { TaskFresh } from '../src/domain/services/task-fresh/TaskFresh';
 import { TaskJournal } from '../src/domain/services/task-journal/TaskJournal';
 import { TaskNotices } from '../src/domain/services/task-notices/TaskNotices';
 import { TaskPrompts } from '../src/domain/services/task-prompts/TaskPrompts';
@@ -103,6 +105,7 @@ import { TaskTurns } from '../src/domain/services/task-turns/TaskTurns';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { TeamworkService } from '../src/domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../src/domain/services/temporary-staff/TemporaryStaff';
+import { ToolsService } from '../src/domain/services/tools-service/ToolsService';
 import { TurnReader } from '../src/domain/services/turn-reader/TurnReader';
 import { TurnWatch } from '../src/domain/services/turn-watch/TurnWatch';
 import { UsageLedger } from '../src/domain/services/usage-ledger/UsageLedger';
@@ -130,6 +133,7 @@ import { FakeScratchSpace } from './FakeScratchSpace';
 import { FakeSkillSourceReader } from './FakeSkillSourceReader';
 import { FakeTaskCopies } from './FakeTaskCopies';
 import { FakeTestBrowsers } from './FakeTestBrowsers';
+import { FakeToolFinder, FakeToolVersions } from './FakeToolFinder';
 import { FakeWorkshopFolders } from './FakeWorkshopFolders';
 import { FixedOfficeSecrets } from './FixedOfficeSecrets';
 import { FixedSettings } from './FixedSettings';
@@ -331,6 +335,16 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.keptScripts,
   );
+  const toolFinder = new FakeToolFinder();
+  const toolVersions = new FakeToolVersions();
+  const tools = new ToolsService(
+    new ToolCatalogue(),
+    toolFinder,
+    toolVersions,
+    agentTypes,
+    clock,
+    events,
+  );
   const ptys = new FakePseudoTerminals();
   const terminals = new FloorTerminals(floors, ptys, events, ids, clock, models.terminal);
   /** The floors whose library the office was asked to take back out of the project. */
@@ -400,6 +414,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.attachments,
     new TurnWatch(clock),
     scripts,
+    tools,
     spec,
     new ReadableDigest(),
   );
@@ -411,6 +426,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     models.rewind,
   );
+  const fresh = new TaskFresh(journal, runner, models.taskLifecycle, checkpoints);
   const nameTurns = new MemoryNameTurns();
   const names = new HireNamer(nameTurns, models.hireNames);
   const reservations = new StaffReservations();
@@ -985,6 +1001,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     scripts,
     scriptRecords,
     scriptFiles,
+    tools,
+    toolFinder,
+    toolVersions,
     connectors,
     connectorRecords,
     connectorSecrets,
@@ -1064,6 +1083,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     checkpoints,
     copies,
     rewind,
+    fresh,
     floorsService,
     clearedLibraries,
     harnessFolders,

@@ -5,6 +5,7 @@ import { flush } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import { HOUR_MS } from '../../models/EventRateLimits';
 import { RepeatSkippedFailure } from '../../models/RepeatSkippedFailure';
+import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 import { MAX_WAITING_EVENTS } from './EventRounds';
 
@@ -302,6 +303,25 @@ describe('EventRounds', () => {
         taskId: 'task-1',
       }),
       unhandled: 0,
+    });
+  });
+
+  it('gives the events back and sends nothing when the office’s secrets cannot be read', async () => {
+    // Arrange
+    const test = await office();
+    vi.spyOn(test.officeSecrets, 'list').mockResolvedValueOnce(Fail(new StorageFailure('disk')));
+
+    // Act
+    await test.send('evt-1');
+    await flush();
+
+    // Assert
+    expect({
+      held: test.eventLogRecords.find(SOURCE_ID)?.held,
+      prompts: test.prompts().length,
+    }).toEqual({
+      held: [{ taskId: 'task-1', type: 'issue.opened', id: 'evt-1' }],
+      prompts: 0,
     });
   });
 

@@ -1,4 +1,5 @@
 import type { CommandResult, ParsedCommand } from '@cubo/contract/contract/Commands';
+import { Fail } from '@jsfsi-core/ts-crossplatform';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
@@ -15,7 +16,10 @@ import { FloorsService } from '../../../domain/services/floors-service/FloorsSer
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../../../domain/services/rules-service/RulesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRunner } from '../../../domain/services/task-runner/TaskRunner';
+import { FromConsole } from '../../middlewares/console-key/from-console.decorator';
 import { Command, CommandInput, CommandsController } from '../commands/command.decorator';
 import { commandResult } from '../commands/commands.mappers';
 
@@ -30,6 +34,7 @@ export class FloorsController {
     private readonly browsers: FloorBrowsers,
     private readonly chats: FloorChats,
     private readonly rules: RulesService,
+    private readonly repeats: TaskRepeats,
   ) {}
 
   @Command('floors.open')
@@ -57,7 +62,10 @@ export class FloorsController {
   @Command('floors.close')
   async close(
     @CommandInput('floors.close') { floorId, deleteFolder }: ParsedCommand<'floors.close'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
+    const [, held] = this.repeats.mayCloseFloor(floorId, fromConsole ? 'user' : 'agent');
+    if (held) return commandResult(Fail(held));
     return commandResult(
       await this.floors.close(floorId, deleteFolder ?? false, async () => {
         this.terminals.closeFloor(floorId);

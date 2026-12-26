@@ -17,6 +17,7 @@ import { SettingsService } from '../../domain/services/settings-service/Settings
 import { SlotWatch } from '../../domain/services/slot-watch/SlotWatch';
 import { TaskCardBoard } from '../../domain/services/task-card-board/TaskCardBoard';
 import { TaskContextResolver } from '../../domain/services/task-context-resolver/TaskContextResolver';
+import { TaskFresh } from '../../domain/services/task-fresh/TaskFresh';
 import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
 import { TaskNotices } from '../../domain/services/task-notices/TaskNotices';
 import { TaskPrompts } from '../../domain/services/task-prompts/TaskPrompts';
@@ -59,6 +60,7 @@ export const tasksProviders: Provider[] = [
   TaskJournal,
   TaskNotices,
   TaskPrompts,
+  TaskFresh,
   TaskRewind,
   TaskRunner,
   TaskStaffing,

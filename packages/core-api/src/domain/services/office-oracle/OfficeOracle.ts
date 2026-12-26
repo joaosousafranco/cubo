@@ -225,9 +225,7 @@ export class OfficeOracle {
   }
 
   private refuse(request: Omit<PermissionRequest, 'requestedAt'>): PermissionDecision {
-    const option =
-      request.options.find((o) => o.kind === 'reject_once') ??
-      request.options.find((o) => o.kind === 'reject_always');
+    const option = request.options.find((o) => o.kind === 'reject_once');
     return option ? { outcome: 'selected', optionId: option.id } : { outcome: 'cancelled' };
   }
 

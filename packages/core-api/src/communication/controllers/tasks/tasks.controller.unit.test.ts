@@ -9,10 +9,12 @@ import {
   SERVICE_VALUE,
 } from '../../../../test/CommunicationTesting';
 import { FloorNotFoundFailure } from '../../../domain/models/FloorNotFoundFailure';
+import { InvalidRepeatFailure } from '../../../domain/models/InvalidRepeatFailure';
 import { SkillNotFoundFailure } from '../../../domain/models/SkillNotFoundFailure';
 import { TaskNotFoundFailure } from '../../../domain/models/TaskNotFoundFailure';
 import { PlaybookRunner } from '../../../domain/services/playbook-runner/PlaybookRunner';
 import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
+import { TaskFresh } from '../../../domain/services/task-fresh/TaskFresh';
 import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 import { TaskRewind } from '../../../domain/services/task-rewind/TaskRewind';
 import { TasksService } from '../../../domain/services/tasks-service/TasksService';
@@ -28,6 +30,7 @@ describe('TasksController', () => {
   let review: ReviewDesk;
   let playbookRuns: PlaybookRunner;
   let rewind: TaskRewind;
+  let fresh: TaskFresh;
 
   const start = { task: aTask(), outcome: 'assigned' as const, also: [], notStarted: [] };
 
@@ -68,7 +71,13 @@ describe('TasksController', () => {
       sweep: vi.fn().mockResolvedValue(undefined),
       release: vi.fn(),
     });
-    repeats = mock<TaskRepeats>({ pause: answering(), stop: answering(), runNow: answering() });
+    repeats = mock<TaskRepeats>({
+      pause: answering(),
+      stop: answering(),
+      runNow: answering(),
+      mayEnd: vi.fn().mockReturnValue(Ok(undefined)),
+    });
+    fresh = mock<TaskFresh>({ startFresh: answering() });
     review = mock<ReviewDesk>({
       ship: answering(),
       keep: answering(),
@@ -88,6 +97,7 @@ describe('TasksController', () => {
           { provide: ReviewDesk, useValue: review },
           { provide: PlaybookRunner, useValue: playbookRuns },
           { provide: TaskRewind, useValue: rewind },
+          { provide: TaskFresh, useValue: fresh },
         ],
       });
     app = await build(true);
@@ -126,10 +136,10 @@ describe('TasksController', () => {
         'tasks.repeatPause',
         { taskId: 'task-1', paused: true },
         () => repeats.pause,
-        ['task-1', true],
+        ['task-1', true, 'user'],
         null,
       ],
-      ['tasks.repeatStop', { taskId: 'task-1' }, () => repeats.stop, ['task-1'], null],
+      ['tasks.repeatStop', { taskId: 'task-1' }, () => repeats.stop, ['task-1', 'user'], null],
       ['tasks.repeatRunNow', { taskId: 'task-1' }, () => repeats.runNow, ['task-1']],
       ['tasks.interrupt', { taskId: 'task-1' }, () => tasks.interrupt, ['task-1']],
       [
@@ -138,6 +148,7 @@ describe('TasksController', () => {
         () => tasks.steer,
         ['task-1', 'Stop that', undefined],
       ],
+      ['tasks.startFresh', { taskId: 'task-1' }, () => fresh.startFresh, ['task-1']],
       ['tasks.restart', { taskId: 'task-1' }, () => tasks.restart, ['task-1']],
       ['tasks.prioritise', { taskId: 'task-1' }, () => tasks.prioritise, ['task-1']],
       ['tasks.playbookMoveOn', { taskId: 'task-1' }, () => playbookRuns.moveOn, ['task-1']],
@@ -180,6 +191,46 @@ describe('TasksController', () => {
       ],
     ],
   );
+
+  describe('an automation that starts on events', () => {
+    it('is ended, paused or closed by the user from the console, and by no agent', async () => {
+      // Arrange
+      const held = new InvalidRepeatFailure('Only the user.');
+      vi.mocked(repeats.mayEnd).mockReturnValue(Fail(held));
+      vi.mocked(repeats.stop).mockReturnValue(Fail(held));
+      vi.mocked(repeats.pause).mockReturnValue(Fail(held));
+      const agent = await build(false);
+
+      // Act
+      await runCommand(agent, 'tasks.repeatStop', { taskId: 'task-1' });
+      await runCommand(agent, 'tasks.repeatPause', { taskId: 'task-1', paused: true });
+      const closed = await runCommand(agent, 'tasks.close', { taskId: 'task-1' });
+      const dropped = await runCommand(agent, 'tasks.drop', { taskId: 'task-1' });
+      await agent.close();
+
+      // Assert
+      expect({
+        stop: vi.mocked(repeats.stop).mock.calls,
+        pause: vi.mocked(repeats.pause).mock.calls,
+        mayEnd: vi.mocked(repeats.mayEnd).mock.calls,
+        closes: vi.mocked(tasks.close).mock.calls,
+        closed,
+        drops: vi.mocked(review.drop).mock.calls,
+        dropped,
+      }).toEqual({
+        stop: [['task-1', 'agent']],
+        pause: [['task-1', true, 'agent']],
+        mayEnd: [
+          ['task-1', 'agent'],
+          ['task-1', 'agent'],
+        ],
+        closes: [],
+        closed: expect.objectContaining({ ok: false }),
+        drops: [],
+        dropped: expect.objectContaining({ ok: false }),
+      });
+    });
+  });
 
   describe('#tasks.send', () => {
     describe('happy path', () => {

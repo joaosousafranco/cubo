@@ -4,6 +4,7 @@ import { FakeCheckCommands } from '../../../../test/FakeCheckCommands';
 import { TestModels } from '../../../../test/TestModels';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
+import { EventPin } from '../../models/EventPin';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import type { TaskRepeat } from '../../models/Repeat';
@@ -12,7 +13,12 @@ import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import type { AppsService } from '../apps-service/AppsService';
 import type { TasksService } from '../tasks-service/TasksService';
-import { CHECK_TIMEOUT_MS, TaskRepeats } from './TaskRepeats';
+import {
+  CHECK_TIMEOUT_MS,
+  EVENT_AUTOMATION_HELD,
+  EVENT_FLOOR_HELD,
+  TaskRepeats,
+} from './TaskRepeats';
 
 const models = new TestModels();
 
@@ -108,11 +114,11 @@ describe('TaskRepeats', () => {
       // Act
       test.repeats.nextIn('task-1', 90);
       const next = repeatOf();
-      test.repeats.pause('task-1', true);
+      test.repeats.pause('task-1', true, 'user');
       const paused = repeatOf();
-      test.repeats.pause('task-1', false);
+      test.repeats.pause('task-1', false, 'user');
       const resumed = repeatOf();
-      test.repeats.stop('task-1');
+      test.repeats.stop('task-1', 'user');
 
       // Assert
       expect([next?.nextRunAt, paused?.paused, resumed?.nextRunAt, repeatOf()]).toEqual([
@@ -123,14 +129,70 @@ describe('TaskRepeats', () => {
       ]);
     });
 
+    it('lets an agent change a repeat, but never end or pause one that starts on events', async () => {
+      // Arrange
+      const ON_EVENT = { sourceId: 's1', types: ['issue.opened'] };
+      const test = await office([
+        repeating({ onEvent: ON_EVENT, paused: true }),
+        repeating({}, { id: 'task-2' }),
+      ]);
+
+      // Act
+      const [, stopHeld] = test.repeats.stop('task-1', 'agent');
+      const [, pauseHeld] = test.repeats.pause('task-1', true, 'agent');
+      const [, closeHeld] = test.repeats.mayEnd('task-1', 'agent');
+      const [resumed] = test.repeats.pause('task-1', false, 'agent');
+      const [stopped] = test.repeats.stop('task-2', 'agent');
+      const [byUser] = test.repeats.mayEnd('task-1', 'user');
+
+      // Assert
+      expect({
+        held: [stopHeld, pauseHeld, closeHeld],
+        resumed: resumed?.repeat?.paused,
+        stopped: stopped?.repeat,
+        byUser,
+        kept: test.journal.get('task-1')?.repeat?.onEvent,
+      }).toEqual({
+        held: [
+          new InvalidRepeatFailure(EVENT_AUTOMATION_HELD),
+          new InvalidRepeatFailure(EVENT_AUTOMATION_HELD),
+          new InvalidRepeatFailure(EVENT_AUTOMATION_HELD),
+        ],
+        resumed: false,
+        stopped: undefined,
+        byUser: undefined,
+        kept: ON_EVENT,
+      });
+    });
+
+    it('lets an agent close a floor only when none of its tasks starts on events', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ onEvent: { sourceId: 's1', types: ['issue.opened'] } }, { floorId: 'floor-1' }),
+        repeating({}, { id: 'task-2', floorId: 'floor-2' }),
+      ]);
+
+      // Act
+      const [, agentHeld] = test.repeats.mayCloseFloor('floor-1', 'agent');
+      const [agentFree] = test.repeats.mayCloseFloor('floor-2', 'agent');
+      const [byUser] = test.repeats.mayCloseFloor('floor-1', 'user');
+
+      // Assert
+      expect({ agentHeld, agentFree, byUser }).toEqual({
+        agentHeld: new InvalidRepeatFailure(EVENT_FLOOR_HELD),
+        agentFree: undefined,
+        byUser: undefined,
+      });
+    });
+
     it('saves nothing when a pause changes nothing, and refuses what it cannot change', async () => {
       // Arrange
       const test = await office([repeating({ paused: true })]);
       const before = test.journal.get('task-1');
 
       // Act
-      const [same] = test.repeats.pause('task-1', true);
-      const [, unknown] = test.repeats.stop('nope');
+      const [same] = test.repeats.pause('task-1', true, 'user');
+      const [, unknown] = test.repeats.stop('nope', 'user');
       const [, invalid] = test.repeats.nextIn('task-1', 5);
 
       // Assert
@@ -549,6 +611,30 @@ describe('TaskRepeats', () => {
         { ...ON_EVENT, fields: ['label'] },
         2,
       ]);
+    });
+
+    it('keeps a task that ran an event round careful when its trigger goes, and on its next scheduled round', async () => {
+      // Arrange
+      const test = await office([repeating({ onEvent: ON_EVENT }, { eventRound: true })]);
+      const pin = () =>
+        new EventPin().stateOf(test.journal.get('task-1')!, (id) => test.journal.get(id));
+
+      // Act
+      test.repeats.removeEventTrigger('s1', 'Source');
+      const afterSource = [test.journal.get('task-1')!.repeat?.onEvent, pin()];
+      await test.repeats.runNow('task-1');
+      await flush();
+
+      // Assert
+      expect({
+        afterSource,
+        afterRound: pin(),
+        mark: test.journal.get('task-1')!.eventRound,
+      }).toEqual({
+        afterSource: [undefined, 'careful'],
+        afterRound: 'careful',
+        mark: true,
+      });
     });
 
     it('takes the event trigger away when the user edits it out, and sets one when the user edits it in', async () => {

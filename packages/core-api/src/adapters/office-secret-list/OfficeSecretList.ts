@@ -1,4 +1,6 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
+import type { StorageFailure } from '../../domain/models/StorageFailure';
 import type { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConnectorSecretsRepository } from '../../repositories/connector-secrets-repository/ConnectorSecretsRepository';
@@ -13,8 +15,9 @@ export class OfficeSecretList implements OfficeSecrets {
     private readonly connectorSecrets: ConnectorSecretsRepository,
   ) {}
 
-  async list(): Promise<readonly string[]> {
-    const [signIns] = await this.connectorSecrets.list();
-    return [await this.tokenFile.token(), ...(signIns ?? []).map((signIn) => signIn.value)];
+  async list(): Promise<Result<readonly string[], StorageFailure>> {
+    const [signIns, failure] = await this.connectorSecrets.list();
+    if (failure) return Fail(failure);
+    return Ok([await this.tokenFile.token(), ...signIns.map((signIn) => signIn.value)]);
   }
 }

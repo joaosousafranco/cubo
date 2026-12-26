@@ -6,7 +6,10 @@ import { PlaybookRunner } from '../../../domain/services/playbook-runner/Playboo
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskFresh } from '../../../domain/services/task-fresh/TaskFresh';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { type Asker, TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRewind } from '../../../domain/services/task-rewind/TaskRewind';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -27,7 +30,12 @@ export class TasksController {
     private readonly review: ReviewDesk,
     private readonly playbookRuns: PlaybookRunner,
     private readonly rewinds: TaskRewind,
+    private readonly fresh: TaskFresh,
   ) {}
+
+  private asker(fromConsole: boolean): Asker {
+    return fromConsole ? 'user' : 'agent';
+  }
 
   /**
    * A task for skills only gets a type written for it, which leaves with it (and at once, when it cannot start). The type
@@ -117,15 +125,17 @@ export class TasksController {
   @Command('tasks.repeatPause')
   async repeatPause(
     @CommandInput('tasks.repeatPause') { taskId, paused }: ParsedCommand<'tasks.repeatPause'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
-    return commandResult(settled(this.repeats.pause(taskId, paused)));
+    return commandResult(settled(this.repeats.pause(taskId, paused, this.asker(fromConsole))));
   }
 
   @Command('tasks.repeatStop')
   async repeatStop(
     @CommandInput('tasks.repeatStop') { taskId }: ParsedCommand<'tasks.repeatStop'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
-    return commandResult(settled(this.repeats.stop(taskId)));
+    return commandResult(settled(this.repeats.stop(taskId, this.asker(fromConsole))));
   }
 
   @Command('tasks.repeatRunNow')
@@ -151,6 +161,13 @@ export class TasksController {
     return commandResult(
       await this.tasks.byYou(taskId, () => this.tasks.steer(taskId, text, attachments)),
     );
+  }
+
+  @Command('tasks.startFresh')
+  async startFresh(
+    @CommandInput('tasks.startFresh') { taskId }: ParsedCommand<'tasks.startFresh'>,
+  ): Promise<CommandResult> {
+    return commandResult(await this.tasks.byYou(taskId, () => this.fresh.startFresh(taskId)));
   }
 
   @Command('tasks.restart')
@@ -203,7 +220,10 @@ export class TasksController {
   @Command('tasks.drop')
   async drop(
     @CommandInput('tasks.drop') { taskId }: ParsedCommand<'tasks.drop'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
+    const [, held] = this.repeats.mayEnd(taskId, this.asker(fromConsole));
+    if (held) return commandResult(Fail(held));
     return commandResult(await this.swept(this.review.drop(taskId)));
   }
 
@@ -233,7 +253,10 @@ export class TasksController {
   @Command('tasks.close')
   async close(
     @CommandInput('tasks.close') { taskId }: ParsedCommand<'tasks.close'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
+    const [, held] = this.repeats.mayEnd(taskId, this.asker(fromConsole));
+    if (held) return commandResult(Fail(held));
     return commandResult(await this.swept(this.tasks.close(taskId)));
   }
 

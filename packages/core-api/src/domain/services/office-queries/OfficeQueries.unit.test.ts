@@ -65,6 +65,7 @@ function queriesFor(
     models.appRules,
     models.designRules,
     office.scripts,
+    office.tools,
     office.spec,
     office.specChanges,
     mock<ConsoleBuild>({ id: () => buildId }),
@@ -118,6 +119,7 @@ describe('OfficeQueries', () => {
       spec: [],
       specChanges: [],
       scripts: [],
+      tools: { tools: [] },
       apps: [],
       visitors: [],
       designs: [],
@@ -716,6 +718,27 @@ describe('OfficeQueries', () => {
         updatedAt: TEST_NOW,
       },
     ]);
+  });
+
+  it('shows which tools the computer has, by name and version only, once the office has looked', async () => {
+    // Arrange
+    const office = testOffice();
+    const before = (await queriesFor(office).snapshot())[0]?.tools;
+    office.toolFinder.presence = { node: 'found', jq: 'found' };
+    office.toolVersions.versions = { node: '22.1.0' };
+    await office.tools.check();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(before).toEqual({ tools: [] });
+    expect(snapshot?.tools.checkedAt).toBe(TEST_NOW);
+    expect(snapshot?.tools.tools.filter((tool) => tool.state === 'installed')).toEqual([
+      { name: 'node', state: 'installed', version: '22.1.0' },
+      { name: 'jq', state: 'installed' },
+    ]);
+    expect(JSON.stringify(snapshot?.tools)).not.toContain('/fake/bin');
   });
 
   it('shows the kept scripts with their path and the proposals without their text', async () => {

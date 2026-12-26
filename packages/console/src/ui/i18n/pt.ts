@@ -412,8 +412,15 @@ export const pt: Dictionary = {
         'O Cubo não conseguiu preparar este trabalho para revisão depois de reiniciar. Envie uma mensagem à tarefa para continuar.',
       turnStalled:
         'O agente não deu sinal durante 10 minutos, sem nada a correr. O Cubo terminou a vez e pediu-lhe que continuasse.',
+      modeSetBack:
+        'O agente mudou o seu próprio modo, por isso o Cubo repô-lo no modo que pergunta primeiro.',
+      modeNotKept:
+        'Não foi possível manter o agente no modo que pergunta primeiro, por isso o Cubo parou-o. Reinicie a tarefa ou diga ao agente o que fazer a seguir.',
+      noAskingMode:
+        'O agente mudou o seu próprio modo, mas este harness não tem um modo que pergunta primeiro, por isso o Cubo não o pode repor. Continua a trabalhar.',
       turnStalledStopped:
         'O agente ficou em silêncio vezes seguidas, por isso o Cubo parou a tarefa. Reinicie-a ou diga ao agente o que fazer a seguir.',
+      startedFresh: 'Recomeçada do zero: a conversa foi limpa e o modo cuidadoso levantado.',
       rewound:
         'Rebobinada: os ficheiros voltaram ao estado em que esse turno os deixou. A próxima mensagem começa uma nova sessão a partir de um resumo.',
       notResumed:
@@ -2485,7 +2492,7 @@ export const pt: Dictionary = {
     eventTypes: 'Tipos de evento',
     eventTypesHint: 'Separados por vírgulas. Indica pelo menos um tipo.',
     eventCareful:
-      'Enquanto este automatismo começa com eventos, todas as rondas correm em modo cuidadoso: comandos, edições e chamadas de rede pedem primeiro, e as regras “permitir sempre” cobrem só leituras.',
+      'Enquanto este automatismo começa com eventos, todas as rondas correm em modo cuidadoso: comandos, edições e chamadas de rede pedem primeiro, e as regras “permitir sempre” cobrem só leituras. Depois de correr uma ronda começada por um evento, fica cuidadoso até recomeçar a tarefa do zero, e os agentes não o podem parar, pausar nem remover.',
     eventMode: 'Modo de execução',
     eventModeCareful: 'Cuidadoso enquanto começa com eventos',
     appStep: 'Comando da app',
@@ -2503,6 +2510,16 @@ export const pt: Dictionary = {
     },
     noRounds: 'Ainda sem rondas.',
     tokens: 'Uma ronda com trabalho gasta cerca de {{tokens}} tokens.',
+  },
+  eventHold: {
+    bar: 'Modo cuidadoso',
+    text: 'Esta tarefa correu uma ronda começada por um evento, por isso fica em modo cuidadoso, tal como as tarefas que ela começa, até a recomeçar do zero. Terminar a ronda ou remover o gatilho não o levanta.',
+    start: 'Recomeçar do zero',
+    hint: 'Termina a conversa, com o texto do evento, e levanta o modo cuidadoso',
+    busy: 'Pare primeiro a tarefa',
+    ask: 'Recomeçar do zero? A conversa desaparece e a próxima mensagem começa uma nova sessão.',
+    confirm: 'Recomeçar e esquecer',
+    keep: 'Manter',
   },
   repeat: {
     seconds: '{{n}} segundos',
@@ -2798,6 +2815,8 @@ export const pt: Dictionary = {
     allowAll: 'Autorizar todos',
     allow: 'Autorizar',
     always: 'Sempre neste piso',
+    alwaysHint:
+      'O escritório guarda esta regra e continua a verificar os seus limites em cada pedido.',
     denyAll: 'Recusar todos',
     deny: 'Recusar',
     oneByOne: 'Um a um',

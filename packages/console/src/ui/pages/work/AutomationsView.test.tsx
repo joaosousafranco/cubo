@@ -544,7 +544,7 @@ describe('AutomationsView', () => {
       blank: true,
       careful: [
         'Run mode: Careful while it starts on events',
-        'While this automation starts on events, every round runs in careful mode: commands, edits and network calls ask first, and “always allow” rules cover only reads.',
+        'While this automation starts on events, every round runs in careful mode: commands, edits and network calls ask first, and “always allow” rules cover only reads. Once a round started by an event ran, it stays careful until you start the task fresh, and agents cannot stop, pause or remove it.',
       ],
       sent: [
         [

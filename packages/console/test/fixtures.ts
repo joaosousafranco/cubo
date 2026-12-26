@@ -170,6 +170,7 @@ export function aSnapshot(overrides: Partial<OfficeSnapshot> = {}): OfficeSnapsh
     spec: [],
     specChanges: [],
     scripts: [],
+    tools: { tools: [] },
     agentTypeProposals: [],
     skillProposals: [],
     ...overrides,

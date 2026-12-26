@@ -410,8 +410,15 @@ export const en = {
         'Cubo could not get this work ready for review after it restarted. Send the task a message to carry on.',
       turnStalled:
         'Nothing came from the agent for 10 minutes, with nothing running. Cubo ended the turn and asked it to carry on.',
+      modeSetBack:
+        'The agent changed its own mode, so the office set it back to the mode that asks first.',
+      modeNotKept:
+        'The agent could not be kept in the mode that asks first, so Cubo stopped it. Restart the task, or tell the agent what to do next.',
+      noAskingMode:
+        'The agent changed its own mode, but this harness has no mode that asks first, so Cubo cannot set it back. It carries on.',
       turnStalledStopped:
         'The agent went silent again and again, so Cubo stopped the task. Restart it, or tell the agent what to do next.',
+      startedFresh: 'Started fresh: the conversation was cleared and careful mode lifted.',
       rewound:
         'Rewound: the files are back as that turn left them. The next message starts a new session from a recap.',
       notResumed:
@@ -2441,7 +2448,7 @@ export const en = {
     eventTypes: 'Event types',
     eventTypesHint: 'Comma separated. Name at least one type.',
     eventCareful:
-      'While this automation starts on events, every round runs in careful mode: commands, edits and network calls ask first, and “always allow” rules cover only reads.',
+      'While this automation starts on events, every round runs in careful mode: commands, edits and network calls ask first, and “always allow” rules cover only reads. Once a round started by an event ran, it stays careful until you start the task fresh, and agents cannot stop, pause or remove it.',
     eventMode: 'Run mode',
     eventModeCareful: 'Careful while it starts on events',
     appStep: 'App command',
@@ -2459,6 +2466,16 @@ export const en = {
     },
     noRounds: 'No rounds yet.',
     tokens: 'A round that does work takes about {{tokens}} tokens.',
+  },
+  eventHold: {
+    bar: 'Careful mode',
+    text: 'This task ran a round that an event started, so it stays in careful mode, and so do the tasks it starts, until you start it fresh. Ending the round or removing the trigger does not lift it.',
+    start: 'Start fresh',
+    hint: 'End its conversation, event text included, and lift careful mode',
+    busy: 'Stop the task first',
+    ask: 'Start fresh? Its conversation is gone and the next message starts a new session.',
+    confirm: 'Start fresh and forget',
+    keep: 'Keep it',
   },
   repeat: {
     seconds: '{{n}} seconds',
@@ -2741,6 +2758,7 @@ export const en = {
     allowAll: 'Allow all',
     allow: 'Allow',
     always: 'Always on this floor',
+    alwaysHint: 'The office keeps this rule and still checks its limits on every call.',
     denyAll: 'Deny all',
     deny: 'Deny',
     oneByOne: 'One by one',

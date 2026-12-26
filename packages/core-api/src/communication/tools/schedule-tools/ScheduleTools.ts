@@ -96,10 +96,11 @@ export class ScheduleTools extends ToolFamily {
       this.define({
         name: 'schedule_stop',
         description:
-          'End the repeat of this task, when the work is over or the user asks. The task and its conversation stay.',
+          'End the repeat of this task, when the work is over or the user asks. The task and its conversation stay. ' +
+          'Not for an automation that starts on events: only the user can end that one, from the console.',
         input: z.object({}),
         run: async ({ taskId }) => {
-          const [, failure] = this.repeats.stop(taskId);
+          const [, failure] = this.repeats.stop(taskId, 'agent');
           return failure
             ? this.refuse(`Not stopped: ${this.why(failure)}`)
             : this.reply('Stopped: this task repeats no more.');

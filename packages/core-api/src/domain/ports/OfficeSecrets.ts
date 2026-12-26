@@ -1,4 +1,8 @@
+import type { Result } from '@jsfsi-core/ts-crossplatform';
+import type { StorageFailure } from '../models/StorageFailure';
+
 /** The secrets of the office, which no outside text may carry into an agent's conversation: its token and its connections' sign-ins. */
 export abstract class OfficeSecrets {
-  abstract list(): Promise<readonly string[]>;
+  /** Fails when a secret cannot be read: a caller that hides secrets must not go on with some of them missing. */
+  abstract list(): Promise<Result<readonly string[], StorageFailure>>;
 }

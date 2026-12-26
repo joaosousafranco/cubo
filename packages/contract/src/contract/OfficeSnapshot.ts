@@ -54,6 +54,7 @@ import type { SourceSync } from '../kernel/SourceSync';
 import type { SpecCapabilityView, SpecChangeView } from '../kernel/Spec';
 import type { TeamworkMode } from '../kernel/Teamwork';
 import type { PromptCache } from '../kernel/Tokens';
+import type { ToolsSnapshot } from '../kernel/ToolsForScripts';
 import type { WorkshopKind, WorkshopSecretField } from '../kernel/Workshops';
 import type { FailureView } from './Commands';
 import type { Notice } from './Notices';
@@ -422,6 +423,8 @@ export type TaskView = {
   readonly race?: TaskRace;
   /** What happened before a rewind, for the next session. */
   readonly recap?: string;
+  /** It ran a round that an event started, so it is held to careful mode until the user starts it fresh. */
+  readonly eventRound?: true;
   /** The user interrupted its last turn and sent nothing after: it waits for their message. Gone once a turn starts. */
   readonly turnInterrupted?: true;
   /** How often the user stepped in: a message, a steer, an answer, an interrupt, a rewind or a playbook gate. */
@@ -629,6 +632,8 @@ export type OfficeSnapshot = {
   readonly specChanges: readonly SpecChangeView[];
   /** Every floor's kept scripts and the proposals waiting for you, oldest first; never their text, which a read gives. */
   readonly scripts: readonly KeptScriptView[];
+  /** The tools the office knows and which of them this computer has; names and versions only. */
+  readonly tools: ToolsSnapshot;
   /** Oldest first. */
   readonly skillSources: readonly SkillSourceView[];
   /** The apps installed on the floors, by title; never their page, which `apps.page` gives. */
