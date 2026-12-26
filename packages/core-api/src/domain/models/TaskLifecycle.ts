@@ -143,12 +143,6 @@ export class TaskLifecycle {
     return Ok(next(task));
   }
 
-  /** The round under way is over: nothing holds the task to careful mode for it any more. */
-  private withoutEventRound(task: Task): Task {
-    const { eventRound: _eventRound, ...rest } = task;
-    return rest;
-  }
-
   private withoutTransientState(task: Task): Task {
     const {
       pendingPermission: _permission,
@@ -271,7 +265,7 @@ export class TaskLifecycle {
 
   turnEnded(task: Task, now: string): Transition {
     return this.transition(task, 'end a turn', ['working', 'waiting'], (t) => ({
-      ...this.withoutEventRound(this.withoutTransientState(t)),
+      ...this.withoutTransientState(t),
       status: 'idle',
       ...(t.repeat
         ? { repeat: this.taskRepeatRounds.repeatAfterTurn(t.repeat, now, t.tokens ?? 0) }
@@ -286,7 +280,7 @@ export class TaskLifecycle {
       'stop',
       ['queued', 'starting', 'working', 'waiting', 'idle'],
       (t) => ({
-        ...this.withoutEventRound(this.withoutTransientState(t)),
+        ...this.withoutTransientState(t),
         status: 'stopped',
         queuedMessages: [],
         updatedAt: now,
@@ -303,7 +297,7 @@ export class TaskLifecycle {
 
   taskFailed(task: Task, failure: TaskFailureInfo, now: string): Transition {
     return this.transition(task, 'fail', ['starting', 'working', 'waiting', 'idle'], (t) => ({
-      ...this.withoutEventRound(this.withoutTransientState(t)),
+      ...this.withoutTransientState(t),
       status: 'failed',
       failure,
       queuedMessages: [],

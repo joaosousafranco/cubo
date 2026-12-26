@@ -1016,7 +1016,6 @@ export class TaskRunner {
       });
       await this.checkpoint(taskId, entryId);
       if (interrupted.steer !== undefined && this.stillIdleIn(taskId, session)) {
-        this.keepRound(taskId, task.eventRound);
         await this.runTurn(taskId, interrupted.steer, `${STEER_PREFIX} ${interrupted.steer}`);
         return false;
       }
@@ -1037,10 +1036,7 @@ export class TaskRunner {
         this.journal.record(taskId, { type: 'notice', severity: 'warning', text: notice });
       }
       await this.checkpoint(taskId, entryId);
-      if (
-        this.stillIdleIn(taskId, session) &&
-        (await this.sendQueuedMessages(taskId, task.eventRound))
-      ) {
+      if (this.stillIdleIn(taskId, session) && (await this.sendQueuedMessages(taskId))) {
         return false;
       }
       await this.recycleIfAsked(taskId, session);
@@ -1178,23 +1174,14 @@ export class TaskRunner {
     ];
   }
 
-  private async sendQueuedMessages(taskId: string, inEventRound?: true): Promise<boolean> {
+  private async sendQueuedMessages(taskId: string): Promise<boolean> {
     const task = this.journal.get(taskId)!;
     if (task.queuedMessages.length === 0) {
       return false;
     }
     this.journal.save({ ...task, queuedMessages: [] });
-    this.keepRound(taskId, inEventRound);
     await this.runTurn(taskId, task.queuedMessages.join('\n\n'));
     return true;
-  }
-
-  /**
-   * A turn that ended only for the next one to carry on the same round (a steer, a queued message, a stall's carry-on) keeps
-   * the round's careful pin: what the round took in is still in the agent's context.
-   */
-  private keepRound(taskId: string, inEventRound: true | undefined): void {
-    if (inEventRound) this.journal.save({ ...this.journal.get(taskId)!, eventRound: true });
   }
 
   private async applyRunMode(

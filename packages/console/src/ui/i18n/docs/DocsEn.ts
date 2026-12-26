@@ -415,7 +415,7 @@ export const docsEn = {
           s4: 'Choose {connections.events.test} to send a test event through the same path.',
           s5: 'Edit an automation and switch on {automations.eventOn}: choose the source and the event types.',
           s6: 'Know what the agent gets: no data fields of the event reach it, because choosing fields is not available yet. What does reach it is fenced and labelled as outside content, never as your instruction.',
-          t1: 'While an automation starts on events, every round runs in careful mode, sub-tasks too, and “always allow” rules cover only reads. Only you answer its permission requests.',
+          t1: 'While an automation starts on events, every round runs in careful mode, sub-tasks too, and “always allow” rules cover only reads. Only you answer its permission requests. Once a task has run an event round it stays careful, with the tasks it starts, even if the round ends, the trigger is removed or the next scheduled round runs: it is lifted only when you choose {eventHold.start} on the task, which ends its conversation. Agents cannot stop, pause or remove an automation that starts on events; you can, from this console.',
           t2: 'Events held while a round is running are lost if the office restarts; the source’s history says so. At most twelve event rounds start an hour.',
           t3: 'Only programs on this computer can post, and browsers are refused. On Windows the file permissions of your profile folder are the protection for the office’s data files, as for connection secrets.',
         },

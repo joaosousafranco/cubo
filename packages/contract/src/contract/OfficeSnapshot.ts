@@ -423,6 +423,8 @@ export type TaskView = {
   readonly race?: TaskRace;
   /** What happened before a rewind, for the next session. */
   readonly recap?: string;
+  /** It ran a round that an event started, so it is held to careful mode until the user starts it fresh. */
+  readonly eventRound?: true;
   /** The user interrupted its last turn and sent nothing after: it waits for their message. Gone once a turn starts. */
   readonly turnInterrupted?: true;
   /** How often the user stepped in: a message, a steer, an answer, an interrupt, a rewind or a playbook gate. */

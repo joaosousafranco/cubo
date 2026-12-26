@@ -14,8 +14,9 @@ const MAX_ORIGINS = 50;
 
 /**
  * Works out the careful pin of a task from its automation's trigger, at every request: the task's own mode, dial and plan
- * setting are never written, so removing the trigger lifts the pin and nothing needs restoring. A round that started on an
- * event stays pinned until its turn ends, even when the agent has stopped or changed the repeat meanwhile.
+ * setting are never written, so nothing needs restoring. A task that ran a round on an event stays pinned, and so do the
+ * tasks it starts, until the user starts it fresh: ending the round, removing the trigger or the next scheduled round do
+ * not lift it.
  */
 @Injectable()
 export class EventPin {

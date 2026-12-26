@@ -2069,7 +2069,7 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.status).toBe('idle');
     });
 
-    it('keeps the careful pin of an event round through the queued messages that carry it on, and drops it when the turn ends for good', async () => {
+    it('keeps the careful pin of an event round through the queued messages that carry it on, and keeps it when the turn ends for good', async () => {
       // Arrange
       const { runtime, journal } = await started();
       journal.save({ ...journal.get('task-1')!, eventRound: true, queuedMessages: ['one'] });
@@ -2084,7 +2084,7 @@ describe('TaskRunner', () => {
       // Assert
       expect({ carrying, after: journal.get('task-1')!.eventRound }).toEqual({
         carrying: true,
-        after: undefined,
+        after: true,
       });
     });
 

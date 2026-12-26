@@ -4,6 +4,7 @@ import { TestModels } from '../../../../test/TestModels';
 import { testOffice } from '../../../../test/TestOffice';
 import type { TaskRepeat } from '../../../domain/models/Repeat';
 import type { Task } from '../../../domain/models/Task';
+import { EVENT_AUTOMATION_HELD } from '../../../domain/services/task-repeats/TaskRepeats';
 import type { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import { ScheduleTools } from './ScheduleTools';
 
@@ -142,7 +143,7 @@ describe('ScheduleTools', () => {
     ]);
   });
 
-  it('keeps the event trigger, its types and its fields when the agent repeats the task again or sets the next run, and ends it whole when it stops', async () => {
+  it('keeps the event trigger, its types and its fields when the agent repeats the task again or sets the next run, and refuses to stop it', async () => {
     // Arrange
     const onEvent = { sourceId: 'source-1', types: ['issue.opened'], fields: ['title'] };
     const { repeat, next, stop, office } = await setup([
@@ -154,17 +155,17 @@ describe('ScheduleTools', () => {
     const afterRepeat = office.journal.get('task-1')?.repeat;
     await next.call({ taskId: 'task-1' }, { seconds: 1800 });
     const afterNext = office.journal.get('task-1')?.repeat;
-    await stop.call({ taskId: 'task-1' }, {});
+    const stopReply = await stop.call({ taskId: 'task-1' }, {});
 
     // Assert
     expect({
       afterRepeat: [afterRepeat?.onEvent, afterRepeat?.eventRuns],
       afterNext: [afterNext?.onEvent, afterNext?.eventRuns],
-      afterStop: office.journal.get('task-1')?.repeat,
+      afterStop: [stopReply, office.journal.get('task-1')?.repeat?.onEvent],
     }).toEqual({
       afterRepeat: [onEvent, 2],
       afterNext: [onEvent, 2],
-      afterStop: undefined,
+      afterStop: [{ text: `Not stopped: ${EVENT_AUTOMATION_HELD}`, isError: true }, onEvent],
     });
   });
 

@@ -153,8 +153,9 @@ export type Task = {
   /** Set when its person decided to repeat it: the office sends the instruction back after each turn. */
   readonly repeat?: TaskRepeat;
   /**
-   * Set while a round that started on an event runs, until its turn ends: the permission policy holds the task, and its
-   * sub-tasks, to careful mode for it, whatever the agent then does to its repeat.
+   * Set once a round that started on an event ran, and kept until the user starts the task fresh: event text stays in its
+   * conversation, so the permission policy holds the task, and the tasks it starts, to careful mode whatever happens to its
+   * repeat or trigger.
    */
   readonly eventRound?: true;
   /** The turn ended with the work done: a packet for the user to review. The next turn, or closing, clears it. */

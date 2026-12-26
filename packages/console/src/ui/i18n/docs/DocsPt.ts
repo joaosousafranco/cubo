@@ -417,7 +417,7 @@ export const docsPt: typeof docsEn = {
           s4: 'Escolha {connections.events.test} para enviar um evento de teste pelo mesmo caminho.',
           s5: 'Edite um automatismo e ative {automations.eventOn}: escolha a fonte e os tipos de evento.',
           s6: 'Saiba o que o agente recebe: nenhum campo de dados do evento lhe chega, porque a escolha de campos ainda não está disponível. O que lhe chega vem delimitado e identificado como conteúdo externo, nunca como instrução sua.',
-          t1: 'Enquanto um automatismo começa com eventos, todas as rondas correm em modo cuidadoso, as subtarefas também, e as regras “permitir sempre” cobrem só leituras. Só o utilizador responde aos pedidos de permissão.',
+          t1: 'Enquanto um automatismo começa com eventos, todas as rondas correm em modo cuidadoso, as subtarefas também, e as regras “permitir sempre” cobrem só leituras. Só o utilizador responde aos pedidos de permissão. Depois de uma tarefa correr uma ronda de evento, fica cuidadosa, tal como as tarefas que ela começa, mesmo que a ronda termine, o gatilho seja removido ou corra a próxima ronda agendada: só se levanta quando escolhe {eventHold.start} na tarefa, o que termina a sua conversa. Os agentes não podem parar, pausar nem remover um automatismo que começa com eventos; o utilizador pode, a partir desta consola.',
           t2: 'Os eventos retidos enquanto uma ronda corre perdem-se se o escritório reiniciar; o histórico da fonte di-lo. Começam no máximo doze rondas de eventos por hora.',
           t3: 'Só programas deste computador podem enviar, e os navegadores são recusados. No Windows, as permissões da pasta do perfil são a proteção dos ficheiros de dados do escritório, tal como nos segredos das ligações.',
         },
