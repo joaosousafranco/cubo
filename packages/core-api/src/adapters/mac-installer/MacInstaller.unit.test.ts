@@ -1,0 +1,208 @@
+import { FakePrograms } from '../../../test/FakePrograms';
+import { InstallPlans } from '../../domain/models/InstallPlans';
+import { PackageIds } from '../../domain/models/PackageIds';
+import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
+import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
+import { MacInstaller } from './MacInstaller';
+
+const jq = new ToolCatalogue().find('jq')!;
+const INFO = 'brew info --json=v2 --formula jq';
+
+const formula = (changes: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    formulae: [
+      {
+        name: 'jq',
+        tap: 'homebrew/core',
+        desc: 'Lightweight and flexible command-line JSON processor',
+        homepage: 'https://jqlang.org',
+        versions: { stable: '1.7.1' },
+        ...changes,
+      },
+    ],
+    casks: [],
+  });
+
+const installer = (answers: ConstructorParameters<typeof FakePrograms>[0]) => {
+  const runner = new FakePrograms(answers);
+  const ids = new PackageIds();
+  return {
+    installer: new MacInstaller(new PackageProbes(runner, ids), new InstallPlans(ids)),
+    runner,
+  };
+};
+
+describe('MacInstaller', () => {
+  it('plans brew’s install of a catalogue tool from the core tap, for the user, with no rights asked', async () => {
+    // Arrange
+    const { installer: subject, runner } = installer({ [INFO]: { stdout: formula() } });
+
+    // Act
+    const [resolved, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure).toBeUndefined();
+    expect(resolved).toEqual({
+      plan: {
+        method: 'brew',
+        program: 'brew',
+        argv: ['install', '--formula', 'homebrew/core/jq'],
+        packageId: 'jq',
+        version: '1.7.1',
+        display: 'brew install --formula homebrew/core/jq',
+      },
+      source: 'homebrew/core',
+      publisherVerified: false,
+      scope: 'user',
+      elevation: 'none',
+      command: 'brew install --formula homebrew/core/jq',
+      known: true,
+      managerSays: {
+        homepage: 'https://jqlang.org',
+        description: 'Lightweight and flexible command-line JSON processor',
+        tap: 'homebrew/core',
+      },
+    });
+    expect(runner.runs.map((run) => [run.program, ...run.args])).toEqual([
+      ['brew', 'info', '--json=v2', '--formula', 'jq'],
+    ]);
+  });
+
+  it('marks a tool that is not on the catalogue as not known', async () => {
+    // Arrange
+    const { installer: subject } = installer({ [INFO]: { stdout: formula() } });
+
+    // Act
+    const [resolved] = await subject.resolve({ tool: 'jq', ids: {} });
+
+    // Assert
+    expect(resolved?.known).toBe(false);
+  });
+
+  it('refuses a formula from another tap (SR-5)', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [INFO]: { stdout: formula({ tap: 'someone/tap' }) },
+    });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('untrusted-source');
+  });
+
+  it('refuses a formula that is another name than the id (renamed or an alias)', async () => {
+    // Arrange
+    const { installer: subject } = installer({ [INFO]: { stdout: formula({ name: 'jq-next' }) } });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('untrusted-source');
+  });
+
+  it('says the manager is missing when brew is not at a fixed place (AC-C11)', async () => {
+    // Arrange
+    const { installer: subject } = installer({});
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('manager-missing');
+  });
+
+  it('refuses an id that is not shaped like brew’s before asking brew anything', async () => {
+    // Arrange
+    const { installer: subject, runner } = installer({});
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'foo', ids: { brew: 'foo; reboot' } });
+
+    // Assert
+    expect(failure?.why).toBe('invalid');
+    expect(runner.runs).toEqual([]);
+  });
+
+  it('refuses a catalogue tool with another id than the catalogue’s', async () => {
+    // Arrange
+    const { installer: subject } = installer({});
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: { brew: 'jq-evil' }, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('id-differs');
+  });
+
+  it('lists near names when brew has no formula of that name, for a tool not on the catalogue', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      'brew info --json=v2 --formula jqq': {
+        code: 1,
+        stderr: 'Error: No available formula with the name "jqq".',
+      },
+      'brew search --formula jqq': { stdout: 'jq\njqp\n' },
+    });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jqq', ids: {} });
+
+    // Assert
+    expect(failure?.why).toBe('not-found');
+    expect(failure?.nearNames).toEqual(['jq', 'jqp']);
+  });
+
+  it('says a catalogue tool is not in brew when brew has no formula for it', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [INFO]: { code: 1, stderr: 'Error: No formulae found' },
+    });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('not-in-manager');
+  });
+
+  it.each([
+    ['brew fails for another reason', { code: 1, stderr: 'Error: locked' }, 'probe-failed'],
+    ['brew prints something that is not JSON', { stdout: 'nope' }, 'probe-failed'],
+    ['brew prints JSON of another shape', { stdout: '{"formulae":"x"}' }, 'probe-failed'],
+    [
+      'brew describes two formulae',
+      {
+        stdout: JSON.stringify({
+          formulae: [
+            { name: 'jq', tap: 'homebrew/core', versions: { stable: '1' } },
+            { name: 'jq', tap: 'homebrew/core', versions: { stable: '1' } },
+          ],
+        }),
+      },
+      'probe-failed',
+    ],
+    [
+      'the formula has no stable version',
+      { stdout: formula({ versions: { stable: null } }) },
+      'probe-failed',
+    ],
+    [
+      'the version is not shaped like one',
+      { stdout: formula({ versions: { stable: '1; reboot' } }) },
+      'invalid',
+    ],
+    ['brew takes too long', 'timeout', 'probe-failed'],
+  ] as const)('could not plan when %s', async (_name, answer, why) => {
+    // Arrange
+    const { installer: subject } = installer({ [INFO]: answer });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe(why);
+  });
+});

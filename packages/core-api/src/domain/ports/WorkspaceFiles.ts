@@ -2,7 +2,7 @@ import type { Result } from '@jsfsi-core/ts-crossplatform';
 import type { FileExistsFailure } from '../models/FileExistsFailure';
 import type { FileNotFoundFailure } from '../models/FileNotFoundFailure';
 import type { FileNotReadableFailure } from '../models/FileNotReadableFailure';
-import type { EntryKind, FileContent, Listing } from '../models/Files';
+import type { EntryKind, FileContent, Listing, RawFile } from '../models/Files';
 import type { InvalidPathFailure } from '../models/InvalidPathFailure';
 
 export type FileFailure = InvalidPathFailure | FileNotFoundFailure | FileNotReadableFailure;
@@ -17,6 +17,11 @@ export abstract class WorkspaceFiles {
   abstract read(root: string, path: string): Promise<Result<FileContent, FileFailure>>;
   /** A file's path as it is on disk, relative to the workspace's top, once it is known to be a file inside it. */
   abstract resolve(root: string, path: string): Promise<Result<string, FileFailure>>;
+  /**
+   * A file opened once to be sent as it is. The path is resolved, the file opened without following a link at its end,
+   * and what was opened checked to be the file at that place in the workspace; what is read comes from what was opened.
+   */
+  abstract openRaw(root: string, path: string): Promise<Result<RawFile, FileFailure>>;
   /** A new empty file, or a folder, in a folder that is there; nothing may be at the path yet. */
   abstract create(
     root: string,

@@ -160,6 +160,8 @@ import { TestTaskRunner } from './TestTaskRunner';
 import { TestTaskTurns } from './TestTaskTurns';
 
 const models = new TestModels();
+const windowsModels = new TestModels();
+windowsModels.hostPlatform.windows = true;
 
 export type TestOfficeOptions = {
   readonly floors?: Floor[];
@@ -184,6 +186,8 @@ export type TestOfficeOptions = {
   /** Tasks on floors without git work in copies; left out, they work in the floor's folder. */
   readonly copies?: boolean;
   readonly settings?: Partial<OfficeSettings>;
+  /** The office runs on Windows, where a colon in a path is refused. */
+  readonly windows?: boolean;
   readonly folders?: string[];
   /** Folders that are the top of a git repository. */
   readonly repositories?: Readonly<Record<string, FloorGit>>;
@@ -471,7 +475,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     { open: (root, path) => void opened.push({ root, path }) },
     copies,
     models.taskLifecycle,
-    models.files,
+    options.windows ? windowsModels.files : models.files,
     folderInspector,
   );
   const taskCardBoard = new TaskCardBoard(

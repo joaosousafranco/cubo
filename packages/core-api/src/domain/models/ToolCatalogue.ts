@@ -18,6 +18,11 @@ export type CatalogueTool = {
   readonly versionPattern: RegExp;
   /** The id each manager gives the package; left out where its package would not give the command. */
   readonly packages: Readonly<Partial<Record<PackageManager, string>>>;
+  /**
+   * The publisher winget names for the package, as the winget index spells it: pinned, so a package whose publisher
+   * changes is refused until a person reviews the pin. Present for every tool that has a winget id.
+   */
+  readonly wingetPublisher?: string;
 };
 
 /** The first dotted number a tool prints, as `jq-1.7.1`, `v22.1.0` or `Python 3.13.5` say it. */
@@ -39,6 +44,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'node', apt: 'nodejs', winget: 'OpenJS.NodeJS' },
+    wingetPublisher: 'Node.js Foundation',
   },
   {
     name: 'npm',
@@ -46,6 +52,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'node', apt: 'npm', winget: 'OpenJS.NodeJS' },
+    wingetPublisher: 'Node.js Foundation',
   },
   {
     name: 'python',
@@ -53,6 +60,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'python@3.13', apt: 'python3', winget: 'Python.Python.3.13' },
+    wingetPublisher: 'Python Software Foundation',
   },
   {
     name: 'git',
@@ -60,6 +68,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'git', apt: 'git', winget: 'Git.Git' },
+    wingetPublisher: 'The Git Development Community',
   },
   {
     name: 'gh',
@@ -67,6 +76,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'gh', apt: 'gh', winget: 'GitHub.cli' },
+    wingetPublisher: 'GitHub, Inc.',
   },
   {
     name: 'jq',
@@ -74,6 +84,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'jq', apt: 'jq', winget: 'jqlang.jq' },
+    wingetPublisher: 'jqlang',
   },
   {
     name: 'yq',
@@ -81,6 +92,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'yq', winget: 'MikeFarah.yq' },
+    wingetPublisher: 'Mike Farah',
   },
   {
     name: 'sqlite3',
@@ -88,6 +100,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'sqlite', apt: 'sqlite3', winget: 'SQLite.SQLite' },
+    wingetPublisher: 'SQLite',
   },
   {
     name: 'pandoc',
@@ -95,6 +108,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'pandoc', apt: 'pandoc', winget: 'JohnMacFarlane.Pandoc' },
+    wingetPublisher: 'John MacFarlane',
   },
   {
     name: 'ffmpeg',
@@ -102,6 +116,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['-version'],
     versionPattern: DOTTED,
     packages: { brew: 'ffmpeg', apt: 'ffmpeg', winget: 'Gyan.FFmpeg' },
+    wingetPublisher: 'Gyan',
   },
   {
     name: 'magick',
@@ -109,6 +124,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'imagemagick', winget: 'ImageMagick.ImageMagick' },
+    wingetPublisher: 'ImageMagick Studio LLC',
   },
   {
     name: 'rg',
@@ -116,6 +132,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'ripgrep', apt: 'ripgrep', winget: 'BurntSushi.ripgrep.MSVC' },
+    wingetPublisher: 'BurntSushi',
   },
   {
     name: 'curl',
@@ -123,6 +140,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'curl', apt: 'curl', winget: 'cURL.cURL' },
+    wingetPublisher: 'curl',
   },
   {
     name: 'pwsh',
@@ -130,6 +148,7 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'powershell', winget: 'Microsoft.PowerShell' },
+    wingetPublisher: 'Microsoft Corporation',
   },
   {
     name: 'awk',
@@ -156,14 +175,15 @@ const TOOLS: readonly CatalogueTool[] = [
     versionArgs: ['--version'],
     versionPattern: DOTTED,
     packages: { brew: 'duckdb', winget: 'DuckDB.cli' },
+    wingetPublisher: 'DuckDB',
   },
 ];
 
 /** What an id of each manager looks like: a name made of the characters the manager allows, nothing a shell would read. */
-const ID_SHAPES: Readonly<Record<PackageManager, RegExp>> = {
-  brew: /^[a-z0-9][a-z0-9+._@-]{0,63}$/,
+export const ID_SHAPES: Readonly<Record<PackageManager, RegExp>> = {
+  brew: /^[a-z0-9][a-z0-9+._@-]{0,99}$/,
   apt: /^[a-z0-9][a-z0-9+.-]{1,63}$/,
-  winget: /^[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+$/,
+  winget: /^(?=.{3,128}$)[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+$/,
 };
 
 /** The tools Cubo knows, shipped with it: the same on every floor, because tools belong to the machine. */
