@@ -222,6 +222,7 @@ export const docsPt: typeof docsEn = {
           s2: 'Refira-se a um pela sua etiqueta, como “imagem 1”, que é inserida onde está o cursor.',
           t1: 'Até 20 ficheiros, 25 MB cada e 50 MB no total.',
           t2: 'Os outros ficheiros vão para a pasta da tarefa, em .cubo/attachments, que o git ignora.',
+          t3: 'Uma imagem que a resposta de um agente vai buscar à web aparece como uma ligação com o endereço, nunca carregada por si; as imagens dos próprios ficheiros do escritório aparecem no sítio.',
         },
         interruptSteer: {
           q: 'Como paro ou redireciono um agente que está a trabalhar?',
