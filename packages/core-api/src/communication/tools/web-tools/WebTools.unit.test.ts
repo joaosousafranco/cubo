@@ -9,7 +9,10 @@ import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/Tes
 import type { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
 import type { BrowserOpener } from '../../../domain/models/Browser';
 import type { Floor } from '../../../domain/models/Floor';
-import { OFFICE_ADDRESS_REFUSAL } from '../../../domain/models/OfficeAddresses';
+import {
+  FILE_ADDRESS_REFUSAL,
+  OFFICE_ADDRESS_REFUSAL,
+} from '../../../domain/models/OfficeAddresses';
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
 import type { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { OfficeTool } from '../office-tool/OfficeTool';
@@ -363,6 +366,48 @@ describe('WebTools', () => {
         });
       },
     );
+
+    const FILE_URLS = [
+      'file:///tmp/a.html',
+      'FILE:///Users/me/.cubo/floors.json',
+      ' file://localhost/etc/passwd',
+      'view-source:file:///etc/passwd',
+      'View-Source: view-source:FILE:///etc/passwd',
+    ];
+
+    it.each(FILE_URLS)(
+      'refuses web_open at %s before the permission desk is asked',
+      async (url) => {
+        // Arrange
+        const { call, asked, browsers } = setup();
+
+        // Act
+        const reply = await call('web_open', { url });
+
+        // Assert
+        expect({ reply, asked, opened: browsers.list('floor-1').length }).toEqual({
+          reply: refused(FILE_ADDRESS_REFUSAL),
+          asked: [],
+          opened: 0,
+        });
+      },
+    );
+
+    it.each(FILE_URLS)('refuses web_go to %s before the permission desk is asked', async (url) => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab();
+
+      // Act
+      const reply = await call('web_go', { url });
+
+      // Assert
+      expect({
+        reply,
+        asked,
+        navigations: page.calls.filter((made) => made.startsWith('navigate')),
+      }).toEqual({ reply: refused(FILE_ADDRESS_REFUSAL), asked: [], navigations: [] });
+    });
 
     it('lets agents go to other local servers, and back', async () => {
       // Arrange

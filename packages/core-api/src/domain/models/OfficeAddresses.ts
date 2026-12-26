@@ -6,6 +6,10 @@ import { MachineAddresses } from '../ports/MachineAddresses';
 /** What agents are told when a tool of theirs would reach the office itself. */
 export const OFFICE_ADDRESS_REFUSAL = "The office's own console is not open to agents.";
 
+/** What agents are told when a tool of theirs would open a file of this computer. */
+export const FILE_ADDRESS_REFUSAL =
+  'The floor browser opens web pages, not files of this computer: serve the page over http.';
+
 const DEFAULT_PORTS: Readonly<Record<string, number>> = {
   'http:': 80,
   'https:': 443,

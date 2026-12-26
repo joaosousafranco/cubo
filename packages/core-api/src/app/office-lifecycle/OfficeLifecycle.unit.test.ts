@@ -121,12 +121,10 @@ describe('OfficeLifecycle', () => {
         await office.start();
 
         // Act
-        office.listening({ host: '0.0.0.0', port: 4517 });
+        office.listening({ host: 'office.lan', port: 4517 });
 
         // Assert
-        expect(vi.mocked(addresses.listening).mock.calls).toEqual([
-          [ports, ['0.0.0.0', 'office.lan']],
-        ]);
+        expect(vi.mocked(addresses.listening).mock.calls).toEqual([[ports, ['office.lan']]]);
       },
     );
 

@@ -653,23 +653,27 @@ describe('ChromeBrowserEngines', () => {
       ]);
     });
 
-    it('guards nothing, but still lets pages go on, before the office listens', async () => {
+    it('does not start a browser before the office listens: it could not be guarded', async () => {
       // Arrange
       const idle = new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] }));
-      const { socket } = await started(fakeChrome(), Promise.resolve(), idle);
+      const launched: string[] = [];
+      const engines = enginesWith({
+        chromePath: () => 'chrome',
+        launch: async (path) => {
+          launched.push(path);
+          return Ok({ endpoint: 'ws://x', exited: Promise.resolve(), stop: () => undefined });
+        },
+        office: idle,
+      });
 
       // Act
-      socket.emit('Target.attachedToTarget', {
-        sessionId: 'guard-1',
-        waitingForDebugger: true,
-        targetInfo: { targetId: 'target-1', type: 'page' },
-      });
-      await flush();
+      const [engine, failure] = await engines.launch('/p', listener());
 
       // Assert
-      expect(sentOn(socket, 'guard-1').map(([method]) => method)).toEqual([
-        'Target.setAutoAttach',
-        'Runtime.runIfWaitingForDebugger',
+      expect([engine, failure, launched]).toEqual([
+        undefined,
+        new BrowserFailure('The browser cannot start before the office listens.'),
+        [],
       ]);
     });
 

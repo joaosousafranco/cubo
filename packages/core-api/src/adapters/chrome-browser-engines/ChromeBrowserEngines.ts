@@ -306,18 +306,13 @@ class ChromeEngine implements BrowserEngine {
     const sessionId = this.fields.text(params, 'sessionId');
     const patterns = this.office.ports().flatMap((port) => this.patternsOf(port));
     const results = [
-      patterns.length > 0
-        ? await this.cdp.send('Fetch.enable', { patterns }, sessionId)
-        : undefined,
+      await this.cdp.send('Fetch.enable', { patterns }, sessionId),
       await this.cdp.send('Target.setAutoAttach', AUTO_ATTACH, sessionId),
     ];
     // A target that could not be guarded never goes on: it stays held, and is closed where it can be. Chrome has no Fetch
     // for workers, which have no frames of their own either: their requests come through the page that started them.
     const info = this.fields.record(params, 'targetInfo');
-    if (
-      !WORKERS.includes(this.fields.text(info, 'type')) &&
-      results.some((result) => result?.[1])
-    ) {
+    if (!WORKERS.includes(this.fields.text(info, 'type')) && results.some(([, failed]) => failed)) {
       const targetId = this.fields.text(info, 'targetId');
       await this.cdp.send('Target.closeTarget', { targetId });
       return;
@@ -402,6 +397,10 @@ export class ChromeBrowserEngines implements BrowserEngines {
     profileDir: string,
     events: BrowserPageEvents,
   ): Promise<Result<BrowserEngine, BrowserFailure>> {
+    // Which requests to guard is known only once the office listens: a browser started before would never be guarded.
+    if (this.office.ports().length === 0) {
+      return Fail(new BrowserFailure('The browser cannot start before the office listens.'));
+    }
     const path = this.locations.find();
     if (!path) {
       return Fail(

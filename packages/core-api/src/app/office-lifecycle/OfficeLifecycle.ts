@@ -107,7 +107,6 @@ export class OfficeLifecycle {
     // names it was given.
     this.addresses.listening(this.config.CUBO_DEV ? [port, port + DEV_WEB_PORT_OFFSET] : [port], [
       host,
-      this.config.CUBO_HOST,
     ]);
 
     const remote = !LOOPBACKS.includes(host);
