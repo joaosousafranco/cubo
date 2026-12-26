@@ -1508,6 +1508,37 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.controls!.currentModeId).toBe('plan');
     });
 
+    it('sets the harness mode back to the asking mode when the harness moves it, and says so in the journal', async () => {
+      // Arrange
+      const { runtime, journal } = await started();
+
+      // Act
+      runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+      await flush();
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual(['default']);
+      expect(journal.get('task-1')!.controls!.currentModeId).toBe('default');
+      expect(await transcriptOf(journal)).toContainEqual(
+        expect.objectContaining({
+          kind: 'notice',
+          text: 'The agent changed its own mode, so the office set it back to the mode that asks first.',
+        }),
+      );
+    });
+
+    it('leaves the harness mode alone when it reports the asking mode', async () => {
+      // Arrange
+      const { runtime } = await started();
+
+      // Act
+      runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'default' } });
+      await flush();
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual([]);
+    });
+
     it("runs a person's tier on the model their harness maps it to, and a tier without one on the default", async () => {
       // Act
       const mapped = await started({

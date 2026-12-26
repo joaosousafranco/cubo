@@ -12,7 +12,12 @@ import {
   PermissionPolicy,
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
-import type { PermissionOption, PermissionRequest, Task } from '../../models/Task';
+import type {
+  PermissionOption,
+  PermissionOptionKind,
+  PermissionRequest,
+  Task,
+} from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
@@ -28,6 +33,7 @@ import { SpecChangeService } from '../spec-change-service/SpecChangeService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
+const ALWAYS_KINDS: readonly PermissionOptionKind[] = ['allow_always', 'reject_always'];
 const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
 
 type Waiting = {
@@ -86,7 +92,12 @@ export class PermissionDesk {
     if (!task) {
       return CANCELLED;
     }
-    const full: PermissionRequest = { ...request, requestedAt: this.clock.now() };
+    // The office answers every request once and keeps the trust itself, so "always" options are never shown or sent.
+    const full: PermissionRequest = {
+      ...request,
+      options: request.options.filter((o) => !ALWAYS_KINDS.includes(o.kind)),
+      requestedAt: this.clock.now(),
+    };
     // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
     // the floor's director as well, without keeping it waiting any longer.
     if (full.question) {
@@ -313,11 +324,9 @@ export class PermissionDesk {
     pending.resolve(CANCELLED);
   }
 
-  /** Refuses once where the request offers it, else for good; with no refusal on offer, the request is cancelled. */
+  /** Refuses once where the request offers it; with no refusal on offer, the request is cancelled. */
   private refusalOf(request: PermissionRequest): PermissionDecision {
-    const option =
-      request.options.find((o) => o.kind === 'reject_once') ??
-      request.options.find((o) => o.kind === 'reject_always');
+    const option = request.options.find((o) => o.kind === 'reject_once');
     return option ? { outcome: 'selected', optionId: option.id } : CANCELLED;
   }
 }

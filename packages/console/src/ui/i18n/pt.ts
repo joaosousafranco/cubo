@@ -2729,6 +2729,8 @@ export const pt: Dictionary = {
     allowAll: 'Autorizar todos',
     allow: 'Autorizar',
     always: 'Sempre neste piso',
+    alwaysHint:
+      'O escritório guarda esta regra e continua a verificar os seus limites em cada pedido.',
     denyAll: 'Recusar todos',
     deny: 'Recusar',
     oneByOne: 'Um a um',

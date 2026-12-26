@@ -692,6 +692,9 @@ export class TaskRunner {
           this.turnWatch.heard(task.id, activity);
           this.journal.record(task.id, activity);
           if (activity.type === 'compaction') this.compacted(task.id, activity.record);
+          // The harness moved its own mode (a plan approved, say): the office puts it back to the mode that asks.
+          if (activity.type === 'controls' && activity.controls.currentModeId !== undefined)
+            void this.applyRunMode(task.id, true);
         },
         onPermission: (request) => this.permissions.ask(task.id, request),
       },
@@ -1167,7 +1170,7 @@ export class TaskRunner {
     return true;
   }
 
-  private async applyRunMode(taskId: string): Promise<void> {
+  private async applyRunMode(taskId: string, setBack = false): Promise<void> {
     const session = this.sessions.get(taskId);
     if (!session) {
       return;
@@ -1190,6 +1193,13 @@ export class TaskRunner {
     const [, failure] = await session.setMode(modeId);
     if (!failure) {
       this.journal.record(taskId, { type: 'controls', controls: { currentModeId: modeId } });
+      if (setBack) {
+        this.journal.addEntry(taskId, {
+          kind: 'notice',
+          severity: 'warning',
+          text: 'The agent changed its own mode, so the office set it back to the mode that asks first.',
+        });
+      }
     }
   }
 

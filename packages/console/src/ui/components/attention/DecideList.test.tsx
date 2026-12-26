@@ -231,7 +231,7 @@ describe('DecideList', () => {
     const names = each.map((item) => item.firstChild?.textContent);
     await user.click(within(each[1]!).getByRole('button', { name: 'Deny' }));
     await user.type(screen.getByRole('textbox'), 'ok');
-    await user.click(within(each[0]!).getByRole('button', { name: 'Always' }));
+    await user.click(within(each[0]!).getByRole('button', { name: 'Allow' }));
     await user.click(screen.getByRole('button', { name: 'Together' }));
 
     // Assert
@@ -244,16 +244,16 @@ describe('DecideList', () => {
       pressed: expect.objectContaining({ ariaPressed: 'false' }),
       commands: [
         { name: 'tasks.answer', input: { taskId: 'task-2', optionId: 'no' } },
-        { name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'yes-always', note: 'ok' } },
+        { name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'yes', note: 'ok' } },
       ],
     });
   });
 
   it.each([
-    { language: 'en', says: ['Allow', 'Always', 'Deny'] },
-    { language: 'pt-PT', says: ['Autorizar', 'Always', 'Recusar'] },
+    { language: 'en', says: ['Allow', 'Deny'] },
+    { language: 'pt-PT', says: ['Autorizar', 'Recusar'] },
   ])(
-    'says Allow and Deny on the one-by-one rows, as on a single card, and the agent’s own name for always ($language)',
+    'says Allow and Deny on the one-by-one rows, as on a single card, and never an always option ($language)',
     async ({ language, says }) => {
       // Arrange
       const { user } = render({
@@ -274,11 +274,15 @@ describe('DecideList', () => {
     },
   );
 
-  it('names who asks a single request, shows its detail, and uses the options it has', async () => {
+  it('names who asks a single request, shows its detail, and uses its once-options, never an always one', async () => {
     // Arrange
     const request = aRequest({
       detail: undefined,
-      options: [{ id: 'forever', name: 'Always', kind: 'allow_always' }],
+      options: [
+        { id: 'forever', name: 'Always', kind: 'allow_always' },
+        { id: 'once', name: 'Once', kind: 'allow_once' },
+        { id: 'never', name: 'Never', kind: 'reject_always' },
+      ],
     });
     const { user, client } = render({
       tasks: [asking('task-1', 'staff-1', { pendingPermission: request })],
@@ -298,8 +302,18 @@ describe('DecideList', () => {
       who: 'Ada on “Task task-1” · just now',
       note: expect.anything(),
       detail: null,
-      commands: [{ name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'forever' } }],
+      commands: [{ name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'once' } }],
     });
+  });
+
+  it('says the office keeps its limits on a request allowed for good', () => {
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1')] });
+
+    // Assert
+    expect(screen.getByRole('button', { name: 'Always on this floor' }).title).toBe(
+      'The office keeps this rule and still checks its limits on every call.',
+    );
   });
 
   it('shows the detail of a request', () => {

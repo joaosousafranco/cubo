@@ -308,6 +308,7 @@ export const docsPt: typeof docsEn = {
           s3: 'Leia {attention.updates} e {attention.health} quando tiver tempo.',
           t1: 'O sino fica vermelho para um erro e âmbar para um aviso.',
           t2: 'Escolha {attention.allowAll} para responder ao mesmo pedido de várias pessoas de uma vez.',
+          t3: 'O escritório responde a cada pedido uma só vez. A confiança “sempre” é uma regra do próprio escritório, por isso os seus limites aplicam-se em cada pedido.',
         },
         reviewDesk: {
           q: 'Como reviso o trabalho concluído?',

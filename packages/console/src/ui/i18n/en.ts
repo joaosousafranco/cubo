@@ -2674,6 +2674,7 @@ export const en = {
     allowAll: 'Allow all',
     allow: 'Allow',
     always: 'Always on this floor',
+    alwaysHint: 'The office keeps this rule and still checks its limits on every call.',
     denyAll: 'Deny all',
     deny: 'Deny',
     oneByOne: 'One by one',
