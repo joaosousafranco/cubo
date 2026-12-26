@@ -52,6 +52,15 @@ export class EventSourcesController {
     return commandResult(failure ? Fail(failure) : Ok(undefined));
   }
 
+  /** What became of the source's last 100 events: metadata only, never the data. */
+  @Command('eventSources.history')
+  async history(
+    @CommandInput('eventSources.history') { sourceId }: ParsedCommand<'eventSources.history'>,
+  ): Promise<CommandResult> {
+    const [lines, failure] = await this.sources.recent(sourceId);
+    return commandResult(failure ? Fail(failure) : Ok({ lines }));
+  }
+
   /** A test event goes in through the same intake as a sender's, so the user sees the path work. */
   @Command('eventSources.test')
   async test(

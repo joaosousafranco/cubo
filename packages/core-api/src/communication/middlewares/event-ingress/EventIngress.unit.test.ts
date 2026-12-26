@@ -445,6 +445,26 @@ describe('EventIngress', () => {
       expect([response.statusCode, response.headers.get('retry-after')]).toEqual([429, '60']);
     });
 
+    it('answers 401 to the old secret of a source removed a millisecond ago, and no digest of it is left in the file', async () => {
+      // Arrange
+      const test = await door();
+      const before = await test.post({ body: [issue('evt-1')] });
+      await test.eventSources.remove(SOURCE_ID);
+      test.clock.set(later(1));
+
+      // Act
+      const after = await test.post({ body: [issue('evt-2')] });
+      await flush();
+
+      // Assert
+      expect({
+        before: before.response.statusCode,
+        after: after.response.statusCode,
+        digests: await test.eventSourceSecrets.list(),
+        rounds: test.runtime.lastSession.prompts.length,
+      }).toEqual({ before: 202, after: 401, digests: [[], undefined], rounds: 1 });
+    });
+
     it('answers 423 for a source paused for flooding, with the right secret', async () => {
       // Arrange
       const test = await door();

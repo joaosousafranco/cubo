@@ -640,6 +640,7 @@ export const COMMANDS = {
   'eventSources.remove': z.object({ sourceId: id }),
   'eventSources.resume': z.object({ sourceId: id }),
   'eventSources.test': z.object({ sourceId: id }),
+  'eventSources.history': z.object({ sourceId: id }),
   'connectors.add': z.object({
     name: z.string().max(60),
     kind: connectorKind,

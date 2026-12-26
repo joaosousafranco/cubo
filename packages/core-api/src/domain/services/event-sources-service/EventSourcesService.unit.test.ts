@@ -198,6 +198,22 @@ describe('EventSourcesService', () => {
       expect(sources!.find(({ id }) => id === SOURCE_ID)?.dataFields).toEqual(['title', 'label']);
     });
 
+    it('adds what each source took today', async () => {
+      // Arrange
+      const test = await office([]);
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'round' });
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'refused', reason: 'shape' });
+
+      // Act
+      const [sources] = await test.sources.list();
+
+      // Assert
+      expect(sources!.find(({ id }) => id === SOURCE_ID)?.today).toEqual({
+        accepted: 1,
+        refused: 1,
+      });
+    });
+
     it('says so when the sources cannot be read', async () => {
       // Arrange
       const test = await office();
@@ -208,6 +224,35 @@ describe('EventSourcesService', () => {
 
       // Assert
       expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('recent', () => {
+    it('gives the history of a source, the newest first', async () => {
+      // Arrange
+      const test = await office([]);
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'round', id: 'a' });
+      await test.eventHistory.note(SOURCE_ID, { outcome: 'noMatch', id: 'b' });
+
+      // Act
+      const [lines] = await test.sources.recent(SOURCE_ID);
+
+      // Assert
+      expect(lines?.map(({ id }) => id)).toEqual(['b', 'a']);
+    });
+
+    it('says so when the source is not there, or its history cannot be read', async () => {
+      // Arrange
+      const test = await office([]);
+      const failure = new StorageFailure('disk');
+
+      // Act
+      const [, missing] = await test.sources.recent('nope');
+      test.eventLogRecords.failOn('get', failure);
+      const [, unreadable] = await test.sources.recent(SOURCE_ID);
+
+      // Assert
+      expect([missing, unreadable]).toEqual([new EventSourceNotFoundFailure('nope'), failure]);
     });
   });
 

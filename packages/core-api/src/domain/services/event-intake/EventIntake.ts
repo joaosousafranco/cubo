@@ -185,15 +185,13 @@ export class EventIntake {
       });
       return;
     }
-    for (const task of wanting) {
+    for (const [index, task] of wanting.entries()) {
       const outcome = await this.rounds.offer(task, event);
-      await this.history.note(source.id, {
-        outcome,
-        type: event.type,
-        id: event.id,
-        size: event.size,
-        taskId: task.id,
-      });
+      await this.history.note(
+        source.id,
+        { outcome, type: event.type, id: event.id, size: event.size, taskId: task.id },
+        index === 0,
+      );
     }
   }
 
