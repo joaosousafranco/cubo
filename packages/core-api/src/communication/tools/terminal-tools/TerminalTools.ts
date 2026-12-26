@@ -144,8 +144,7 @@ export class TerminalTools extends ToolFamily {
       }),
       this.define({
         name: 'terminal_close',
-        description:
-          'Closes a tab: ends its shell and everything running in it.',
+        description: 'Closes a tab: ends its shell and everything running in it.',
         input: z.object({ tab }),
         run: async ({ taskId }, { tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
