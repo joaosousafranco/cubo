@@ -1,13 +1,15 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import { Readable } from 'node:stream';
+import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
 import { communicationTestingApp } from '../../../../test/CommunicationTesting';
 import { FileNotFoundFailure } from '../../../domain/models/FileNotFoundFailure';
 import { FileNotReadableFailure } from '../../../domain/models/FileNotReadableFailure';
+import type { RawFile } from '../../../domain/models/Files';
 import { FloorNotFoundFailure } from '../../../domain/models/FloorNotFoundFailure';
 import { InvalidPathFailure } from '../../../domain/models/InvalidPathFailure';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
@@ -36,10 +38,28 @@ describe('FileBrowsingController', () => {
   let files: FilesService;
   let review: ReviewDesk;
   let folder: string;
+  let closed: string[];
+
+  /** What the files service hands over: the file as it is in the folder, opened once, in memory. */
+  const opened = async (path: string): Promise<Result<RawFile, FileNotFoundFailure>> => {
+    const bytes = await readFile(join(folder, path)).catch(() => undefined);
+    if (!bytes) return Fail(new FileNotFoundFailure(path));
+    return Ok({
+      path,
+      size: bytes.length,
+      modifiedAt: new Date('2026-01-02T03:04:05.000Z'),
+      read: (start, end) => Readable.from([bytes.subarray(start, end + 1)]),
+      close: () => {
+        closed.push(path);
+        return Promise.resolve();
+      },
+    });
+  };
 
   const get = (url: string) => request(app.getHttpServer()).get(url);
 
   beforeEach(async () => {
+    closed = [];
     folder = await mkdtemp(join(tmpdir(), 'cubo-files-'));
     await writeFile(join(folder, 'README.md'), '# Orders\n');
     await writeFile(join(folder, 'index.html'), '<h1>Hi</h1>');
@@ -65,9 +85,7 @@ describe('FileBrowsingController', () => {
       changes: vi.fn().mockResolvedValue(Ok([])),
       diff: vi.fn().mockResolvedValue(Ok({ kind: 'none' })),
       taskDiff: vi.fn().mockResolvedValue(Ok({ kind: 'text', before: '', after: '# Orders\n' })),
-      raw: vi.fn((_floorId: string, _workspaceId: string, path: string) =>
-        Promise.resolve(Ok({ root: folder, path })),
-      ),
+      raw: vi.fn((_floorId: string, _workspaceId: string, path: string) => opened(path)),
     });
     review = mock<ReviewDesk>({
       taskFiles: vi.fn().mockResolvedValue(Ok({ workspaceId: 'floor' })),
@@ -339,6 +357,153 @@ describe('FileBrowsingController', () => {
         expect([response.status, Buffer.from(response.body).toString()]).toEqual([200, 'KEY=']);
       });
 
+      it.each([
+        ['bytes=2-7', 'Orders', 'bytes 2-7/9'],
+        ['bytes=2-', 'Orders\n', 'bytes 2-8/9'],
+        ['bytes=-3', 'rs\n', 'bytes 6-8/9'],
+        ['bytes=7-99', 's\n', 'bytes 7-8/9'],
+      ])('sends only the bytes %s asks for', async (range, body, contentRange) => {
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/README.md').set('range', range);
+
+        // Assert
+        expect([response.status, response.text, response.headers['content-range']]).toEqual([
+          206,
+          body,
+          contentRange,
+        ]);
+      });
+
+      it.each(['bytes=0-1,4-5', 'items=1-2', 'bytes=5-2', 'bytes=-'])(
+        'sends the whole file when it does not understand %s',
+        async (range) => {
+          // Act
+          const response = await get('/api/raw/token/floor-1/floor/README.md').set('range', range);
+
+          // Assert
+          expect([response.status, response.text]).toEqual([200, '# Orders\n']);
+        },
+      );
+
+      it.each(['bytes=9-', 'bytes=-0'])('says %s is out of the file', async (range) => {
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/README.md').set('range', range);
+
+        // Assert
+        expect([response.status, response.headers['content-range'], response.text]).toEqual([
+          416,
+          'bytes */9',
+          '',
+        ]);
+      });
+
+      it('keeps a range for the file it was asked of, and sends the whole of one that changed', async () => {
+        // Arrange
+        const { etag } = (await get('/api/raw/token/floor-1/floor/README.md')).headers;
+
+        // Act
+        const same = await get('/api/raw/token/floor-1/floor/README.md')
+          .set('range', 'bytes=2-7')
+          .set('if-range', etag ?? '');
+        const changed = await get('/api/raw/token/floor-1/floor/README.md')
+          .set('range', 'bytes=2-7')
+          .set('if-range', 'W/"other"');
+
+        // Assert
+        expect([same.status, same.text, changed.status, changed.text]).toEqual([
+          206,
+          'Orders',
+          200,
+          '# Orders\n',
+        ]);
+      });
+
+      it('answers HEAD with the headers of the file and no body', async () => {
+        // Act
+        const response = await request(app.getHttpServer()).head(
+          '/api/raw/token/floor-1/floor/README.md',
+        );
+
+        // Assert
+        expect({
+          status: response.status,
+          length: response.headers['content-length'],
+          ranges: response.headers['accept-ranges'],
+          modified: response.headers['last-modified'],
+          type: response.headers['content-type'],
+          body: response.text,
+        }).toEqual({
+          status: 200,
+          length: '9',
+          ranges: 'bytes',
+          modified: 'Fri, 02 Jan 2026 03:04:05 GMT',
+          type: 'text/markdown; charset=utf-8',
+          body: undefined,
+        });
+      });
+
+      it('sends an empty file, and a page with nothing in it, with nothing to read', async () => {
+        // Arrange
+        await writeFile(join(folder, 'empty.txt'), '');
+        await writeFile(join(folder, 'empty.html'), '');
+
+        // Act
+        const whole = await get('/api/raw/token/floor-1/floor/empty.txt');
+        const part = await get('/api/raw/token/floor-1/floor/empty.txt').set('range', 'bytes=0-');
+        const page = await get('/api/raw/token/floor-1/floor/empty.html');
+
+        // Assert
+        expect([whole.status, whole.text, part.status, page.status, page.text]).toEqual([
+          200,
+          '',
+          416,
+          200,
+          STORAGE_FALLBACK,
+        ]);
+      });
+
+      it.each([
+        ['a whole file', 'README.md', {}],
+        ['a part', 'README.md', { range: 'bytes=0-1' }],
+        ['a web page', 'index.html', {}],
+        ['a file the browser already has', 'README.md', { 'if-none-match': '*' }],
+        ['a range out of the file', 'README.md', { range: 'bytes=99-' }],
+      ])('closes the file it opened after sending %s', async (_what, name, headers) => {
+        // Act
+        await get(`/api/raw/token/floor-1/floor/${name}`).set(headers);
+
+        // Assert
+        expect(closed).toEqual([name]);
+      });
+
+      it('ends the answer where it is, and closes the file, when the file fails to read', async () => {
+        // Arrange
+        vi.mocked(files.raw).mockResolvedValue(
+          Ok({
+            path: 'README.md',
+            size: 9,
+            modifiedAt: new Date('2026-01-02T03:04:05.000Z'),
+            // biome-ignore lint/correctness/useYield: a file that fails before it gives a byte
+            read: async function* () {
+              throw new Error('disk gone');
+            },
+            close: () => {
+              closed.push('README.md');
+              return Promise.resolve();
+            },
+          }),
+        );
+
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/README.md').then(
+          (answer) => answer.status,
+          () => 'ended',
+        );
+
+        // Assert
+        expect([response, closed]).toEqual(['ended', ['README.md']]);
+      });
+
       it('sends a web page sandboxed, apart from the office, with stores for what the sandbox takes away', async () => {
         // Act
         const response = await get('/api/raw/token/floor-1/floor/index.html');
@@ -466,17 +631,6 @@ describe('FileBrowsingController', () => {
         expect({ status: response.status, body: response.body }).toEqual({
           status: 404,
           body: { name: 'FileNotFoundFailure', path: 'nope.md' },
-        });
-      });
-
-      it('answers not found when the file went before it could be sent', async () => {
-        // Act
-        const response = await get('/api/raw/token/floor-1/floor/gone.md');
-
-        // Assert
-        expect({ status: response.status, body: response.body }).toEqual({
-          status: 404,
-          body: { name: 'NotFoundFailure' },
         });
       });
 

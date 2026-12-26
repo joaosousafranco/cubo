@@ -75,3 +75,31 @@ export function filesException(failure: Failure): HttpException {
   if (isFailure(TaskNotFoundFailure)(failure)) return new NotFoundException(view);
   return new InternalServerErrorException(view);
 }
+
+/** The bytes a request asked for, both ends included; `unsatisfiable` when the file has none of them. */
+export type ByteRange = { readonly start: number; readonly end: number } | 'unsatisfiable';
+
+/**
+ * The one range a `Range` header asks of a file of `size` bytes. A header that is not a single `bytes` range is not
+ * understood, and the whole file is sent, as the standard allows.
+ */
+export function byteRange(header: string | undefined, size: number): ByteRange | undefined {
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
+  if (!asked || (asked[1] === '' && asked[2] === '')) return undefined;
+  const [, first = '', last = ''] = asked;
+  if (first === '') {
+    const length = Number(last);
+    return length === 0 || size === 0
+      ? 'unsatisfiable'
+      : { start: Math.max(size - length, 0), end: size - 1 };
+  }
+  const start = Number(first);
+  if (last !== '' && Number(last) < start) return undefined;
+  if (start >= size) return 'unsatisfiable';
+  return { start, end: last === '' ? size - 1 : Math.min(Number(last), size - 1) };
+}
+
+/** A file's weak validator, from its size and the moment it last changed. */
+export function rawEtag(file: { readonly size: number; readonly modifiedAt: Date }): string {
+  return `W/"${file.size.toString(16)}-${file.modifiedAt.getTime().toString(16)}"`;
+}

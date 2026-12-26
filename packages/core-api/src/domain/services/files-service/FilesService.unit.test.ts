@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
@@ -108,12 +108,17 @@ describe('FilesService', () => {
       const [listing] = await built.filesService.list('floor-1', 'floor', undefined);
       const [content] = await built.filesService.read('floor-1', 'task-1', 'README.md');
       const [raw] = await built.filesService.raw('floor-1', 'floor', './README.md');
+      await raw?.close();
 
       // Assert
-      expect({ names: listing?.entries.map((entry) => entry.name), content, raw }).toEqual({
+      expect({
+        names: listing?.entries.map((entry) => entry.name),
+        content,
+        raw: { path: raw?.path, size: raw?.size },
+      }).toEqual({
         names: ['old.ts', 'README.md'],
         content: { kind: 'text', text: '# Orders\n', size: 9 },
-        raw: { root: folder, path: 'README.md' },
+        raw: { path: 'README.md', size: 9 },
       });
     });
 
@@ -143,10 +148,266 @@ describe('FilesService', () => {
 
       // Act
       const [raw] = await built.filesService.raw('floor-1', 'floor', 'alias/a.md');
+      await raw?.close();
 
       // Assert
-      expect(raw).toEqual({ root: folder, path: 'real/a.md' });
+      expect(raw?.path).toBe('real/a.md');
     });
+
+    it('sends the bytes of the file it opened, in whole or in a range', async () => {
+      // Arrange
+      const built = await office();
+      const [raw] = await built.filesService.raw('floor-1', 'floor', 'README.md');
+      const text = async (start: number, end: number) => {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of raw?.read(start, end) ?? []) chunks.push(chunk);
+        return Buffer.concat(chunks).toString();
+      };
+
+      // Act
+      const [whole, part] = [await text(0, 8), await text(2, 4)];
+      await raw?.close();
+
+      // Assert
+      expect([whole, part]).toEqual(['# Orders\n', 'Ord']);
+    });
+
+    it('refuses a colon in a path segment, for every way into a file', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), 'changed\n');
+      const built = await office({ git: {} });
+
+      // Act
+      const failures = [
+        (await built.filesService.raw('floor-1', 'floor', 'README.md:stream'))[1],
+        (await built.filesService.read('floor-1', 'floor', 'C:/x'))[1],
+        (await built.filesService.move('floor-1', 'floor', 'README.md', 'a:b'))[1],
+        (await built.filesService.commit('floor-1', 'floor', ['README.md:x'], 'No'))[1],
+      ];
+
+      // Assert
+      expect(failures).toEqual([
+        new InvalidPathFailure('README.md:stream'),
+        new InvalidPathFailure('C:/x'),
+        new InvalidPathFailure('a:b'),
+        new InvalidPathFailure('README.md:x'),
+      ]);
+    });
+
+    it('refuses to read the text of a file under git’s folder, by its name or by a link', async () => {
+      // Arrange
+      const built = await office();
+      await symlink(join(folder, '.git'), join(folder, 'docs'));
+
+      // Act
+      const [, byName] = await built.filesService.read('floor-1', 'floor', '.git/HEAD');
+      const [, byLink] = await built.filesService.read('floor-1', 'floor', 'docs/HEAD');
+
+      // Assert
+      expect([byName, byLink]).toEqual([
+        new FileNotReadableFailure('.git/HEAD'),
+        new FileNotReadableFailure('docs/HEAD'),
+      ]);
+    });
+
+    it.each(['.git.bak', 'foo.git', '.gitignore', '.github'])(
+      'treats %s as an ordinary name: move, commit and raw, also through a link',
+      async (name) => {
+        // Arrange
+        await writeFile(join(folder, name), 'x\n');
+        await symlink(join(folder, name), join(folder, 'via.txt'));
+        const built = await office({ git: {} });
+
+        // Act
+        const [direct] = await built.filesService.raw('floor-1', 'floor', name);
+        const [linked] = await built.filesService.raw('floor-1', 'floor', 'via.txt');
+        await direct?.close();
+        await linked?.close();
+        const [, moved] = await built.filesService.move(
+          'floor-1',
+          'floor',
+          'old.ts',
+          `${name}.old`,
+        );
+        const [, committed] = await built.filesService.commit('floor-1', 'floor', [name], 'Add');
+
+        // Assert
+        expect({ direct: direct?.path, linked: linked?.path, moved, committed }).toEqual({
+          direct: name,
+          linked: name,
+          moved: undefined,
+          committed: undefined,
+        });
+      },
+    );
+
+    it('refuses to read a file whose real place is under .git, even by a link, and a path that names it', async () => {
+      // Arrange
+      const built = await office();
+      await symlink(join(folder, '.git'), join(folder, 'docs'));
+      await symlink(join(folder, '.git', 'HEAD'), join(folder, 'head.txt'));
+
+      // Act
+      const failures = await Promise.all(
+        ['.git/HEAD', '.GIT./HEAD', 'docs/HEAD', 'head.txt'].map(
+          async (path) => (await built.filesService.read('floor-1', 'floor', path))[1],
+        ),
+      );
+
+      // Assert
+      expect(failures).toEqual([
+        new FileNotReadableFailure('.git/HEAD'),
+        new FileNotReadableFailure('.GIT./HEAD'),
+        new FileNotReadableFailure('docs/HEAD'),
+        new FileNotReadableFailure('head.txt'),
+      ]);
+    });
+
+    it('still does not open, in this computer’s program, a file under .git', async () => {
+      // Arrange
+      const built = await office();
+      await symlink(join(folder, '.git', 'HEAD'), join(folder, 'head.txt'));
+
+      // Act
+      const [, failure] = await built.filesService.open('floor-1', 'floor', 'head.txt');
+
+      // Assert
+      expect(failure).toEqual(new FileNotReadableFailure('head.txt'));
+    });
+
+    it.each([
+      ['a stream of a file', 'README.md:stream'],
+      ['a stream of a folder', '.git::$INDEX_ALLOCATION/config'],
+      ['a stream named by its type', 'README.md::$DATA'],
+      ['a colon in a folder', 'a:b/c.md'],
+    ])('refuses %s: a colon in a name', async (_what, path) => {
+      // Arrange
+      const built = await office({ git: {} });
+
+      // Act
+      const failures = [
+        (await built.filesService.read('floor-1', 'floor', path))[1],
+        (await built.filesService.raw('floor-1', 'floor', path))[1],
+        (await built.filesService.move('floor-1', 'floor', path, 'moved.md'))[1],
+        (await built.filesService.move('floor-1', 'floor', 'README.md', path))[1],
+        (await built.filesService.commit('floor-1', 'floor', [path], 'Message'))[1],
+      ];
+
+      // Assert
+      expect(failures).toEqual(Array.from({ length: 5 }, () => new InvalidPathFailure(path)));
+    });
+
+    describe.each([['.git.bak'], ['foo.git'], ['.gitignore'], ['.github']])(
+      'with the name %s, which is not git’s folder',
+      (name) => {
+        it('moves a file to it, and reads and sends a file called it', async () => {
+          // Arrange
+          const built = await office({ git: {} });
+
+          // Act
+          const [, moveFailure] = await built.filesService.move('floor-1', 'floor', 'old.ts', name);
+          const [content, readFailure] = await built.filesService.read('floor-1', 'floor', name);
+          const [raw, rawFailure] = await built.filesService.raw('floor-1', 'floor', name);
+          await raw?.close();
+
+          // Assert
+          expect({
+            failures: [moveFailure, readFailure, rawFailure],
+            moved: await readFile(join(folder, name), 'utf8'),
+            content,
+            path: raw?.path,
+          }).toEqual({
+            failures: [undefined, undefined, undefined],
+            moved: 'old\n',
+            content: { kind: 'text', text: 'old\n', size: 4 },
+            path: name,
+          });
+        });
+
+        it('moves a file out of it', async () => {
+          // Arrange
+          const built = await office({ git: {} });
+          await writeFile(join(folder, name), 'x');
+
+          // Act
+          const [, failure] = await built.filesService.move('floor-1', 'floor', name, 'plain.md');
+
+          // Assert
+          expect([failure, await readFile(join(folder, 'plain.md'), 'utf8')]).toEqual([
+            undefined,
+            'x',
+          ]);
+        });
+
+        it('commits a file called it', async () => {
+          // Arrange
+          await writeFile(join(folder, name), 'x');
+          const built = await office({ git: {} });
+
+          // Act
+          const [hash, failure] = await built.filesService.commit(
+            'floor-1',
+            'floor',
+            [name],
+            'Add it',
+          );
+
+          // Assert
+          expect({
+            failure,
+            hash: typeof hash,
+            tree: (await git(folder, 'ls-tree', '-r', '--name-only', 'HEAD')).split('\n'),
+          }).toEqual({
+            failure: undefined,
+            hash: 'string',
+            tree: expect.arrayContaining([name]),
+          });
+        });
+
+        it('sends a file under a folder called it, by a link whose real place holds the name', async () => {
+          // Arrange
+          const built = await office();
+          await mkdir(join(folder, name));
+          await writeFile(join(folder, name, 'a.md'), 'a\n');
+          await symlink(join(folder, name), join(folder, 'alias'));
+          await symlink(join(folder, name, 'a.md'), join(folder, 'a-link.md'));
+
+          // Act
+          const [direct, directFailure] = await built.filesService.raw(
+            'floor-1',
+            'floor',
+            `${name}/a.md`,
+          );
+          const [viaFolder, folderFailure] = await built.filesService.raw(
+            'floor-1',
+            'floor',
+            'alias/a.md',
+          );
+          const [viaFile, fileFailure] = await built.filesService.raw(
+            'floor-1',
+            'floor',
+            'a-link.md',
+          );
+          const [read, readFailure] = await built.filesService.read(
+            'floor-1',
+            'floor',
+            'alias/a.md',
+          );
+          await Promise.all([direct?.close(), viaFolder?.close(), viaFile?.close()]);
+
+          // Assert
+          expect({
+            failures: [directFailure, folderFailure, fileFailure, readFailure],
+            paths: [direct?.path, viaFolder?.path, viaFile?.path],
+            read,
+          }).toEqual({
+            failures: [undefined, undefined, undefined, undefined],
+            paths: [`${name}/a.md`, `${name}/a.md`, `${name}/a.md`],
+            read: { kind: 'text', text: 'a\n', size: 2 },
+          });
+        });
+      },
+    );
 
     it.each([
       ['.git.', '.git./config'],

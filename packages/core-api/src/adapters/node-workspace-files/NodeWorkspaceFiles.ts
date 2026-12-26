@@ -1,4 +1,4 @@
-import type { Stats } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -27,6 +27,7 @@ import {
   type Listing,
   MAX_ENTRIES,
   MAX_READ_BYTES,
+  type RawFile,
 } from '../../domain/models/Files';
 import { InvalidPathFailure } from '../../domain/models/InvalidPathFailure';
 import type {
@@ -41,7 +42,7 @@ const SKIPPED = new Set(['.git', 'node_modules']);
 /** The most entries a scan for changed files looks at, so a huge folder does not hold the office up. */
 const SCAN_LIMIT = 50_000;
 
-type Located = { readonly absolute: string; readonly relative: string };
+type Located = { readonly absolute: string; readonly relative: string; readonly info: Stats };
 
 type Entry = { readonly absolute: string; readonly info: Stats };
 
@@ -92,6 +93,31 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
   async resolve(root: string, path: string): Promise<Result<string, FileFailure>> {
     const [located, failure] = await this.locate(root, path, 'file');
     return failure ? Fail(failure) : Ok(located.relative);
+  }
+
+  async openRaw(root: string, path: string): Promise<Result<RawFile, FileFailure>> {
+    const [located, failure] = await this.locate(root, path, 'file');
+    if (failure) return Fail(failure);
+    // Not through a link at the end of the path (the flag does nothing on Windows, where the check below stands alone).
+    const file = await this.quietly(
+      open(located.absolute, constants.O_RDONLY | constants.O_NOFOLLOW),
+    );
+    if (!file) return Fail(new FileNotReadableFailure(path));
+    // Whatever was opened is what the path leads to now, and that is inside the workspace: a folder or link swapped since
+    // the first look changes the answer here, never what is sent.
+    const [now, nowFailure] = await this.locate(root, path, 'file');
+    const opened = await file.stat();
+    if (nowFailure || now.info.ino !== opened.ino || now.info.dev !== opened.dev) {
+      await file.close();
+      return Fail(nowFailure ?? new FileNotReadableFailure(path));
+    }
+    return Ok({
+      path: now.relative,
+      size: opened.size,
+      modifiedAt: opened.mtime,
+      read: (start, end) => file.createReadStream({ start, end, autoClose: false }),
+      close: () => file.close(),
+    });
   }
 
   async create(
@@ -222,7 +248,8 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
   }
 
   /** The path on disk, once its real place (links followed) is known to be inside the workspace's real place. */
-  private async locate(
+  /** Protected so a test can change the disk between two looks. */
+  protected async locate(
     root: string,
     path: string,
     kind: 'file' | 'folder' | 'any',
@@ -242,7 +269,7 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
     const info = await stat(target);
     const fits = kind === 'any' || (kind === 'folder' ? info.isDirectory() : info.isFile());
     if (!fits) return Fail(new FileNotFoundFailure(path));
-    return Ok({ absolute: target, relative: inside.split(sep).join('/') });
+    return Ok({ absolute: target, relative: inside.split(sep).join('/'), info });
   }
 
   /**

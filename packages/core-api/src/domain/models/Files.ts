@@ -44,6 +44,20 @@ export type FileContent =
 /** What is at a path itself, links not followed: a plain file, a link, or anything else (a folder). */
 export type EntryKind = 'file' | 'link' | 'other';
 
+/**
+ * A file opened once, to be sent as it is: everything read from it comes from the file that was opened, never from its
+ * path again. Whoever opens it closes it.
+ */
+export type RawFile = {
+  /** The file's path as it is on disk, relative to the workspace's top, links followed. */
+  readonly path: string;
+  readonly size: number;
+  readonly modifiedAt: Date;
+  /** The bytes from `start` to `end`, both included. */
+  read(start: number, end: number): AsyncIterable<Uint8Array>;
+  close(): Promise<void>;
+};
+
 export type ChangeKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'renamed';
 
 export type FileChange = {
@@ -86,7 +100,7 @@ const STATUS_CHANGE: Readonly<Record<string, ChangeKind>> = {
 export class Files {
   /**
    * A path inside a workspace, as the office keeps it: "/" between folders, no leading or trailing slash, "" for the top.
-   * Absolute paths, drive letters and ".." are refused, so a path never leaves its workspace by its spelling.
+   * Absolute paths, drive letters, colons in a name and ".." are refused, so a path never leaves its workspace by its spelling.
    */
   relativePath(raw: string | undefined): Result<string, InvalidPathFailure> {
     const text = (raw ?? '').replaceAll('\\', '/');
@@ -94,6 +108,9 @@ export class Files {
       return Fail(new InvalidPathFailure(text));
     const segments = text.split('/').filter((segment) => segment !== '' && segment !== '.');
     if (segments.includes('..')) return Fail(new InvalidPathFailure(text));
+    // A colon in a name is a drive or, on NTFS, a data stream (`name:stream`): both reach what the name does not show.
+    if (segments.some((segment) => segment.includes(':')))
+      return Fail(new InvalidPathFailure(text));
     return Ok(segments.join('/'));
   }
 

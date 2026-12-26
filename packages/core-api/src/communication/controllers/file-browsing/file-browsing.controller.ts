@@ -1,14 +1,16 @@
-import { readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, extname } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { SafeParams, SafeQuery } from '@jsfsi-core/ts-nestjs';
-import { Controller, Get, Res, UnauthorizedException } from '@nestjs/common';
-import type { Response } from 'express';
+import { Controller, Get, Req, Res, UnauthorizedException } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { FileNotReadableFailure } from '../../../domain/models/FileNotReadableFailure';
 import type {
   FileChange,
   FileContent,
   FileDiff,
   Listing,
+  RawFile,
   TaskArtifacts,
   Workspace,
 } from '../../../domain/models/Files';
@@ -21,9 +23,11 @@ import { FilesService, type FoundFiles } from '../../../domain/services/files-se
 import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 import { FloorParams, TaskParams, WorkspaceParams } from '../id-params.schema';
 import {
+  byteRange,
   filesException,
   INLINE_RAW,
   RAW_SANDBOX,
+  rawEtag,
   UNSANDBOXED_RAW,
   WEB_PAGE,
   WEB_PAGE_POLICY,
@@ -138,10 +142,12 @@ export class FileBrowsingController {
    * A file as it is on disk, never guessed at (`nosniff`). Every file is sandboxed apart from the office (PDFs aside), so
    * nothing in it runs at the office's origin; one that is not a picture, text, PDF, sound, video or web page is sent as a
    * download. Nothing under a `.git` folder is sent. A web page also gets stores for what the sandbox takes away. Dotfiles are files like any other here.
+   * The file is opened once and everything sent comes from what was opened, so the path is never looked up a second time.
    */
   @Get('raw/:token/:floorId/:workspaceId/{*path}')
   async raw(
     @SafeParams(RawFileParams) { token, floorId, workspaceId, path }: RawFileParams,
+    @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
     // The request guard has judged the address already; the router's own reading of it is checked again here.
@@ -154,22 +160,63 @@ export class FileBrowsingController {
       throw filesException(new FileNotReadableFailure(path));
     const [file, failure] = await this.files.raw(floorId, workspaceId, path);
     if (failure) throw filesException(failure);
-    response.setHeader('X-Content-Type-Options', 'nosniff');
-    if (WEB_PAGE.test(file.path)) response.setHeader('Content-Security-Policy', WEB_PAGE_POLICY);
-    else if (!UNSANDBOXED_RAW.test(file.path))
-      response.setHeader('Content-Security-Policy', RAW_SANDBOX);
-    if (!INLINE_RAW.test(file.path)) response.attachment(basename(file.path));
-    if (WEB_PAGE.test(file.path)) {
-      const page = await readFile(join(file.root, file.path));
-      response.type('text/html; charset=utf-8').send(withStorageFallback(page));
+    try {
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      if (WEB_PAGE.test(file.path)) response.setHeader('Content-Security-Policy', WEB_PAGE_POLICY);
+      else if (!UNSANDBOXED_RAW.test(file.path))
+        response.setHeader('Content-Security-Policy', RAW_SANDBOX);
+      if (!INLINE_RAW.test(file.path)) response.attachment(basename(file.path));
+      if (WEB_PAGE.test(file.path)) {
+        const page = await this.page(file);
+        response.type('text/html; charset=utf-8').send(withStorageFallback(page));
+        return;
+      }
+      await this.send(request, response, file);
+    } finally {
+      await file.close();
+    }
+  }
+
+  /** The opened file, whole or the one range asked for, with the validators that let a browser keep and resume it. */
+  private async send(request: Request, response: Response, file: RawFile): Promise<void> {
+    const etag = rawEtag(file);
+    const modified = file.modifiedAt.toUTCString();
+    response.type(extname(file.path));
+    response.setHeader('Accept-Ranges', 'bytes');
+    response.setHeader('ETag', etag);
+    response.setHeader('Last-Modified', modified);
+    if (request.fresh) {
+      response.status(304).end();
       return;
     }
-    response.sendFile(
-      file.path,
-      { root: file.root, dotfiles: 'allow', cacheControl: false },
-      (error) => {
-        if (error && !response.headersSent) response.status(404).json({ name: 'NotFoundFailure' });
-      },
-    );
+    // A range holds only for the file it was asked of: one that changed since is sent whole.
+    const condition = request.headers['if-range'];
+    const asked =
+      condition === undefined || condition === etag || condition === modified
+        ? byteRange(request.headers.range, file.size)
+        : undefined;
+    if (asked === 'unsatisfiable') {
+      response.status(416).setHeader('Content-Range', `bytes */${file.size}`);
+      response.end();
+      return;
+    }
+    const start = asked?.start ?? 0;
+    const end = asked?.end ?? file.size - 1;
+    if (asked) {
+      response.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${file.size}`);
+    }
+    response.setHeader('Content-Length', file.size === 0 ? 0 : end - start + 1);
+    if (request.method === 'HEAD' || file.size === 0) {
+      response.end();
+      return;
+    }
+    // A reader that went away, or a file that fails to read half way, ends the answer where it is.
+    await pipeline(Readable.from(file.read(start, end)), response).catch(() => undefined);
+  }
+
+  private async page(file: RawFile): Promise<Buffer> {
+    const chunks: Uint8Array[] = [];
+    if (file.size > 0) for await (const chunk of file.read(0, file.size - 1)) chunks.push(chunk);
+    return Buffer.concat(chunks);
   }
 }
