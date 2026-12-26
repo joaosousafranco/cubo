@@ -44,6 +44,7 @@ import { FolderDeletion } from '../../domain/models/FolderDeletion';
 import { HarnessRules } from '../../domain/models/HarnessRules';
 import { HireNames } from '../../domain/models/HireNames';
 import { HttpApi } from '../../domain/models/HttpApi';
+import { InstallPlans } from '../../domain/models/InstallPlans';
 import { Instructions } from '../../domain/models/Instructions';
 import { IntendedChanges } from '../../domain/models/IntendedChanges';
 import { Interview } from '../../domain/models/Interview';
@@ -52,12 +53,14 @@ import { LeadAnswerText } from '../../domain/models/LeadAnswerText';
 import { LeadWatch } from '../../domain/models/LeadWatch';
 import { LibraryProposals } from '../../domain/models/LibraryProposals';
 import { LineMerge } from '../../domain/models/LineMerge';
+import { LookAlikes } from '../../domain/models/LookAlikes';
 import { MaterializedIds } from '../../domain/models/MaterializedIds';
 import { ModelChoice } from '../../domain/models/ModelChoice';
 import { Naming } from '../../domain/models/Naming';
 import { NotebookEntries } from '../../domain/models/NotebookEntries';
 import { OracleText } from '../../domain/models/OracleText';
 import { OutsideText } from '../../domain/models/OutsideText';
+import { PackageIds } from '../../domain/models/PackageIds';
 import { PayloadSecrets } from '../../domain/models/PayloadSecrets';
 import { PermissionPolicy } from '../../domain/models/PermissionPolicy';
 import { PlaybookRules } from '../../domain/models/PlaybookRules';
@@ -91,6 +94,8 @@ import { Teamwork } from '../../domain/models/Teamwork';
 import { TemporaryAgentType } from '../../domain/models/TemporaryAgentType';
 import { Terminal } from '../../domain/models/Terminal';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
+import { ToolNames } from '../../domain/models/ToolNames';
+import { ToolProposalStates } from '../../domain/models/ToolProposalStates';
 import { Triage } from '../../domain/models/Triage';
 import { TrustedToolFolders } from '../../domain/models/TrustedToolFolders';
 import { TurnReading } from '../../domain/models/TurnReading';
@@ -124,6 +129,11 @@ export const modelsProviders: Provider[] = [
   KeptScriptNames,
   ToolVersionTexts,
   ToolCatalogue,
+  PackageIds,
+  ToolNames,
+  InstallPlans,
+  LookAlikes,
+  ToolProposalStates,
   SystemPrograms,
   ProgramEnvironment,
   TrustedToolFolders,
