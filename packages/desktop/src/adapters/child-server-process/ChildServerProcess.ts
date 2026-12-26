@@ -14,6 +14,10 @@ export type ServerCommand = {
 /** How long, after the server exits, its outputs may take to be read before the exit is reported anyway. */
 const OUTPUT_GRACE_MS = 1000;
 
+/** What the app asks the server over their channel, and what the server answers with. */
+const OPEN_CONSOLE = 'open-console';
+const CONSOLE_LINK = 'console-link';
+
 /**
  * The office's server as a child process. It is told to stop by closing the channel between the two, which the server
  * hears on every OS (a signal would end it on Windows without letting it stop its agents), and also when the app dies.
@@ -54,6 +58,9 @@ export class ChildServerProcess implements ServerProcess {
     this.readLines(child.stdout, listener.output, ended);
     this.readLines(child.stderr, listener.error, ended);
     child.on('error', (error) => listener.error(error.message));
+    child.on('message', (message) => {
+      if (this.isConsoleLink(message)) listener.consoleLink(message.url);
+    });
     // A process that could not be started has no id, and never exits.
     if (child.pid === undefined) ended();
     else
@@ -64,12 +71,27 @@ export class ChildServerProcess implements ServerProcess {
       });
   }
 
+  requestConsoleLink(): void {
+    if (this.child?.connected) this.child.send({ kind: OPEN_CONSOLE });
+  }
+
   stop(): void {
     if (this.child?.connected) this.child.disconnect();
   }
 
   kill(): void {
     this.child?.kill('SIGKILL');
+  }
+
+  private isConsoleLink(message: unknown): message is { kind: string; url: string } {
+    return (
+      typeof message === 'object' &&
+      message !== null &&
+      'kind' in message &&
+      message.kind === CONSOLE_LINK &&
+      'url' in message &&
+      typeof message.url === 'string'
+    );
   }
 
   /** Hands on each line of a child's output, then says when it has all been read; at once when there is none. */

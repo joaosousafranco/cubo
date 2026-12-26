@@ -31,6 +31,13 @@ const STUB_SERVER = `
 process.stdout.write('Cubo is running at http://127.0.0.1:4517/?token=t\\nsecond line\\n');
 process.stderr.write('a warning\\n');
 process.stdout.write('marker=' + (process.env.CUBO_STUB_MARK ?? '') + '\\n');
+process.on('message', (message) => {
+  if (message?.kind !== 'open-console') return;
+  process.send('a text');
+  process.send({ kind: 'something-else' });
+  process.send({ kind: 'console-link', url: 7 });
+  process.send({ kind: 'console-link', url: 'http://127.0.0.1:4517/?fresh=' + (process.env.CUBO_STUB_MARK ?? '') });
+});
 process.on('disconnect', () => { process.stdout.write('stopping\\n'); process.exit(0); });
 if (process.argv.includes('--ignore-stop')) process.removeAllListeners('disconnect');
 setInterval(() => {}, 1000);
@@ -46,6 +53,7 @@ process.stdout.write('left=' + left.pid + '\\n', () => process.exit(3));
 function listen() {
   const heard: string[] = [];
   const complaints: string[] = [];
+  const links: string[] = [];
   let resolveExit: (code: number | null) => void = () => undefined;
   const exit = new Promise<number | null>((resolve) => {
     resolveExit = resolve;
@@ -54,8 +62,9 @@ function listen() {
     output: (line) => void heard.push(line),
     error: (line) => void complaints.push(line),
     exited: (code) => resolveExit(code),
+    consoleLink: (url) => void links.push(url),
   };
-  return { heard, complaints, exit, listener };
+  return { heard, complaints, links, exit, listener };
 }
 
 /** Waits until the check holds; fails the test, instead of hanging it, when it does not hold within the time given. */
@@ -107,6 +116,28 @@ describe('ChildServerProcess', () => {
       complaints: ['a warning'],
       code: 0,
     });
+  });
+
+  it('asks the server for a console link over the channel between the two, and hears the link it answers with', async () => {
+    // Arrange
+    const server = new ChildServerProcess({
+      command: process.execPath,
+      args: [script],
+      env: { ...process.env, CUBO_STUB_MARK: 'tray' },
+      cwd: dir,
+    });
+    const { heard, links, exit, listener } = listen();
+    server.start(listener);
+    await until(() => heard.length >= 3);
+
+    // Act
+    server.requestConsoleLink();
+    await until(() => links.length >= 1);
+    server.stop();
+    await exit;
+
+    // Assert
+    expect(links).toEqual(['http://127.0.0.1:4517/?fresh=tray']);
   });
 
   it('ends a server that does not stop when asked', async () => {
@@ -191,6 +222,7 @@ describe('ChildServerProcess', () => {
 
     // Act
     const act = () => {
+      server.requestConsoleLink();
       server.stop();
       server.kill();
     };
