@@ -66,6 +66,7 @@ function queriesFor(
     office.spec,
     office.specChanges,
     mock<ConsoleBuild>({ id: () => buildId }),
+    office.eventSources,
   );
 }
 
@@ -119,6 +120,7 @@ describe('OfficeQueries', () => {
       visitors: [],
       designs: [],
       connectors: [],
+      eventSources: [],
       playbooks: [],
       agentTypeProposals: [],
       skillProposals: [],
@@ -777,6 +779,32 @@ describe('OfficeQueries', () => {
       { id: 'software-engineer', harnessId: 'harness-1', anyHarness: undefined },
       { id: 'analyst', harnessId: DEFAULT_SETTINGS.officeHarnessId, anyHarness: true },
     ]);
+  });
+
+  it('shows the event sources, and fails when they cannot be read', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.eventSourceRecords.save({
+      id: 'source-1',
+      connectorId: 'connector-1',
+      name: 'Tracker',
+      createdAt: TEST_NOW,
+    });
+    const failing = testOffice();
+    const failure = new StorageFailure(new Error('disk'));
+    failing.eventSourceRecords.failOn('list', failure);
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+    const [, error] = await queriesFor(failing).snapshot();
+
+    // Assert
+    expect({ sources: snapshot?.eventSources, error }).toEqual({
+      sources: [
+        { id: 'source-1', connectorId: 'connector-1', name: 'Tracker', createdAt: TEST_NOW },
+      ],
+      error: failure,
+    });
   });
 
   it.each(['floors', 'staff', 'agentTypes', 'harnesses'] as const)(

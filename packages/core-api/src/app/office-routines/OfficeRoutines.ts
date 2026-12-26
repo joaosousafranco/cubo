@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventRounds } from '../../domain/services/event-rounds/EventRounds';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSourcesService } from '../../domain/services/event-sources-service/EventSourcesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorDirector, WATCH_TICK_MS } from '../../domain/services/floor-director/FloorDirector';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FOLLOW_CHECK_MS, ReviewDesk } from '../../domain/services/review-desk/ReviewDesk';
@@ -22,12 +26,18 @@ export class OfficeRoutines {
     private readonly director: FloorDirector,
     private readonly slots: SlotWatch,
     private readonly runner: TaskRunner,
+    private readonly eventRounds: EventRounds,
+    private readonly eventSources: EventSourcesService,
   ) {}
 
   async start(): Promise<void> {
     // Repeats carry on: one cut off when the office closed runs again soon, one due while it was closed runs at once.
     this.repeats.resume();
     this.every(REPEAT_TICK_MS, () => void this.repeats.runDue());
+    // Events that came while an automation worked start its next round; what waited when the office stopped was lost.
+    await this.eventSources.prune();
+    await this.eventRounds.recover();
+    this.every(REPEAT_TICK_MS, () => void this.eventRounds.drain());
     // Pull requests the office follows: is their branch in the base yet? Now, and every few minutes after.
     void this.review.follow();
     this.every(FOLLOW_CHECK_MS, () => void this.review.follow());

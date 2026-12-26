@@ -4,6 +4,8 @@ import { ConfigService } from '@nestjs/config';
 import type { NestFactoryStatic } from '@nestjs/core/nest-factory';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { WsAdapter } from '@nestjs/platform-ws';
+import type { Request, Response } from 'express';
+import { EventIngress } from '../../communication/middlewares/event-ingress/EventIngress';
 import { OFFICE_CONFIG_TOKEN, type OfficeConfig } from '../office-configuration.service';
 import { OfficeLifecycle } from '../office-lifecycle/OfficeLifecycle';
 
@@ -42,6 +44,13 @@ export class AppFactory {
     });
     existentApp.disable('x-powered-by');
     existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
+    // Events come in at their own door, ahead of the rest: none of the office's routes, CORS or body parsers touch them.
+    existentApp.use('/events', (request: Request, response: Response) => {
+      existentApp
+        .get(EventIngress)
+        .handle(request, response)
+        .catch(() => request.destroy());
+    });
     const { app } = await this.setUpApp({ existentApp, existentLogger: logger });
 
     return app;

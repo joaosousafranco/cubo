@@ -1,0 +1,176 @@
+import { MAX_EVENT_SOURCES } from '@cubo/contract/kernel/EventSources';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConnectorsRepository } from '../../../repositories/connectors-repository/ConnectorsRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSourceSecretsRepository } from '../../../repositories/event-source-secrets-repository/EventSourceSecretsRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSourcesRepository } from '../../../repositories/event-sources-repository/EventSourcesRepository';
+import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventRateLimits } from '../../models/EventRateLimits';
+import type { EventSource } from '../../models/EventSource';
+import { EventSourceNotFoundFailure } from '../../models/EventSourceNotFoundFailure';
+import { InvalidEventSourceFailure } from '../../models/InvalidEventSourceFailure';
+import type { StorageFailure } from '../../models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSecrets } from '../../ports/EventSecrets';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Clock, IdGenerator } from '../../ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventHistory } from '../event-history/EventHistory';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskRepeats } from '../task-repeats/TaskRepeats';
+
+const NAME_MAX = 60;
+
+/** A source as the office shows it, with the last time it heard from a sender. */
+export type EventSourceListing = EventSource & { readonly lastEventAt?: string };
+
+/** A source just made or given a new secret: the secret is shown this once and kept nowhere. */
+export type SourceWithSecret = { readonly source: EventSource; readonly secret: string };
+
+type Failed = EventSourceNotFoundFailure | StorageFailure;
+
+/**
+ * The event sources: addresses on this computer where programs the user runs may post events. Only the user makes, renews and
+ * removes them, from the console; a source's secret is shown once and only its digest is kept.
+ */
+@Injectable()
+export class EventSourcesService {
+  constructor(
+    private readonly sources: EventSourcesRepository,
+    private readonly secrets: EventSourceSecretsRepository,
+    private readonly connectors: ConnectorsRepository,
+    private readonly eventSecrets: EventSecrets,
+    private readonly history: EventHistory,
+    private readonly limits: EventRateLimits,
+    private readonly repeats: TaskRepeats,
+    private readonly ids: IdGenerator,
+    private readonly clock: Clock,
+  ) {}
+
+  async list(): Promise<Result<readonly EventSourceListing[], StorageFailure>> {
+    const [sources, failure] = await this.sources.list();
+    if (failure) return Fail(failure);
+    return Ok(
+      await Promise.all(
+        sources.map(async (source) => {
+          const lastEventAt = await this.history.lastEventAt(source.id);
+          return lastEventAt ? { ...source, lastEventAt } : source;
+        }),
+      ),
+    );
+  }
+
+  /** Makes a source on a connection; its secret is returned once. Two sources may share a name: each has a random id. */
+  async create(
+    connectorId: string,
+    name: string,
+  ): Promise<
+    Result<SourceWithSecret, ConnectorNotFoundFailure | InvalidEventSourceFailure | StorageFailure>
+  > {
+    const [connector, connectorFailure] = await this.connectors.get(connectorId);
+    if (connectorFailure) return Fail(connectorFailure);
+    if (!connector) return Fail(new ConnectorNotFoundFailure(connectorId));
+    const label = name.trim();
+    if (!label || label.length > NAME_MAX)
+      return Fail(new InvalidEventSourceFailure(`Name the source in 1 to ${NAME_MAX} characters.`));
+    const [all, listFailure] = await this.sources.list();
+    if (listFailure) return Fail(listFailure);
+    if (all.length >= MAX_EVENT_SOURCES)
+      return Fail(
+        new InvalidEventSourceFailure(
+          `The office keeps at most ${MAX_EVENT_SOURCES} event sources.`,
+        ),
+      );
+    const source: EventSource = {
+      // At least 96 bits, from the id generator, never derived from the name: nobody can guess the address.
+      id: this.ids.newId('event-source').replaceAll('-', ''),
+      connectorId,
+      name: label,
+      createdAt: this.clock.now(),
+    };
+    const secret = this.eventSecrets.newSecret();
+    // The source is kept before its secret and goes again if the secret cannot be kept.
+    const [, saveFailure] = await this.sources.save(source);
+    if (saveFailure) return Fail(saveFailure);
+    const [, secretFailure] = await this.secrets.save({
+      id: source.id,
+      secretDigest: this.eventSecrets.digest(secret),
+    });
+    if (secretFailure) {
+      await this.sources.remove(source.id);
+      return Fail(secretFailure);
+    }
+    return Ok({ source, secret });
+  }
+
+  /** A new secret for a source: the old one ends at once. */
+  async newSecret(sourceId: string): Promise<Result<SourceWithSecret, Failed>> {
+    const [source, failure] = await this.get(sourceId);
+    if (failure) return Fail(failure);
+    const secret = this.eventSecrets.newSecret();
+    const [, secretFailure] = await this.secrets.save({
+      id: sourceId,
+      secretDigest: this.eventSecrets.digest(secret),
+    });
+    return secretFailure ? Fail(secretFailure) : Ok({ source, secret });
+  }
+
+  /**
+   * Removes a source: its secret goes first, so a sender holding it is refused from this moment; then the source, its log and
+   * what the office counted for it. Each automation that started on its events keeps its schedule and says so.
+   */
+  async remove(sourceId: string): Promise<Result<void, Failed>> {
+    const [source, failure] = await this.get(sourceId);
+    if (failure) return Fail(failure);
+    const [, secretFailure] = await this.secrets.remove(sourceId);
+    if (secretFailure) return Fail(secretFailure);
+    const [, sourceFailure] = await this.sources.remove(sourceId);
+    if (sourceFailure) return Fail(sourceFailure);
+    this.limits.forget(sourceId);
+    await this.history.forget(sourceId);
+    this.repeats.removeEventTrigger(sourceId, source.name);
+    return Ok(undefined);
+  }
+
+  /** A connection is gone: so are the sources on it. */
+  async removeForConnector(connectorId: string): Promise<Result<void, Failed>> {
+    const [sources, failure] = await this.sources.list();
+    if (failure) return Fail(failure);
+    for (const source of sources.filter((candidate) => candidate.connectorId === connectorId)) {
+      const [, removeFailure] = await this.remove(source.id);
+      if (removeFailure) return Fail(removeFailure);
+    }
+    return Ok(undefined);
+  }
+
+  /** At start: sources whose connection is gone are removed. */
+  async prune(): Promise<Result<void, Failed>> {
+    const [sources, failure] = await this.sources.list();
+    if (failure) return Fail(failure);
+    const [connectors, connectorsFailure] = await this.connectors.list();
+    if (connectorsFailure) return Fail(connectorsFailure);
+    const known = new Set(connectors.map((connector) => connector.id));
+    for (const connectorId of new Set(sources.map((source) => source.connectorId))) {
+      if (known.has(connectorId)) continue;
+      const [, removeFailure] = await this.removeForConnector(connectorId);
+      if (removeFailure) return Fail(removeFailure);
+    }
+    return Ok(undefined);
+  }
+
+  /** Whether the source exists, for an automation that would start on its events. */
+  async exists(sourceId: string): Promise<boolean> {
+    const [source] = await this.sources.get(sourceId);
+    return source !== undefined;
+  }
+
+  async get(sourceId: string): Promise<Result<EventSource, Failed>> {
+    const [source, failure] = await this.sources.get(sourceId);
+    if (failure) return Fail(failure);
+    return source ? Ok(source) : Fail(new EventSourceNotFoundFailure(sourceId));
+  }
+}

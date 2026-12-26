@@ -158,6 +158,102 @@ describe('PermissionPolicy', () => {
     });
   });
 
+  describe('held to careful mode by an event trigger', () => {
+    const watching = {
+      repeat: {
+        instruction: 'Watch',
+        everySeconds: 600,
+        paused: false,
+        runs: 0,
+        quietRuns: 0,
+        onEvent: { sourceId: 's1', types: ['issue.opened'] },
+      },
+    };
+    const carefulPin = models.permissionPolicy.pinOf(watching, () => undefined);
+
+    it('asks for a run, an edit and a network call on autopilot, and lets a read go', () => {
+      // Arrange & Act
+      const { levels } = models.permissionPolicy.autonomyOf({ runMode: 'yolo' }, carefulPin);
+
+      // Assert
+      expect({ pin: carefulPin, levels }).toEqual({
+        pin: 'careful',
+        levels: PRESET_LEVELS.careful,
+      });
+    });
+
+    it('asks even when the task has its own dial whose run row says go', () => {
+      // Arrange
+      const custom = {
+        ...PRESET_LEVELS.autopilot,
+        run: 'go',
+        network: 'tell',
+        read: 'tell',
+      } as const;
+
+      // Act
+      const { levels } = models.permissionPolicy.autonomyOf(
+        { runMode: 'manual', levels: custom },
+        carefulPin,
+      );
+
+      // Assert
+      expect(levels).toEqual({ ...PRESET_LEVELS.careful, read: 'tell' });
+    });
+
+    it('keeps a row the task has stricter than careful, and plan-first as the task has it', () => {
+      // Arrange
+      const strict = { ...PRESET_LEVELS.careful, read: 'ask' } as const;
+
+      // Act
+      const autonomy = models.permissionPolicy.autonomyOf(
+        { runMode: 'manual', levels: strict, planFirst: true },
+        carefulPin,
+      );
+
+      // Assert
+      expect(autonomy).toEqual({ levels: strict, planFirst: true });
+    });
+
+    it('leaves the dial as the task has it when it is free', () => {
+      // Arrange & Act
+      const free = models.permissionPolicy.autonomyOf({ runMode: 'yolo' }, 'free');
+
+      // Assert
+      expect(free.levels).toEqual(PRESET_LEVELS.autopilot);
+    });
+
+    it('asks for everything when the pin cannot be read, reads too', () => {
+      // Arrange
+      const unreadable = models.permissionPolicy.pinOf({ parentTaskId: 'gone' }, () => undefined);
+
+      // Act
+      const { levels } = models.permissionPolicy.autonomyOf({ runMode: 'yolo' }, unreadable);
+
+      // Assert
+      expect(Object.values(levels)).toEqual(Array(10).fill('ask'));
+    });
+
+    it.each([
+      ['free', 'execute', true],
+      ['free', 'edit', true],
+      ['careful', 'read', true],
+      ['careful', 'search', true],
+      ['careful', 'execute', false],
+      ['careful', 'edit', false],
+      ['unreadable', 'read', false],
+    ] as const)(
+      'lets a standing rule stand in for a %s task’s dial on a %s request: %s',
+      (pin, kind, covers) => {
+        // Arrange & Act
+        const result = models.permissionPolicy.standingCovers(pin, request(kind));
+
+        // Assert
+        expect(result).toBe(covers);
+      },
+    );
+  });
+
   describe('dialDecision', () => {
     it.each<[RunMode, ToolKind | undefined, string, string | undefined, AutonomyLevel]>([
       ['manual', 'read', 'Read', 'once', 'go'],

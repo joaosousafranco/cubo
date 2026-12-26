@@ -1,0 +1,133 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventLogRepository } from '../../../repositories/event-log-repository/EventLogRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventLogs } from '../../models/EventLogs';
+import type { EventHistoryLine, EventLog, HeldEvent } from '../../models/EventSource';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OutsideText } from '../../models/OutsideText';
+import type { StorageFailure } from '../../models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Clock } from '../../ports/System';
+
+const MAX_TYPE_POINTS = 100;
+const MAX_ID_POINTS = 200;
+
+/** Whether an event id is new, or was seen in the last 24 hours. */
+export type Admission = 'new' | 'duplicate';
+
+/**
+ * What the office keeps of each source's events: the ids seen lately, the history's last 100 lines (metadata only) and what
+ * waits in memory for a round. Every change to a source's log goes through here, one at a time, so none is lost.
+ */
+@Injectable()
+export class EventHistory {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly repository: EventLogRepository,
+    private readonly logs: EventLogs,
+    private readonly outsideText: OutsideText,
+    private readonly clock: Clock,
+  ) {}
+
+  /** Remembers an event id, unless it was seen within the window. Call it only once the event's shape is right. */
+  admit(sourceId: string, digest: string): Promise<Result<Admission, StorageFailure>> {
+    return this.serially(async () => {
+      const now = this.clock.now();
+      const log = await this.read(sourceId);
+      if (log[1]) return Fail(log[1]);
+      if (this.logs.isSeen(log[0], digest, now)) return Ok('duplicate' as const);
+      const { log: seen, evicted } = this.logs.withSeen(log[0], digest, now);
+      const noted = evicted
+        ? this.logs.withHistory(seen, { at: now, outcome: 'refused', reason: 'ids-evicted' })
+        : seen;
+      const [, failure] = await this.repository.save(noted);
+      return failure ? Fail(failure) : Ok('new' as const);
+    });
+  }
+
+  /** Adds a line to the source's history; a type and an id, which the sender chose, are cleaned and cut. */
+  note(
+    sourceId: string,
+    line: Omit<EventHistoryLine, 'at'>,
+  ): Promise<Result<void, StorageFailure>> {
+    return this.change(sourceId, (log) =>
+      this.logs.withHistory(log, {
+        ...line,
+        at: this.clock.now(),
+        ...(line.type !== undefined
+          ? { type: this.outsideText.clean(line.type, MAX_TYPE_POINTS) }
+          : {}),
+        ...(line.id !== undefined ? { id: this.outsideText.clean(line.id, MAX_ID_POINTS) } : {}),
+      }),
+    );
+  }
+
+  /** What waits in memory for a round, for the history to say if the office stops first. */
+  holding(sourceId: string, held: readonly HeldEvent[]): Promise<Result<void, StorageFailure>> {
+    return this.change(sourceId, (log) => this.logs.withHeld(log, held));
+  }
+
+  /** At start: each automation that had events waiting when the office stopped gets one line saying they were lost. */
+  recover(): Promise<Result<void, StorageFailure>> {
+    return this.serially(async () => {
+      const [all, failure] = await this.repository.list();
+      if (failure) return Fail(failure);
+      for (const log of all.filter((candidate) => candidate.held.length > 0)) {
+        const now = this.clock.now();
+        const lines = [...new Set(log.held.map((held) => held.taskId))].map(
+          (taskId): EventHistoryLine => ({
+            at: now,
+            outcome: 'lost',
+            taskId,
+            lost: log.held
+              .filter((held) => held.taskId === taskId)
+              .map(({ type, id }) => ({ type, id })),
+          }),
+        );
+        const recovered = lines.reduce(
+          (current, line) => this.logs.withHistory(current, line),
+          log,
+        );
+        const [, saveFailure] = await this.repository.save(this.logs.withHeld(recovered, []));
+        if (saveFailure) return Fail(saveFailure);
+      }
+      return Ok(undefined);
+    });
+  }
+
+  /** The source's last event time, if it had one. */
+  async lastEventAt(sourceId: string): Promise<string | undefined> {
+    const [log] = await this.repository.get(sourceId);
+    return log?.lastEventAt;
+  }
+
+  /** The source is gone: its log goes with it. */
+  forget(sourceId: string): Promise<Result<void, StorageFailure>> {
+    return this.serially(() => this.repository.remove(sourceId));
+  }
+
+  private change(
+    sourceId: string,
+    change: (log: EventLog) => EventLog,
+  ): Promise<Result<void, StorageFailure>> {
+    return this.serially(async () => {
+      const [log, failure] = await this.read(sourceId);
+      if (failure) return Fail(failure);
+      return this.repository.save(change(log));
+    });
+  }
+
+  private async read(sourceId: string): Promise<Result<EventLog, StorageFailure>> {
+    const [log, failure] = await this.repository.get(sourceId);
+    return failure ? Fail(failure) : Ok(log ?? this.logs.empty(sourceId));
+  }
+
+  private serially<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(run, run);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+}

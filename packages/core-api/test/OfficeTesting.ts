@@ -10,6 +10,7 @@ import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { createApp, createTestingModule } from '@jsfsi-core/ts-nestjs';
 import type { Abstract, INestApplication, Type } from '@nestjs/common';
 import { WsAdapter } from '@nestjs/platform-ws';
+import type { Request, Response } from 'express';
 import request from 'supertest';
 import { vi } from 'vitest';
 import { WebSocket } from 'ws';
@@ -19,6 +20,7 @@ import { AccessTokenFile } from '../src/adapters/access-token-file/AccessTokenFi
 import { AppModule } from '../src/app/app.module';
 import { OfficeLifecycle } from '../src/app/office-lifecycle/OfficeLifecycle';
 import { OfficeEventHub } from '../src/communication/gateways/events/OfficeEventHub';
+import { EventIngress } from '../src/communication/middlewares/event-ingress/EventIngress';
 import type { Task } from '../src/domain/models/Task';
 import { TestBrowsers } from '../src/domain/ports/TestBrowsers';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
@@ -70,6 +72,11 @@ export class OfficeTesting {
     return new OfficeTesting(dataDir, projectDir);
   }
 
+  /** Where the listening office is, for a request that is not the console's: a sender of events. */
+  get address(): string {
+    return `http://127.0.0.1:${this.port}`;
+  }
+
   /** A folder a floor can open. */
   get project(): string {
     return this.projectDir;
@@ -87,6 +94,13 @@ export class OfficeTesting {
     );
     const existentApp = testingModule.createNestApplication();
     existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
+    // The event door stands ahead of the rest, as `AppFactory` mounts it.
+    existentApp.use('/events', (incoming: Request, outgoing: Response) => {
+      existentApp
+        .get(EventIngress)
+        .handle(incoming, outgoing)
+        .catch(() => incoming.destroy());
+    });
     const { app } = await createApp({ existentApp, existentLogger: quietLogger });
     this.app = app;
     const lifecycle = app.get(OfficeLifecycle);
@@ -148,7 +162,9 @@ export class OfficeTesting {
     const holding: string[] = [];
     for (const entry of entries.filter((one) => one.isFile())) {
       const path = join(entry.parentPath, entry.name);
-      if ((await readFile(path, 'utf8')).includes(text)) holding.push(relative(this.dataDir, path));
+      // A file the office writes by renaming a temporary one may be gone by the time it is read.
+      const content = await readFile(path, 'utf8').catch(() => '');
+      if (content.includes(text)) holding.push(relative(this.dataDir, path));
     }
     return holding.sort();
   }

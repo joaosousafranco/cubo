@@ -1,0 +1,165 @@
+import { Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSourcesRepository } from '../../../repositories/event-sources-repository/EventSourcesRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventBlock } from '../../models/EventBlock';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventRateLimits } from '../../models/EventRateLimits';
+import type { IncomingEvent } from '../../models/IncomingEvent';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Repeat } from '../../models/Repeat';
+import type { Task } from '../../models/Task';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeSecrets } from '../../ports/OfficeSecrets';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { IdGenerator } from '../../ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventHistory } from '../event-history/EventHistory';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskJournal } from '../task-journal/TaskJournal';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskRepeats } from '../task-repeats/TaskRepeats';
+
+/** An automation keeps at most this many events waiting for a round: past it, the oldest are dropped and counted. */
+export const MAX_WAITING_EVENTS = 20;
+const NONCE_LENGTH = 6;
+
+/** What happened to an event given to an automation: it starts a round now, it waits for one, or the automation is paused. */
+export type Offered = 'round' | 'queued' | 'paused';
+
+type Waiting = { readonly events: readonly IncomingEvent[]; readonly dropped: number };
+
+/**
+ * Where events wait for their round. An automation runs one round at a time: events that arrive while it works wait here, in
+ * memory, and the next round takes them together, newest first. At most 12 rounds an hour start from events. What waits is
+ * lost if the office stops, and the source's history says so at the next start.
+ */
+@Injectable()
+export class EventRounds {
+  private readonly queues = new Map<string, Waiting>();
+  private readonly starting = new Set<string>();
+
+  constructor(
+    private readonly journal: TaskJournal,
+    private readonly repeats: TaskRepeats,
+    private readonly repeat: Repeat,
+    private readonly limits: EventRateLimits,
+    private readonly history: EventHistory,
+    private readonly sources: EventSourcesRepository,
+    private readonly officeSecrets: OfficeSecrets,
+    private readonly block: EventBlock,
+    private readonly ids: IdGenerator,
+  ) {}
+
+  /** Gives an event to an automation that started on it; a paused automation does not even queue it. */
+  async offer(task: Task, event: IncomingEvent): Promise<Offered> {
+    if (task.repeat?.paused) return 'paused';
+    const waiting = this.push(task.id, event);
+    if (!this.ready(task)) {
+      await this.mark([event.sourceId]);
+      return 'queued';
+    }
+    const taken = this.take(task.id, waiting);
+    await this.mark([event.sourceId]);
+    void this.run(task.id, taken);
+    return 'round';
+  }
+
+  /** On every tick: waiting events start their round once the automation is between turns and its hour allows. */
+  async drain(): Promise<void> {
+    const runs: Promise<void>[] = [];
+    for (const [taskId, waiting] of [...this.queues]) {
+      const task = this.journal.get(taskId);
+      if (!task?.repeat?.onEvent) {
+        this.queues.delete(taskId);
+        await this.mark(this.sourcesOf(waiting));
+        continue;
+      }
+      if (!this.ready(task)) continue;
+      const taken = this.take(taskId, waiting);
+      await this.mark(this.sourcesOf(taken));
+      runs.push(this.run(taskId, taken));
+    }
+    await Promise.all(runs);
+  }
+
+  /** At start: what waited when the office stopped is reported lost in the history of its source. */
+  async recover(): Promise<void> {
+    await this.history.recover();
+  }
+
+  private ready(task: Task): boolean {
+    return (
+      this.queues.has(task.id) &&
+      !this.starting.has(task.id) &&
+      this.repeat.eventRoundReady(task) &&
+      this.limits.roundAllowed(task.id)
+    );
+  }
+
+  private push(taskId: string, event: IncomingEvent): Waiting {
+    const waiting = this.queues.get(taskId) ?? { events: [], dropped: 0 };
+    const events = [...waiting.events, event];
+    const over = Math.max(0, events.length - MAX_WAITING_EVENTS);
+    const kept = { events: events.slice(over), dropped: waiting.dropped + over };
+    this.queues.set(taskId, kept);
+    return kept;
+  }
+
+  /** Takes what waits for a round that starts now; the round counts towards the hour's cap even if its send fails. */
+  private take(taskId: string, waiting: Waiting): Waiting {
+    this.queues.delete(taskId);
+    this.starting.add(taskId);
+    this.limits.noteRound(taskId);
+    return waiting;
+  }
+
+  private async run(taskId: string, taken: Waiting): Promise<void> {
+    try {
+      const task = this.journal.get(taskId);
+      const trigger = task?.repeat?.onEvent;
+      if (!trigger) return;
+      const [source] = await this.sources.get(trigger.sourceId);
+      const block = this.block.build({
+        sourceName: source?.name ?? '',
+        events: [...taken.events].reverse(),
+        fields: trigger.fields ?? [],
+        dropped: taken.dropped,
+        officeSecrets: await this.officeSecrets.list(),
+        nonce: this.ids.newId('event').replaceAll('-', '').slice(0, NONCE_LENGTH),
+      });
+      const [, failure] = await this.repeats.runEvent(taskId, block);
+      if (failure) await this.restore(taskId, taken);
+    } finally {
+      this.starting.delete(taskId);
+    }
+  }
+
+  /** The round did not start: its events go back in front of any that came meanwhile. */
+  private async restore(taskId: string, taken: Waiting): Promise<void> {
+    const waiting = this.queues.get(taskId) ?? { events: [], dropped: 0 };
+    const events = [...taken.events, ...waiting.events];
+    const over = Math.max(0, events.length - MAX_WAITING_EVENTS);
+    this.queues.set(taskId, {
+      events: events.slice(over),
+      dropped: taken.dropped + waiting.dropped + over,
+    });
+    await this.mark(this.sourcesOf(taken));
+  }
+
+  private sourcesOf(waiting: Waiting): string[] {
+    return [...new Set(waiting.events.map((event) => event.sourceId))];
+  }
+
+  /** The history keeps a marker of what waits, so a stop can be told as lost. */
+  private async mark(sourceIds: readonly string[]): Promise<void> {
+    for (const sourceId of sourceIds) {
+      const held = [...this.queues.entries()].flatMap(([taskId, waiting]) =>
+        waiting.events
+          .filter((event) => event.sourceId === sourceId)
+          .map((event) => ({ taskId, type: event.type, id: event.id })),
+      );
+      await this.history.holding(sourceId, held);
+    }
+  }
+}

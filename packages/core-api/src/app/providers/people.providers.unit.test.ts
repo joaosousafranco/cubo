@@ -3,11 +3,13 @@ import type { Abstract, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
+import { EventSecrets } from '../../domain/ports/EventSecrets';
 import { FileStamps } from '../../domain/ports/FileStamps';
 import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
+import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../domain/ports/System';
 import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 import { Worktrees } from '../../domain/ports/Worktrees';
@@ -29,6 +31,10 @@ import { TaskTerminalAccess } from '../../domain/services/task-terminal-access/T
 import { TasksService } from '../../domain/services/tasks-service/TasksService';
 import { UsageLedger } from '../../domain/services/usage-ledger/UsageLedger';
 import { AgentTypesRepository } from '../../repositories/agent-types-repository/AgentTypesRepository';
+import { ConnectorsRepository } from '../../repositories/connectors-repository/ConnectorsRepository';
+import { EventLogRepository } from '../../repositories/event-log-repository/EventLogRepository';
+import { EventSourceSecretsRepository } from '../../repositories/event-source-secrets-repository/EventSourceSecretsRepository';
+import { EventSourcesRepository } from '../../repositories/event-sources-repository/EventSourcesRepository';
 import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
 import { HarnessesRepository } from '../../repositories/harnesses-repository/HarnessesRepository';
 import { KeptScriptsRepository } from '../../repositories/kept-scripts-repository/KeptScriptsRepository';
@@ -46,6 +52,12 @@ import { peopleProviders } from './people.providers';
 /** What the people reach in other areas of the office, each left empty: only the wiring is under test. */
 const OUTSIDE: (Type | Abstract<unknown>)[] = [
   ChatContexts,
+  ConnectorsRepository,
+  EventLogRepository,
+  EventSecrets,
+  EventSourceSecretsRepository,
+  EventSourcesRepository,
+  OfficeSecrets,
   WorkshopContexts,
   AgentRuntime,
   AgentTypesRepository,
@@ -110,7 +122,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 25,
+        built: 30,
       });
     });
   });

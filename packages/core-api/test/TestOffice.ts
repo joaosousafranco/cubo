@@ -2,6 +2,7 @@ import type { LeadEntry } from '@cubo/contract/kernel/Lead';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { GitChangesReader } from '../src/adapters/git-changes-reader/GitChangesReader';
 import { GitCommand } from '../src/adapters/git-command/GitCommand';
+import { NodeEventSecrets } from '../src/adapters/node-event-secrets/NodeEventSecrets';
 import { NodeWorkspaceFiles } from '../src/adapters/node-workspace-files/NodeWorkspaceFiles';
 import { OfficeIgnoreFile } from '../src/adapters/office-ignore-file/OfficeIgnoreFile';
 import type { OfficeDataFolder } from '../src/app/office-data-folder/OfficeDataFolder';
@@ -10,6 +11,8 @@ import type { App } from '../src/domain/models/App';
 import { BrowserFailure } from '../src/domain/models/BrowserFailure';
 import type { Connector } from '../src/domain/models/Connector';
 import type { Design } from '../src/domain/models/Design';
+import { EventRateLimits } from '../src/domain/models/EventRateLimits';
+import type { EventLog, EventSource, EventSourceSecret } from '../src/domain/models/EventSource';
 import type { Floor } from '../src/domain/models/Floor';
 import type { FloorChat } from '../src/domain/models/FloorChat';
 import type { Harness } from '../src/domain/models/Harness';
@@ -41,6 +44,10 @@ import {
 } from '../src/domain/services/connectors-service/ConnectorsService';
 import { DeckExports } from '../src/domain/services/deck-exports/DeckExports';
 import { DesignStudio } from '../src/domain/services/design-studio/DesignStudio';
+import { EventHistory } from '../src/domain/services/event-history/EventHistory';
+import { EventIntake } from '../src/domain/services/event-intake/EventIntake';
+import { EventRounds } from '../src/domain/services/event-rounds/EventRounds';
+import { EventSourcesService } from '../src/domain/services/event-sources-service/EventSourcesService';
 import { FilesService } from '../src/domain/services/files-service/FilesService';
 import { FloorBrowsers } from '../src/domain/services/floor-browsers/FloorBrowsers';
 import { FloorChats } from '../src/domain/services/floor-chats/FloorChats';
@@ -122,6 +129,7 @@ import { FakeSkillSourceReader } from './FakeSkillSourceReader';
 import { FakeTaskCopies } from './FakeTaskCopies';
 import { FakeTestBrowsers } from './FakeTestBrowsers';
 import { FakeWorkshopFolders } from './FakeWorkshopFolders';
+import { FixedOfficeSecrets } from './FixedOfficeSecrets';
 import { FixedSettings } from './FixedSettings';
 import { InMemoryAttachmentStore } from './InMemoryAttachmentStore';
 import { InMemoryRepository } from './InMemoryRepository';
@@ -589,7 +597,55 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.repeat,
     models.taskLifecycle,
   );
-  const automations = new Automations(tasksService, repeats);
+  const connectorRecords = new InMemoryRepository<Connector>();
+  const eventSourceRecords = new InMemoryRepository<EventSource>();
+  const eventSourceSecrets = new InMemoryRepository<EventSourceSecret>();
+  const eventLogRecords = new InMemoryRepository<EventLog>();
+  const eventRateLimits = new EventRateLimits(clock);
+  const eventSecrets = new NodeEventSecrets();
+  const officeSecrets = new FixedOfficeSecrets();
+  const eventHistory = new EventHistory(
+    eventLogRecords,
+    models.eventLogs,
+    models.outsideText,
+    clock,
+  );
+  const eventSources = new EventSourcesService(
+    eventSourceRecords,
+    eventSourceSecrets,
+    connectorRecords,
+    eventSecrets,
+    eventHistory,
+    eventRateLimits,
+    repeats,
+    ids,
+    clock,
+  );
+  const eventRounds = new EventRounds(
+    journal,
+    repeats,
+    models.repeat,
+    eventRateLimits,
+    eventHistory,
+    eventSourceRecords,
+    officeSecrets,
+    models.eventBlock,
+    ids,
+  );
+  const eventIntake = new EventIntake(
+    eventSourceRecords,
+    eventSourceSecrets,
+    eventSecrets,
+    eventRateLimits,
+    models.eventPayload,
+    eventHistory,
+    eventRounds,
+    journal,
+    notices,
+    ids,
+    clock,
+  );
+  const automations = new Automations(tasksService, repeats, eventSources);
   const branches = new FakeBranches();
   const review = new ReviewDesk(
     journal,
@@ -809,7 +865,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.harnessRules,
     new ChatContexts(models.compaction),
   );
-  const connectorRecords = new InMemoryRepository<Connector>();
   const connectorSecrets = new InMemoryRepository<ConnectorSecret>();
   const connectorClients = new FakeConnectorClients();
   const connectors = new ConnectorsService(
@@ -961,6 +1016,19 @@ export function testOffice(options: TestOfficeOptions = {}) {
     skillRecords,
     repeats,
     automations,
+    eventSources,
+    eventSourceRecords,
+    eventSourceSecrets,
+    eventLogRecords,
+    eventSecrets,
+    officeSecrets,
+    eventHistory,
+    eventRounds,
+    eventIntake,
+    eventRateLimits,
+    repeatModel: models.repeat,
+    eventBlock: models.eventBlock,
+    eventPayload: models.eventPayload,
     checks,
     branches,
     review,

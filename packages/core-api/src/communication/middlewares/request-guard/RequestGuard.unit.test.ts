@@ -153,6 +153,24 @@ describe('RequestGuard', () => {
         expect(verdict).toBe('unauthorized');
       });
 
+      it.each([
+        ['a task’s tool key', 'tool-key-of-a-task-0123456789'],
+        ['an event source’s secret', 'evs_a-source-secret'],
+      ])('refuses %s on the command that makes an event source', async (_name, presented) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: '/api/commands/eventSources.create',
+          authorization: `Bearer ${presented}`,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
       it('refuses a raw file with the wrong token in its path', async () => {
         // Arrange
         const guard = await guardOn();

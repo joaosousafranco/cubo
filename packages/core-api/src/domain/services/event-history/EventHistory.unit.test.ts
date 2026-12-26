@@ -1,0 +1,222 @@
+import { InMemoryRepository } from '../../../../test/InMemoryRepository';
+import { FixedClock, TEST_NOW } from '../../../../test/TestSystem';
+import { DEDUPE_WINDOW_MS, EventLogs, MAX_SEEN_IDS } from '../../models/EventLogs';
+import type { EventLog } from '../../models/EventSource';
+import { OutsideText } from '../../models/OutsideText';
+import { StorageFailure } from '../../models/StorageFailure';
+import { EventHistory } from './EventHistory';
+
+const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
+
+function historyOf(logs: EventLog[] = []) {
+  const clock = new FixedClock(TEST_NOW);
+  const repository = new InMemoryRepository<EventLog>(logs);
+  const history = new EventHistory(repository, new EventLogs(), new OutsideText(), clock);
+  return { clock, repository, history };
+}
+
+const logOf = async (repository: InMemoryRepository<EventLog>, id = 's1') =>
+  (await repository.get(id))[0];
+
+describe('EventHistory', () => {
+  describe('happy path', () => {
+    it('takes an id once and refuses it for 24 hours, then takes it again (AC-10)', async () => {
+      // Arrange
+      const { clock, history } = historyOf();
+
+      // Act
+      const first = await history.admit('s1', 'd1');
+      const second = await history.admit('s1', 'd1');
+      clock.set(later(DEDUPE_WINDOW_MS - 1));
+      const nearly = await history.admit('s1', 'd1');
+      clock.set(later(DEDUPE_WINDOW_MS));
+      const again = await history.admit('s1', 'd1');
+
+      // Assert
+      expect([first[0], second[0], nearly[0], again[0]]).toEqual([
+        'new',
+        'duplicate',
+        'duplicate',
+        'new',
+      ]);
+    });
+
+    it('keeps the ids as given, with the time and the last event', async () => {
+      // Arrange
+      const { repository, history } = historyOf();
+
+      // Act
+      await history.admit('s1', 'd1');
+
+      // Assert
+      expect(await logOf(repository)).toEqual({
+        id: 's1',
+        seen: [{ digest: 'd1', at: TEST_NOW }],
+        history: [],
+        held: [],
+        lastEventAt: TEST_NOW,
+      });
+      expect(await history.lastEventAt('s1')).toBe(TEST_NOW);
+      expect(await history.lastEventAt('none')).toBeUndefined();
+    });
+
+    it('says in the history when it had to forget the oldest id', async () => {
+      // Arrange
+      const full: EventLog = {
+        id: 's1',
+        seen: Array.from({ length: MAX_SEEN_IDS }, (_, index) => ({
+          digest: `d${index}`,
+          at: TEST_NOW,
+        })),
+        history: [],
+        held: [],
+      };
+      const { repository, history } = historyOf([full]);
+
+      // Act
+      await history.admit('s1', 'fresh');
+
+      // Assert
+      expect((await logOf(repository))?.history).toEqual([
+        { at: TEST_NOW, outcome: 'refused', reason: 'ids-evicted' },
+      ]);
+    });
+
+    it('notes an outcome with the time, cleaning and cutting the type and id the sender chose', async () => {
+      // Arrange
+      const { repository, history } = historyOf();
+
+      // Act
+      await history.note('s1', {
+        outcome: 'noMatch',
+        type: `a\r\n\u001b[31mred${'t'.repeat(200)}`,
+        id: `1\r\n${'i'.repeat(300)}`,
+        size: 12,
+      });
+      await history.note('s1', { outcome: 'round', taskId: 't1' });
+
+      // Assert
+      const lines = (await logOf(repository))?.history ?? [];
+      expect(lines[0]).toEqual({
+        at: TEST_NOW,
+        outcome: 'noMatch',
+        type: `a\n[31mred${'t'.repeat(100 - 'a\n[31mred'.length)}`,
+        id: `1\n${'i'.repeat(198)}`,
+        size: 12,
+      });
+      expect(lines[1]).toEqual({ at: TEST_NOW, outcome: 'round', taskId: 't1' });
+      expect(JSON.stringify(lines)).not.toMatch(/\\u001b|\\r/);
+    });
+
+    it('says, at the next start, that the events waiting when the office stopped were lost, by type and id', async () => {
+      // Arrange
+      const { repository, history, clock } = historyOf();
+      await history.holding('s1', [
+        { taskId: 't1', type: 'issue.opened', id: '1' },
+        { taskId: 't1', type: 'issue.opened', id: '2' },
+        { taskId: 't2', type: 'pr.merged', id: '9' },
+      ]);
+      await history.holding('s2', []);
+      clock.set(later(1000));
+
+      // Act
+      await history.recover();
+      await history.recover();
+
+      // Assert
+      expect((await logOf(repository))?.history).toEqual([
+        {
+          at: later(1000),
+          outcome: 'lost',
+          taskId: 't1',
+          lost: [
+            { type: 'issue.opened', id: '1' },
+            { type: 'issue.opened', id: '2' },
+          ],
+        },
+        { at: later(1000), outcome: 'lost', taskId: 't2', lost: [{ type: 'pr.merged', id: '9' }] },
+      ]);
+      expect((await logOf(repository))?.held).toEqual([]);
+    });
+
+    it('forgets a source’s log', async () => {
+      // Arrange
+      const { repository, history } = historyOf();
+      await history.admit('s1', 'd1');
+
+      // Act
+      await history.forget('s1');
+
+      // Assert
+      expect(await logOf(repository)).toBeUndefined();
+    });
+
+    it('does not lose a line when two arrive at once', async () => {
+      // Arrange
+      const { repository, history } = historyOf();
+
+      // Act
+      await Promise.all([
+        history.note('s1', { outcome: 'round', id: '1' }),
+        history.admit('s1', 'd1'),
+        history.note('s1', { outcome: 'queued', id: '2' }),
+      ]);
+
+      // Assert
+      const log = await logOf(repository);
+      expect([log?.history.length, log?.seen.length]).toEqual([2, 1]);
+    });
+  });
+
+  describe('error handling', () => {
+    it('fails with the storage failure when the log cannot be read or saved', async () => {
+      // Arrange
+      const failure = new StorageFailure(new Error('disk'));
+      const reading = historyOf();
+      reading.repository.failOn('get', failure);
+      const saving = historyOf();
+      saving.repository.failOn('save', failure);
+      const listing = historyOf();
+      listing.repository.failOn('list', failure);
+
+      // Act
+      const results = [
+        (await reading.history.admit('s1', 'd1'))[1],
+        (await reading.history.note('s1', { outcome: 'round' }))[1],
+        (await saving.history.admit('s1', 'd1'))[1],
+        (await listing.history.recover())[1],
+      ];
+
+      // Assert
+      expect(results).toEqual([failure, failure, failure, failure]);
+    });
+
+    it('keeps serving the calls that follow one whose storage threw', async () => {
+      // Arrange
+      const { repository, history } = historyOf();
+      vi.spyOn(repository, 'get').mockRejectedValueOnce(new Error('boom'));
+
+      // Act
+      const broken = history.admit('s1', 'd1').catch((error: Error) => error.message);
+      const next = history.admit('s1', 'd2');
+
+      // Assert
+      expect([await broken, (await next)[0]]).toEqual(['boom', 'new']);
+    });
+
+    it('fails when the lost-events line cannot be saved, and still serves the next call', async () => {
+      // Arrange
+      const failure = new StorageFailure(new Error('disk'));
+      const { repository, history } = historyOf();
+      await history.holding('s1', [{ taskId: 't1', type: 'a', id: '1' }]);
+      repository.failOn('save', failure);
+
+      // Act
+      const [, recovered] = await history.recover();
+      const [, admitted] = await history.admit('s1', 'd1');
+
+      // Assert
+      expect([recovered, admitted]).toEqual([failure, failure]);
+    });
+  });
+});

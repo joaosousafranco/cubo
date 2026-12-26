@@ -5,14 +5,18 @@ import { ConfigService } from '@nestjs/config';
 import type { NestFactoryStatic } from '@nestjs/core/nest-factory';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { WsAdapter } from '@nestjs/platform-ws';
+import type { Request, Response } from 'express';
 
 import { quietLogger } from '../../../test/CommunicationTesting';
+import type { EventIngress } from '../../communication/middlewares/event-ingress/EventIngress';
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import { OFFICE_CONFIG_TOKEN } from '../office-configuration.service';
 import { OfficeLifecycle } from '../office-lifecycle/OfficeLifecycle';
 import { AppFactory, type OfficeProcess } from './AppFactory';
 
 class AppModule {}
+
+type Door = (request: Request, response: Response) => void;
 
 type Setup = {
   readonly start?: OfficeLifecycle['start'];
@@ -61,9 +65,15 @@ function factory({
       calls.push('close');
     }),
   });
+  let door: Door | undefined;
+  const ingress = mock<EventIngress>({ handle: vi.fn(async () => undefined) });
   const existentApp = mock<NestExpressApplication>({
     disable: vi.fn(),
     useWebSocketAdapter: vi.fn(),
+    use: vi.fn((_path: string, handler: Door) => {
+      door = handler;
+    }),
+    get: vi.fn(() => ingress),
   });
   const nestFactory = mock<NestFactoryStatic>({ create: vi.fn(async () => existentApp) });
   const setUpApp = vi.fn(async () => ({ app, logger: quietLogger }));
@@ -77,6 +87,8 @@ function factory({
     lifecycle,
     app,
     existentApp,
+    ingress,
+    mounted: (): Door => door!,
     nestFactory,
     setUpApp,
     emit,
@@ -106,6 +118,51 @@ describe('AppFactory', () => {
         adapter: true,
         setUp: [[{ existentApp, existentLogger: quietLogger }]],
       });
+    });
+
+    it('mounts the event door on /events ahead of createApp, so no other route or parser sees an event', async () => {
+      // Arrange
+      const { appFactory, existentApp, setUpApp } = factory();
+
+      // Act
+      await appFactory.create({ appModule: AppModule, logger: quietLogger });
+
+      // Assert
+      expect({
+        path: vi.mocked(existentApp.use).mock.calls[0]?.[0],
+        before:
+          vi.mocked(existentApp.use).mock.invocationCallOrder[0]! <
+          setUpApp.mock.invocationCallOrder[0]!,
+      }).toEqual({ path: '/events', before: true });
+    });
+
+    it('hands each event request to the ingress', async () => {
+      // Arrange
+      const { appFactory, mounted, ingress } = factory();
+      await appFactory.create({ appModule: AppModule, logger: quietLogger });
+      const request = mock<Request>({ destroy: vi.fn() });
+      const response = mock<Response>({});
+
+      // Act
+      mounted()(request, response);
+
+      // Assert
+      expect(vi.mocked(ingress.handle).mock.calls).toEqual([[request, response]]);
+    });
+
+    it('ends the connection of a request the ingress could not answer', async () => {
+      // Arrange
+      const { appFactory, mounted, ingress } = factory();
+      vi.mocked(ingress.handle).mockRejectedValue(new Error('boom'));
+      await appFactory.create({ appModule: AppModule, logger: quietLogger });
+      const request = mock<Request>({ destroy: vi.fn() });
+
+      // Act
+      mounted()(request, mock<Response>({}));
+      await vi.waitFor(() => expect(request.destroy).toHaveBeenCalledOnce());
+
+      // Assert
+      expect(request.destroy).toHaveBeenCalledOnce();
     });
 
     it('starts the office, listens on its host and port and prints where it runs', async () => {

@@ -60,7 +60,8 @@ export class RequestGuard {
     return candidate.length === token.length && timingSafeEqual(candidate, token);
   }
 
-  private isLoopback(host: string | undefined): boolean {
+  /** Whether a `Host` header names this computer: `localhost`, `127.0.0.1` or `[::1]`, with or without a port. */
+  isLoopback(host: string | undefined): boolean {
     if (!host) return false;
     const hostname = host.startsWith('[')
       ? host.slice(0, host.indexOf(']') + 1)

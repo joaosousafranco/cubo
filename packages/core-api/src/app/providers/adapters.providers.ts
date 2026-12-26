@@ -34,9 +34,11 @@ import { GitCheckpoints } from '../../adapters/git-checkpoints/GitCheckpoints';
 import { GitCommand } from '../../adapters/git-command/GitCommand';
 import { GitWorktrees } from '../../adapters/git-worktrees/GitWorktrees';
 import { HttpApis } from '../../adapters/http-apis/HttpApis';
+import { LoggedEventAudit } from '../../adapters/logged-event-audit/LoggedEventAudit';
 import { McpConnections } from '../../adapters/mcp-connections/McpConnections';
 import { McpShimLocator } from '../../adapters/mcp-shim-locator/McpShimLocator';
 import { NodeAppFolders } from '../../adapters/node-app-folders/NodeAppFolders';
+import { NodeEventSecrets } from '../../adapters/node-event-secrets/NodeEventSecrets';
 import { NodeFileStamps } from '../../adapters/node-file-stamps/NodeFileStamps';
 import { NodeFolderBrowser } from '../../adapters/node-folder-browser/NodeFolderBrowser';
 import { NodeFolderInspector } from '../../adapters/node-folder-inspector/NodeFolderInspector';
@@ -51,6 +53,7 @@ import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
 import { NodeTextDigest } from '../../adapters/node-text-digest/NodeTextDigest';
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
+import { OfficeSecretList } from '../../adapters/office-secret-list/OfficeSecretList';
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
@@ -72,6 +75,8 @@ import { Checkpoints } from '../../domain/ports/Checkpoints';
 import { ConnectorClients } from '../../domain/ports/ConnectorClients';
 import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
 import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
+import { EventAudit } from '../../domain/ports/EventAudit';
+import { EventSecrets } from '../../domain/ports/EventSecrets';
 import { FileOpener } from '../../domain/ports/FileOpener';
 import { FileStamps } from '../../domain/ports/FileStamps';
 import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
@@ -82,6 +87,7 @@ import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { Machine } from '../../domain/ports/Machine';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
+import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
@@ -117,6 +123,12 @@ import { ConnectorsRepository } from '../../repositories/connectors-repository/C
 import { JsonConnectorsRepository } from '../../repositories/connectors-repository/JsonConnectorsRepository';
 import { DesignsRepository } from '../../repositories/designs-repository/DesignsRepository';
 import { JsonDesignsRepository } from '../../repositories/designs-repository/JsonDesignsRepository';
+import { EventLogRepository } from '../../repositories/event-log-repository/EventLogRepository';
+import { JsonEventLogRepository } from '../../repositories/event-log-repository/JsonEventLogRepository';
+import { EventSourceSecretsRepository } from '../../repositories/event-source-secrets-repository/EventSourceSecretsRepository';
+import { JsonEventSourceSecretsRepository } from '../../repositories/event-source-secrets-repository/JsonEventSourceSecretsRepository';
+import { EventSourcesRepository } from '../../repositories/event-sources-repository/EventSourcesRepository';
+import { JsonEventSourcesRepository } from '../../repositories/event-sources-repository/JsonEventSourcesRepository';
 import { FloorChatsRepository } from '../../repositories/floor-chats-repository/FloorChatsRepository';
 import { JsonFloorChatsRepository } from '../../repositories/floor-chats-repository/JsonFloorChatsRepository';
 import { FloorDataFiles } from '../../repositories/floor-split-repository/FloorDataFiles';
@@ -205,6 +217,9 @@ export const adaptersProviders: Provider[] = [
   { provide: Checkpoints, useClass: FolderCheckpoints },
   { provide: Clock, useClass: SystemClock },
   { provide: TextDigest, useClass: NodeTextDigest },
+  { provide: EventSecrets, useClass: NodeEventSecrets },
+  { provide: EventAudit, useClass: LoggedEventAudit },
+  { provide: OfficeSecrets, useClass: OfficeSecretList },
   { provide: ConnectorClients, useClass: ConnectorClientsByKind },
   { provide: ConsoleBuild, useClass: ConsoleBundle },
   { provide: DeckRenderer, useClass: ChromeDeckRenderer },
@@ -243,6 +258,9 @@ export const adaptersProviders: Provider[] = [
   { provide: ConnectorSecretsRepository, useClass: JsonConnectorSecretsRepository },
   { provide: ConnectorsRepository, useClass: JsonConnectorsRepository },
   { provide: DesignsRepository, useClass: JsonDesignsRepository },
+  { provide: EventLogRepository, useClass: JsonEventLogRepository },
+  { provide: EventSourceSecretsRepository, useClass: JsonEventSourceSecretsRepository },
+  { provide: EventSourcesRepository, useClass: JsonEventSourcesRepository },
   { provide: FloorChatsRepository, useClass: JsonFloorChatsRepository },
   { provide: FloorsRepository, useClass: JsonFloorsRepository },
   { provide: GuardRailsRepository, useClass: JsonGuardRailsRepository },

@@ -1,0 +1,222 @@
+import { Injectable } from '@nestjs/common';
+import { EventRefusedFailure } from '../../../domain/models/EventRefusedFailure';
+import { EventSourcePausedFailure } from '../../../domain/models/EventSourcePausedFailure';
+import type { EventTooManyFailure } from '../../../domain/models/EventTooManyFailure';
+import { EventUnauthorizedFailure } from '../../../domain/models/EventUnauthorizedFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventAudit } from '../../../domain/ports/EventAudit';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Clock } from '../../../domain/ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventIntake } from '../../../domain/services/event-intake/EventIntake';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RequestGuard } from '../request-guard/RequestGuard';
+
+/** An event's body may be this big, and no bigger. */
+export const MAX_EVENT_BODY_BYTES = 64 * 1024;
+/** A sender has this long to send its whole body. */
+export const EVENT_BODY_TIMEOUT_MS = 10_000;
+
+const PATH = /^\/events\/([^/]+)\/?$/;
+const BEARER = /^Bearer\s+(\S+)$/i;
+
+/** What the ingress reads of a request: the parts every Node request has, so a test can give it a plain object. */
+export type IngressRequest = {
+  readonly method?: string | undefined;
+  /** Express keeps the whole address here, though a mounted handler's own `url` is cut at its mount point. */
+  readonly originalUrl: string;
+  readonly headers: {
+    readonly host?: string | undefined;
+    readonly authorization?: string | undefined;
+    readonly 'content-encoding'?: string | undefined;
+    readonly 'content-length'?: string | undefined;
+    readonly [name: string]: string | string[] | undefined;
+  };
+  readonly socket: { readonly remoteAddress?: string | undefined };
+  [Symbol.asyncIterator](): AsyncIterator<Buffer | string>;
+  destroy(): unknown;
+};
+
+/** What the ingress writes of an answer. */
+export type IngressResponse = {
+  statusCode: number;
+  setHeader(name: string, value: string): unknown;
+  end(body?: string): unknown;
+};
+
+type Verdict = { readonly status: number; readonly code: string; readonly retryAfter?: number };
+
+/**
+ * The door for events: `POST /events/<sourceId>`. It stands before the rest of the office's server, so none of the office's
+ * routes, CORS or body parsers touch it, and it answers only the one method. A request is checked cheaply first (method,
+ * Host, a browser's marks, the peer), then its secret, and only then is its body read, at most 64 KB. It never says which
+ * of a source or a secret was wrong, and it logs metadata only.
+ */
+@Injectable()
+export class EventIngress {
+  constructor(
+    private readonly intake: EventIntake,
+    private readonly guard: RequestGuard,
+    private readonly audit: EventAudit,
+    private readonly clock: Clock,
+  ) {}
+
+  async handle(request: IngressRequest, response: IngressResponse): Promise<void> {
+    let sourceId: string | undefined;
+    let size: number | undefined;
+    const verdict = await this.decide(
+      request,
+      (id) => {
+        sourceId = id;
+      },
+      (bytes) => {
+        size = bytes;
+      },
+    );
+    if (verdict.status >= 400) {
+      this.audit.refused({
+        at: this.clock.now(),
+        code: verdict.code,
+        ...(sourceId ? { sourceId } : {}),
+        ...(size !== undefined ? { size } : {}),
+      });
+    }
+    this.answer(response, verdict);
+  }
+
+  private async decide(
+    request: IngressRequest,
+    known: (sourceId: string) => void,
+    measured: (bytes: number) => void,
+  ): Promise<Verdict> {
+    try {
+      return await this.check(request, known, measured);
+    } catch {
+      return { status: 500, code: 'error' };
+    }
+  }
+
+  private async check(
+    request: IngressRequest,
+    known: (sourceId: string) => void,
+    measured: (bytes: number) => void,
+  ): Promise<Verdict> {
+    if (request.method !== 'POST') return { status: 405, code: 'method' };
+    if (!this.guard.isLoopback(request.headers.host)) return { status: 421, code: 'host' };
+    if (this.fromBrowser(request)) return { status: 403, code: 'browser' };
+    if (!this.isLocal(request.socket.remoteAddress)) return { status: 403, code: 'peer' };
+    const [, busy] = this.intake.preAuth();
+    if (busy) return this.tooMany(busy, 'busy');
+    const encoding = request.headers['content-encoding'];
+    if (encoding !== undefined && encoding.trim().toLowerCase() !== 'identity')
+      return { status: 415, code: 'encoding' };
+    const sourceId = PATH.exec(this.pathOf(request))?.[1];
+    if (!sourceId) return { status: 404, code: 'path' };
+    const presented = BEARER.exec(request.headers.authorization ?? '')?.[1] ?? '';
+    const [source, unauthorized] = await this.intake.authenticate(sourceId, presented);
+    if (unauthorized) {
+      return unauthorized instanceof EventUnauthorizedFailure
+        ? { status: 401, code: 'unauthorized' }
+        : { status: 503, code: 'storage' };
+    }
+    known(source.id);
+    const [, held] = this.intake.take(source);
+    if (held instanceof EventSourcePausedFailure) return { status: 423, code: 'paused' };
+    if (held) return this.tooMany(held, 'rate');
+    const declared = Number(request.headers['content-length'] ?? 0);
+    if (declared > MAX_EVENT_BODY_BYTES) {
+      measured(declared);
+      await this.intake.refused(source, 'too-large', declared);
+      return { status: 413, code: 'too-large' };
+    }
+    const body = await this.read(request);
+    if (body === 'timeout') {
+      await this.intake.refused(source, 'timeout');
+      return { status: 408, code: 'timeout' };
+    }
+    if (body === 'aborted') return { status: 400, code: 'aborted' };
+    measured(body === 'too-large' ? MAX_EVENT_BODY_BYTES + 1 : body.length);
+    if (body === 'too-large') {
+      await this.intake.refused(source, 'too-large', MAX_EVENT_BODY_BYTES + 1);
+      return { status: 413, code: 'too-large' };
+    }
+    const [, refused] = await this.intake.receive(source, body);
+    if (!refused) return { status: 202, code: 'accepted' };
+    if (refused instanceof EventRefusedFailure)
+      return refused.reason === 'duplicate'
+        ? { status: 409, code: 'duplicate' }
+        : { status: 400, code: refused.reason };
+    return { status: 503, code: 'storage' };
+  }
+
+  /** The body, at most 64 KB, within the time a sender has; what is over or late is dropped, never kept. */
+  private async read(
+    request: IngressRequest,
+  ): Promise<Buffer | 'too-large' | 'timeout' | 'aborted'> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), EVENT_BODY_TIMEOUT_MS);
+    });
+    const received = this.collect(request);
+    try {
+      const outcome = await Promise.race([received, late]);
+      if (outcome === 'timeout') request.destroy();
+      return outcome;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async collect(request: IngressRequest): Promise<Buffer | 'too-large' | 'aborted'> {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    try {
+      for await (const chunk of request) {
+        const piece = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+        total += piece.length;
+        if (total > MAX_EVENT_BODY_BYTES) return 'too-large';
+        chunks.push(piece);
+      }
+    } catch {
+      // The sender went away, or its connection broke, before the body was whole.
+      return 'aborted';
+    }
+    return Buffer.concat(chunks);
+  }
+
+  private tooMany(failure: EventTooManyFailure, code: string): Verdict {
+    return { status: 429, code, retryAfter: failure.retryAfterSeconds };
+  }
+
+  private answer(response: IngressResponse, verdict: Verdict): void {
+    response.statusCode = verdict.status;
+    response.setHeader('Content-Type', 'application/json; charset=utf-8');
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    if (verdict.status === 405) response.setHeader('Allow', 'POST');
+    if (verdict.retryAfter !== undefined)
+      response.setHeader('Retry-After', String(verdict.retryAfter));
+    // A refused request's body is never read: the connection ends with the answer.
+    if (verdict.status >= 400) response.setHeader('Connection', 'close');
+    response.end(JSON.stringify({ result: verdict.code }));
+  }
+
+  /** A browser marks the requests it makes for a page; a program on this computer does not. */
+  private fromBrowser(request: IngressRequest): boolean {
+    return (
+      request.headers.origin !== undefined ||
+      Object.keys(request.headers).some((name) => name.toLowerCase().startsWith('sec-fetch-'))
+    );
+  }
+
+  /** The peer of the connection itself: no header says who the sender is. */
+  private isLocal(address: string | undefined): boolean {
+    if (!address) return false;
+    const plain = address.startsWith('::ffff:') ? address.slice('::ffff:'.length) : address;
+    return plain === '::1' || /^127(\.\d{1,3}){3}$/.test(plain);
+  }
+
+  private pathOf(request: IngressRequest): string {
+    return new URL(request.originalUrl, 'http://localhost').pathname;
+  }
+}

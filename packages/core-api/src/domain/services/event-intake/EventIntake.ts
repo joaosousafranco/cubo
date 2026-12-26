@@ -1,0 +1,197 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSourceSecretsRepository } from '../../../repositories/event-source-secrets-repository/EventSourceSecretsRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSourcesRepository } from '../../../repositories/event-sources-repository/EventSourcesRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventPayload } from '../../models/EventPayload';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventRateLimits } from '../../models/EventRateLimits';
+import { EventRefusedFailure } from '../../models/EventRefusedFailure';
+import type { EventSource } from '../../models/EventSource';
+import { EventSourcePausedFailure } from '../../models/EventSourcePausedFailure';
+import type { EventTooManyFailure } from '../../models/EventTooManyFailure';
+import { EventUnauthorizedFailure } from '../../models/EventUnauthorizedFailure';
+import type { IncomingEvent } from '../../models/IncomingEvent';
+import type { StorageFailure } from '../../models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSecrets } from '../../ports/EventSecrets';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeEvents } from '../../ports/OfficeEvents';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Clock, IdGenerator } from '../../ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventHistory } from '../event-history/EventHistory';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventRounds } from '../event-rounds/EventRounds';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskJournal } from '../task-journal/TaskJournal';
+
+/** Wrong secrets in a row, on a source that exists, before the user is told. */
+export const REFUSED_BEFORE_NOTICE = 10;
+/** A source's id is 20 to 64 lower-case letters and digits; anything else is not one. */
+const SOURCE_ID = /^[a-z0-9]{20,64}$/;
+
+/**
+ * What the office does with a request that reached its event path, after the edge has checked who and how: who the sender is
+ * (a source's secret, by digest), what each source takes in a minute, and what an accepted event does: its id is remembered,
+ * and each automation that started on its type gets it. The answer does not wait for any round.
+ */
+@Injectable()
+export class EventIntake {
+  private readonly streaks = new Map<string, number>();
+  private tail: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly sources: EventSourcesRepository,
+    private readonly secrets: EventSourceSecretsRepository,
+    private readonly eventSecrets: EventSecrets,
+    private readonly limits: EventRateLimits,
+    private readonly payload: EventPayload,
+    private readonly history: EventHistory,
+    private readonly rounds: EventRounds,
+    private readonly journal: TaskJournal,
+    private readonly events: OfficeEvents,
+    private readonly ids: IdGenerator,
+    private readonly clock: Clock,
+  ) {}
+
+  /** One request of anyone, before its secret: the limit that guards the office's processor. */
+  preAuth(): Result<void, EventTooManyFailure> {
+    return this.limits.takePreAuth();
+  }
+
+  /**
+   * Whose secret this is. A source that does not exist, an id that is not one and a wrong secret all answer the same, so a
+   * sender cannot learn which sources exist. Ten wrong secrets in a row on a source that exists tell the user.
+   */
+  async authenticate(
+    sourceId: string,
+    presented: string,
+  ): Promise<Result<EventSource, EventUnauthorizedFailure | StorageFailure>> {
+    if (!SOURCE_ID.test(sourceId)) return Fail(new EventUnauthorizedFailure());
+    const [source, sourceFailure] = await this.sources.get(sourceId);
+    if (sourceFailure) return Fail(sourceFailure);
+    const [stored, secretFailure] = await this.secrets.get(sourceId);
+    if (secretFailure) return Fail(secretFailure);
+    if (!source || !stored) return Fail(new EventUnauthorizedFailure());
+    if (!this.eventSecrets.same(this.eventSecrets.digest(presented), stored.secretDigest)) {
+      this.refusedAgain(source);
+      return Fail(new EventUnauthorizedFailure());
+    }
+    this.streaks.delete(sourceId);
+    return Ok(source);
+  }
+
+  /** A sender that held the secret: the source's own minute limit applies, and a source paused for flooding takes nothing. */
+  take(source: EventSource): Result<void, EventTooManyFailure | EventSourcePausedFailure> {
+    if (source.pausedAt) return Fail(new EventSourcePausedFailure());
+    return this.limits.takeSource(source.id);
+  }
+
+  /** What the office notes of a request it refused after the sender was known: a line of metadata. */
+  async refused(source: EventSource, reason: string, size?: number): Promise<void> {
+    await this.history.note(source.id, {
+      outcome: 'refused',
+      reason,
+      ...(size !== undefined ? { size } : {}),
+    });
+  }
+
+  /** An event from a sender that held the secret and sent a body that fit. One at a time, so ids are checked in order. */
+  receive(
+    source: EventSource,
+    raw: Buffer,
+  ): Promise<Result<void, EventRefusedFailure | StorageFailure>> {
+    const next = this.tail.then(() => this.accept(source, raw));
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+
+  /** A harmless event of type `test`, to see the path work from the console. */
+  sendTest(source: EventSource): Promise<Result<void, EventRefusedFailure | StorageFailure>> {
+    const body = JSON.stringify({
+      type: 'test',
+      id: this.ids.newId('event'),
+      summary: 'A test event sent from the console.',
+    });
+    return this.receive(source, Buffer.from(body, 'utf8'));
+  }
+
+  private async accept(
+    source: EventSource,
+    raw: Buffer,
+  ): Promise<Result<void, EventRefusedFailure | StorageFailure>> {
+    const [event, refused] = this.payload.read(raw, source.id, this.clock.now());
+    if (refused) {
+      await this.history.note(source.id, {
+        outcome: 'refused',
+        reason: refused.reason,
+        size: raw.length,
+      });
+      return Fail(refused);
+    }
+    const [admitted, failure] = await this.history.admit(
+      source.id,
+      this.eventSecrets.digest(`${source.id}\n${event.id}`),
+    );
+    if (failure) return Fail(failure);
+    if (admitted === 'duplicate') {
+      await this.history.note(source.id, {
+        outcome: 'duplicate',
+        type: event.type,
+        id: event.id,
+        size: event.size,
+      });
+      return Fail(new EventRefusedFailure('duplicate'));
+    }
+    await this.deliver(source, event);
+    return Ok(undefined);
+  }
+
+  /** The event goes to each automation that started on its type; one that none wants is a line in the history. */
+  private async deliver(source: EventSource, event: IncomingEvent): Promise<void> {
+    const wanting = this.journal
+      .all()
+      .filter(
+        (task) =>
+          task.repeat?.onEvent?.sourceId === source.id &&
+          task.repeat.onEvent.types.includes(event.type),
+      );
+    if (wanting.length === 0) {
+      await this.history.note(source.id, {
+        outcome: 'noMatch',
+        type: event.type,
+        id: event.id,
+        size: event.size,
+      });
+      return;
+    }
+    for (const task of wanting) {
+      const outcome = await this.rounds.offer(task, event);
+      await this.history.note(source.id, {
+        outcome,
+        type: event.type,
+        id: event.id,
+        size: event.size,
+        taskId: task.id,
+      });
+    }
+  }
+
+  private refusedAgain(source: EventSource): void {
+    const streak = (this.streaks.get(source.id) ?? 0) + 1;
+    this.streaks.set(source.id, streak);
+    if (streak !== REFUSED_BEFORE_NOTICE) return;
+    this.events.publish({
+      type: 'notice',
+      notice: {
+        kind: 'eventSourceRefused',
+        sourceId: source.id,
+        sourceName: source.name,
+        count: streak,
+      },
+    });
+  }
+}

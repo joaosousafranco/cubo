@@ -541,6 +541,174 @@ describe('PermissionDesk', () => {
     });
   });
 
+  describe('an automation that starts on events', () => {
+    const watching: Task['repeat'] = {
+      instruction: 'Watch',
+      everySeconds: 600,
+      paused: false,
+      runs: 0,
+      quietRuns: 0,
+      onEvent: { sourceId: 's1', types: ['issue.opened'] },
+    };
+    const options = [
+      { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
+      { id: 'no', name: 'Reject', kind: 'reject_once' as const },
+    ];
+    const asking = (title: string, toolKind: 'execute' | 'read', question?: true) => ({
+      id: 'p-1',
+      title,
+      toolKind,
+      options,
+      ...(question ? { question } : {}),
+    });
+
+    async function pinnedOffice(
+      tasks: Task[],
+      answerMidTurn = vi.fn(async () => ({ kind: 'user' as const })),
+    ) {
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        new InMemoryRepository(tasks),
+        new InMemoryTranscriptStore(),
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const limits = {
+        broken: async () => undefined,
+        allowed: async () => ({ title: 'Allow all' }),
+      };
+      return {
+        journal,
+        answerMidTurn,
+        permissions: deskOf(journal, clock, { limits, answerMidTurn }),
+      };
+    }
+
+    /** Whether the request still waits for the user once the desk had its say. */
+    async function waits(
+      permissions: PermissionDesk,
+      taskId: string,
+      request: ReturnType<typeof asking>,
+    ) {
+      let settled = false;
+      const asked = permissions.ask(taskId, request).then(() => {
+        settled = true;
+      });
+      await flush();
+      const waiting = !settled;
+      if (waiting) permissions.answer(taskId, 'ok');
+      await asked;
+      return waiting;
+    }
+
+    it('asks for a command on autopilot, in the automation and in its sub-task, and leaves its stored mode as it was', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: watching,
+      });
+      const sub = aTask({
+        id: 'task-2',
+        status: 'working',
+        runMode: 'yolo',
+        parentTaskId: 'task-1',
+      });
+      const { journal, permissions } = await pinnedOffice([automation, sub]);
+
+      // Act
+      const asks = [
+        await waits(permissions, 'task-1', { ...asking('npm test', 'execute') }),
+        await waits(permissions, 'task-2', { ...asking('npm test', 'execute') }),
+      ];
+
+      // Assert
+      const { runMode, levels, planFirst } = journal.get('task-1')!;
+      expect({ asks, stored: { runMode, levels, planFirst } }).toEqual({
+        asks: [true, true],
+        stored: { runMode: 'yolo', levels: undefined, planFirst: undefined },
+      });
+    });
+
+    it('lets a standing rule cover a read, and still asks for a command it would allow', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: watching,
+      });
+      const { permissions } = await pinnedOffice([automation]);
+
+      // Act
+      const read = await permissions.ask('task-1', asking('Read a.ts', 'read'));
+      const run = await waits(permissions, 'task-1', asking('npm test', 'execute'));
+
+      // Assert
+      expect({ read, run }).toEqual({ read: { outcome: 'selected', optionId: 'ok' }, run: true });
+    });
+
+    it('applies the task’s own dial again once the trigger is gone', async () => {
+      // Arrange
+      const plain = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: { ...watching, onEvent: undefined },
+      });
+      const { permissions } = await pinnedOffice([plain]);
+
+      // Act
+      const run = await permissions.ask('task-1', asking('npm test', 'execute'));
+
+      // Assert
+      expect(run).toEqual({ outcome: 'selected', optionId: 'ok' });
+    });
+
+    it('asks for everything, and trusts no standing rule, when its origin cannot be read', async () => {
+      // Arrange
+      const orphan = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        parentTaskId: 'gone',
+      });
+      const { permissions } = await pinnedOffice([orphan]);
+
+      // Act
+      const read = await waits(permissions, 'task-1', asking('Read a.ts', 'read'));
+
+      // Assert
+      expect(read).toBe(true);
+    });
+
+    it('never gives its questions to the floor’s director: only the user answers', async () => {
+      // Arrange
+      const automation = aTask({ id: 'task-1', status: 'working', repeat: watching });
+      const free = aTask({ id: 'task-2', status: 'working' });
+      const { permissions, answerMidTurn } = await pinnedOffice([automation, free]);
+
+      // Act
+      const pinned = waits(permissions, 'task-1', asking('Which one?', 'execute', true));
+      await pinned;
+      const calls = answerMidTurn.mock.calls.length;
+      const plain = waits(permissions, 'task-2', asking('Which one?', 'execute', true));
+      await plain;
+
+      // Assert
+      expect({ calls, afterPlain: answerMidTurn.mock.calls.length }).toEqual({
+        calls: 0,
+        afterPlain: 1,
+      });
+    });
+  });
+
   describe('plan approval', () => {
     const PLAN = {
       id: 'plan-1',

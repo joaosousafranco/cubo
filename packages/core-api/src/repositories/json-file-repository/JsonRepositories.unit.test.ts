@@ -25,6 +25,9 @@ import { JsonAppsRepository } from '../apps-repository/JsonAppsRepository';
 import { JsonConnectorSecretsRepository } from '../connector-secrets-repository/JsonConnectorSecretsRepository';
 import { JsonConnectorsRepository } from '../connectors-repository/JsonConnectorsRepository';
 import { JsonDesignsRepository } from '../designs-repository/JsonDesignsRepository';
+import { JsonEventLogRepository } from '../event-log-repository/JsonEventLogRepository';
+import { JsonEventSourceSecretsRepository } from '../event-source-secrets-repository/JsonEventSourceSecretsRepository';
+import { JsonEventSourcesRepository } from '../event-sources-repository/JsonEventSourcesRepository';
 import { JsonFloorChatsRepository } from '../floor-chats-repository/JsonFloorChatsRepository';
 import { FloorDataFiles } from '../floor-split-repository/FloorDataFiles';
 import { JsonGuardRailsRepository } from '../guard-rails-repository/JsonGuardRailsRepository';
@@ -66,6 +69,12 @@ describe('JSON repositories', () => {
       (folder: OfficeDataFolder) => new JsonConnectorSecretsRepository(folder),
     ],
     ['connectors.json', (folder: OfficeDataFolder) => new JsonConnectorsRepository(folder)],
+    ['event-log.json', (folder: OfficeDataFolder) => new JsonEventLogRepository(folder)],
+    [
+      'event-source-secrets.json',
+      (folder: OfficeDataFolder) => new JsonEventSourceSecretsRepository(folder),
+    ],
+    ['event-sources.json', (folder: OfficeDataFolder) => new JsonEventSourcesRepository(folder)],
     ['guard-rails.json', (folder: OfficeDataFolder) => new JsonGuardRailsRepository(folder)],
     ['harnesses.json', (folder: OfficeDataFolder) => new JsonHarnessesRepository(folder)],
     ['playbook-seeds.json', (folder: OfficeDataFolder) => new JsonPlaybookSeedsRepository(folder)],
