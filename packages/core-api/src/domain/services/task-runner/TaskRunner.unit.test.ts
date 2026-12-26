@@ -276,6 +276,13 @@ async function transcriptOf(journal: TaskJournal, taskId = 'task-1') {
   return entries!;
 }
 
+/** The texts of a task's notices, in order. */
+async function noticesOf(journal: TaskJournal): Promise<string[]> {
+  return (await transcriptOf(journal)).flatMap((entry) =>
+    entry.kind === 'notice' ? [entry.text] : [],
+  );
+}
+
 describe('TaskRunner', () => {
   describe('harness folder', () => {
     it('writes the floor’s library into its harness folder as the task starts', async () => {
@@ -1506,6 +1513,355 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.modes).toEqual(['plan']);
       expect(runtime.lastSession.models).toEqual(['sonnet']);
       expect(journal.get('task-1')!.controls!.currentModeId).toBe('plan');
+    });
+
+    it('sets the harness mode back to the asking mode when the harness moves it, and says so in the journal', async () => {
+      // Arrange
+      const { runtime, journal } = await started();
+
+      // Act
+      runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+      await flush();
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual(['default']);
+      expect(journal.get('task-1')!.controls!.currentModeId).toBe('default');
+      expect(await transcriptOf(journal)).toContainEqual(
+        expect.objectContaining({
+          kind: 'notice',
+          text: 'office:mode-set-back',
+        }),
+      );
+    });
+
+    it('sets a plan-first task back to plan mode before its plan is approved', async () => {
+      // Arrange
+      const { runtime } = await started({ tasks: [aTask({ planFirst: true })] });
+      runtime.lastSession.modes.length = 0;
+
+      // Act
+      runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'default' } });
+      await flush();
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual(['plan']);
+    });
+
+    it('leaves the asking mode alone once the plan is approved, with no reset and no notice', async () => {
+      // Arrange
+      const { runtime, journal, permissions } = await started({
+        tasks: [aTask({ planFirst: true })],
+      });
+      runtime.lastSession.modes.length = 0;
+      const approving = runtime.lastSession.requestPermission({
+        id: 'plan-1',
+        title: 'Ready to code?',
+        toolKind: 'switch_mode',
+        options: [{ id: 'go', name: 'Yes', kind: 'allow_once' }],
+      });
+      await flush();
+      permissions.answer('task-1', 'go');
+      await approving;
+
+      // Act
+      runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'default' } });
+      await flush();
+
+      // Assert
+      expect({
+        modes: runtime.lastSession.modes,
+        notices: await noticesOf(journal),
+      }).toEqual({ modes: [], notices: [] });
+    });
+
+    describe('when the office cannot keep the harness in the mode that asks', () => {
+      const failing = (times: number) => {
+        let left = times;
+        const setMode = FakeAgentSession.prototype.setMode;
+        vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+          this: FakeAgentSession,
+          modeId,
+        ) {
+          const result = await setMode.call(this, modeId);
+          if (left <= 0) return result;
+          left -= 1;
+          return Fail(new AgentRequestFailure('no'));
+        });
+      };
+
+      it('tries once more, and says nothing more than the reset when the second try works', async () => {
+        // Arrange
+        const { runtime, journal } = await started();
+        failing(1);
+
+        // Act
+        runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+        await flush();
+
+        // Assert
+        expect({
+          modes: runtime.lastSession.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({
+          modes: ['default', 'default'],
+          status: 'working',
+          notices: ['office:mode-set-back'],
+        });
+      });
+
+      it('stops the task, and says so, when the second try fails too', async () => {
+        // Arrange
+        const { runtime, journal } = await started();
+        failing(2);
+
+        // Act
+        runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+        await flush();
+
+        // Assert
+        expect({
+          modes: runtime.lastSession.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({
+          modes: ['default', 'default'],
+          status: 'stopped',
+          notices: ['office:mode-not-kept'],
+        });
+      });
+
+      it('says so once, and does not stop the task, when the harness has no mode that asks', async () => {
+        // Arrange
+        const { runtime, journal } = await started({
+          harness: aHarness({ modeMap: { manual: 'missing', plan: 'plan' } }),
+        });
+
+        // Act
+        runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+        runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'default' } });
+        await flush();
+
+        // Assert
+        expect({
+          modes: runtime.lastSession.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({ modes: [], status: 'working', notices: ['office:no-asking-mode'] });
+      });
+
+      it('resets again when a report of another mode arrives while a reset is under way', async () => {
+        // Arrange
+        const { runtime, journal } = await started();
+        const session = runtime.lastSession;
+        const setMode = FakeAgentSession.prototype.setMode;
+        let calls = 0;
+        vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+          this: FakeAgentSession,
+          modeId,
+        ) {
+          calls += 1;
+          if (calls === 1) session.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+          return setMode.call(this, modeId);
+        });
+
+        // Act
+        session.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+        await flush();
+
+        // Assert
+        expect({
+          modes: session.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({
+          modes: ['default', 'default'],
+          status: 'working',
+          notices: ['office:mode-set-back'],
+        });
+      });
+
+      it('does not reset again once the harness reports the asking mode during the reset', async () => {
+        // Arrange
+        const { runtime, journal } = await started();
+        const session = runtime.lastSession;
+        const setMode = FakeAgentSession.prototype.setMode;
+        vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+          this: FakeAgentSession,
+          modeId,
+        ) {
+          session.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+          session.emit({ type: 'controls', controls: { currentModeId: 'default' } });
+          return setMode.call(this, modeId);
+        });
+
+        // Act
+        session.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+        await flush();
+
+        // Assert
+        expect({
+          modes: session.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({ modes: ['default'], status: 'working', notices: ['office:mode-set-back'] });
+      });
+
+      it('stops after two resets in a row that the harness keeps undoing', async () => {
+        // Arrange
+        const { runtime, journal } = await started();
+        const session = runtime.lastSession;
+        const setMode = FakeAgentSession.prototype.setMode;
+        vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+          this: FakeAgentSession,
+          modeId,
+        ) {
+          session.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+          return setMode.call(this, modeId);
+        });
+
+        // Act
+        session.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+        await flush();
+
+        // Assert
+        expect({
+          modes: session.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({
+          modes: ['default', 'default'],
+          status: 'stopped',
+          notices: ['office:mode-not-kept'],
+        });
+      });
+    });
+
+    describe('when the harness is set to the mode that asks as the task starts', () => {
+      it('stops the task, and says so, when the mode cannot be set twice', async () => {
+        // Arrange
+        const setMode = vi.spyOn(FakeAgentSession.prototype, 'setMode');
+        setMode.mockImplementation(async function (this: FakeAgentSession, modeId) {
+          this.modes.push(modeId);
+          return Fail(new AgentRequestFailure('no'));
+        });
+
+        // Act
+        const { runtime, journal } = await started({ tasks: [aTask({ runMode: 'plan' })] });
+
+        // Assert
+        expect({
+          modes: runtime.lastSession.modes,
+          status: journal.get('task-1')!.status,
+          prompts: runtime.lastSession.prompts,
+          notices: await noticesOf(journal),
+        }).toEqual({
+          modes: ['plan', 'plan'],
+          status: 'stopped',
+          prompts: [],
+          notices: ['office:mode-not-kept'],
+        });
+      });
+
+      it('carries on when the second try works', async () => {
+        // Arrange
+        let left = 1;
+        const setMode = FakeAgentSession.prototype.setMode;
+        vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+          this: FakeAgentSession,
+          modeId,
+        ) {
+          const result = await setMode.call(this, modeId);
+          if (left <= 0) return result;
+          left -= 1;
+          return Fail(new AgentRequestFailure('no'));
+        });
+
+        // Act
+        const { runtime, journal } = await started({ tasks: [aTask({ runMode: 'plan' })] });
+
+        // Assert
+        expect({
+          modes: runtime.lastSession.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({ modes: ['plan', 'plan'], status: 'working', notices: [] });
+      });
+
+      it('carries on, as before, with a harness that has no modes at all', async () => {
+        // Arrange
+        const context = setup({ tasks: [aTask({ runMode: 'plan' })] });
+        context.runtime.controls = {
+          ...context.runtime.controls,
+          modes: [],
+          currentModeId: undefined,
+        };
+
+        // Act
+        const { runtime, journal } = await startedFrom(context);
+
+        // Assert
+        expect({
+          modes: runtime.lastSession.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({ modes: [], status: 'working', notices: [] });
+      });
+
+      it('carries on, as before, when its modes hold no mode that asks', async () => {
+        // Arrange
+        const harness = aHarness({ modeMap: { manual: 'missing', plan: 'missing' } });
+
+        // Act
+        const { runtime, journal } = await started({
+          harness,
+          tasks: [aTask({ runMode: 'plan' })],
+        });
+
+        // Assert
+        expect({
+          modes: runtime.lastSession.modes,
+          status: journal.get('task-1')!.status,
+          notices: await noticesOf(journal),
+        }).toEqual({ modes: [], status: 'working', notices: [] });
+      });
+    });
+
+    it('resets once, with one notice, when two reports arrive before the first reset returns', async () => {
+      // Arrange
+      const { runtime, journal } = await started();
+      const setMode = FakeAgentSession.prototype.setMode;
+      vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+        this: FakeAgentSession,
+        modeId,
+      ) {
+        await flush();
+        return setMode.call(this, modeId);
+      });
+
+      // Act
+      runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+      runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'plan' } });
+      await flush();
+      await flush();
+
+      // Assert
+      expect({
+        modes: runtime.lastSession.modes,
+        notices: await noticesOf(journal),
+      }).toEqual({ modes: ['default'], notices: ['office:mode-set-back'] });
+    });
+
+    it('leaves the harness mode alone when it reports the asking mode', async () => {
+      // Arrange
+      const { runtime } = await started();
+
+      // Act
+      runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'default' } });
+      await flush();
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual([]);
     });
 
     it("runs a person's tier on the model their harness maps it to, and a tier without one on the default", async () => {
@@ -3482,6 +3838,27 @@ describe('TaskRunner', () => {
       await runner.setEffort('task-1', 'high');
 
       expect(journal.get('task-1')!.controls).toEqual(runtime.controls);
+    });
+
+    it('does not set plan mode again when the plan is approved while the context resolves', async () => {
+      // Arrange
+      const { runtime, runner, journal } = await started({ tasks: [aTask({ planFirst: true })] });
+      runtime.lastSession.modes.length = 0;
+      const resolve = TaskContextResolver.prototype.resolve;
+      vi.spyOn(TaskContextResolver.prototype, 'resolve').mockImplementation(async function (
+        this: TaskContextResolver,
+        task,
+      ) {
+        journal.save({ ...journal.get('task-1')!, planFirst: false });
+        journal.record('task-1', { type: 'controls', controls: { currentModeId: 'default' } });
+        return resolve.call(this, task);
+      });
+
+      // Act
+      await runner.setRunMode('task-1', 'plan');
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual([]);
     });
 
     it('skips the mode change when the task context is gone', async () => {

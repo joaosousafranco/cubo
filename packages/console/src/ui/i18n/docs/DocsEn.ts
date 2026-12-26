@@ -306,6 +306,7 @@ export const docsEn = {
           s3: 'Read {attention.updates} and {attention.health} when you have time.',
           t1: 'The bell is red for an error and amber for a warning.',
           t2: 'Choose {attention.allowAll} to answer the same request from several people at once.',
+          t3: 'The office answers each request once. “Always” trust is the office’s own rule, so its limits still apply on every call.',
         },
         reviewDesk: {
           q: 'How do I review finished work?',

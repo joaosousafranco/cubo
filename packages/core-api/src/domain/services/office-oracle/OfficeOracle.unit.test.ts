@@ -214,10 +214,7 @@ describe('OfficeOracle', () => {
       ],
       { outcome: 'selected', optionId: 'no' },
     ],
-    [
-      [{ id: 'never', name: 'Never', kind: 'reject_always' as const }],
-      { outcome: 'selected', optionId: 'never' },
-    ],
+    [[{ id: 'never', name: 'Never', kind: 'reject_always' as const }], { outcome: 'cancelled' }],
     [[{ id: 'yes', name: 'Allow', kind: 'allow_once' as const }], { outcome: 'cancelled' }],
   ])('refuses every tool the agent asks for (%#)', async (options, decision) => {
     // Arrange

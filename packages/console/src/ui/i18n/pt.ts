@@ -412,6 +412,12 @@ export const pt: Dictionary = {
         'O Cubo não conseguiu preparar este trabalho para revisão depois de reiniciar. Envie uma mensagem à tarefa para continuar.',
       turnStalled:
         'O agente não deu sinal durante 10 minutos, sem nada a correr. O Cubo terminou a vez e pediu-lhe que continuasse.',
+      modeSetBack:
+        'O agente mudou o seu próprio modo, por isso o Cubo repô-lo no modo que pergunta primeiro.',
+      modeNotKept:
+        'Não foi possível manter o agente no modo que pergunta primeiro, por isso o Cubo parou-o. Reinicie a tarefa ou diga ao agente o que fazer a seguir.',
+      noAskingMode:
+        'O agente mudou o seu próprio modo, mas este harness não tem um modo que pergunta primeiro, por isso o Cubo não o pode repor. Continua a trabalhar.',
       turnStalledStopped:
         'O agente ficou em silêncio vezes seguidas, por isso o Cubo parou a tarefa. Reinicie-a ou diga ao agente o que fazer a seguir.',
       startedFresh: 'Recomeçada do zero: a conversa foi limpa e o modo cuidadoso levantado.',
@@ -2809,6 +2815,8 @@ export const pt: Dictionary = {
     allowAll: 'Autorizar todos',
     allow: 'Autorizar',
     always: 'Sempre neste piso',
+    alwaysHint:
+      'O escritório guarda esta regra e continua a verificar os seus limites em cada pedido.',
     denyAll: 'Recusar todos',
     deny: 'Recusar',
     oneByOne: 'Um a um',
