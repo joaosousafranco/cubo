@@ -38,8 +38,8 @@ const SECRET_KEY =
 /** `pass` and `sid` are secret names only as a word of the key (`user_pass`, `userPass`, `connect.sid`), not inside `passed` or `inside`. */
 const SECRET_WORDS: ReadonlySet<string> = new Set(['pass', 'sid']);
 const KEY_WORDS = /[A-Za-z][a-z0-9]*|[A-Z0-9]+(?![a-z])/g;
-/** A text that is JSON (or a JSON string), where a quote ends a bare value. */
-const JSON_LIKE = /^\s*[{["]/;
+/** What may follow a balanced value after a key with no quotes: the end of the text, a space or a separator. Anything else is part of the value. */
+const VALUE_BREAK = /[\s,;}\]"\\]/;
 /** A value that is only the hidden mark, with the quotes and backslashes it is wrapped in when it is written inside JSON. */
 const ALREADY_HIDDEN = /^[\\"']*\[hidden\][\\"']*$/;
 /** What ends a bare value after a quoted key: a JSON number, `true` or `null`. */
@@ -120,7 +120,7 @@ export class PayloadSecrets {
 
   /** The value after each key named like a secret, unless it is already hidden. One pass over the text. */
   private hideNamed(text: string, count: () => string): string {
-    const jsonLike = JSON_LIKE.test(text);
+    const jsonLike = this.isJson(text);
     const budget = { left: SCAN_BUDGET * text.length };
     let result = '';
     let cursor = 0;
@@ -142,6 +142,16 @@ export class PayloadSecrets {
       cursor = value.end;
     }
     return result + text.slice(cursor);
+  }
+
+  /** Whether the whole text is JSON, where a quote ends a bare value; in any other text a bare value runs to the end of the line. */
+  private isJson(text: string): boolean {
+    try {
+      JSON.parse(text);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private isSecretKey(name: string): boolean {
@@ -177,9 +187,9 @@ export class PayloadSecrets {
     const quote = quotedKey ? `${'\\'.repeat(level)}"` : '';
     if (opens) {
       const end = this.balancedEnd(text, start, level, budget);
-      if (end !== undefined) return { end, quote };
+      if (end !== undefined && (quotedKey || this.endsValue(text, end))) return { end, quote };
     }
-    const end = quotedKey ? this.bareJsonEnd(text, start) : this.lineEnd(text, start, jsonLike);
+    const end = this.bareEnd(text, start, quotedKey, jsonLike);
     return end > start ? { end, quote } : undefined;
   }
 
@@ -216,18 +226,29 @@ export class PayloadSecrets {
     return undefined;
   }
 
-  private bareJsonEnd(text: string, start: number): number {
+  private endsValue(text: string, end: number): boolean {
+    return end >= text.length || VALUE_BREAK.test(String(text[end]));
+  }
+
+  /** The end of a value that is not a string, object or array: a single-quoted string, a JSON literal after a quoted key, or the rest of the line. */
+  private bareEnd(text: string, start: number, quotedKey: boolean, jsonLike: boolean): number {
+    if (text[start] === "'") {
+      const close = this.lineEnd(text, start + 1, false, "'");
+      if (text[close] === "'") return close + 1;
+      return close;
+    }
+    if (!quotedKey || text[start] === '\\') return this.lineEnd(text, start, jsonLike);
     let end = start;
     while (end < text.length && !BARE_JSON_END.test(String(text[end]))) end += 1;
     return end;
   }
 
   /** The end of the line; inside JSON text, also where the string it sits in ends or an escaped line break starts. */
-  private lineEnd(text: string, start: number, jsonLike: boolean): number {
+  private lineEnd(text: string, start: number, jsonLike: boolean, stop = ''): number {
     let end = start;
     while (end < text.length) {
       const char = text[end];
-      if (char === '\n' || char === '\r') break;
+      if (char === '\n' || char === '\r' || char === stop) break;
       if (jsonLike && char === '"') break;
       if (jsonLike && char === '\\') {
         const next = text[end + 1];

@@ -378,6 +378,57 @@ describe('PayloadSecrets', () => {
       expect(result).toEqual({ text, hidden: 0 });
     });
 
+    it.each([
+      [
+        'a shape hidden inside the value',
+        'credentials=AKIAABCDEFGHIJKLMNOP:wJalrXUtnFEMI',
+        'credentials=[hidden]',
+      ],
+      ['a bracket that opens the value', 'password=[x]Secret9', 'password=[hidden]'],
+      ['a brace that opens the value', 'token={a}b2c3d4 rest', 'token=[hidden]'],
+      ['a value that follows a hidden mark', 'secret=[hidden]more', 'secret=[hidden]'],
+    ])(
+      'hides what follows a balanced start after a key with no quotes: %s',
+      (_name, text, expected) => {
+        // Arrange & Act
+        const result = secrets.hide(text, []);
+
+        // Assert
+        expect(result.text).toBe(expected);
+      },
+    );
+
+    it.each([
+      [
+        'a single-quoted value with a space',
+        `{"token":'abc def',"keep":1}`,
+        `{"token":"[hidden]","keep":1}`,
+      ],
+      [
+        'a single-quoted value that never closes',
+        `{"token":'abc def\nnext`,
+        `{"token":"[hidden]"\nnext`,
+      ],
+      ['a value that starts with a backslash', '{"token":\\x41bc def}', '{"token":"[hidden]"'],
+    ])('hides %s after a quoted key', (_name, text, expected) => {
+      // Arrange & Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result.text).toBe(expected);
+    });
+
+    it('hides the rest of the line of a log line that starts with a bracket, whatever quotes the password holds', () => {
+      // Arrange
+      const text = '[INFO] login password: a"b rest of it\nnext';
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result.text).toBe('[INFO] login password: [hidden]\nnext');
+    });
+
     it('hides a value that never closes to the end of its line when it stays inside a JSON string', () => {
       // Arrange
       const text = JSON.stringify({ note: 'token: {oops', keep: 1 });
