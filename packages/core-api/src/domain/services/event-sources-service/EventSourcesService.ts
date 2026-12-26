@@ -27,7 +27,10 @@ import { TaskRepeats } from '../task-repeats/TaskRepeats';
 const NAME_MAX = 60;
 
 /** A source as the office shows it, with the last time it heard from a sender. */
-export type EventSourceListing = EventSource & { readonly lastEventAt?: string };
+export type EventSourceListing = EventSource & {
+  readonly lastEventAt?: string;
+  readonly dataFields?: readonly string[];
+};
 
 /** A source just made or given a new secret: the secret is shown this once and kept nowhere. */
 export type SourceWithSecret = { readonly source: EventSource; readonly secret: string };
@@ -60,7 +63,12 @@ export class EventSourcesService {
       await Promise.all(
         sources.map(async (source) => {
           const lastEventAt = await this.history.lastEventAt(source.id);
-          return lastEventAt ? { ...source, lastEventAt } : source;
+          const dataFields = await this.history.dataFields(source.id);
+          return {
+            ...source,
+            ...(lastEventAt ? { lastEventAt } : {}),
+            ...(dataFields ? { dataFields } : {}),
+          };
         }),
       ),
     );

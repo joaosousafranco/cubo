@@ -48,6 +48,50 @@ describe('EventHistory', () => {
       ]);
     });
 
+    it("keeps the names of the last event's data fields, cleaned, hidden of secrets and cut, and keeps them when a later event has none", async () => {
+      // Arrange
+      const { history } = historyOf();
+      const long = 'x'.repeat(150);
+
+      // Act
+      await history.admit('s1', 'd1', ['title', 'evs_abcdef123456', 'a\u202eb', long]);
+      const first = await history.dataFields('s1');
+      await history.admit('s1', 'd2', []);
+      const second = await history.dataFields('s1');
+      await history.admit('s1', 'd3', ['label']);
+      const third = await history.dataFields('s1');
+
+      // Assert
+      expect([first, second, third]).toEqual([
+        ['title', '[hidden]', 'ab', 'x'.repeat(100)],
+        ['title', '[hidden]', 'ab', 'x'.repeat(100)],
+        ['label'],
+      ]);
+    });
+
+    it('keeps at most 100 field names and none twice', async () => {
+      // Arrange
+      const { history } = historyOf();
+      const names = Array.from({ length: 150 }, (_, index) => `f${index % 120}`);
+
+      // Act
+      await history.admit('s1', 'd1', names);
+
+      // Assert
+      expect((await history.dataFields('s1'))?.length).toBe(100);
+    });
+
+    it('knows no field names of a source with no event', async () => {
+      // Arrange
+      const { history } = historyOf();
+
+      // Act
+      const fields = await history.dataFields('s1');
+
+      // Assert
+      expect(fields).toBeUndefined();
+    });
+
     it('keeps the ids as given, with the time and the last event', async () => {
       // Arrange
       const { repository, history } = historyOf();

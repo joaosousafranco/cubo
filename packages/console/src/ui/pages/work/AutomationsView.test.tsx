@@ -622,6 +622,92 @@ describe('AutomationsView', () => {
     });
   });
 
+  it('lists the fields the source’s last event held and sends only the ones ticked', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const source = { ...DEPLOYS, dataFields: ['service', 'env'] };
+    const { user } = renderView([], { client, sources: [source] });
+    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    const form = screen.getByRole('form', { name: 'New automation' });
+    type('What to do each round', 'Triage the deploy');
+    await user.click(within(form).getByRole('switch', { name: 'Start on events' }));
+    type('Event types', 'deploy.failed');
+    const none = within(form).queryByText(/No fields known yet/);
+
+    // Act
+    await user.click(within(form).getByRole('checkbox', { name: 'service' }));
+    await user.click(within(form).getByRole('checkbox', { name: 'env' }));
+    await user.click(within(form).getByRole('checkbox', { name: 'env' }));
+    await user.click(within(form).getByRole('button', { name: 'Create automation' }));
+
+    // Assert
+    expect({ none, sent: sent(client) }).toEqual({
+      none: null,
+      sent: [
+        [
+          'automations.create',
+          {
+            floorId: 'floor-1',
+            target: { kind: 'auto' },
+            instruction: 'Triage the deploy',
+            everySeconds: 3600,
+            onEvent: { sourceId: 'src-1', types: ['deploy.failed'], fields: ['service'] },
+          },
+        ],
+      ],
+    });
+  });
+
+  it('says no fields are known yet, picks none by default, and keeps a picked field the last event lacked until it is unticked', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const task = aTask({
+      id: 'deploys',
+      title: 'Deploys',
+      status: 'idle',
+      repeat: {
+        ...REPEAT,
+        onEvent: { sourceId: 'src-1', types: ['deploy.failed'], fields: ['renamed'] },
+      },
+    });
+    const { user } = renderView([task], { client, sources: [DEPLOYS] });
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Edit Deploys' });
+    const none = within(form).getByText(/No fields known yet/).textContent;
+    const ticked = (within(form).getByRole('checkbox', { name: 'renamed' }) as HTMLInputElement)
+      .checked;
+
+    // Act
+    await user.click(within(form).getByRole('checkbox', { name: 'renamed' }));
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ none: !!none, ticked, sent: sent(client).map(([name]) => name) }).toEqual({
+      none: true,
+      ticked: true,
+      sent: ['automations.update'],
+    });
+    expect(JSON.stringify(sent(client))).not.toContain('fields');
+  });
+
+  it('stops at 30 fields', async () => {
+    // Arrange
+    const names = Array.from({ length: 31 }, (_, index) => `field${index}`);
+    const { user } = renderView([], { sources: [{ ...DEPLOYS, dataFields: names }] });
+    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    const form = screen.getByRole('form', { name: 'New automation' });
+    await user.click(within(form).getByRole('switch', { name: 'Start on events' }));
+
+    // Act
+    for (const name of names.slice(0, 30))
+      await user.click(within(form).getByRole('checkbox', { name }));
+
+    // Assert
+    expect(
+      (within(form).getByRole('checkbox', { name: 'field30' }) as HTMLInputElement).disabled,
+    ).toBe(true);
+  });
+
   it('sets how many rounds an hour events may start, from 1 to 60, and shows what it was when it edits', async () => {
     // Arrange
     const client = new FakeOfficeClient();

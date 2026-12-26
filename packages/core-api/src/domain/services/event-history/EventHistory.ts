@@ -1,3 +1,4 @@
+import { MAX_EVENT_DATA_FIELDS } from '@cubo/contract/kernel/EventSources';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -15,6 +16,7 @@ import { Clock } from '../../ports/System';
 
 const MAX_TYPE_POINTS = 100;
 const MAX_ID_POINTS = 200;
+const MAX_FIELD_POINTS = 100;
 
 /** Whether an event id is new, or was seen in the last 24 hours. */
 export type Admission = 'new' | 'duplicate';
@@ -36,7 +38,11 @@ export class EventHistory {
   ) {}
 
   /** Remembers an event id, unless it was seen within the window. Call it only once the event's shape is right. */
-  admit(sourceId: string, digest: string): Promise<Result<Admission, StorageFailure>> {
+  admit(
+    sourceId: string,
+    digest: string,
+    dataFields: readonly string[] = [],
+  ): Promise<Result<Admission, StorageFailure>> {
     return this.serially(async () => {
       const now = this.clock.now();
       const log = await this.read(sourceId);
@@ -46,7 +52,7 @@ export class EventHistory {
       const noted = evicted
         ? this.logs.withHistory(seen, { at: now, outcome: 'refused', reason: 'ids-evicted' })
         : seen;
-      const [, failure] = await this.repository.save(noted);
+      const [, failure] = await this.repository.save(this.withFields(noted, dataFields));
       return failure ? Fail(failure) : Ok('new' as const);
     });
   }
@@ -107,6 +113,12 @@ export class EventHistory {
     });
   }
 
+  /** The data field names of the source's last event that held data, if it had one. */
+  async dataFields(sourceId: string): Promise<readonly string[] | undefined> {
+    const [log] = await this.repository.get(sourceId);
+    return log?.dataFields;
+  }
+
   /** The source's last event time, if it had one. */
   async lastEventAt(sourceId: string): Promise<string | undefined> {
     const [log] = await this.repository.get(sourceId);
@@ -116,6 +128,13 @@ export class EventHistory {
   /** The source is gone: its log goes with it. */
   forget(sourceId: string): Promise<Result<void, StorageFailure>> {
     return this.serially(() => this.repository.remove(sourceId));
+  }
+
+  /** The log with the field names of an event that held data; an event with none leaves the names as they were. */
+  private withFields(log: EventLog, names: readonly string[]): EventLog {
+    if (names.length === 0) return log;
+    const tidied = new Set(names.map((name) => this.tidy(name, MAX_FIELD_POINTS)));
+    return { ...log, dataFields: [...tidied].slice(0, MAX_EVENT_DATA_FIELDS) };
   }
 
   /** What a sender chose, cleaned, then hidden of secrets while it is whole, and only then cut. */

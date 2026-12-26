@@ -43,4 +43,6 @@ export type EventLog = {
   readonly history: readonly EventHistoryLine[];
   readonly held: readonly HeldEvent[];
   readonly lastEventAt?: string;
+  /** The top-level data field names of the last event that held data; names only, cleaned, never values. */
+  readonly dataFields?: readonly string[];
 };

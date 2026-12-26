@@ -186,6 +186,18 @@ describe('EventSourcesService', () => {
       ]);
     });
 
+    it('adds the data field names of the last event for the field picker', async () => {
+      // Arrange
+      const test = await office([]);
+      await test.eventHistory.admit(SOURCE_ID, 'digest-1', ['title', 'label']);
+
+      // Act
+      const [sources] = await test.sources.list();
+
+      // Assert
+      expect(sources!.find(({ id }) => id === SOURCE_ID)?.dataFields).toEqual(['title', 'label']);
+    });
+
     it('says so when the sources cannot be read', async () => {
       // Arrange
       const test = await office();
