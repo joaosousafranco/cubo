@@ -1545,7 +1545,7 @@ describe('ToolProposalsService', () => {
       const [, failure] = await built.service.propose('task-1', {
         tool: 'rg-x',
         why: 'x',
-        packages: { brew: 'RipGrep' },
+        packages: { brew: 'ripgrep' },
       });
 
       // Assert
