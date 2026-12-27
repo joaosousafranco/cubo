@@ -91,7 +91,8 @@ export type InstallPlanView = {
  * - `office-stopped`: the office stopped before the install ended;
  * - `declined`: the package was declined before the install began;
  * - `approval-expired`: the install did not begin within a day of the approval;
- * - `task-closed`: every task that asked for it closed before the install began.
+ * - `task-closed`: every task that asked for it closed before the install began;
+ * - `office-error`: the office itself failed while it ran the install.
  */
 export const TOOL_INSTALL_ENDS = [
   'source-changed',
@@ -112,6 +113,7 @@ export const TOOL_INSTALL_ENDS = [
   'declined',
   'approval-expired',
   'task-closed',
+  'office-error',
 ] as const;
 export type ToolInstallEnd = (typeof TOOL_INSTALL_ENDS)[number];
 
@@ -129,7 +131,17 @@ export type ToolInstallView = {
   readonly detail?: string;
   /** Installed, and it may work only after the computer restarts. */
   readonly restartPending?: true;
+  /** The install ended without error and the package manager's record could not be read, so nothing confirms it. */
+  readonly unconfirmed?: true;
+  /** Still installing past its time limit: the installs behind it wait until it ends. */
+  readonly overdue?: true;
 };
+
+/**
+ * Why *Approve install* is not offered for a plan that could otherwise take it: the person runs this command themselves;
+ * installing is not enabled on this system; a newer proposal of the tool replaced this one; or the package was declined.
+ */
+export type ApproveRefusedView = 'elevation' | 'system' | 'newer' | 'declined';
 
 /** A tool an agent asked to install, and where the user's decision on it stands. */
 export type ToolProposalView = {
@@ -148,6 +160,9 @@ export type ToolProposalView = {
   readonly install?: ToolInstallView;
   /** *Approve install* would be accepted now: a system where installing was tried, and a state that allows it. */
   readonly approveOffered?: true;
+  readonly approveRefused?: ApproveRefusedView;
+  /** Of an approval waiting its turn: when it stops counting. */
+  readonly approvalExpiresAt?: string;
   /** Why the office cannot install here, with the package ids the person can install in their own way. */
   readonly cannotInstall?: {
     readonly message: string;

@@ -5,7 +5,7 @@ import type { Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { InstallerOutput } from '../../models/InstallerOutput';
-import type { InstallFailure } from '../../models/InstallFailure';
+import type { InstallFailure, InstallWhy } from '../../models/InstallFailure';
 import type { ProposedInstall } from '../../models/ToolProposal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AccountDetails } from '../../ports/AccountDetails';
@@ -22,7 +22,14 @@ export type InstallOutcome = Omit<ToolInstallView, 'approvedVersion'> & {
   readonly state: 'installed' | 'failed' | 'cancelled';
 };
 
+/** Told when a run goes past its time limit and is still waited for. */
+export type Overdue = () => Promise<void>;
+
+/** The failures after which the manager's record may still say something. */
+const RECORD_READ: readonly InstallWhy[] = ['exited', 'timed-out', 'other-version'];
+
 const settled = (): void => undefined;
+const unheard: Overdue = async () => undefined;
 
 /**
  * Runs approved installs, one at a time for the whole computer, because package managers hold a lock. What the manager
@@ -56,20 +63,22 @@ export class ToolInstalls {
    * Runs the plan a person approved and says how it ended. A run still going at its time limit is waited for, so the
    * manager's lock is free when this ends.
    */
-  async run(approved: ProposedInstall): Promise<InstallOutcome> {
-    const end = await this.ended(await this.installer.install(approved));
+  async run(approved: ProposedInstall, overdue: Overdue = unheard): Promise<InstallOutcome> {
+    const end = await this.ended(await this.installer.install(approved), overdue);
     const outcome = await this.outcomeOf(approved, end);
-    await this.tools.checkAfterInstall();
+    // A look that fails changes nothing of how the install ended.
+    await this.tools.checkAfterInstall().catch(settled);
     return outcome;
   }
 
   private async ended(
     run: Result<InstallDone, InstallFailure>,
+    overdue: Overdue,
   ): Promise<Result<InstallDone, InstallFailure>> {
     const [, failure] = run;
-    return failure?.why === 'still-running' && failure.ended
-      ? this.ended(await failure.ended)
-      : run;
+    if (failure?.why !== 'still-running' || !failure.ended) return run;
+    await overdue();
+    return this.ended(await failure.ended, overdue);
   }
 
   private async outcomeOf(
@@ -81,7 +90,8 @@ export class ToolInstalls {
       return {
         state: failure.why === 'cancelled' ? 'cancelled' : 'failed',
         why: failure.why,
-        ...(failure.why === 'other-version' ? await this.recorded(approved) : {}),
+        // A manager can end with an error after the package is in place.
+        ...(RECORD_READ.includes(failure.why) ? await this.recorded(approved) : {}),
         ...(detail ? { detail } : {}),
       };
     }
@@ -96,6 +106,7 @@ export class ToolInstalls {
       state: 'installed',
       ...(installed ? { installedVersion: installed } : {}),
       ...(restart ? { restartPending: true as const } : {}),
+      ...(!restart && unread ? { unconfirmed: true as const } : {}),
     };
   }
 

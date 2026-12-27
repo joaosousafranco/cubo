@@ -26,6 +26,7 @@ describe('PayloadSecrets', () => {
       ['an API key shape', 'sk-abcdefghijklmnopqrstuvwx'],
       ['a GitHub token', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
       ['an AWS key id', 'AKIAABCDEFGHIJKLMNOP'],
+      ['a fine-grained GitHub token', 'github_pat_11ABCDEFG0abcdefghij_klmnopqrstuvwxyz0123456789'],
       ['a source secret of the office', 'evs_abcdef0123456789'],
       ['a source signing key of the office', 'evk_abcdef0123456789'],
     ])('hides %s', (_name, value) => {
@@ -37,6 +38,17 @@ describe('PayloadSecrets', () => {
 
       // Assert
       expect(result).toEqual({ text: 'before [hidden] after', hidden: 1 });
+    });
+
+    it('hides everything up to the end of a private key whose BEGIN line is missing', () => {
+      // Arrange
+      const text = 'MIIEowIBAAKC\nAQEA7z\n-----END RSA PRIVATE KEY-----\ndone';
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: '[hidden]\ndone', hidden: 1 });
     });
 
     it.each([

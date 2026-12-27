@@ -31,8 +31,12 @@ function installs() {
   const installer = new FakeInstaller(models.installPlans);
   installer.record = Ok('1.7.1');
   const rechecks: string[] = [];
+  const broken = { check: false };
   const tools = mock<ToolsService>({
-    checkAfterInstall: async () => void rechecks.push('checked'),
+    checkAfterInstall: async () => {
+      if (broken.check) throw new Error('broken');
+      rechecks.push('checked');
+    },
   });
   const account = mock<AccountDetails>({ account: () => ({ home: '/Users/ada', user: 'ada' }) });
   const secrets = new FixedOfficeSecrets();
@@ -44,7 +48,7 @@ function installs() {
     account,
     secrets,
   );
-  return { subject, installer, rechecks, secrets };
+  return { subject, installer, rechecks, secrets, broken };
 }
 
 const failed = (why: InstallWhy, output = ''): Result<InstallDone, InstallFailure> =>
@@ -107,7 +111,7 @@ describe('ToolInstalls', () => {
     const outcome = await built.subject.run(JQ);
 
     // Assert
-    expect(outcome).toEqual({ state: 'installed' });
+    expect(outcome).toEqual({ state: 'installed', unconfirmed: true });
   });
 
   it('leaves out a recorded version that is no version', async () => {
@@ -139,6 +143,7 @@ describe('ToolInstalls', () => {
     // Arrange
     const built = installs();
     built.secrets.secrets = ['office-own-value'];
+    built.installer.record = Ok(undefined);
     built.installer.result = failed('exited', '\u001b[1m/Users/ada/x office-own-value\u202e');
 
     // Act
@@ -153,6 +158,7 @@ describe('ToolInstalls', () => {
     // Arrange
     const built = installs();
     vi.spyOn(built.secrets, 'list').mockResolvedValue(Fail(new StorageFailure('disk')));
+    built.installer.record = Ok(undefined);
     built.installer.result = failed('exited', 'office-own-value');
 
     // Act
@@ -253,5 +259,63 @@ describe('ToolInstalls', () => {
 
     // Assert
     expect([whileHeld, ran]).toEqual([['first'], ['first', 'second']]);
+  });
+
+  it.each<InstallWhy>(['exited', 'timed-out'])(
+    'reads what the manager records after a run that ended %s, which may have left the package there',
+    async (why) => {
+      // Arrange
+      const built = installs();
+      built.installer.result = failed(why);
+
+      // Act
+      const outcome = await built.subject.run(JQ);
+
+      // Assert
+      expect(outcome).toEqual({ state: 'failed', why, installedVersion: '1.7.1' });
+    },
+  );
+
+  it('marks as unconfirmed a run that ended well when the record cannot be read', async () => {
+    // Arrange
+    const built = installs();
+    built.installer.record = unread();
+
+    // Act
+    const outcome = await built.subject.run(JQ);
+
+    // Assert
+    expect(outcome).toEqual({ state: 'installed', unconfirmed: true });
+  });
+
+  it('keeps the outcome when looking for the tools afterwards throws', async () => {
+    // Arrange
+    const built = installs();
+    built.broken.check = true;
+
+    // Act
+    const outcome = await built.subject.run(JQ);
+
+    // Assert
+    expect(outcome).toEqual({ state: 'installed', installedVersion: '1.7.1' });
+  });
+
+  it('says a run is past its limit before it waits for it to end', async () => {
+    // Arrange
+    const built = installs();
+    const end = deferred<Result<InstallDone, InstallFailure>>();
+    built.installer.result = Fail(new InstallFailure('still-running', '', end.promise));
+    let overdue = 0;
+    const running = built.subject.run(JQ, async () => {
+      overdue += 1;
+    });
+    await vi.waitFor(() => expect(overdue).toBe(1));
+
+    // Act
+    end.resolve(Ok(true));
+    const outcome = await running;
+
+    // Assert
+    expect(outcome.state).toBe('installed');
   });
 });

@@ -126,6 +126,36 @@ describe('ToolProposalViews', () => {
       });
     });
 
+    it('says why approving is not offered', () => {
+      // Act
+      const view = models.toolProposalViews.view(proposal(), false, 'system');
+
+      // Assert
+      expect(view.approveRefused).toBe('system');
+    });
+
+    it('says when a waiting approval expires', () => {
+      // Arrange
+      const install = { approvedAt: '2026-01-02T00:00:00.000Z', approvedVersion: '1.7.1' };
+
+      // Act
+      const view = models.toolProposalViews.view(proposal({ state: 'approved', install }));
+
+      // Assert
+      expect(view.approvalExpiresAt).toBe('2026-01-03T00:00:00.000Z');
+    });
+
+    it('says no expiry for an approval time it cannot read', () => {
+      // Arrange
+      const install = { approvedAt: 'soon', approvedVersion: '1.7.1' };
+
+      // Act
+      const view = models.toolProposalViews.view(proposal({ state: 'approved', install }));
+
+      // Assert
+      expect(view).not.toHaveProperty('approvalExpiresAt');
+    });
+
     it('leaves out the publisher when the manager gave none', () => {
       // Arrange
       const base = proposal();

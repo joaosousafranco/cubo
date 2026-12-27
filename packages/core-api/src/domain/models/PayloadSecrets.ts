@@ -11,6 +11,7 @@ const SHAPES: readonly RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bev[sk]_[A-Za-z0-9_-]+/g,
@@ -72,11 +73,19 @@ export class PayloadSecrets {
     return { text: result, hidden };
   }
 
-  /** Each private key block, from its BEGIN to its END; a BEGIN with no END hides to the end of the text. One pass. */
+  /**
+   * Each private key block, from its BEGIN to its END; a BEGIN with no END hides to the end of the text, and an END with no
+   * BEGIN before it (a text whose start was cut) hides from its start. One pass.
+   */
   private hidePrivateKeys(text: string, count: () => string): string {
     let result = '';
     let cursor = 0;
     let begin = this.findMarker(text, PEM_BEGIN, 0);
+    const orphan = this.findMarker(text, PEM_END, 0);
+    if (orphan !== undefined && (begin === undefined || orphan.start < begin.start)) {
+      result = count();
+      cursor = orphan.end;
+    }
     while (begin !== undefined) {
       const end = this.findMarker(text, PEM_END, begin.end);
       result += text.slice(cursor, begin.start) + count();
