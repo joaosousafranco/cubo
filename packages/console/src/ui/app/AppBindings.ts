@@ -48,6 +48,7 @@ import { Palette } from '../../domain/models/Palette';
 import { PersonBubbles } from '../../domain/models/PersonBubbles';
 import { PersonCards } from '../../domain/models/PersonCards';
 import { PersonContexts } from '../../domain/models/PersonContexts';
+import { PlainTexts } from '../../domain/models/PlainTexts';
 import { Repeats } from '../../domain/models/Repeats';
 import { Review } from '../../domain/models/Review';
 import { SnapshotSharing } from '../../domain/models/SnapshotSharing';
@@ -177,6 +178,7 @@ export const AppBindings: BindingType<unknown>[] = [
     dynamicValue: once((context) => new OfficeStateChanges(context.get(SnapshotSharing))),
   },
   { type: Answers, dynamicValue: once(() => new Answers()) },
+  { type: PlainTexts, dynamicValue: once(() => new PlainTexts()) },
   { type: AppInput, dynamicValue: once(() => new AppInput()) },
   { type: Apps, dynamicValue: once((context) => new Apps(context.get(AppInput))) },
   { type: ColleagueMessages, dynamicValue: once(() => new ColleagueMessages()) },

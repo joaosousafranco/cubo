@@ -34,6 +34,8 @@ export class CatchUpReport {
         return decision.asks.some((ask) => onFloor(ask.task.floorId));
       case 'rule':
         return decision.rule.floorId === undefined || onFloor(decision.rule.floorId);
+      case 'tool':
+        return onFloor(decision.proposal.floorId);
       default:
         return onFloor(decision.task.floorId);
     }

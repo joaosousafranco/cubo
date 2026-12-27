@@ -5,6 +5,7 @@ import { Fail, mock } from '@jsfsi-core/ts-crossplatform';
 import { FixedProposalKey } from '../../../test/FixedProposalKey';
 import { TestModels } from '../../../test/TestModels';
 import type { ProposalKey } from '../ports/ProposalKey';
+import { InvalidToolFailure } from './InvalidToolFailure';
 import { ProposedPlans } from './ProposedPlans';
 import type { ResolvedInstall } from './ResolvedInstall';
 import { StorageFailure } from './StorageFailure';
@@ -285,6 +286,40 @@ describe('ProposedPlans', () => {
     });
   });
 
+  describe('check', () => {
+    it('passes the digest of the stored plan, recomputed with the key', () => {
+      // Arrange
+      const [sealed] = proposedPlans.seal(resolved(), [], JQ);
+
+      // Act
+      const [, failure] = proposedPlans.check(sealed!, JQ, sealed!.digest);
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
+    it.each([
+      ['another digest is shown', {}, JQ, '0'.repeat(64)],
+      ['the plan is not the one the digest covers', { source: 'elsewhere' }, JQ, undefined],
+      ['it is bound to another floor', {}, { ...JQ, floorId: 'floor-2' }, undefined],
+      ['it is bound to another tool', {}, { ...JQ, tool: 'git' }, undefined],
+      ['it is bound to other ids', {}, { ...JQ, ids: { brew: 'jq' } }, undefined],
+    ])('refuses when %s', (_name, change, binding, shown) => {
+      // Arrange
+      const [sealed] = proposedPlans.seal(resolved(), [], JQ);
+
+      // Act
+      const [, failure] = proposedPlans.check(
+        { ...sealed!, ...change },
+        binding,
+        shown ?? sealed!.digest,
+      );
+
+      // Assert
+      expect(failure).toBeInstanceOf(InvalidToolFailure);
+    });
+  });
+
   describe('with no key', () => {
     const noKey = new StorageFailure('no key');
     const keyless = new ProposedPlans(
@@ -313,6 +348,17 @@ describe('ProposedPlans', () => {
 
       // Assert
       expect(read).toBeUndefined();
+    });
+
+    it('cannot check a plan', () => {
+      // Arrange
+      const [sealed] = proposedPlans.seal(resolved(), [], JQ);
+
+      // Act
+      const [, failure] = keyless.check(sealed!, JQ, sealed!.digest);
+
+      // Assert
+      expect(failure).toBe(noKey);
     });
   });
 });

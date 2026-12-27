@@ -18,6 +18,7 @@ import type { UsageReportView } from '@cubo/contract/contract/Usage';
 import type { AppStateMark } from '@cubo/contract/kernel/Apps';
 import { DEFAULT_COMPACTION } from '@cubo/contract/kernel/Compaction';
 import type { SpecCapabilityView, SpecChangeView } from '@cubo/contract/kernel/Spec';
+import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 
 export const NOW = '2026-12-11T10:00:00.000Z';
@@ -171,6 +172,7 @@ export function aSnapshot(overrides: Partial<OfficeSnapshot> = {}): OfficeSnapsh
     specChanges: [],
     scripts: [],
     tools: { tools: [] },
+    toolProposals: [],
     agentTypeProposals: [],
     skillProposals: [],
     ...overrides,
@@ -231,6 +233,36 @@ export function aSpecChange(overrides: Partial<SpecChangeView> = {}): SpecChange
     marks: [],
     outdated: [],
     updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+export function aToolProposal(overrides: Partial<ToolProposalView> = {}): ToolProposalView {
+  return {
+    id: 'tool-proposal-1',
+    floorId: 'floor-1',
+    tool: 'jq',
+    why: 'To read the JSON of the orders.',
+    instead: 'Use node.',
+    evidence: 'Checked the formula.',
+    taskIds: ['task-1'],
+    state: 'pending',
+    plan: {
+      method: 'brew',
+      command: 'brew install --formula homebrew/core/jq',
+      packageId: 'jq',
+      version: '1.7.1',
+      pinned: false,
+      source: 'homebrew/core',
+      publisherVerified: false,
+      scope: 'user',
+      elevation: 'none',
+      known: true,
+      looksLike: [],
+      managerSays: { description: 'Lightweight JSON processor' },
+      digest: 'a'.repeat(64),
+    },
+    createdAt: '2026-12-01T10:00:00.000Z',
     ...overrides,
   };
 }

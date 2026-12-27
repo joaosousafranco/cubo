@@ -372,6 +372,18 @@ export const docsEn = {
           t2: 'The office never runs a script: people run them with their own tools.',
           t3: 'The tools list holds names and versions only, never a path. Every new task starts with it, so agents use what is installed and ask before installing anything. {tools.checkAgain} looks again, for a tool you installed yourself; it needs a paired console, because it runs each tool once to read its version.',
         },
+        installTools: {
+          q: 'What do I do when an agent asks to install a tool?',
+          a: 'An agent that needs a tool the computer lacks proposes it instead of installing it. The office builds the install command itself from a package manager, and a card in the task shows it: the command first, then the version, source, publisher and who it installs for, and whether Cubo knows the tool. The office does not install tools yet: you run the command yourself.',
+          s1: 'Read the card. What the agent says and what the package manager says are in two separate boxes of plain text; a badge only counts when it is outside them.',
+          s2: 'To install the tool, choose {toolProposals.copy}, paste the command in your own terminal, not an office terminal tab, and check the line is the one on the card before you press Enter.',
+          s3: 'Choose {toolProposals.skip} to go on with what this computer has, also after you ran the command yourself: the agent checks for the tool and does without it if it is not there. The task cannot propose it again. Choose {toolProposals.decline} to stop agents proposing it on this floor: the floor’s other waiting proposals of the same package are declined with it.',
+          s4: 'A waiting proposal also shows in {attention.title}. To see them all, and the declined tools, open {nav.library}, choose {library.tabRules}, then {rules.tabScripts}. {toolProposals.allowAgain} lets agents propose a declined tool again; a package declined under several names is listed under each.',
+          s5: 'When the office cannot install a tool here, the card says why and offers {toolProposals.skip} and {toolProposals.decline}: either one clears the note. Notes count among the 10 that may wait on a floor.',
+          t1: '{toolProposals.skip}, {toolProposals.decline} and {toolProposals.allowAgain} need a paired console, so no agent can answer for you.',
+          t2: 'A tool that is not on Cubo’s list is marked, and so is a publisher the office has not checked: check the publisher and source yourself before you run the command.',
+          t3: 'The card shows the version. On macOS the command installs the formula’s current version, so the version shown is the one the package manager reports now.',
+        },
         connections: {
           q: 'How do I connect an outside service?',
           a: 'Connections are MCP servers and APIs. The office keeps the sign-in and makes every call, so agents never see it.',

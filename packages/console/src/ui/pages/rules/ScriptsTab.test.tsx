@@ -2,7 +2,7 @@ import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aFloor, aKeptScript, aSnapshot } from '../../../../test/fixtures';
+import { aFloor, aKeptScript, aSnapshot, aToolProposal } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import i18n from '../../i18n/i18n';
@@ -228,5 +228,81 @@ describe('ScriptsTab', () => {
     expect(text).toEqual([
       'csv-cleanTodos os pisosO ficheiro desapareceuCleans a CSV.Correr: python3 {path} in.csvEscrito por siGuardado em 01/12/2026Ver o códigoGuardar só para este piso',
     ]);
+  });
+
+  it('counts a note that cannot be installed among the proposals waiting, with its card', () => {
+    // Arrange & Act
+    renderScripts({
+      scripts: [],
+      toolProposals: [aToolProposal({ state: 'cannot-install', plan: undefined })],
+    });
+
+    // Assert
+    expect(screen.getByRole('radio', { name: 'Proposals1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument();
+    expect(screen.queryByText('No script is waiting for you.')).toBeNull();
+  });
+
+  it('counts the tools waiting on this floor on the Scripts & tools tab', () => {
+    // Arrange & Act
+    renderScripts({
+      scripts: [],
+      toolProposals: [
+        aToolProposal({ id: 'waiting' }),
+        aToolProposal({ id: 'note', tool: 'rg', state: 'cannot-install' }),
+        aToolProposal({ id: 'other-floor', floorId: 'floor-2' }),
+        aToolProposal({ id: 'declined', tool: 'git', state: 'declined' }),
+      ],
+    });
+
+    // Assert
+    expect(screen.getByRole('radio', { name: 'Scripts & tools2' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'Use what’s installed',
+      'jq: the agent checks for it, and goes on without it if it isn’t there.',
+    ],
+    ['Decline', 'Declined jq on this floor.'],
+  ])(
+    'says the decision and takes focus there after %s on a tool proposal',
+    async (button, said) => {
+      // Arrange
+      const { user } = renderScripts({ toolProposals: [aToolProposal()] });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: button }));
+
+      // Assert
+      expect(screen.getByText(said)).toHaveFocus();
+    },
+  );
+
+  it('shows the tools waiting for you on this floor with the scripts, and the tools declined on it', () => {
+    // Arrange & Act
+    renderScripts({
+      scripts: [],
+      toolProposals: [
+        aToolProposal({ id: 'waiting', tool: 'jq' }),
+        aToolProposal({ id: 'other-floor', tool: 'rg', floorId: 'floor-2' }),
+        aToolProposal({ id: 'declined', tool: 'git', state: 'declined' }),
+      ],
+    });
+
+    // Assert
+    expect({
+      count: screen.getByRole('radio', { name: 'Proposals1' }).textContent,
+      cards: screen.getAllByRole('region').map((region) => region.getAttribute('aria-label')),
+      empty: screen.queryByText('No script is waiting for you.'),
+    }).toEqual({
+      count: 'Proposals1',
+      cards: expect.arrayContaining(['Tool proposal: jq', 'Declined tools']),
+      empty: null,
+    });
+    expect(screen.queryByRole('region', { name: 'Tool proposal: rg' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Allow proposals of git again' }),
+    ).toBeInTheDocument();
   });
 });

@@ -33,9 +33,13 @@ export function RulesSection({ floor }: { floor: FloorView }) {
   const specProposals = snapshot.spec.filter(
     (capability) => capability.floorId === floor.id && !capability.kept,
   ).length;
-  const scriptProposals = snapshot.scripts.filter(
-    (script) => script.floorId === floor.id && !script.kept,
-  ).length;
+  // What the Scripts & tools tab has waiting: scripts to keep, and tools to decide on.
+  const scriptProposals =
+    snapshot.scripts.filter((script) => script.floorId === floor.id && !script.kept).length +
+    snapshot.toolProposals.filter(
+      (proposal) =>
+        proposal.floorId === floor.id && ['pending', 'cannot-install'].includes(proposal.state),
+    ).length;
   const acts = snapshot.acting.filter((act) => act.floorId === floor.id).length;
   const choose = (value: string) => {
     if (!isTab(value)) return;

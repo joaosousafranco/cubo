@@ -91,8 +91,10 @@ import { Teamwork } from '../src/domain/models/Teamwork';
 import { TemporaryAgentType } from '../src/domain/models/TemporaryAgentType';
 import { Terminal } from '../src/domain/models/Terminal';
 import { ToolCatalogue } from '../src/domain/models/ToolCatalogue';
+import { ToolDecisionMessages } from '../src/domain/models/ToolDecisionMessages';
 import { ToolNames } from '../src/domain/models/ToolNames';
 import { ToolProposalStates } from '../src/domain/models/ToolProposalStates';
+import { ToolProposalViews } from '../src/domain/models/ToolProposalViews';
 import { Triage } from '../src/domain/models/Triage';
 import { TurnReading } from '../src/domain/models/TurnReading';
 import { TypeIdentityReading } from '../src/domain/models/TypeIdentityReading';
@@ -172,6 +174,8 @@ export class TestModels {
   readonly installPlans = new InstallPlans(this.packageIds);
   readonly lookAlikes = new LookAlikes(this.toolCatalogue);
   readonly toolProposalStates = new ToolProposalStates();
+  readonly toolDecisionMessages = new ToolDecisionMessages();
+  readonly toolProposalViews = new ToolProposalViews();
   readonly proposedPlans = new ProposedPlans(
     this.installPlans,
     this.toolCatalogue,

@@ -165,6 +165,7 @@ describe('AppRoutes', () => {
       // Act
       renderWithOffice(<AppRoutes />, { snapshot, route: '/floors/floor-2/rules?rules=spec' });
       await screen.findByRole('heading', { level: 1, name: 'Library' });
+      await screen.findByRole('radio', { name: /^Spec/ });
 
       // Assert
       expect({

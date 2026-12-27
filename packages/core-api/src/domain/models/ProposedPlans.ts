@@ -99,6 +99,24 @@ export class ProposedPlans {
     return { ...rest, digest };
   }
 
+  /**
+   * Whether `shown` is the digest of this stored plan as it is now: the digest is computed again with the office's key over
+   * the plan and its proposal's floor, tool and ids, so neither an edited plan nor a replaced digest passes.
+   */
+  check(
+    plan: ProposedInstall,
+    binding: PlanBinding,
+    shown: string,
+  ): Result<void, InvalidToolFailure | StorageFailure> {
+    const { digest: _stored, ...install } = plan;
+    const [computed, failure] = this.digestOf(install, binding);
+    if (failure) return Fail(failure);
+    if (!this.sameDigest(computed, shown)) {
+      return Fail(new InvalidToolFailure('The digest is not the plan’s.', 'digest'));
+    }
+    return Ok(undefined);
+  }
+
   private complete(data: z.output<typeof Stored>): ProposedInstall {
     const { publisher, managerSays, ...rest } = data;
     const says = Object.fromEntries(
