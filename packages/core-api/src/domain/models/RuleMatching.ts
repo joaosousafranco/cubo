@@ -3,6 +3,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CommandLine } from './CommandLine';
+import { CommandPattern } from './CommandPattern';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
 import type { CommandWords, PermissionRequest } from './Task';
@@ -151,13 +152,17 @@ export class RuleMatching {
     return (read ?? [command]).some(found);
   }
 
-  /** A text as written, and without its quotes and the folder git works in: each says the same command. */
+  /**
+   * A text as written, and without its quotes and the folder git works in: each says the same command, and each that
+   * differs from the others is given once.
+   */
   private readings(text: string): readonly string[] {
     const line = text.replace(/\s+/g, ' ');
-    return [line, line.replace(GIT_FOLDER, 'git ')].flatMap((read) => [
+    const reads = [line, line.replace(GIT_FOLDER, 'git ')].flatMap((read) => [
       read,
       read.replace(QUOTES, ''),
     ]);
+    return [...new Set(reads)];
   }
 
   /** A request's words, the same whatever its case and spacing: what an allow rule holds. */
@@ -223,14 +228,13 @@ export class RuleMatching {
    * pattern that starts with a word character starts at a word boundary, so `sudo` stops `/usr/bin/sudo ls` and
    * `$(sudo ls)` but not `cat visudo.txt`.
    */
-  commandPattern(pattern: string): RegExp {
-    const source = pattern
+  commandPattern(pattern: string): CommandPattern {
+    const [first = '', ...rest] = pattern
       .trim()
       .replace(/\s+/g, ' ')
       .split('*')
-      .map((piece) => this.escapeRegExp(piece).replace(/\?/g, '\\?'))
-      .join('.*');
-    const boundary = /^\w/.test(source) ? '(?<![A-Za-z0-9_])' : '';
-    return new RegExp(`${boundary}${source}`, 'i');
+      .map((piece) => this.escapeRegExp(piece).replace(/\?/g, '\\?'));
+    const boundary = /^\w/.test(first) ? '(?<![A-Za-z0-9_])' : '';
+    return new CommandPattern([`${boundary}${first}`, ...rest]);
   }
 }
