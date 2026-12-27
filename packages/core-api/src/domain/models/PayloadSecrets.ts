@@ -27,6 +27,8 @@ const FIXED_SHAPES: readonly RegExp[] = [
   /\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}/gi,
   /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
   /\bsk-(?=[A-Za-z_-]*\d)(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{32,}/g,
+  // Keys written in hex after their prefixes: no name of a thing holds so long a run of it.
+  /\bsk-(?:[a-z0-9]{1,16}-){0,4}[a-f0-9]{32,}\b/g,
   /\bgh[pousr]_[A-Za-z0-9]{36,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   /\bxox[abprs]-(?=[A-Za-z-]*\d)[A-Za-z0-9-]{20,}/g,

@@ -307,6 +307,8 @@ describe('RuleReviewing', () => {
       ['an event source’s secret', `evs_${'a'.repeat(43)}`],
       ['a signing key', `evk_${'B-_'.repeat(14)}c`],
       ['a model provider’s key', `sk-ant-api03-${'Ab1_'.repeat(12)}`],
+      ['a provider’s key of hex digits', `sk-${'0a1b'.repeat(8)}`],
+      ['a router’s key of hex digits', `sk-or-v1-${'9f8e7d6c'.repeat(8)}`],
       ['a bearer token', `Bearer ${'ab12'.repeat(8)}`],
       ['a basic sign-in', 'Authorization: Basic dXNlcjpwYXNzd29yZA=='],
       ['a web token', 'eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl'],
