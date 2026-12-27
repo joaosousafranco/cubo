@@ -77,7 +77,9 @@ export class FakeAgentSession implements AgentSession {
 
   async setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
     this.modes.push(modeId);
-    return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
+    if (this.requestFailure) return Fail(this.requestFailure);
+    this.controls = { ...this.controls, currentModeId: modeId };
+    return Ok(undefined);
   }
 
   async setModel(modelId: string): Promise<Result<void, AgentRequestFailure>> {
@@ -104,6 +106,10 @@ export class FakeAgentSession implements AgentSession {
 
   requestPermission(request: Omit<PermissionRequest, 'requestedAt'>): Promise<PermissionDecision> {
     return this.listener.onPermission(request);
+  }
+
+  reach(): void {
+    this.listener.onReach?.();
   }
 
   startTurn(): void {

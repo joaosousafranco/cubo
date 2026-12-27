@@ -89,6 +89,9 @@ export const DIRECTOR_ANSWER_MS = 120_000;
 /** How long a measured question's session has to cancel and close before the office stops waiting for it. */
 export const CLOSE_LIMIT_MS = 5_000;
 
+/** How long a question that may use tools waits for its session's mode to change before it is sent anyway. */
+export const MODE_LIMIT_MS = 5_000;
+
 export const ORACLE_INSTRUCTIONS =
   'You answer one short question for an office of coding agents. Use no tools and change nothing: reply only as the question asks.';
 
@@ -107,8 +110,9 @@ type Deadline = {
 /**
  * One-shot model calls the office makes for itself (naming, triage, advice): a session on the office's harness, in the
  * folder of the task or floor it is about or else in a scratch folder of its own, one prompt and one turn. The session
- * is set to ask before it uses a tool, where the harness can, and what it asks for is refused. A harness may still run
- * some tools without asking: a question asked with `askingMode` then fails. Questions the user waits for run at once,
+ * is set to ask before it uses a tool where the harness has such a mode and takes it in time, and what it asks for is
+ * refused; otherwise the question is asked all the same. A harness may still run some tools without asking: a question
+ * asked with `askingMode` then fails. Questions the user waits for run at once,
  * apart from each other; background ones (task names) run one at a time.
  */
 @Injectable()
@@ -359,6 +363,7 @@ export class OfficeOracle {
           if (activity.type === 'message' && activity.role === 'agent') text += activity.text;
           else if (this.reachesOut(activity, held)) reach();
         },
+        onReach: reach,
         onPermission: async (request) => {
           reach();
           return this.refuse(request);
@@ -405,10 +410,10 @@ export class OfficeOracle {
     });
   }
 
-  /** Waits for the work, its failure included, for no longer than a session may take to close. */
-  private limited(work: Promise<unknown>): Promise<void> {
+  /** Waits for the work, its failure included, for no longer than `ms`: by default the time a session has to close. */
+  private limited(work: Promise<unknown>, ms = CLOSE_LIMIT_MS): Promise<void> {
     return new Promise((resolve) => {
-      const timer = setTimeout(resolve, CLOSE_LIMIT_MS);
+      const timer = setTimeout(resolve, ms);
       const done = () => {
         clearTimeout(timer);
         resolve();
@@ -448,14 +453,20 @@ export class OfficeOracle {
           'the harness has no mode in which it asks before it uses tools',
           modelId,
         );
-    } else {
+    } else if (question.askingMode) {
       // Set even when the session says it is in this mode already.
       const changed = await deadline.within(() => session.setMode(mode));
       if ('stopped' in changed) return changed;
       const [, refused] = changed.done;
-      if (!refused) held(mode);
-      else if (question.askingMode)
+      if (refused || session.controls.currentModeId !== mode)
         return this.unasked('the harness would not be set to ask before it uses tools', modelId);
+      held(mode);
+    } else {
+      // Nothing hangs on the mode here, so a harness slow to change it does not cost the answer.
+      const changed = await deadline.within(() =>
+        this.limited(session.setMode(mode), MODE_LIMIT_MS),
+      );
+      if ('stopped' in changed) return changed;
     }
     const answered = await deadline.within(() =>
       session.prompt([{ type: 'text', text: question.instruction }]),

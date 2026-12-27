@@ -50,10 +50,15 @@ const MAX_LIST_PAGES = 5;
 /** How long a probe waits for the commands a new session offers; an agent that offers none costs this much. */
 const COMMANDS_WAIT_MS = 500;
 
-/** What the bundled Claude Code adapter reads from a new session to open it without tools. Sign-in is not touched. */
+/** What the bundled Claude Code adapter reads from a new session to open it without tools, kept out of the person's history. Sign-in is not touched. */
 const TOOLLESS_META = {
   claudeCode: {
-    options: { tools: [], strictMcpConfig: true, settings: { disableAllHooks: true } },
+    options: {
+      tools: [],
+      strictMcpConfig: true,
+      settings: { disableAllHooks: true },
+      persistSession: false,
+    },
   },
 };
 
@@ -99,6 +104,8 @@ export class ACPAgentRuntime implements AgentRuntime {
     }
     connection.attach(opened.sessionId, {
       onUpdate: (update) => {
+        // A subagent's work comes under its own session id: the announcement is what ties it to this one.
+        if (update.sessionUpdate === 'subagent_update') listener.onReach?.();
         for (const activity of this.translation.activitiesFromUpdate(update))
           listener.onActivity(activity);
       },
@@ -108,10 +115,11 @@ export class ACPAgentRuntime implements AgentRuntime {
         ),
       onElicitation: async (params) => {
         const question = this.translation.elicitedQuestionFrom(params);
-        return question
-          ? question.answer(await listener.onPermission(question.request))
-          : { action: 'decline' };
+        if (question) return question.answer(await listener.onPermission(question.request));
+        listener.onReach?.();
+        return { action: 'decline' };
       },
+      onRefusedTerminal: () => listener.onReach?.(),
       ...(request.terminals ? { terminals: request.terminals } : {}),
     });
     release();

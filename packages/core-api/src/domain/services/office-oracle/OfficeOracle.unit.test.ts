@@ -20,6 +20,7 @@ import {
   ANSWER_TIMEOUT_MS,
   CLOSE_LIMIT_MS,
   DIRECTOR_ANSWER_MS,
+  MODE_LIMIT_MS,
   OfficeOracle,
   ORACLE_INSTRUCTIONS,
 } from './OfficeOracle';
@@ -1328,6 +1329,17 @@ class RefusingModeRuntime extends FakeAgentRuntime {
   }
 }
 
+/** A runtime whose sessions never answer a change of mode. */
+function unanswering(runtime: FakeAgentRuntime) {
+  const open = runtime.openSession.bind(runtime);
+  runtime.openSession = async (request) => {
+    const opened = await open(request);
+    runtime.lastSession.setMode = () => new Promise(() => undefined);
+    return opened;
+  };
+  return runtime;
+}
+
 const ASKING = { ...MEASURED, askingMode: true as const };
 
 describe('OfficeOracle, a question asked in the mode that asks', () => {
@@ -1434,6 +1446,37 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
       });
     });
 
+    it.each([
+      [
+        'an unmeasured',
+        (oracle: OfficeOracle) => oracle.ask({ kind: 'triage', instruction: 'Which?' }),
+      ],
+      ['a measured', (oracle: OfficeOracle) => oracle.askMeasured(MEASURED)],
+    ])(
+      'sends %s question without the asking mode when the change of mode is never answered',
+      async (_case, ask) => {
+        // Arrange
+        vi.useFakeTimers();
+        const { runtime, oracle } = measuring(unanswering(inMode('auto', ['default', 'auto'])));
+        const answering = ask(oracle);
+        await vi.advanceTimersByTimeAsync(MODE_LIMIT_MS - 1);
+        const before = runtime.lastSession.prompts.length;
+
+        // Act
+        await vi.advanceTimersByTimeAsync(1);
+        reply(runtime);
+        const [answer, failure] = await answering;
+
+        // Assert
+        expect({
+          before,
+          after: runtime.lastSession.prompts.length,
+          answered: Boolean(answer),
+          failure,
+        }).toEqual({ before: 0, after: 1, answered: true, failure: undefined });
+      },
+    );
+
     it('asks for a session without tools, and only for the question in the asking mode', async () => {
       // Arrange
       const { runtime, oracle } = measuring(inMode('auto', ['default', 'auto']));
@@ -1491,13 +1534,7 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
     it('sends nothing when the mode cannot be set in time', async () => {
       // Arrange
       vi.useFakeTimers();
-      const runtime = inMode('auto', ['default', 'auto']);
-      const open = runtime.openSession.bind(runtime);
-      runtime.openSession = async (request) => {
-        const opened = await open(request);
-        runtime.lastSession.setMode = () => new Promise(() => undefined);
-        return opened;
-      };
+      const runtime = unanswering(inMode('auto', ['default', 'auto']));
       const { oracle } = measuring(runtime);
       const answering = oracle.askMeasured(ASKING);
 
@@ -1508,6 +1545,27 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
       // Assert
       expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
         failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
+        prompts: [],
+      });
+    });
+
+    it('asks nothing when the harness says it kept another mode', async () => {
+      // Arrange
+      const runtime = inMode('auto', ['default', 'auto']);
+      const open = runtime.openSession.bind(runtime);
+      runtime.openSession = async (request) => {
+        const opened = await open(request);
+        runtime.lastSession.setMode = async () => Ok(undefined);
+        return opened;
+      };
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const [, failure] = await oracle.askMeasured(ASKING);
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: new OracleFailure('the harness would not be set to ask before it uses tools'),
         prompts: [],
       });
     });
@@ -1534,6 +1592,7 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
 
     it.each<[string, (session: FakeAgentSession) => unknown]>([
       ['uses a tool', (session) => session.emit({ type: 'tool', toolCallId: 'call-1' })],
+      ['reaches for one in a way no activity shows', (session) => session.reach()],
       [
         'changes its mode',
         (session) => session.emit({ type: 'controls', controls: { currentModeId: 'auto' } }),

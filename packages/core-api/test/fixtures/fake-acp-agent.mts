@@ -17,6 +17,7 @@
  *   fake: term <npm script>               runs `npm run <script>` in an office terminal, kills it, answers with the result
  *   fake: grow-context [<steps>]          works in steps (10 by default), each a tool call that fills 10% of the context
  *   fake: crash                           the agent process exits
+ *   fake: subagent                        announces a subagent's session
  *   fake: stray                           asks permission for a session the office does not know
  *   fake: late-update                     ends the turn, then reports usage once more a little later
  *   fake: fail                            the turn fails with "The fake agent failed"
@@ -427,6 +428,10 @@ acp
   })
   .onRequest(acp.methods.agent.session.setConfigOption, ({ params, client }) => {
     if (params.value === 'broken') throw acp.RequestError.invalidParams({}, 'Unknown model');
+    // With FAKE_ACP_MODE_KEPT, the harness answers a change of mode with the mode it kept instead.
+    if (params.configId === 'mode' && env.FAKE_ACP_MODE_KEPT === '1') {
+      return { configOptions: [MODE_OPTION('auto'), MODEL_OPTION('fast')] };
+    }
     if (params.configId === 'mode') {
       sessionModes.set(params.sessionId, String(params.value));
       return { configOptions: [MODE_OPTION(String(params.value)), MODEL_OPTION('fast')] };
@@ -605,6 +610,10 @@ acp
     if (command?.name === 'session-meta') {
       const meta = JSON.stringify(sessionMetas.get(sessionId) ?? null);
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: meta } });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'subagent') {
+      await say({ sessionUpdate: 'subagent_update', sessionId: `${sessionId}-child` });
       return { stopReason: 'end_turn' };
     }
     if (command?.name === 'crash') process.exit(7);
