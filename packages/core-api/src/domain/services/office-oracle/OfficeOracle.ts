@@ -301,9 +301,9 @@ export class OfficeOracle {
     const opened = whole ? await whole.within(() => opening) : { done: await opening };
     if ('stopped' in opened) {
       whole?.end();
+      // Only a measured question's time runs while its session opens.
       const closedLate = this.limited(opening.then(([late]) => late?.close()));
-      if (measured) endWith(() => closedLate);
-      else this.tidy(closedLate);
+      endWith(() => closedLate);
       return Fail(this.stoppedFailure(opened.stopped, timeoutMs, measured));
     }
     const [session, failure] = opened.done;

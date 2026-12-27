@@ -18,7 +18,11 @@ import { HarnessAuthenticationFailure } from '../../models/HarnessAuthentication
 import { OracleFailure } from '../../models/OracleFailure';
 import type { Rule } from '../../models/Rule';
 import { RuleReviewing } from '../../models/RuleReviewing';
-import { REVIEW_TIMEOUT_MS, TASK_REVIEW_BUDGET } from '../../models/RuleReviewPolicy';
+import {
+  MAX_REVIEW_DETAIL,
+  REVIEW_TIMEOUT_MS,
+  TASK_REVIEW_BUDGET,
+} from '../../models/RuleReviewPolicy';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
 import type { OfficeSecrets } from '../../ports/OfficeSecrets';
@@ -422,6 +426,20 @@ describe('RuleReviewer', () => {
       expect(askMeasured).toHaveBeenCalledTimes(2);
     });
 
+    it('asks again for a request whose text may have been cut', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      const long = aRequest({ detail: 'x'.repeat(MAX_REVIEW_DETAIL) });
+      await check(long);
+
+      // Act
+      await check(long);
+
+      // Assert
+      expect(askMeasured).toHaveBeenCalledTimes(2);
+    });
+
     it('never keeps a failure', async () => {
       // Arrange
       const { addRule, check, askMeasured } = await setup();
@@ -603,6 +621,35 @@ describe('RuleReviewer', () => {
         { modelId: 'opus', freed: 800 },
         { modelId: 'sonnet', freed: undefined },
       ]);
+    });
+
+    it('keeps the usage of a task that is gone, on the harness’s default model, without bringing the task back', async () => {
+      // Arrange
+      const { reviewer, addRule, askMeasured, journal, usageStore } = await setup();
+      await addRule(ASK_RULE);
+      askMeasured.mockResolvedValue(answered([], { modelId: undefined }));
+
+      // Act
+      await reviewer.check(
+        aTask({ id: 'task-gone' }),
+        aRequest(),
+        'network',
+        new AbortController().signal,
+      );
+
+      // Assert
+      expect({
+        task: journal.get('task-gone'),
+        entries: usageStore.saved.map((entry) => ({
+          id: entry.subject.id,
+          harnessId: entry.harnessId,
+          modelId: entry.modelId,
+          total: entry.total,
+        })),
+      }).toEqual({
+        task: undefined,
+        entries: [{ id: 'task-gone', harnessId: 'claude-code', modelId: undefined, total: 1250 }],
+      });
     });
 
     it('records nothing when the harness reports no tokens', async () => {

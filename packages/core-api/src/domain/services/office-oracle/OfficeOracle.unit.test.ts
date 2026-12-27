@@ -1144,6 +1144,24 @@ describe('OfficeOracle, a measured question whose session misbehaves', () => {
       });
     });
 
+    it('keeps its answer, and lets shutdown end, when its folder cannot be removed', async () => {
+      // Arrange
+      const { runtime, scratch, oracle } = measuring();
+      scratch.remove = async () => {
+        throw new Error('busy');
+      };
+      const answering = oracle.askMeasured(MEASURED);
+      await flush();
+
+      // Act
+      reply(runtime);
+      const [answer] = await answering;
+      await oracle.shutdown();
+
+      // Assert
+      expect(answer?.text).toBe('ok');
+    });
+
     it('closes a session that opens too late, and waits for that on shutdown', async () => {
       // Arrange
       vi.useFakeTimers();
@@ -1269,6 +1287,30 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
       // Assert
       expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
         failure: new OracleFailure('the harness has no mode in which it asks before it uses tools'),
+        prompts: [],
+      });
+    });
+
+    it('sends nothing when the mode cannot be set in time', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runtime = inMode('auto', ['default', 'auto']);
+      const open = runtime.openSession.bind(runtime);
+      runtime.openSession = async (request) => {
+        const opened = await open(request);
+        runtime.lastSession.setMode = () => new Promise(() => undefined);
+        return opened;
+      };
+      const { oracle } = measuring(runtime);
+      const answering = oracle.askMeasured(ASKING);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      const [, failure] = await answering;
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
         prompts: [],
       });
     });
