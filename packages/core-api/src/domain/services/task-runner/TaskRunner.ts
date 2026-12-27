@@ -1363,9 +1363,11 @@ export class TaskRunner {
       ? all.filter((each) => this.attachmentRules.attachmentKind(each) === 'image')
       : [];
     const staged = all.filter((each) => !inline.includes(each));
+    // Gone once the task is dismissed, while its prompt is put together: there is nowhere to place files.
+    const folder = this.workspaces.get(taskId);
     const [paths, failure] =
-      attachments.length > 0 && staged.length > 0
-        ? await this.attachments.stage(this.workspaces.get(taskId)!, staged)
+      folder !== undefined && attachments.length > 0 && staged.length > 0
+        ? await this.attachments.stage(folder, staged)
         : [[], undefined];
     if (failure)
       this.journal.record(taskId, { type: 'notice', severity: 'warning', text: failure.message });

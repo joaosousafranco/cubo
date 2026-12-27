@@ -2993,6 +2993,62 @@ describe('TaskRunner', () => {
         }).toEqual({ staged: [], status: 'closed', prompts: ['Fix the bug'] });
       });
 
+      it('places nothing of a turn whose task was dismissed while its prompt was put together', async () => {
+        // Arrange
+        const { runtime, runner, journal, attachments } = await started();
+        runtime.lastSession.finishTurn();
+        await flush();
+        await attachments.keep(PLACE, [csv('a.csv')]);
+        const take = attachments.take.bind(attachments);
+        let send = () => {};
+        vi.spyOn(attachments, 'take').mockImplementationOnce(async (place) => {
+          const taken = await take(place);
+          await new Promise<void>((resolve) => (send = resolve));
+          return taken;
+        });
+        void runner.send('task-1', 'Carry on');
+        await flush();
+
+        // Act
+        await runner.dismiss('task-1');
+        send();
+        await flush();
+
+        // Assert
+        expect({
+          staged: attachments.staged,
+          status: journal.get('task-1')!.status,
+          prompts: runtime.lastSession.prompts,
+        }).toEqual({ staged: [], status: 'closed', prompts: ['Fix the bug'] });
+      });
+
+      it('places nothing of a kept steer whose task was dismissed while its files were taken', async () => {
+        // Arrange
+        const { runtime, runner, journal, attachments, send } = await steeredAndStopped();
+        const take = attachments.take.bind(attachments);
+        let hand = () => {};
+        vi.spyOn(attachments, 'take').mockImplementationOnce(async (place) => {
+          const taken = await take(place);
+          await new Promise<void>((resolve) => (hand = resolve));
+          return taken;
+        });
+        send();
+        await flush();
+        const placed = attachments.staged.length;
+
+        // Act
+        await runner.dismiss('task-1');
+        hand();
+        await flush();
+
+        // Assert
+        expect({
+          stagedAfter: attachments.staged.slice(placed),
+          status: journal.get('task-1')!.status,
+          prompts: runtime.lastSession.prompts,
+        }).toEqual({ stagedAfter: [], status: 'closed', prompts: ['Fix the bug'] });
+      });
+
       it('keeps nothing of a task dismissed while a kept steer’s files were placed', async () => {
         // Arrange
         const { runtime, runner, journal, attachments, send } = await steeredAndStopped();

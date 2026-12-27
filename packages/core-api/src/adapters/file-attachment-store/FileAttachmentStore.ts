@@ -63,8 +63,8 @@ export class FileAttachmentStore implements AttachmentStore {
     folder: string,
     attachments: readonly Attachment[],
   ): Promise<Result<readonly string[], WorkspaceFailure>> {
-    const staging = join(folder, ...STAGING);
     try {
+      const staging = join(folder, ...STAGING);
       await mkdir(staging, { recursive: true });
       await writeFile(join(staging, '.gitignore'), '*\n');
       // Earlier versions wrote `.cubo/.gitignore` as `*`, which hid the apps there too.
