@@ -377,6 +377,21 @@ describe('DebianInstaller install', () => {
     expect(runner.changes).toEqual([]);
   });
 
+  it('runs nothing when apt answers with two headers for the package', async () => {
+    // Arrange
+    const { installer: subject, runner } = installer({
+      [POLICY]: { stdout: `${policy()}\n${policy()}` },
+      'apt-cache policy': { stdout: OFFICIAL },
+    });
+
+    // Act
+    const [, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure?.why).toBe('source-changed');
+    expect(runner.changes).toEqual([]);
+  });
+
   it('calls it cancelled when the person closes the dialog', async () => {
     // Arrange
     const { installer: subject } = installer({
@@ -988,6 +1003,22 @@ describe('DebianInstaller', () => {
 
     // Assert
     expect(failure?.why).toBe('manager-missing');
+  });
+
+  it('plans nothing when apt answers with two headers for the id', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [POLICY]: { stdout: `${policy()}\n${policy()}` },
+      'apt-cache policy': { stdout: OFFICIAL },
+      'apt-cache search --names-only jq': { stdout: '' },
+    });
+
+    // Act
+    const [resolved, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(resolved).toBeUndefined();
+    expect(failure).toBeDefined();
   });
 
   it('lists near names from apt’s own search when it has no such package, for a tool not on the catalogue', async () => {

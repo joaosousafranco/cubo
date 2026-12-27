@@ -9,7 +9,14 @@ import type {
 import { ProgramRunner } from '../src/domain/ports/ProgramRunner';
 
 /** What a fake program answers: its output, or that it is not there, took too long or printed more than was kept. */
-export type Answer = Partial<ProgramOutput> | 'missing' | 'timeout' | 'too-long' | 'still-running';
+export type Answer =
+  | Partial<ProgramOutput>
+  | 'missing'
+  | 'timeout'
+  | 'too-long'
+  | 'still-running'
+  /** Still running at the time limit, and then ending like this. */
+  | { readonly laterEnds: Partial<ProgramOutput> };
 
 /** A run: the program, its arguments and the limits it was started with. */
 export type Run = {
@@ -60,6 +67,10 @@ export class FakePrograms extends ProgramRunner {
     if (answer === 'still-running') return Fail(new ProgramFailure('still-running', program));
     if (answer === 'too-long') {
       return Ok({ stdout: 'x', stderr: '', code: 0, truncated: true as const });
+    }
+    if ('laterEnds' in answer) {
+      const ended = Promise.resolve({ stdout: '', stderr: '', code: 0, ...answer.laterEnds });
+      return Fail(new ProgramFailure('still-running', program, ended));
     }
     return Ok({ stdout: '', stderr: '', code: 0, ...answer });
   }

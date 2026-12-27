@@ -133,8 +133,15 @@ export class NodeProgramRunner implements ProgramRunner {
     limits: InstallLimits,
   ): Promise<Result<ProgramOutput, ProgramFailure>> {
     return new Promise((resolve) => {
-      const failed = (reason: ProgramFailure['reason']) =>
-        resolve(Fail(new ProgramFailure(reason, launch.file)));
+      // How the program really ends, for a caller told that it was still running.
+      let end: (output: ProgramOutput) => void = () => {};
+      const ended = new Promise<ProgramOutput>((done) => {
+        end = done;
+      });
+      const failed = (reason: ProgramFailure['reason']) => {
+        const later = reason === 'still-running' ? ended : undefined;
+        resolve(Fail(new ProgramFailure(reason, launch.file, later)));
+      };
       let child: InstallChild;
       try {
         child = this.spawnInstall(launch);
@@ -159,7 +166,10 @@ export class NodeProgramRunner implements ProgramRunner {
       };
       const answer = (code: number | null) => {
         settle();
-        resolve(Ok({ stdout: stdout(), stderr: stderr(), code: code ?? -1 }));
+        const output = { stdout: stdout(), stderr: stderr(), code: code ?? -1 };
+        end(output);
+        // A run being ended is answered by `stop`: as timed out, or as still running.
+        if (!stopping) resolve(Ok(output));
       };
       child.on('error', () => {
         if (stopping) return;
@@ -167,14 +177,11 @@ export class NodeProgramRunner implements ProgramRunner {
         failed('could-not-start');
       });
       child.on('exit', (code) => {
-        if (stopping) return;
         // It has ended: the time limit is for the program, not for whatever it left holding the pipes.
         clearTimeout(limit);
         draining = setTimeout(() => answer(code), INSTALL_DRAIN_MS);
       });
-      child.on('close', (code) => {
-        if (!stopping) answer(code);
-      });
+      child.on('close', answer);
     });
   }
 

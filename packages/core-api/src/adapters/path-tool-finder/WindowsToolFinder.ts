@@ -8,9 +8,15 @@ import { PathToolFinder } from './PathToolFinder';
 
 /** Where Windows keeps the `PATH` a new program starts with: the machine's, then the user's. */
 const REGISTRY_KEYS = [
-  'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
-  'HKCU\\Environment',
+  {
+    short: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
+    full: 'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
+  },
+  { short: 'HKCU\\Environment', full: 'HKEY_CURRENT_USER\\Environment' },
 ] as const;
+
+/** What `reg`'s bytes outside ASCII become when its console code page is read as UTF-8. */
+const UNREADABLE = '\uFFFD';
 
 const REGISTRY_LIMITS = { timeoutMs: 5000, maxBytes: 64 * 1024 };
 
@@ -27,32 +33,53 @@ export class WindowsToolFinder extends PathToolFinder {
   override readonly platform: NodeJS.Platform = 'win32';
   protected override readonly paths: typeof win32 = win32;
 
-  /** What the registry's `PATH` held when it was last read; nothing until then. */
-  private registered: readonly string[] = [];
+  /** What the registry's `PATH` held, by key, when it was last read; nothing until then. */
+  private readonly registered = new Map<string, readonly string[]>();
 
   constructor(private readonly runner: ProgramRunner) {
     super();
   }
 
-  /** The office's own `PATH` is from when it started: an installer changes only the registry's. */
+  /**
+   * The office's own `PATH` is from when it started: an installer changes only the registry's. A key that cannot be read
+   * keeps what it gave before.
+   */
   override async refresh(): Promise<void> {
-    const entries: string[] = [];
     for (const key of REGISTRY_KEYS) {
-      const [output] = await this.runner.runSystem(
-        'reg',
-        ['query', key, '/v', 'Path'],
-        REGISTRY_LIMITS,
-      );
-      const value = /^\s+Path\s+REG(?:_EXPAND)?_SZ\s+(.*)$/im.exec(
-        output?.code === 0 ? output.stdout : '',
-      )?.[1];
-      if (value) entries.push(...this.expand(value.trim()).split(';'));
+      const value = await this.registryPath(key);
+      if (value !== undefined) this.registered.set(key.short, this.expand(value.trim()).split(';'));
     }
-    this.registered = entries;
   }
 
   protected pathEntries(): readonly string[] {
-    return [...(this.variable('PATH') ?? '').split(';'), ...this.registered];
+    return [...(this.variable('PATH') ?? '').split(';'), ...[...this.registered.values()].flat()];
+  }
+
+  /**
+   * A key's `Path`, as written. `reg` prints in the console's code page, so a value with letters that are no UTF-8 is
+   * asked again of PowerShell, which can give it; when that fails, the folders `reg` could print are still used.
+   */
+  private async registryPath(key: (typeof REGISTRY_KEYS)[number]): Promise<string | undefined> {
+    const [output] = await this.runner.runSystem(
+      'reg',
+      ['query', key.short, '/v', 'Path'],
+      REGISTRY_LIMITS,
+    );
+    const value = /^\s+Path\s+REG(?:_EXPAND)?_SZ\s+(.*)$/im.exec(
+      output?.code === 0 ? output.stdout : '',
+    )?.[1];
+    if (!value?.includes(UNREADABLE)) return value;
+    const [again] = await this.runner.runSystem(
+      'powershell',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-Item -LiteralPath 'Registry::${key.full}').GetValue('Path', '', 'DoNotExpandEnvironmentNames')`,
+      ],
+      REGISTRY_LIMITS,
+    );
+    return again?.code === 0 && again.stdout.trim() ? again.stdout : value;
   }
 
   /** `%NAME%` as Windows expands it; a name that is not set stays, and its folder is then not an absolute one. */

@@ -592,6 +592,29 @@ describe('NodeProgramRunner', () => {
     });
 
     it.each([
+      ['may not stop', { canStop: false }, 0],
+      ['could not end', { canStop: true }, INSTALL_STOP_MS],
+    ])(
+      'gives the real end of a run it %s, once the program ends',
+      async (_case, changes, grace) => {
+        // Arrange
+        vi.useFakeTimers();
+        const runner = new Installing();
+        const { running } = await begin(runner, { ...CHANGE, ...changes });
+        await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs + grace);
+        const [, failure] = await running;
+
+        // Act
+        runner.child.stdout.emit('data', Buffer.from('done'));
+        runner.child.emit('exit', 0);
+        runner.child.emit('close', 0);
+
+        // Assert
+        await expect(failure?.ended).resolves.toEqual({ stdout: 'done', stderr: '', code: 0 });
+      },
+    );
+
+    it.each([
       ['reports that it did not start', {}],
       ['cannot even be set up', { throws: true }],
     ])('fails when the program %s', async (_case, options) => {
@@ -681,6 +704,38 @@ describe('NodeProgramRunner', () => {
 
       // Assert
       expect(output).toEqual({ stdout: 'closed', stderr: '', code: 0 });
+    });
+
+    it('ends the child of the program it stops too', async () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const runner = new RealInstall();
+      // The child holds the program's output open, so the pipes close only when it is gone too.
+      const script = `
+        const child = require('node:child_process').spawn(
+          process.execPath,
+          ['-e', 'setTimeout(() => {}, 10000)'],
+          { stdio: ['ignore', 'inherit', 'inherit'] },
+        );
+        child.on('spawn', () => process.stdout.write('ready'));
+      `;
+      const running = runner.runInstall('brew', ['-e', script], {
+        timeoutMs: 60_000,
+        maxBytes: 4096,
+        canStop: true,
+      });
+      await runner.started;
+      const ready = new Promise((resolve) => runner.child?.stdout?.on('data', resolve));
+      const closed = new Promise<void>((resolve) => runner.child?.on('close', () => resolve()));
+      await ready;
+
+      // Act
+      await vi.advanceTimersByTimeAsync(60_000);
+      const [, failure] = await running;
+
+      // Assert
+      expect(failure?.reason).toBe('timeout');
+      await expect(closed).resolves.toBeUndefined();
     });
 
     it('really ends a program it may stop at the time limit', async () => {

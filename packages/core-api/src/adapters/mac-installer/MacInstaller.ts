@@ -45,6 +45,7 @@ export class MacInstaller implements Installer {
     if (plan.method !== 'brew' || elevation === 'you-run-it') {
       return Fail(new InstallFailure('you-run-it'));
     }
+    if (!this.plans.matches(plan)) return Fail(new InstallFailure('plan-changed'));
     const [output, askFailure] = await this.info(plan.packageId);
     if (askFailure) return Fail(new InstallFailure('unchecked'));
     if (output.code !== 0) {
@@ -64,11 +65,12 @@ export class MacInstaller implements Installer {
     const [output] = await this.probes.ask('brew', ['list', '--versions', plan.packageId]);
     // 1 is brew's answer for a formula that is not installed.
     if (output?.code === 1) return Ok(undefined);
-    // `jq 1.6 1.7.1`: the name, then every version that is installed, the newest last.
-    const version =
-      output?.code === 0
-        ? this.probes.version(output.stdout.trim().split(/\s+/).slice(1).at(-1))
-        : undefined;
+    // `jq 1.6 1.7.1`: the name, then every version that is installed, in the order of their names, not of their numbers.
+    const words = output?.code === 0 ? output.stdout.trim().split(/\s+/).slice(1) : [];
+    const installed = words.flatMap((word) => this.probes.version(word) ?? []);
+    const version = installed.includes(plan.version)
+      ? plan.version
+      : installed.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
     return version ? Ok(version) : Fail(new InstallFailure('unchecked'));
   }
 

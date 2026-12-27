@@ -31,11 +31,11 @@ nothing runs without a person's click.
   [0008](0008-console-pairing-for-approvals.md)).
 - **Fixed places.** Package managers and system helpers are started only from their own system paths, never from the
   `PATH`, with an environment built from an allowlist.
-- **Checked again just before running.** brew: the formula is still that name in `homebrew/core`. apt: the stored plan
-  is one the office builds, the approved version is still offered by the distribution's own archive only, and a
-  simulation removes nothing and unpacks only packages from that archive. winget: the id and source are still the
-  plan's, and the publisher is both the plan's and the one the catalogue pins. A manager that cannot be asked, or whose
-  answer cannot be read, means nothing runs.
+- **Checked again just before running.** The stored plan must be exactly what the office builds. brew: the formula is
+  still that name in `homebrew/core`. apt: the approved version is still offered by the distribution's own archive only,
+  and a simulation removes nothing and unpacks only packages from that archive. winget: the id and source of the approved
+  version are still the plan's, and the publisher is both the plan's and the one the catalogue pins. A manager that
+  cannot be asked, or whose answer cannot be read, means nothing runs.
 - **Elevation only through the system's dialog.** Linux: `/usr/bin/pkexec`, only with a desktop session, only when
   polkit asks for `auth_admin` for `org.freedesktop.policykit.exec` in every kind of session, so no login is kept, and
   only when `apt-get` has no action of its own; its terminal prompt is switched off. Windows: the installer raises UAC
@@ -44,12 +44,16 @@ nothing runs without a person's click.
 - **The run.** stdin is closed, only the end of the output is kept, and it has a time limit. At the limit an elevated
   run cannot be ended by the office and goes on. One with no extra rights is asked to end with everything it started:
   SIGTERM to its process group, or `taskkill /T /F` on Windows. It is reported as timed out only when it ends (on
-  Windows, when `taskkill` exits 0), and as still running otherwise.
+  Windows, when `taskkill` exits 0), and as still running otherwise. A run still going carries its real end, so
+  whatever queues installs can wait for it.
 - **No `.deb` files** in this version: no system step checks who made one.
 - The built-in limit on agents installing by hand is a nudge, not a guarantee.
 
 ## Accepted residuals
 
+- `HOME` is passed to brew, so it loads `~/.homebrew/brew.env`, which can override the allowlist (where it downloads
+  from, its signed API, auto-update). The check just before a brew run catches a formula that was renamed or moved, not
+  a hostile program running as the same user.
 - Homebrew installs whatever is current, so the version can move between approval and install. The card shows what was
   installed.
 - With a package file (later), the person is who reads the signer in the system's dialog.

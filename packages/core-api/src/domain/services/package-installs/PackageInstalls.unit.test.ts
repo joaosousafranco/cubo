@@ -40,10 +40,38 @@ describe('PackageInstalls', () => {
       program: 'brew',
       args: ['x'],
       canStop: true,
-      cancelCodes: [126],
+      failureCodes: { 126: 'cancelled' },
     });
 
     // Assert
     expect(failure).toMatchObject({ why, output });
   });
+
+  it.each([
+    ['done', { code: 0 }, undefined],
+    ['done by another of its codes', { code: 3 }, undefined],
+    ['failed', { code: 1, stderr: 'no disk' }, 'exited'],
+    ['refused', { code: 126 }, 'cancelled'],
+  ] as const)(
+    'carries the real end of a run that was still going at the limit: %s',
+    async (_case, end, why) => {
+      // Arrange
+      const { subject } = installs({ 'brew x': { laterEnds: end } });
+      const [, failure] = await subject.run({
+        program: 'brew',
+        args: ['x'],
+        canStop: false,
+        doneCodes: [3],
+        failureCodes: { 126: 'cancelled' },
+      });
+
+      // Act
+      const [done, endFailure] = (await failure?.ended) ?? [];
+
+      // Assert
+      expect(failure?.why).toBe('still-running');
+      expect(done).toBe(why === undefined ? true : undefined);
+      expect(endFailure?.why).toBe(why);
+    },
+  );
 });

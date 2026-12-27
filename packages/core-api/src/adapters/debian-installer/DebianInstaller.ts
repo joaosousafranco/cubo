@@ -100,7 +100,7 @@ export class DebianInstaller implements Installer {
     if (plan.method !== 'apt' || elevation !== 'os-prompt') {
       return Fail(new InstallFailure('you-run-it'));
     }
-    if (!this.isBuilt(plan)) return Fail(new InstallFailure('plan-changed'));
+    if (!this.plans.matches(plan)) return Fail(new InstallFailure('plan-changed'));
     const archive = this.osRelease.parse((await this.host.osRelease()) ?? '').archive;
     if (!archive) return Fail(new InstallFailure('unchecked'));
     const [policy] = await this.probes.ask('apt-cache', ['policy', plan.packageId]);
@@ -122,7 +122,7 @@ export class DebianInstaller implements Installer {
       program: 'pkexec',
       args: [...APT_PKEXEC_ARGS, ...plan.argv],
       canStop: false,
-      cancelCodes: [PKEXEC_DISMISSED],
+      failureCodes: { [PKEXEC_DISMISSED]: 'cancelled' },
     });
   }
 
@@ -140,22 +140,6 @@ export class DebianInstaller implements Installer {
     if (!installed) return Ok(undefined);
     const version = this.probes.version(installed.slice('installed '.length).trim());
     return version ? Ok(version) : Fail(new InstallFailure('unchecked'));
-  }
-
-  /** Whether the stored plan is exactly what the office builds for its package and version. */
-  private isBuilt(plan: InstallPlan): boolean {
-    const [built] = this.plans.build({
-      method: 'apt',
-      packageId: plan.packageId,
-      version: plan.version,
-    });
-    return (
-      built !== undefined &&
-      built.program === plan.program &&
-      built.display === plan.display &&
-      built.argv.length === plan.argv.length &&
-      built.argv.every((part, index) => part === plan.argv[index])
-    );
   }
 
   /** Simulates the install and checks the origin of every package it would unpack, not only the one asked for. */
@@ -186,11 +170,13 @@ export class DebianInstaller implements Installer {
     files: readonly PackageFile[],
   ): Promise<Result<true, InstallFailure>> {
     const sections = this.sectionsOf(policy);
-    if (sections.size !== packages.length) return Fail(new InstallFailure('source-changed'));
+    if (sections.length !== packages.length) return Fail(new InstallFailure('source-changed'));
     for (const { name, version } of packages) {
+      const [own, ...others] = sections.filter((section) => section.name === name);
+      if (!own || others.length > 0) return Fail(new InstallFailure('source-changed'));
       const [, failure] = await this.officialOrigin(
         archive,
-        this.sourcesOf(sections.get(name) ?? '', version),
+        this.sourcesOf(own.text, version),
         files,
       );
       if (failure) return Fail(new InstallFailure('source-changed'));
@@ -202,13 +188,11 @@ export class DebianInstaller implements Installer {
    * The answer of `apt-cache policy` by package: each starts with its name and a colon at the start of a line. An id apt
    * reads as a pattern gives more than the one asked for.
    */
-  private sectionsOf(policy: string): ReadonlyMap<string, string> {
-    return new Map(
-      policy.split(/^(?=\S.*:\r?$)/m).flatMap((section) => {
-        const name = /^(\S.*):\r?$/m.exec(section)?.[1];
-        return name ? [[name, section] as const] : [];
-      }),
-    );
+  private sectionsOf(policy: string): readonly { name: string; text: string }[] {
+    return policy.split(/^(?=\S.*:\r?$)/m).flatMap((text) => {
+      const name = /^(\S.*):\r?$/m.exec(text)?.[1];
+      return name ? [{ name, text }] : [];
+    });
   }
 
   /**
@@ -260,7 +244,7 @@ export class DebianInstaller implements Installer {
     const [policy, policyFailure] = await this.probes.ask('apt-cache', ['policy', id]);
     if (policyFailure) return Fail(policyFailure);
     const sections = this.sectionsOf(policy.stdout);
-    const own = sections.size === 1 ? (sections.get(id) ?? '') : '';
+    const own = sections.length === 1 && sections[0]?.name === id ? sections[0].text : '';
     const candidate = /^\s*Candidate:\s*(\S+)\s*$/m.exec(own)?.[1];
     if (policy.code !== 0 || !candidate || candidate === '(none)') {
       return Fail(

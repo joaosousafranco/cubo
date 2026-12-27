@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { FakePrograms } from '../../../test/FakePrograms';
+import { type Answer, FakePrograms } from '../../../test/FakePrograms';
 import type { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { LinuxToolFinder } from './LinuxToolFinder';
 import { MacToolFinder } from './MacToolFinder';
@@ -361,6 +361,76 @@ describe('PathToolFinder', () => {
       expect(found.get('jq')).toBe('found');
       expect(runner.runs.map((run) => run.program)).toEqual(['reg', 'reg']);
       expect(runner.changes).toEqual([]);
+    });
+
+    /** The question in UTF-8, for a value `reg` printed in the console's code page. */
+    const utf8 = (hive: string) =>
+      `powershell -NoProfile -NonInteractive -Command [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-Item -LiteralPath 'Registry::${hive}').GetValue('Path', '', 'DoNotExpandEnvironmentNames')`;
+    const UNREADABLE = registry('C:\\Users\\Jo\uFFFDo\\bin');
+
+    it('asks again in UTF-8 for a PATH with letters reg could not print', async () => {
+      // Arrange
+      const { finder } = windowsWith(
+        {
+          [MACHINE_PATH]: registry('C:\\Program Files\\jq'),
+          [USER_PATH]: UNREADABLE,
+          [utf8('HKEY_CURRENT_USER\\Environment')]: {
+            stdout: '%LOCALAPPDATA%\\Links;C:\\Users\\João\\bin\r\n',
+          },
+        },
+        { 'C:\\Users\\João\\bin\\jq.exe': 'file', 'C:\\Users\\ada\\L\\Links\\yq.exe': 'file' },
+      );
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq', 'yq']);
+
+      // Assert
+      expect([...found.values()]).toEqual(['found', 'found']);
+    });
+
+    it.each([
+      ['cannot be asked', 'missing'],
+      ['fails', { code: 1 }],
+      ['prints nothing', { stdout: '\r\n' }],
+    ] as const)('keeps the folders reg could print when PowerShell %s', async (_case, answer) => {
+      // Arrange
+      const { finder } = windowsWith(
+        {
+          [USER_PATH]: registry('C:\\Jo\uFFFDo;C:\\plain'),
+          [utf8('HKEY_CURRENT_USER\\Environment')]: answer,
+        },
+        { 'C:\\plain\\jq.exe': 'file' },
+      );
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq']);
+
+      // Assert
+      expect(found.get('jq')).toBe('found');
+    });
+
+    it('keeps what it read earlier of a key that reg then fails to read', async () => {
+      // Arrange
+      const answers: Record<string, Answer> = {
+        [MACHINE_PATH]: registry('C:\\machine'),
+        [USER_PATH]: registry('C:\\user'),
+      };
+      const { finder } = windowsWith(answers, {
+        'C:\\machine\\jq.exe': 'file',
+        'C:\\user\\yq.exe': 'file',
+      });
+      await finder.refresh();
+      answers[MACHINE_PATH] = 'timeout';
+      answers[USER_PATH] = { code: 1 };
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq', 'yq']);
+
+      // Assert
+      expect([...found.values()]).toEqual(['found', 'found']);
     });
 
     it('reads nothing again on Linux and macOS, whose package managers install into folders it looks in', async () => {

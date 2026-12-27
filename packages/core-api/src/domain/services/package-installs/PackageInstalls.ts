@@ -1,10 +1,10 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
-import { InstallFailure } from '../../models/InstallFailure';
+import { InstallFailure, type InstallWhy } from '../../models/InstallFailure';
 import type { ProgramFailureReason } from '../../models/ProgramFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { ProgramRunner } from '../../ports/ProgramRunner';
+import { type ProgramOutput, ProgramRunner } from '../../ports/ProgramRunner';
 
 /** How long an install may take. */
 export const INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
@@ -18,9 +18,9 @@ export type InstallRun = {
   readonly args: readonly string[];
   /** False when it runs with more rights than the office has. */
   readonly canStop: boolean;
-  /** The exit codes by which the program says the person refused the system's consent dialog. */
-  readonly cancelCodes?: readonly number[];
-  /** Exit codes other than 0 by which the program says it installed, with something left to do. */
+  /** Why the run did not finish, for the exit codes by which the program says so; any other one is `exited`. */
+  readonly failureCodes?: Readonly<Record<number, InstallWhy>>;
+  /** Exit codes other than 0 by which the program says the package is there, or will be after a restart. */
   readonly doneCodes?: readonly number[];
 };
 
@@ -35,15 +35,25 @@ export class PackageInstalls {
       maxBytes: INSTALL_OUTPUT_KEPT,
       canStop: install.canStop,
     });
-    if (failure) return Fail(this.failureOf(failure.reason));
+    if (failure) {
+      const ended = failure.ended?.then((end) => this.outcomeOf(install, end));
+      return Fail(this.failureOf(failure.reason, ended));
+    }
+    return this.outcomeOf(install, output);
+  }
+
+  private outcomeOf(install: InstallRun, output: ProgramOutput): Result<true, InstallFailure> {
     if (output.code === 0 || install.doneCodes?.includes(output.code)) return Ok(true);
-    const why = install.cancelCodes?.includes(output.code) ? 'cancelled' : 'exited';
+    const why = install.failureCodes?.[output.code] ?? 'exited';
     return Fail(new InstallFailure(why, [output.stdout, output.stderr].filter(Boolean).join('\n')));
   }
 
-  private failureOf(reason: ProgramFailureReason): InstallFailure {
+  private failureOf(
+    reason: ProgramFailureReason,
+    ended: Promise<Result<true, InstallFailure>> | undefined,
+  ): InstallFailure {
     if (reason === 'timeout') return new InstallFailure('timed-out');
-    if (reason === 'still-running') return new InstallFailure('still-running');
+    if (reason === 'still-running') return new InstallFailure('still-running', '', ended);
     return new InstallFailure('could-not-start');
   }
 }

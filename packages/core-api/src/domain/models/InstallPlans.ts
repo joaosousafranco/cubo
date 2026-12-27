@@ -65,6 +65,23 @@ export class InstallPlans {
     });
   }
 
+  /** Whether a plan is exactly what `build` makes for its method, package, version and scope. */
+  matches(plan: InstallPlan, scope?: 'user' | 'machine'): boolean {
+    const [built] = this.build({
+      method: plan.method,
+      packageId: plan.packageId,
+      version: plan.version,
+      ...(scope ? { scope } : {}),
+    });
+    return (
+      built !== undefined &&
+      built.program === plan.program &&
+      built.display === plan.display &&
+      built.argv.length === plan.argv.length &&
+      built.argv.every((part, index) => part === plan.argv[index])
+    );
+  }
+
   /** The parts as one line to read or copy, each quoted for a POSIX shell unless it is only plain characters. */
   display(parts: readonly string[]): string {
     return parts

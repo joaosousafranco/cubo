@@ -142,26 +142,13 @@ export class ProposedPlans {
   /** Whether the plan, and the command shown for it, are what `InstallPlans` builds for the same method, id, version and scope. */
   private builtBy(install: Omit<ProposedInstall, 'digest'>): boolean {
     const { plan } = install;
-    const [built, failure] = this.plans.build({
-      method: plan.method,
-      packageId: plan.packageId,
-      version: plan.version,
-      scope: install.scope,
-    });
-    if (failure) return false;
+    if (!this.plans.matches(plan, install.scope)) return false;
     const shown = [
-      built.display,
-      `sudo ${built.display}`,
-      ...(built.method === 'apt' ? [this.plans.elevated(built)] : []),
+      plan.display,
+      `sudo ${plan.display}`,
+      ...(plan.method === 'apt' ? [this.plans.elevated(plan)] : []),
     ];
-    return (
-      built.program === plan.program &&
-      built.display === plan.display &&
-      built.argv.length === plan.argv.length &&
-      built.argv.every((part, index) => part === plan.argv[index]) &&
-      shown.includes(install.command) &&
-      install.pinned === (plan.method !== 'brew')
-    );
+    return shown.includes(install.command) && install.pinned === (plan.method !== 'brew');
   }
 
   /** An HMAC-SHA256 with the office's own key over the whole install (so every trust signal on the card), and the binding. */

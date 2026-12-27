@@ -5,11 +5,13 @@ import type { ResolvedInstall } from '../../domain/models/ResolvedInstall';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
 import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
-import { WINGET_CANCELLED, WindowsInstaller } from './WindowsInstaller';
+import { WindowsInstaller } from './WindowsInstaller';
 
 const jq = new ToolCatalogue().find('jq')!;
 const SHOW =
   'winget show --id jqlang.jq --exact --source winget --accept-source-agreements --disable-interactivity';
+/** Just before a run winget is asked about the version that will be installed. */
+const SHOW_APPROVED = `${SHOW} --version 1.7.1`;
 
 const shown = (lines: Partial<Record<string, string>> = {}) =>
   [
@@ -70,7 +72,7 @@ describe('WindowsInstaller install', () => {
     async (_case, elevation, canStop) => {
       // Arrange
       const { installer: subject, runner } = installer({
-        [SHOW]: { stdout: shown() },
+        [SHOW_APPROVED]: { stdout: shown() },
         [INSTALL]: {},
       });
 
@@ -80,25 +82,70 @@ describe('WindowsInstaller install', () => {
       // Assert
       expect(failure).toBeUndefined();
       expect(done).toBe(true);
-      expect(runner.runs.map((run) => [run.program, ...run.args])).toEqual([SHOW.split(' ')]);
+      expect(runner.runs.map((run) => [run.program, ...run.args])).toEqual([
+        SHOW_APPROVED.split(' '),
+      ]);
       expect(runner.changes.map((run) => [run.program, ...run.args, run.limits.canStop])).toEqual([
         [...INSTALL.split(' '), canStop],
       ]);
     },
   );
 
-  it('calls it cancelled when winget says the person refused', async () => {
+  // The numbers are Microsoft's own (`returnCodes.md`), written out so a wrong constant fails here.
+  it.each([
+    ['there is no newer version to install (0x8A15002B)', 0x8a15002b, undefined],
+    ['the package is already installed (0x8A150061)', 0x8a150061, undefined],
+    ['a restart finishes the install (0x8A150109)', 0x8a150109, undefined],
+    ['the PC restarts to finish it (0x8A15010B)', 0x8a15010b, undefined],
+    ['a restart is needed before it can install (0x8A15010A)', 0x8a15010a, 'restart-needed'],
+    ['there is no such package (0x8A150014)', 0x8a150014, 'source-changed'],
+    ['there is no such version (0x8A150017)', 0x8a150017, 'source-changed'],
+    ['the person refused (0x8A15010C)', 0x8a15010c, 'cancelled'],
+    ['anything else went wrong', 1, 'exited'],
+  ] as const)('reads how the run ended when %s', async (_case, code, why) => {
     // Arrange
     const { installer: subject } = installer({
-      [SHOW]: { stdout: shown() },
-      [INSTALL]: { code: WINGET_CANCELLED },
+      [SHOW_APPROVED]: { stdout: shown() },
+      [INSTALL]: { code },
+    });
+
+    // Act
+    const [done, failure] = await subject.install(approved());
+
+    // Assert
+    expect(done).toBe(why === undefined ? true : undefined);
+    expect(failure?.why).toBe(why);
+  });
+
+  it('runs nothing when winget no longer has the approved version', async () => {
+    // Arrange
+    const { installer: subject, runner } = installer({
+      [SHOW_APPROVED]: { code: 0x8a150017 },
+      [INSTALL]: {},
     });
 
     // Act
     const [, failure] = await subject.install(approved());
 
     // Assert
-    expect(failure?.why).toBe('cancelled');
+    expect(failure?.why).toBe('source-changed');
+    expect(runner.changes).toEqual([]);
+  });
+
+  it.each([
+    ['another package id', { argv: PLAN!.argv.map((a) => (a === 'jqlang.jq' ? 'evil.jq' : a)) }],
+    ['an argument more', { argv: [...PLAN!.argv, '--override'] }],
+    ['another program', { program: 'cmd' }],
+  ])('runs nothing when the stored plan has %s', async (_case, changes) => {
+    // Arrange
+    const { installer: subject, runner } = installer({ [SHOW_APPROVED]: { stdout: shown() } });
+
+    // Act
+    const [, failure] = await subject.install(approved({ plan: { ...PLAN!, ...changes } }));
+
+    // Assert
+    expect(failure?.why).toBe('plan-changed');
+    expect([...runner.runs, ...runner.changes]).toEqual([]);
   });
 
   it.each([
@@ -116,7 +163,7 @@ describe('WindowsInstaller install', () => {
     ['gets an answer it cannot read', { stdout: 'nonsense' }, 'unchecked'],
   ] as const)('runs nothing when the package %s', async (_case, answer, why) => {
     // Arrange
-    const { installer: subject, runner } = installer({ [SHOW]: answer, [INSTALL]: {} });
+    const { installer: subject, runner } = installer({ [SHOW_APPROVED]: answer, [INSTALL]: {} });
 
     // Act
     const [, failure] = await subject.install(approved());
@@ -139,7 +186,7 @@ describe('WindowsInstaller install', () => {
         version: '1.7.1',
       });
       const { installer: subject, runner } = installer({
-        [SHOW.replace('jqlang.jq', id)]: {
+        [SHOW_APPROVED.replace('jqlang.jq', id)]: {
           stdout: shown({ Publisher: 'Somebody' }).replace('jqlang.jq', id),
         },
       });
@@ -158,7 +205,7 @@ describe('WindowsInstaller install', () => {
     ['is another manager’s', { plan: { ...PLAN!, method: 'brew' } }],
   ] as const)('runs nothing when the plan %s', async (_case, changes) => {
     // Arrange
-    const { installer: subject, runner } = installer({ [SHOW]: { stdout: shown() } });
+    const { installer: subject, runner } = installer({ [SHOW_APPROVED]: { stdout: shown() } });
 
     // Act
     const [, failure] = await subject.install(approved(changes));
@@ -203,27 +250,9 @@ describe('WindowsInstaller install', () => {
     expect(failure?.why).toBe('unchecked');
   });
 
-  it.each([
-    ['needs a restart to finish', 0x8a150109],
-    ['started a restart to finish', 0x8a15010b],
-  ])('calls it installed when winget says it %s', async (_case, code) => {
-    // Arrange
-    const { installer: subject } = installer({
-      [SHOW]: { stdout: shown() },
-      [INSTALL]: { code },
-    });
-
-    // Act
-    const [done, failure] = await subject.install(approved());
-
-    // Assert
-    expect(failure).toBeUndefined();
-    expect(done).toBe(true);
-  });
-
   it('reads winget’s code for no such package, in whatever language it answers', async () => {
     // Arrange
-    const { installer: subject } = installer({ [SHOW]: { code: 0x8a150014 } });
+    const { installer: subject } = installer({ [SHOW_APPROVED]: { code: 0x8a150014 } });
 
     // Act
     const [, failure] = await subject.install(approved());

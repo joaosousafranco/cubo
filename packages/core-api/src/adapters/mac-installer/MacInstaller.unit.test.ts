@@ -118,6 +118,26 @@ describe('MacInstaller install', () => {
     expect([...runner.runs, ...runner.changes]).toEqual([]);
   });
 
+  it.each([
+    ['other arguments', { argv: ['install', '--formula', 'evil/tap/jq'] }],
+    ['an argument more', { argv: [...approved().plan.argv, '--force'] }],
+    ['another program', { program: 'sh' }],
+    ['another line to show', { display: 'brew upgrade' }],
+    ['an id no plan has', { packageId: 'jq;x' }],
+  ])('runs nothing when the stored plan has %s', async (_case, changes) => {
+    // Arrange
+    const { installer: subject, runner } = installer({ [INFO]: { stdout: formula() } });
+
+    // Act
+    const [, failure] = await subject.install(
+      approved({ plan: { ...approved().plan, ...changes } }),
+    );
+
+    // Assert
+    expect(failure?.why).toBe('plan-changed');
+    expect([...runner.runs, ...runner.changes]).toEqual([]);
+  });
+
   it('passes on how the run ended', async () => {
     // Arrange
     const { installer: subject } = installer({
@@ -133,7 +153,8 @@ describe('MacInstaller install', () => {
   });
 
   it.each([
-    ['its newest version', { stdout: 'jq 1.6 1.7.1\n' }, '1.7.1'],
+    ['the approved version when it is one of them', { stdout: 'jq 1.7.1 1.8\n' }, '1.7.1'],
+    ['else the highest, by number and not by name', { stdout: 'jq 1.10 1.9 1.6\n' }, '1.10'],
     ['nothing when it is not installed', { code: 1 }, undefined],
   ] as const)('reads from brew’s record %s', async (_case, answer, expected) => {
     // Arrange
