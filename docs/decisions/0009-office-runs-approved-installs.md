@@ -29,13 +29,15 @@ nothing runs without a person's click.
   root, by the system's consent dialog.
 - **Who approves.** A paired console with its console key (see
   [0008](0008-console-pairing-for-approvals.md)).
-- **Fixed places.** Package managers and system helpers are started only from their own system paths, never from the
-  `PATH`, with an environment built from an allowlist.
+- **Fixed places.** Package managers and system helpers are started only from fixed paths, never from the `PATH`, with
+  an environment built from an allowlist.
 - **Checked again just before running.** The stored plan must be exactly what the office builds. brew: the formula is
   still that name in `homebrew/core`. apt: the approved version is still offered by the distribution's own archive only,
-  and a simulation removes nothing and unpacks only packages from that archive. winget: the id and source of the approved
-  version are still the plan's, and the publisher is both the plan's and the one the catalogue pins. A manager that
-  cannot be asked, or whose answer cannot be read, means nothing runs.
+  and a simulation removes nothing and unpacks only packages from that archive, by both apt's policy answer and the
+  archive the simulation names (a label the repository chooses, so the policy answer is the real check); one line of the
+  version table that cannot be read refuses the package. winget: the id and source of the approved version are still the
+  plan's, and the publisher is both the plan's and the one the catalogue pins. A manager that cannot be asked, or whose
+  answer cannot be read, means nothing runs.
 - **Elevation only through the system's dialog.** Linux: `/usr/bin/pkexec`, only with a desktop session, only when
   polkit asks for `auth_admin` for `org.freedesktop.policykit.exec` in every kind of session, so no login is kept, and
   only when `apt-get` has no action of its own; its terminal prompt is switched off. Windows: the installer raises UAC
@@ -58,6 +60,8 @@ nothing runs without a person's click.
 
 ## Accepted residuals
 
+- The answers of `apt`, `dpkg`, `winget`, `reg` and `taskkill` are read as their sources and documentation describe them;
+  their **real output has not been checked** on a system that has them.
 - `HOME` is passed to brew, so it loads `~/.homebrew/brew.env`, which can override the allowlist (where it downloads
   from, its signed API, auto-update). The check just before a brew run catches a formula that was renamed or moved, not
   a hostile program running as the same user.
