@@ -9,6 +9,8 @@ export type SessionHandlers = {
   onPermission?(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
   /** Left out, the agent's questions are declined. */
   onElicitation?(params: acp.CreateElicitationRequest): Promise<acp.CreateElicitationResponse>;
+  /** The session asked for a terminal and has none to be given. */
+  onRefusedTerminal?(): void;
   /** Where the session's commands run; a session without terminals is refused them. */
   readonly terminals?: AgentTerminals;
 };
@@ -41,8 +43,12 @@ export class ACPSessionRouting {
     sessionId: string,
     call: (terminals: AgentTerminals) => Promise<Result<T, Failure>>,
   ): Promise<T> {
-    const terminals = this.handlers.get(sessionId)?.terminals;
-    if (!terminals) throw acp.RequestError.methodNotFound('terminal/*');
+    const handlers = this.handlers.get(sessionId);
+    const terminals = handlers?.terminals;
+    if (!terminals) {
+      handlers?.onRefusedTerminal?.();
+      throw acp.RequestError.methodNotFound('terminal/*');
+    }
     const [value, failure] = await call(terminals);
     if (failure) throw acp.RequestError.invalidParams({ failure: failure.name });
     return value;

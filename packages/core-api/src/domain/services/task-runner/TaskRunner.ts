@@ -53,7 +53,7 @@ import type {
   TurnFailure,
 } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { AgentRuntime } from '../../ports/AgentRuntime';
+import { AgentRuntime, REACH_UNHEEDED } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AttachmentStore } from '../../ports/AttachmentStore';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -776,6 +776,7 @@ export class TaskRunner {
             void this.applyRunMode(task.id, 'reset');
           }
         },
+        onReach: REACH_UNHEEDED,
         onPermission: (request) => this.permissions.ask(task.id, request),
       },
       ...(task.sessionId

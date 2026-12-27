@@ -70,6 +70,7 @@ export class ContextWatch {
     this.advertised = harness.probe?.commands ?? [];
     this.listener = {
       onActivity: (activity) => this.observe(activity),
+      onReach: () => outer.onReach(),
       onPermission: async (request) => {
         this.openQuestions += 1;
         const decision = await outer.onPermission(request);
