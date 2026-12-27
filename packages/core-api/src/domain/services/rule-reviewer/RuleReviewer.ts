@@ -197,9 +197,9 @@ export class RuleReviewer {
       review: {
         ...said,
         ms,
+        checks,
         ...(model ? { model } : {}),
         ...(tokens ? { tokens } : {}),
-        ...(checks ? { checks } : {}),
       },
     };
   }
