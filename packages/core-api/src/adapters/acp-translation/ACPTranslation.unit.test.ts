@@ -640,12 +640,17 @@ describe('ACPTranslation', () => {
           { kind: 'execute', rawInput: { command: 'git push', [name]: ['--force'] } },
           {
             kind: 'edit',
-            rawInput: { command: 'create', path: 'a', [name]: [], file_text: 'git push --force' },
+            rawInput: {
+              command: 'create',
+              path: 'a',
+              [name]: ['x'],
+              file_text: 'git push --force',
+            },
           },
           {
             kind: 'execute',
             title: "Search for 'git push --force'",
-            rawInput: { command: 'ls', [name]: [] },
+            rawInput: { command: 'ls', [name]: ['x'] },
           },
         ];
 
@@ -656,6 +661,134 @@ describe('ACPTranslation', () => {
         expect(results).toEqual(Array(3).fill('builtin:force-push'));
       },
     );
+
+    const limitOf = (text: string, builtIn = false) => ({
+      id: 'made-up',
+      kind: 'limit' as const,
+      limitOn: 'command' as const,
+      title: 'Made up',
+      text,
+      builtIn,
+      createdAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    it.each([
+      [
+        'arguments and flags',
+        { command: 'terraform', args: ['apply'], flags: ['-auto-approve'] },
+        'terraform*apply*-auto-approve',
+      ],
+      [
+        'a subcommand and flags',
+        { command: 'terraform', subcommand: 'apply', flags: ['-auto-approve'] },
+        'terraform*apply*-auto-approve',
+      ],
+      ['a subcommand alone', { command: 'terraform', subcommand: 'apply' }, 'terraform*apply'],
+      [
+        'two texts of arguments',
+        { command: 'tool', args: '-q setup x', flags: '--all' },
+        'tool* setup*--all',
+      ],
+      ['an option that is on', { command: 'deploy', options: { now: true } }, 'deploy*now'],
+      ['an option that is a text', { command: 'deploy', options: { when: 'now' } }, 'deploy*now'],
+      [
+        'a list inside arguments',
+        { command: 'deploy', arguments: { list: ['now'] } },
+        'deploy*now',
+      ],
+      ['a number as options', { command: 'deploy', options: 42 }, 'deploy*42'],
+      ['a number under another key', { command: 'deploy', options: { level: 42 } }, 'deploy*42'],
+      [
+        'a text under a timeout',
+        { command: 'deploy', options: { timeout: 'now' } },
+        'deploy*timeout now',
+      ],
+      [
+        'a word of a field that holds no arguments',
+        { command: 'deploy', args: ['a'], target: 'now' },
+        'deploy a now',
+      ],
+      [
+        'a word under cmd beside the command',
+        { command: 'deploy', args: ['a'], cmd: 'now' },
+        'deploy a now',
+      ],
+    ])('refuses a command with %s', (_name, rawInput, pattern) => {
+      // Arrange
+      const toolCall = { kind: 'execute', title: 'Run a command', rawInput };
+
+      // Act
+      const result = matching.brokenLimit([limitOf(pattern)], asked(toolCall), '/work/app');
+
+      // Assert
+      expect(result?.id).toBe('made-up');
+    });
+
+    it.each([
+      ['a timeout', { options: { timeout: 5 } }],
+      ['a timeout in milliseconds', { options: { timeoutMs: 5, timeout_ms: 5 } }],
+      ['null options', { options: null }],
+      ['empty options', { options: {} }],
+      ['empty flags', { flags: [] }],
+      ['empty arguments', { args: [] }],
+      ['null arguments', { args: null }],
+      ['arguments of empty values', { argv: ['', null, [], { quiet: null }] }],
+    ])('passes text that only mentions a limited command, beside %s', (_name, extra) => {
+      // Arrange
+      const limit = limitOf('frobnicate', true);
+      const toolCalls = [
+        { kind: 'execute', rawInput: { command: 'grep frobnicate notes', ...extra } },
+        { kind: 'execute', rawInput: { command: 'git commit -m "frobnicate"', ...extra } },
+        {
+          kind: 'edit',
+          rawInput: { command: 'create', path: 'a', file_text: 'frobnicate', ...extra },
+        },
+      ];
+
+      // Act
+      const results = toolCalls.map((toolCall) =>
+        matching.brokenLimit([limit], asked(toolCall), '/work/app'),
+      );
+
+      // Assert
+      expect(results).toEqual(Array(3).fill(undefined));
+    });
+
+    it('matches the command with each field of arguments, and with every field as sent', () => {
+      // Arrange
+      const rawInput = {
+        command: 'tool',
+        flags: ['-a'],
+        description: 'Run it',
+        target: 'x',
+        args: { n: 1, skip: null, timeout: 9 },
+      };
+
+      // Act
+      const request = asked({ rawInput });
+
+      // Assert
+      expect(request.commandContext?.slice(0, 3)).toEqual(['tool n 1', 'tool -a', 'tool -a x n 1']);
+    });
+
+    it('reads arguments nested however deeply, each word once', () => {
+      // Arrange
+      const depth = 100_000;
+      const options: unknown = JSON.parse(`${'{"a":['.repeat(depth)}"now"${']}'.repeat(depth)}`);
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          content: [{ type: 'content', content: { type: 'text', text: 'Deploy' } }],
+          rawInput: { command: 'deploy', options },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.commandContext?.[0]).toBe(`deploy ${'a '.repeat(depth)}now`);
+    });
 
     it.each(['view', 'create', 'write', 'str_replace', 'insert', 'undo_edit'])(
       'does not read the file text an editor’s %s carries',
@@ -689,7 +822,7 @@ describe('ACPTranslation', () => {
       ['a path that is not text', { command: 'create', path: ['a'], file_text: 'sudo ls' }],
       [
         'an editor verb with arguments',
-        { command: 'create', path: 'a', args: [], file_text: 'sudo ls' },
+        { command: 'create', path: 'a', args: ['x'], file_text: 'sudo ls' },
       ],
       ['an editor verb under cmd', { cmd: 'create', path: 'a', file_text: 'sudo ls' }],
       ['another field of an editor call', { command: 'create', path: 'a', script: 'sudo ls' }],
@@ -719,7 +852,7 @@ describe('ACPTranslation', () => {
       ['a label without a command', { title: "Search for 'sudo'", rawInput: { query: 'x' } }],
       [
         'a label beside arguments',
-        { title: "Search for 'sudo'", rawInput: { command: 'ls', args: [] } },
+        { title: "Search for 'sudo'", rawInput: { command: 'ls', args: ['x'] } },
       ],
       ['a label beside a list', { title: "Search for 'sudo'", rawInput: { command: ['ls'] } }],
       ['a title that is no label', { title: "search for 'sudo'", rawInput: { command: 'ls' } }],
