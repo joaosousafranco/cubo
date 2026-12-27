@@ -134,7 +134,8 @@ export class NodeProgramRunner implements ProgramRunner {
   ): Promise<Result<ProgramOutput, ProgramFailure>> {
     return new Promise((resolve) => {
       // How the program really ends, for a caller told that it was still running.
-      let end: (output: ProgramOutput) => void = () => {};
+      // Set by the promise before it is returned; the listeners that call it come later.
+      let end: (output: ProgramOutput) => void;
       const ended = new Promise<ProgramOutput>((done) => {
         end = done;
       });
