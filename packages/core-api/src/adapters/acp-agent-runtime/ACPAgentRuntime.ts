@@ -50,6 +50,13 @@ const MAX_LIST_PAGES = 5;
 /** How long a probe waits for the commands a new session offers; an agent that offers none costs this much. */
 const COMMANDS_WAIT_MS = 500;
 
+/** What the bundled Claude Code adapter reads from a new session to open it without tools. Sign-in is not touched. */
+const TOOLLESS_META = {
+  claudeCode: {
+    options: { tools: [], strictMcpConfig: true, settings: { disableAllHooks: true } },
+  },
+};
+
 /** Agents of any ACP harness: a process per harness, shared by its sessions, and one of their own for the rest. */
 @Injectable()
 export class ACPAgentRuntime implements AgentRuntime {
@@ -76,7 +83,12 @@ export class ACPAgentRuntime implements AgentRuntime {
       ...this.toolServers.serversFor(request.tools, connection.capabilities),
       ...(request.servers ?? []).map((server) => this.toolServers.stdioServer(server)),
     ];
-    const base = { cwd: request.cwd, mcpServers, ...(systemPrompt ? { systemPrompt } : {}) };
+    const base = {
+      cwd: request.cwd,
+      mcpServers,
+      ...(systemPrompt ? { systemPrompt } : {}),
+      ...this.limitsOf(request),
+    };
     // Another session closing while this one opens leaves the process running for it.
     const release = connection.holdForOpening();
     const [opened, failure] = await this.resumeOrCreate(connection, base, request.resumeSessionId);
@@ -267,6 +279,13 @@ export class ACPAgentRuntime implements AgentRuntime {
     return failure
       ? Fail(failure)
       : Ok({ sessionId: response.sessionId, response, resumed: false });
+  }
+
+  /** How a session without tools is asked for: only the bundled adapter has a way. */
+  private limitsOf({ harness, toolless }: SessionRequest): Pick<acp.NewSessionRequest, '_meta'> {
+    const bundled =
+      harness.launch.kind === 'bundled' && harness.launch.entry === 'claude-agent-acp';
+    return toolless && bundled ? { _meta: TOOLLESS_META } : {};
   }
 
   /** What a harness without system prompts is told before its next prompt: the instructions of a new session, or the changed ones of a resumed one. */

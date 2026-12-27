@@ -72,12 +72,13 @@ class ImpatientRuntime extends ACPAgentRuntime {
 function newRuntime(
   shim?: ToolShim,
   Runtime: typeof ACPAgentRuntime = ACPAgentRuntime,
+  launches: LaunchResolver = new LaunchResolver(new NodeRuntime()),
 ): ACPAgentRuntime {
   const errors = new ACPErrors();
   const translation = new ACPTranslation();
   const runtime = new Runtime(
     new ACPConnector(errors, translation),
-    new LaunchResolver(new NodeRuntime()),
+    launches,
     new ACPToolServers(mock<McpShimLocator>({ shim: () => shim })),
     translation,
     errors,
@@ -1071,6 +1072,42 @@ describe('ACPAgentRuntime', () => {
 
       // Assert
       expect(failure).toBeUndefined();
+    });
+  });
+
+  describe('a session without tools', () => {
+    /** The fake agent under the harness that comes bundled with the office, or under one with its own command. */
+    const bundled: Harness = aHarness({ launch: { kind: 'bundled', entry: 'claude-agent-acp' } });
+    const launches = mock<LaunchResolver>({
+      resolve: () => ({ command: process.execPath, args: [FIXTURE], env: {} }),
+    });
+
+    it.each<[string, Harness, boolean | undefined, object | null]>([
+      [
+        'turns off the bundled adapter’s built-in tools, other MCP servers and hooks',
+        bundled,
+        true,
+        {
+          claudeCode: {
+            options: { tools: [], strictMcpConfig: true, settings: { disableAllHooks: true } },
+          },
+        },
+      ],
+      ['sends the bundled adapter nothing for a session with tools', bundled, undefined, null],
+      ['sends another harness nothing, as it knows no such options', fakeHarness(), true, null],
+    ])('%s', async (_case, harness, toolless, meta) => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(undefined, ACPAgentRuntime, launches),
+        harness,
+        toolless ? { toolless: true } : {},
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'fake: session-meta' }]);
+
+      // Assert
+      expect(JSON.parse(messages(recorder)[0]!)).toEqual(meta);
     });
   });
 

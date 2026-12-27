@@ -62,6 +62,7 @@ const promptsSeen = new Map<string, number>();
 const toolServers = new Map<string, acp.McpServer[]>();
 /** The folder each session works in, for the prompts that change files there. */
 const sessionFolders = new Map<string, string>();
+const sessionMetas = new Map<string, unknown>();
 const cancelled = new Set<string>();
 /** How full each session's context is, for the prompts that grow and compact it. */
 const contextUsed = new Map<string, number>();
@@ -371,6 +372,7 @@ acp
     rememberSystemPrompt(sessionId, params.systemPrompt);
     toolServers.set(sessionId, params.mcpServers);
     sessionFolders.set(sessionId, params.cwd);
+    sessionMetas.set(sessionId, params._meta);
     return { sessionId, ...sessionShape() };
   })
   .onRequest(acp.methods.agent.session.list, ({ params }) => {
@@ -598,6 +600,11 @@ acp
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: 'Grown.' },
       });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'session-meta') {
+      const meta = JSON.stringify(sessionMetas.get(sessionId) ?? null);
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: meta } });
       return { stopReason: 'end_turn' };
     }
     if (command?.name === 'crash') process.exit(7);

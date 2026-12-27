@@ -62,6 +62,11 @@ export type SessionRequest = {
   readonly tools?: ToolEndpoint;
   /** More MCP servers the agent starts itself, such as its test browser. */
   readonly servers?: readonly StdioToolServer[];
+  /**
+   * The agent gets no tools of its own, none of the user's MCP servers and no hooks, where its harness can be opened so;
+   * elsewhere this changes nothing.
+   */
+  readonly toolless?: true;
   /** Where the agent's commands run when it asks the office for a terminal; without it, the office has none to give. */
   readonly terminals?: AgentTerminals;
 };
