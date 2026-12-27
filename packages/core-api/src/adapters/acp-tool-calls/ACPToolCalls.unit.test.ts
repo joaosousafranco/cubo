@@ -73,6 +73,18 @@ describe('ACPToolCalls', () => {
       expect(full).toMatchObject({ rawInput: { part: 2 }, content: [DIFF] });
     });
 
+    it('gives no title to a call that was reported without one', () => {
+      // Arrange
+      const calls = new ACPToolCalls();
+      calls.note(changed({ rawInput: { a: 1 } }));
+
+      // Act
+      const full = calls.completed({ toolCallId: 'call-1' });
+
+      // Assert
+      expect(full).toEqual({ toolCallId: 'call-1', rawInput: { a: 1 } });
+    });
+
     it('leaves a request of its own diff, or of a call never reported, as it is', () => {
       // Arrange
       const calls = new ACPToolCalls();
