@@ -332,6 +332,21 @@ describe('EventTriggerProposals', () => {
         });
       });
 
+      it('takes the next call after one that broke', async () => {
+        // Arrange
+        const office = await eventOffice([plainTask()]);
+        vi.spyOn(office.repeats, 'schedule').mockImplementationOnce(() => {
+          throw new Error('broke');
+        });
+        await expect(office.eventProposals.fromAgent('task-1', asked)).rejects.toThrow('broke');
+
+        // Act
+        const [done] = await office.eventProposals.fromAgent('task-1', asked);
+
+        // Assert
+        expect(done?.waiting).toEqual({ trigger: true, change: false });
+      });
+
       it('refuses a task that is gone', async () => {
         // Arrange
         const office = await eventOffice([]);
@@ -400,8 +415,8 @@ describe('EventTriggerProposals', () => {
         async (what, operation, instruction) => {
           // Arrange
           const office = await eventOffice([plainTask()]);
-          await office.eventProposals.fromAgent('task-1', asked);
           if (what === 'drop') await office.eventProposalRecords.save(record());
+          else await office.eventProposals.fromAgent('task-1', asked);
           office.eventProposalRecords.failOn(operation, new StorageFailure('disk'));
 
           // Act

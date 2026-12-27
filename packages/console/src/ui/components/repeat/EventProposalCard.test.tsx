@@ -2,7 +2,7 @@ import type { EventSourceView, EventTriggerProposalView } from '@cubo/contract/k
 import { screen, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { anApp, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
+import { anApp, aPerson, aRule, aSnapshot, aTask } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { TaskRoomPage } from '../../pages/room/TaskRoomPage';
 import { AutomationsView } from '../../pages/work/AutomationsView';
@@ -164,6 +164,23 @@ describe('EventProposalCard', () => {
 
     // Assert
     expect(screen.getByRole('region').textContent).toMatch(text);
+  });
+
+  it('names the floor’s check whose failure starts a round', () => {
+    // Arrange
+    const rule = aRule({ kind: 'check' });
+    const proposal = {
+      ...CHANGE,
+      runs: { ...CHANGE.runs, trigger: { kind: 'failingCheck' as const, ruleId: rule.id } },
+    };
+
+    // Act
+    renderWithOffice(<EventProposalCard proposal={proposal} />, {
+      snapshot: { ...snapshotWith(proposal), rules: [rule] },
+    });
+
+    // Assert
+    expect(screen.getByRole('region').textContent).toContain(`When “${rule.title}” fails`);
   });
 
   it('names the app command whose output starts a round', () => {
