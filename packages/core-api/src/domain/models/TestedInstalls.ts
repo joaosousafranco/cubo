@@ -3,8 +3,8 @@ import { Injectable } from '@nestjs/common';
 import type { PackageManager } from './ToolCatalogue';
 
 /**
- * Where *Approve install* is offered: only where it has been tried on a real system. Everywhere else the person copies
- * the command and runs it. Add a line here only after such a try.
+ * Where *Approve install* is offered. Everywhere else the person copies the command and runs it. macOS with Homebrew is
+ * enabled for its first trial on a real system; add another line only after that system has been tried.
  */
 export const APPROVE_INSTALL_SYSTEMS: readonly {
   readonly platform: NodeJS.Platform;

@@ -123,7 +123,8 @@ export type ToolInstallView = {
   readonly installedVersion?: string;
   readonly why?: ToolInstallEnd;
   /**
-   * The end of what the installer printed, cleaned: plain text for the card alone, never for a log or an agent.
+   * The end of what the installer printed, cleaned on a best-effort basis: plain text for the card, never markup. The
+   * office puts it in no log and no message to an agent, but it is part of the office snapshot, which an agent can read.
    */
   readonly detail?: string;
   /** Installed, and it may work only after the computer restarts. */
