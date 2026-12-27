@@ -59,6 +59,7 @@ const HEALTH_KINDS: readonly Notice['kind'][] = [
   'taskFailed',
   'eventTriggerRemoved',
   'eventSourceRefused',
+  'eventSourceBadSignature',
   'eventSourcePaused',
 ];
 

@@ -1874,8 +1874,11 @@ export const pt: Dictionary = {
       signingOn: 'Ativar a assinatura de {{name}}',
       signingOff: 'Desativar a assinatura de {{name}}',
       signingOffShort: 'Desativar',
+      signingOnShort: 'Ativar',
+      confirmSigningOn:
+        'Ativar a assinatura de {{name}}? Os seus eventos são recusados até que o emissor os assine com a nova chave.',
       confirmSigningOff:
-        'Desativar a assinatura de {{name}}? A chave de assinatura é esquecida, e uma fonte que não assina não aceita remetentes de outro computador.',
+        'Desativar a assinatura de {{name}}? A chave de assinatura é esquecida, e uma fonte que não assina não aceita emissores de outro computador.',
       newSigningKey: 'Nova chave de assinatura para {{name}}',
       makeNewKey: 'Nova chave',
       confirmNewSigningKey:
@@ -2725,6 +2728,9 @@ export const pt: Dictionary = {
     eventSourceRefused: '{{name}} recusou segredos errados',
     eventSourceRefusedDetail:
       '{{count}} segredos errados seguidos. Verifica o que lhe está a enviar.',
+    eventSourceBadSignature: '{{name}} recusou assinaturas erradas',
+    eventSourceBadSignatureDetail:
+      '{{count}} assinaturas erradas seguidas. Verifique a chave de assinatura e o relógio do emissor.',
     eventSourcePaused: '{{name}} pôs-se em pausa',
     eventSourcePausedDetail:
       'Recebeu mais de 600 eventos em dez minutos. Retoma-a em Biblioteca, Ligações quando o que lhe envia estiver corrigido.',

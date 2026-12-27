@@ -236,6 +236,33 @@ describe('ScheduleTools', () => {
     });
   });
 
+  it('leaves what the user chose of the events as it was, whatever a call adds to it (TM-33)', async () => {
+    // Arrange
+    const onEvent = {
+      sourceId: 'source-1',
+      types: ['issue.opened'],
+      fields: ['title'],
+      conditions: [{ field: 'title', op: 'contains' as const, value: 'bug' }],
+    };
+    const { repeat, office } = await setup([
+      aTask({ status: 'idle', repeat: { ...REPEAT, onEvent } }),
+    ]);
+    const added = {
+      instruction: 'Check the inbox',
+      everySeconds: 600,
+      types: ['any.thing'],
+      fields: ['body'],
+      conditions: [],
+      onEvent: { sourceId: 'source-1', types: ['any.thing'] },
+    };
+
+    // Act
+    await repeat.call({ taskId: 'task-1' }, added);
+
+    // Assert
+    expect(office.journal.get('task-1')?.repeat?.onEvent).toEqual(onEvent);
+  });
+
   it('refuses an event source that does not exist', async () => {
     // Arrange
     const { repeat } = await setup();

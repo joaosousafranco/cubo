@@ -258,6 +258,25 @@ describe('EventSourcesService', () => {
   });
 
   describe('newSecret', () => {
+    it('keeps both a new secret and a new signing key made at the same moment', async () => {
+      // Arrange
+      const test = await office();
+      const [first] = await test.sources.create('connector-1', 'Build bot');
+
+      // Act
+      const [[renewed], [signed]] = await Promise.all([
+        test.sources.newSecret(first!.source.id),
+        test.sources.setSigning(first!.source.id, true),
+      ]);
+
+      // Assert
+      const [stored] = await test.eventSourceSecrets.get(first!.source.id);
+      expect([stored?.secretDigest, stored?.signingKey]).toEqual([
+        test.eventSecrets.digest(renewed!.secret),
+        signed!.signingKey,
+      ]);
+    });
+
     it('ends the old secret at once and shows the new one once', async () => {
       // Arrange
       const test = await office();

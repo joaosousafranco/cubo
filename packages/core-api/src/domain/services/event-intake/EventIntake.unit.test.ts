@@ -14,6 +14,10 @@ import {
   EVENT_FLOOD_WINDOW_MS,
   EVENT_PREAUTH_PER_MINUTE,
   EVENT_SOURCE_PER_MINUTE,
+  EVENT_UNPROVEN_PER_MINUTE,
+  EVENT_UNPROVEN_READING,
+  HOUR_MS,
+  MINUTE_MS,
 } from '../../models/EventRateLimits';
 import { EventRefusedFailure } from '../../models/EventRefusedFailure';
 import { EventSourcePausedFailure } from '../../models/EventSourcePausedFailure';
@@ -924,6 +928,163 @@ describe('EventIntake', () => {
 
       // Assert
       expect(failure).toBeUndefined();
+    });
+
+    /** An event signed now, and what the intake did with it. */
+    async function send(test: Awaited<ReturnType<typeof signingOffice>>, id: string, key = KEY) {
+      const body = issue(id);
+      const now = Date.parse(test.clock.now()) / 1000;
+      const [, failure] = await test.eventIntake.receive(
+        test.source,
+        body,
+        test.sign(body, id, now, key),
+      );
+      return failure;
+    }
+
+    const paused = (test: Awaited<ReturnType<typeof signingOffice>>) =>
+      test.eventSourceRecords.find(SOURCE_ID)?.pausedAt;
+
+    const badSignatures = (test: Awaited<ReturnType<typeof signingOffice>>) =>
+      test.notices.list().filter((notice) => notice.kind === 'eventSourceBadSignature');
+
+    it('counts no wrong signature towards the source’s limits, and never pauses it for them', async () => {
+      // Arrange
+      const test = await signingOffice();
+      for (let index = 0; index <= EVENT_FLOOD_EVENTS; index += 1)
+        await send(test, `bad-${index}`, 'evk_other');
+
+      // Act
+      const failure = await send(test, 'evt-1');
+
+      // Assert
+      expect({ failure, paused: paused(test) }).toEqual({
+        failure: undefined,
+        paused: undefined,
+      });
+    });
+
+    it('tells a sender of wrong signatures to wait past its minute’s share, and writes no more lines for it', async () => {
+      // Arrange
+      const test = await signingOffice();
+      for (let index = 0; index < EVENT_UNPROVEN_PER_MINUTE; index += 1)
+        await send(test, `bad-${index}`, 'evk_other');
+
+      // Act
+      const failure = await send(test, 'bad-over', 'evk_other');
+      await test.eventIntake.refused(test.source, 'too-large', 70000);
+
+      // Assert
+      expect({
+        failure,
+        lines: test.eventLogRecords.find(SOURCE_ID)?.history.length,
+      }).toEqual({
+        failure: new EventTooManyFailure(60),
+        lines: EVENT_UNPROVEN_PER_MINUTE,
+      });
+    });
+
+    it('does not count a duplicate towards the pause', async () => {
+      // Arrange
+      const test = await signingOffice();
+      await send(test, 'evt-1');
+      for (let index = 0; index <= EVENT_FLOOD_EVENTS; index += 1) await send(test, 'evt-1');
+
+      // Act
+      const failure = await send(test, 'evt-2');
+
+      // Assert
+      expect({ failure, paused: paused(test) }).toEqual({
+        failure: undefined,
+        paused: undefined,
+      });
+    });
+
+    it('holds verified events to the minute’s limit, and keeps no id of one it turned away', async () => {
+      // Arrange
+      const test = await signingOffice();
+      for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1)
+        await send(test, `evt-${index}`);
+      const held = await send(test, 'evt-held');
+      test.clock.set(new Date(Date.parse(TEST_NOW) + MINUTE_MS).toISOString());
+
+      // Act
+      const again = await send(test, 'evt-held');
+
+      // Assert
+      expect({ held, again }).toEqual({ held: new EventTooManyFailure(60), again: undefined });
+    });
+
+    it('pauses a source whose verified events flood it', async () => {
+      // Arrange
+      const test = await signingOffice();
+      for (let index = 0; index < EVENT_FLOOD_EVENTS; index += 1) await send(test, `evt-${index}`);
+
+      // Act
+      const failure = await send(test, 'evt-over');
+
+      // Assert
+      expect({ failure, paused: paused(test) }).toEqual({
+        failure: new EventSourcePausedFailure(),
+        paused: TEST_NOW,
+      });
+    });
+
+    it('tells the user once after ten wrong signatures in a row, and again only an hour later', async () => {
+      // Arrange
+      const test = await signingOffice();
+      const wrong = async (count: number) => {
+        for (let index = 0; index < count; index += 1) await send(test, 'bad', 'evk_other');
+      };
+      await wrong(REFUSED_BEFORE_NOTICE - 1);
+      await send(test, 'evt-1');
+      await wrong(REFUSED_BEFORE_NOTICE - 1);
+      const before = badSignatures(test).length;
+      await wrong(1);
+      await send(test, 'evt-2');
+      await wrong(REFUSED_BEFORE_NOTICE);
+      const within = badSignatures(test).length;
+      test.clock.set(new Date(Date.parse(TEST_NOW) + HOUR_MS).toISOString());
+      await send(test, 'evt-3');
+
+      // Act
+      await wrong(REFUSED_BEFORE_NOTICE);
+
+      // Assert
+      expect({ before, within, after: badSignatures(test) }).toEqual({
+        before: 0,
+        within: 1,
+        after: [
+          expect.objectContaining({ sourceId: SOURCE_ID, sourceName: 'Tracker', count: 10 }),
+          expect.objectContaining({ sourceId: SOURCE_ID, sourceName: 'Tracker', count: 10 }),
+        ],
+      });
+    });
+
+    it('lets so many requests of a source be read at once, and no more until one is done', async () => {
+      // Arrange
+      const test = await signingOffice();
+      const held = Array.from({ length: EVENT_UNPROVEN_READING }, () =>
+        test.eventIntake.startReading(test.source),
+      );
+      const [, full] = test.eventIntake.startReading(test.source);
+      held[0]?.[0]?.();
+
+      // Act
+      const [release, failure] = test.eventIntake.startReading(test.source);
+
+      // Assert
+      expect({
+        held: held.every(([done]) => done !== undefined),
+        full,
+        failure,
+        release: typeof release,
+      }).toEqual({
+        held: true,
+        full: new EventTooManyFailure(1),
+        failure: undefined,
+        release: 'function',
+      });
     });
 
     it('lets the console’s test event through a source that signs', async () => {

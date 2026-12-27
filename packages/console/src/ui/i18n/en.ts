@@ -1840,6 +1840,9 @@ export const en = {
       signingOn: 'Turn on signing for {{name}}',
       signingOff: 'Turn off signing for {{name}}',
       signingOffShort: 'Turn off',
+      signingOnShort: 'Turn on',
+      confirmSigningOn:
+        'Turn on signing for {{name}}? Its events are refused until the sender signs them with the new key.',
       confirmSigningOff:
         'Turn off signing for {{name}}? Its signing key is forgotten, and a source that does not sign takes no sender from another computer.',
       newSigningKey: 'New signing key for {{name}}',
@@ -2678,6 +2681,9 @@ export const en = {
     eventTriggerRemovedDetail: 'The event source {{source}} was removed.',
     eventSourceRefused: '{{name}} refused wrong secrets',
     eventSourceRefusedDetail: '{{count}} wrong secrets in a row. Check what is sending to it.',
+    eventSourceBadSignature: '{{name}} refused wrong signatures',
+    eventSourceBadSignatureDetail:
+      '{{count}} wrong signatures in a row. Check the sender’s signing key and clock.',
     eventSourcePaused: '{{name}} paused itself',
     eventSourcePausedDetail:
       'It took more than 600 events in ten minutes. Resume it in Library, Connections once what sends to it is fixed.',

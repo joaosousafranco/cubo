@@ -52,6 +52,31 @@ describe('EventHistory', () => {
       ]);
     });
 
+    it('says whether an id was seen without remembering it', async () => {
+      // Arrange
+      const { history } = historyOf();
+
+      // Act
+      const before = await history.seen('s1', 'd1');
+      const admitted = await history.admit('s1', 'd1');
+      const after = await history.seen('s1', 'd1');
+
+      // Assert
+      expect([before[0], admitted[0], after[0]]).toEqual([false, 'new', true]);
+    });
+
+    it('reads no secret for an event that holds no data field to clean', async () => {
+      // Arrange
+      const { history, officeSecrets } = historyOf();
+      const read = vi.spyOn(officeSecrets, 'list');
+
+      // Act
+      await history.admit('s1', 'd1');
+
+      // Assert
+      expect(read).not.toHaveBeenCalled();
+    });
+
     it("keeps the names of the last event's data fields as they are, and keeps them when a later event has none", async () => {
       // Arrange
       const { history } = historyOf();

@@ -112,6 +112,13 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     sourceName: z.string(),
     count: z.number(),
   }),
+  /** Ten requests in a row to a source that signs had a wrong signature; told at most once an hour. */
+  z.object({
+    kind: z.literal('eventSourceBadSignature'),
+    sourceId: z.string(),
+    sourceName: z.string(),
+    count: z.number(),
+  }),
   /** A source took more than 600 events in ten minutes and paused itself: nothing more is accepted until the user resumes it. */
   z.object({
     kind: z.literal('eventSourcePaused'),

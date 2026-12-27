@@ -101,7 +101,8 @@ function SignedExamples({ sourceId }: { sourceId: string }) {
     'ID=1',
     'TS=$(date +%s)',
     `BODY='${EXAMPLE_BODY}'`,
-    `SIG=$(printf '%s.%s.%s' "$TS" "$ID" "$BODY" | openssl dgst -sha256 -hmac "$CUBO_EVENT_SIGNING_KEY" -hex | sed 's/^.* //')`,
+    // Read from the environment inside the program: as an argument, the key would show in the list of processes.
+    `SIG=$(printf '%s.%s.%s' "$TS" "$ID" "$BODY" | python3 -c 'import hmac,os,sys; print(hmac.new(os.environ["CUBO_EVENT_SIGNING_KEY"].encode(), sys.stdin.buffer.read(), "sha256").hexdigest())')`,
     `curl -X POST ${url} \\`,
     '  -H "Authorization: Bearer $CUBO_EVENT_SECRET" \\',
     '  -H "X-Event-Timestamp: $TS" -H "X-Event-Signature: sha256=$SIG" \\',
@@ -183,7 +184,7 @@ function SecretPanel({ shown, onDone }: { shown: Shown; onDone: () => void }) {
   );
 }
 
-type Asking = 'newSecret' | 'remove' | 'newSigningKey' | 'signingOff';
+type Asking = 'newSecret' | 'remove' | 'newSigningKey' | 'signingOn' | 'signingOff';
 
 const QUESTIONS = {
   newSecret: { ask: 'connections.events.confirmNewSecret', yes: 'connections.events.makeNew' },
@@ -191,6 +192,10 @@ const QUESTIONS = {
   newSigningKey: {
     ask: 'connections.events.confirmNewSigningKey',
     yes: 'connections.events.makeNewKey',
+  },
+  signingOn: {
+    ask: 'connections.events.confirmSigningOn',
+    yes: 'connections.events.signingOnShort',
   },
   signingOff: {
     ask: 'connections.events.confirmSigningOff',
@@ -325,7 +330,7 @@ function SourceRow({
     setAsking(undefined);
     if (question === 'remove') void run('eventSources.remove', { sourceId: source.id });
     else if (question === 'newSecret') void newSecret();
-    else if (question === 'newSigningKey') void signWith();
+    else if (question === 'newSigningKey' || question === 'signingOn') void signWith();
     else void run('eventSources.setSigning', { sourceId: source.id, signing: false });
   };
   const test = async () => {
@@ -417,7 +422,7 @@ function SourceRow({
           ) : (
             <IconButton
               label={t('connections.events.signingOn', { name: source.name })}
-              onClick={() => void signWith()}
+              onClick={() => setAsking('signingOn')}
             >
               <ShieldCheck aria-hidden />
             </IconButton>

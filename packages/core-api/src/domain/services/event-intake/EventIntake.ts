@@ -9,7 +9,7 @@ import { EventFilter } from '../../models/EventFilter';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventPayload } from '../../models/EventPayload';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { EVENT_FLOOD_EVENTS, EventRateLimits } from '../../models/EventRateLimits';
+import { EVENT_FLOOD_EVENTS, EventRateLimits, HOUR_MS } from '../../models/EventRateLimits';
 import { EventRefusedFailure } from '../../models/EventRefusedFailure';
 import type { EventSource } from '../../models/EventSource';
 import { EventSourcePausedFailure } from '../../models/EventSourcePausedFailure';
@@ -34,6 +34,9 @@ import { TaskJournal } from '../task-journal/TaskJournal';
 
 /** Wrong secrets in a row, on a source that exists, before the user is told. */
 export const REFUSED_BEFORE_NOTICE = 10;
+/** What the intake may answer an event with that it does not take. */
+export type EventNotTaken =
+  EventRefusedFailure | EventTooManyFailure | EventSourcePausedFailure | StorageFailure;
 /** A source's id is 20 to 64 lower-case letters and digits; anything else is not one. */
 const SOURCE_ID = /^[a-z0-9]{20,64}$/;
 
@@ -45,6 +48,8 @@ const SOURCE_ID = /^[a-z0-9]{20,64}$/;
 @Injectable()
 export class EventIntake {
   private readonly streaks = new Map<string, number>();
+  private readonly badSignatures = new Map<string, number>();
+  private readonly toldAt = new Map<string, number>();
   private tail: Promise<unknown> = Promise.resolve();
   private readonly pauses = new Map<string, Promise<void>>();
 
@@ -92,6 +97,14 @@ export class EventIntake {
   }
 
   /**
+   * Before the body of a request to a source that signs is read: only so many are read and checked at once. Call what it
+   * returns once the request is done with.
+   */
+  startReading(source: EventSource): Result<() => void, EventTooManyFailure> {
+    return this.limits.startReading(source.id);
+  }
+
+  /**
    * A sender that held the secret. A source paused for flooding takes nothing. Every such request counts towards the flood (a
    * wrong secret never does, so nobody can pause a source without its secret): the 601st in ten minutes pauses the source
    * until the user resumes it, and tells them. Otherwise the source's own minute limit applies.
@@ -109,8 +122,12 @@ export class EventIntake {
     return this.limits.takeSource(source.id);
   }
 
-  /** What the office notes of a request it refused after the sender was known: a line of metadata. */
+  /**
+   * What the office notes of a request it refused after the sender was known: a line of metadata. From a source that signs,
+   * only so many a minute, as nothing proved who sent it.
+   */
   async refused(source: EventSource, reason: string, size?: number): Promise<void> {
+    if (source.signing && this.limits.takeUnproven(source.id)[1]) return;
     await this.history.note(source.id, {
       outcome: 'refused',
       reason,
@@ -120,18 +137,19 @@ export class EventIntake {
 
   /**
    * An event from a sender that held the secret and sent a body that fit; from a source that signs, one signed with its key
-   * too. One at a time, so ids are checked in order.
+   * too, and only such a verified event, not seen before, counts towards the source's limits. One at a time, so ids are
+   * checked in order.
    */
   receive(
     source: EventSource,
     raw: Buffer,
     proof: EventProof = {},
-  ): Promise<Result<void, EventRefusedFailure | StorageFailure>> {
+  ): Promise<Result<void, EventNotTaken>> {
     return this.queued(() => this.accept(source, raw, proof));
   }
 
   /** A harmless event of type `test`, to see the path work from the console. */
-  sendTest(source: EventSource): Promise<Result<void, EventRefusedFailure | StorageFailure>> {
+  sendTest(source: EventSource): Promise<Result<void, EventNotTaken>> {
     const body = JSON.stringify({
       type: 'test',
       id: this.ids.newId('event'),
@@ -151,42 +169,89 @@ export class EventIntake {
     source: EventSource,
     raw: Buffer,
     proof: EventProof | undefined,
-  ): Promise<Result<void, EventRefusedFailure | StorageFailure>> {
+  ): Promise<Result<void, EventNotTaken>> {
+    const signed = proof !== undefined && source.signing === true;
     const [event, refused] = this.payload.read(raw, source.id, this.clock.now());
-    if (refused) return this.refuse(source, refused, raw.length);
+    if (refused) return this.refuse(source, refused, raw.length, signed);
     // Before the id is remembered: an event with a bad signature never takes its id from the sender who signs it right.
-    if (proof && source.signing) {
+    if (signed) {
       const [stored, failure] = await this.secrets.get(source.id);
       if (failure) return Fail(failure);
-      if (!this.signature.holds(stored?.signingKey, proof, event.id, raw))
-        return this.refuse(source, new EventRefusedFailure('signature'), raw.length);
+      if (!this.signature.holds(stored?.signingKey, proof, event.id, raw)) {
+        this.signedWrong(source);
+        return this.refuse(source, new EventRefusedFailure('signature'), raw.length, signed);
+      }
+      this.badSignatures.delete(source.id);
+    }
+    const digest = this.eventSecrets.digest(`${source.id}\n${event.id}`);
+    if (signed) {
+      const [seen, failure] = await this.history.seen(source.id, digest);
+      if (failure) return Fail(failure);
+      if (seen) return this.duplicate(source, event, signed);
+      const [, held] = await this.take(source);
+      if (held) return Fail(held);
     }
     const [admitted, failure] = await this.history.admit(
       source.id,
-      this.eventSecrets.digest(`${source.id}\n${event.id}`),
+      digest,
       Object.keys(event.data ?? {}),
     );
     if (failure) return Fail(failure);
-    if (admitted === 'duplicate') {
+    if (admitted === 'duplicate') return this.duplicate(source, event, signed);
+    await this.deliver(source, event);
+    return Ok(undefined);
+  }
+
+  /** From a source that signs, a request that proved nothing is told to wait once its minute's share is used up. */
+  private async refuse(
+    source: EventSource,
+    refused: EventRefusedFailure,
+    size: number,
+    unproven: boolean,
+  ): Promise<Result<void, EventRefusedFailure | EventTooManyFailure>> {
+    if (unproven) {
+      const [, busy] = this.limits.takeUnproven(source.id);
+      if (busy) return Fail(busy);
+    }
+    await this.history.note(source.id, { outcome: 'refused', reason: refused.reason, size });
+    return Fail(refused);
+  }
+
+  /** An id seen already. Sent again by a sender that signs, it costs no more lines than other requests that prove nothing. */
+  private async duplicate(
+    source: EventSource,
+    event: IncomingEvent,
+    signed: boolean,
+  ): Promise<Result<void, EventRefusedFailure>> {
+    if (!signed || !this.limits.takeUnproven(source.id)[1]) {
       await this.history.note(source.id, {
         outcome: 'duplicate',
         type: event.type,
         id: event.id,
         size: event.size,
       });
-      return Fail(new EventRefusedFailure('duplicate'));
     }
-    await this.deliver(source, event);
-    return Ok(undefined);
+    return Fail(new EventRefusedFailure('duplicate'));
   }
 
-  private async refuse(
-    source: EventSource,
-    refused: EventRefusedFailure,
-    size: number,
-  ): Promise<Result<void, EventRefusedFailure>> {
-    await this.history.note(source.id, { outcome: 'refused', reason: refused.reason, size });
-    return Fail(refused);
+  /** Ten wrong signatures in a row tell the user, at most once an hour. The source is never paused for them. */
+  private signedWrong(source: EventSource): void {
+    const streak = (this.badSignatures.get(source.id) ?? 0) + 1;
+    this.badSignatures.set(source.id, streak);
+    const now = Date.parse(this.clock.now());
+    const told = this.toldAt.get(source.id);
+    if (streak < REFUSED_BEFORE_NOTICE || (told !== undefined && now - told < HOUR_MS)) return;
+    this.toldAt.set(source.id, now);
+    this.badSignatures.delete(source.id);
+    this.events.publish({
+      type: 'notice',
+      notice: {
+        kind: 'eventSourceBadSignature',
+        sourceId: source.id,
+        sourceName: source.name,
+        count: streak,
+      },
+    });
   }
 
   /** The event goes to each automation whose type and conditions it meets; one that none wants is a line in the history. */

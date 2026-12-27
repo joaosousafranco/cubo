@@ -12,6 +12,10 @@ export const EVENT_SOURCE_PER_MINUTE = 60;
 /** Authenticated events a source takes in ten minutes: the next one pauses it until the user resumes it. */
 export const EVENT_FLOOD_EVENTS = 600;
 export const EVENT_FLOOD_WINDOW_MS = 600_000;
+/** Requests of a source that signs that prove nothing (a wrong signature, a duplicate, a body too large) the office writes down in a minute. */
+export const EVENT_UNPROVEN_PER_MINUTE = 30;
+/** Requests of a source that signs that may be read and checked at once: each holds a body of up to 64 KB. */
+export const EVENT_UNPROVEN_READING = 16;
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 3_600_000;
 
@@ -24,6 +28,7 @@ const PREAUTH = 'preauth';
 @Injectable()
 export class EventRateLimits {
   private readonly hits = new Map<string, number[]>();
+  private readonly reading = new Map<string, number>();
 
   constructor(private readonly clock: Clock) {}
 
@@ -45,6 +50,19 @@ export class EventRateLimits {
     return recent.length;
   }
 
+  /** One request of a source that signs that proved nothing. It never counts towards the source's limit or its flood. */
+  takeUnproven(sourceId: string): Result<void, EventTooManyFailure> {
+    return this.take(`unproven:${sourceId}`, MINUTE_MS, EVENT_UNPROVEN_PER_MINUTE);
+  }
+
+  /** A request whose body is about to be read and checked; call what it returns once the request is done with. */
+  startReading(sourceId: string): Result<() => void, EventTooManyFailure> {
+    const now = this.reading.get(sourceId) ?? 0;
+    if (now >= EVENT_UNPROVEN_READING) return Fail(new EventTooManyFailure(1));
+    this.reading.set(sourceId, now + 1);
+    return Ok(() => this.reading.set(sourceId, (this.reading.get(sourceId) ?? 1) - 1));
+  }
+
   /** Whether the automation may start another round on events now, under the cap its user set (twelve an hour when none). */
   roundAllowed(taskId: string, perHour: number = EVENT_ROUNDS_PER_HOUR): boolean {
     return this.within(`rounds:${taskId}`, HOUR_MS).length < perHour;
@@ -61,6 +79,7 @@ export class EventRateLimits {
     this.hits.delete(`source:${id}`);
     this.hits.delete(`flood:${id}`);
     this.hits.delete(`rounds:${id}`);
+    this.hits.delete(`unproven:${id}`);
   }
 
   private take(key: string, windowMs: number, max: number): Result<void, EventTooManyFailure> {

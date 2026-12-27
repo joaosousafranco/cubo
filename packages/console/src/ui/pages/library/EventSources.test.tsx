@@ -306,6 +306,8 @@ describe('the event sources of a connection', () => {
         holdsAKey: examples.some(
           (example) => example?.includes(SIGNING_KEY) || example?.includes(SECRET),
         ),
+        // A key given to a program as an argument shows in the list of processes.
+        keyAsArgument: examples.some((example) => example?.includes('-hmac')),
         names: within(panel)
           .getAllByRole('heading')
           .map((heading) => heading.textContent),
@@ -314,6 +316,7 @@ describe('the event sources of a connection', () => {
         keyShown: true,
         examples: 2,
         holdsAKey: false,
+        keyAsArgument: false,
         names: ['Secret for Deploys', 'Signing key for Deploys'],
       });
     });
@@ -334,7 +337,7 @@ describe('the event sources of a connection', () => {
       });
     });
 
-    it('turns signing on at once, and shows the new signing key alone, once', async () => {
+    it('turns signing on only after the user confirms, and shows the new signing key alone, once', async () => {
       // Arrange
       const client = new FakeOfficeClient();
       client.commandResults['eventSources.setSigning'] = Ok({
@@ -345,8 +348,11 @@ describe('the event sources of a connection', () => {
 
       // Act
       await user.click(screen.getByRole('button', { name: 'Turn on signing for Deploys' }));
+      const asked = sent(client).length;
+      await user.click(screen.getByRole('button', { name: 'Turn on' }));
 
       // Assert
+      expect(asked).toBe(0);
       const panel = screen.getByRole('region', { name: 'Signing key for Deploys' });
       expect({
         sent: sent(client),
@@ -412,6 +418,7 @@ describe('the event sources of a connection', () => {
 
       // Act
       await user.click(screen.getByRole('button', { name: 'Turn on signing for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'Turn on' }));
 
       // Assert
       expect(screen.queryByRole('region', { name: /^Signing key for/ })).toBeNull();

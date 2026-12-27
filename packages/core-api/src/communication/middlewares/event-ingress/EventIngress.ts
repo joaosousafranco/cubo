@@ -1,15 +1,16 @@
 import { EVENT_SIGNATURE_HEADER, EVENT_TIMESTAMP_HEADER } from '@cubo/contract/kernel/EventSources';
 import { Injectable } from '@nestjs/common';
 import { EventRefusedFailure } from '../../../domain/models/EventRefusedFailure';
+import type { EventSource } from '../../../domain/models/EventSource';
 import { EventSourcePausedFailure } from '../../../domain/models/EventSourcePausedFailure';
-import type { EventTooManyFailure } from '../../../domain/models/EventTooManyFailure';
+import { EventTooManyFailure } from '../../../domain/models/EventTooManyFailure';
 import { EventUnauthorizedFailure } from '../../../domain/models/EventUnauthorizedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventAudit } from '../../../domain/ports/EventAudit';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../../domain/ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { EventIntake } from '../../../domain/services/event-intake/EventIntake';
+import { EventIntake, type EventNotTaken } from '../../../domain/services/event-intake/EventIntake';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RequestGuard } from '../request-guard/RequestGuard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -68,7 +69,8 @@ type Verdict = { readonly status: number; readonly code: string; readonly retryA
  * routes, CORS or body parsers touch it, and it answers only the one method. A request is checked cheaply first (method,
  * Host, a browser's marks, the peer), then its secret, and only then is its body read, at most 64 KB. It never says which
  * of a source or a secret was wrong, and it logs metadata only. Only wrong secrets count against the limit of anyone, so a
- * flood of them never holds back a sender that has its secret. With remote senders switched on, a sender on another computer
+ * flood of them never holds back a sender that has its secret. A source that signs counts only verified events
+ * towards its limits. With remote senders switched on, a sender on another computer
  * is taken too, but only by a source that signs: the rest of the checks hold for it as for any sender. Once it refuses a request, it handles no other request on
  * that connection, one already queued included.
  */
@@ -161,9 +163,28 @@ export class EventIngress {
     // counts as direct only when its Host is this computer's and nothing says it was forwarded.
     if (this.remote.allowed && !source.signing && !this.direct(request, local))
       return { status: 403, code: 'unsigned-remote' };
+    // A source that signs counts only what is verified, so its limits are taken once the body's signature is checked.
+    if (source.signing) {
+      if (source.pausedAt) return { status: 423, code: 'paused' };
+      const [done, busy] = this.intake.startReading(source);
+      if (busy) return this.tooMany(busy, 'busy');
+      try {
+        return await this.receive(request, source, measured);
+      } finally {
+        done();
+      }
+    }
     const [, held] = await this.intake.take(source);
-    if (held instanceof EventSourcePausedFailure) return { status: 423, code: 'paused' };
-    if (held) return this.tooMany(held, 'rate');
+    if (held) return this.notTaken(held);
+    return this.receive(request, source, measured);
+  }
+
+  /** Reads the body and hands it to the office. */
+  private async receive(
+    request: IngressRequest,
+    source: EventSource,
+    measured: (bytes: number) => void,
+  ): Promise<Verdict> {
     const declared = Number(request.headers['content-length'] ?? 0);
     if (declared > MAX_EVENT_BODY_BYTES) {
       measured(declared);
@@ -185,8 +206,13 @@ export class EventIngress {
       timestamp: this.header(request, EVENT_TIMESTAMP_HEADER),
       signature: this.header(request, EVENT_SIGNATURE_HEADER),
     });
-    if (!refused) return { status: 202, code: 'accepted' };
-    if (refused instanceof EventRefusedFailure) return this.refusal(refused);
+    return refused ? this.notTaken(refused) : { status: 202, code: 'accepted' };
+  }
+
+  private notTaken(failure: EventNotTaken): Verdict {
+    if (failure instanceof EventRefusedFailure) return this.refusal(failure);
+    if (failure instanceof EventSourcePausedFailure) return { status: 423, code: 'paused' };
+    if (failure instanceof EventTooManyFailure) return this.tooMany(failure, 'rate');
     return { status: 503, code: 'storage' };
   }
 

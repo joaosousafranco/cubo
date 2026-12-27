@@ -14,6 +14,7 @@ const SOURCE: EventSourceView = {
   connectorId: 'c-1',
   name: 'Deploys',
   createdAt: '2026-12-01T10:00:00.000Z',
+  today: { accepted: 0, refused: 0 },
 };
 
 const TASK = aTask({
