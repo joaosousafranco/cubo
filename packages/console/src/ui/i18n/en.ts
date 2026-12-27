@@ -1124,6 +1124,39 @@ export const en = {
       unchecked: 'Not checked yet',
     },
   },
+  proposal: {
+    startTitle: 'An agent asks to start this automation on events',
+    changeTitle: 'An agent asks to change what this automation does',
+    waits: 'Waits for your OK',
+    source: 'Events from: {{name}}',
+    removedSource: 'a source that was removed',
+    eachRound: 'What each round does, in the agent’s words',
+    eachRoundKept: 'What each round does',
+    agentAsks: 'The agent asks for, in its words',
+    hidden: 'This instruction holds hidden characters, which are not shown here.',
+    check: 'Check command, run before each scheduled run',
+    updated: 'Updated',
+    blankLines: '⟨{{n}} empty lines⟩',
+    spaces: '⟨{{n}} spaces⟩',
+    replaces: 'This replaces the current source, {{name}}.',
+    droppedConditions: 'Conditions dropped: {{conditions}}',
+    droppedFields: 'Fields it no longer reads: {{fields}}',
+    noCheck: 'No check command',
+    typesNow: 'Event types: {{types}}',
+    conditions: 'Only when the event’s data matches: {{conditions}}',
+    condition: '{{field}} {{op}} “{{value}}”',
+    noConditions: 'No conditions on the event’s data',
+    fieldsNow: 'Fields it reads: {{fields}}',
+    noFields: 'Fields it reads: none',
+    roundsPerHour: 'At most {{n}} event rounds an hour',
+    hours: 'Only in office hours: {{hours}}',
+    types: 'Event types it starts on',
+    typesHint: 'issue.opened, issue.closed',
+    fields: 'Fields it reads: none. You can choose them in the automation later.',
+    careful: 'Every round of this automation will then run in careful mode.',
+    approve: 'Approve',
+    decline: 'Decline',
+  },
   proposals: {
     keep: 'Keep',
     drop: 'Drop',
@@ -1314,6 +1347,7 @@ export const en = {
     permission_other: '{{title}}: {{count}} people ask',
     question: '{{title}} asks you a question',
     rule: 'Rule proposed: {{title}}',
+    proposal: '{{title}} proposes a change to an automation',
     tool: 'An agent asks to install {{tool}}',
     packet: '{{title}} is ready for review',
     yourStep: '{{title}} is at your step of {{playbook}}',
@@ -1882,10 +1916,15 @@ export const en = {
       senders:
         'Only programs on this computer can post, unless you started the office with --remote-events: a source that signs then takes programs on other computers too. Requests from a browser are refused.',
       sign: 'Sign events',
+      exportFirst:
+        'Export CUBO_EVENT_SECRET and CUBO_EVENT_SIGNING_KEY first: python3 reads the key from its environment.',
       signed: 'Signed',
       signingOn: 'Turn on signing for {{name}}',
       signingOff: 'Turn off signing for {{name}}',
       signingOffShort: 'Turn off',
+      signingOnShort: 'Turn on',
+      confirmSigningOn:
+        'Turn on signing for {{name}}? Its events are refused until the sender signs them with the new key.',
       confirmSigningOff:
         'Turn off signing for {{name}}? Its signing key is forgotten, and a source that does not sign takes no sender from another computer.',
       newSigningKey: 'New signing key for {{name}}',
@@ -2724,6 +2763,9 @@ export const en = {
     eventTriggerRemovedDetail: 'The event source {{source}} was removed.',
     eventSourceRefused: '{{name}} refused wrong secrets',
     eventSourceRefusedDetail: '{{count}} wrong secrets in a row. Check what is sending to it.',
+    eventSourceBadSignature: '{{name}} refused wrong signatures',
+    eventSourceBadSignatureDetail:
+      '{{count}} wrong signatures in a row. Check the sender’s signing key and clock.',
     eventSourcePaused: '{{name}} paused itself',
     eventSourcePausedDetail:
       'It took more than 600 events in ten minutes. Resume it in Library, Connections once what sends to it is fixed.',
@@ -2950,6 +2992,10 @@ export const en = {
     new: 'Unread',
   },
   failures: {
+    EventProposalNotFoundFailure:
+      'That proposal is not waiting any more: it was decided, or a newer one replaced it. Nothing was changed.',
+    EventProposalOutdatedFailure:
+      'The automation or its event source changed after the agent asked, so this would not run what the card shows. Nothing was changed. Decline it, and ask the agent again.',
     ProposalRefusal: '{{message}}',
     ProposalRefusal_state: 'Nothing changed: this proposal is no longer waiting for your decision.',
     ProposalRefusal_digest:

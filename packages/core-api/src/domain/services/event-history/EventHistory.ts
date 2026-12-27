@@ -42,6 +42,14 @@ export class EventHistory {
     private readonly clock: Clock,
   ) {}
 
+  /** Whether an event id was seen within the window; it remembers nothing. */
+  seen(sourceId: string, digest: string): Promise<Result<boolean, StorageFailure>> {
+    return this.serially(async () => {
+      const [log, failure] = await this.read(sourceId);
+      return failure ? Fail(failure) : Ok(this.logs.isSeen(log, digest, this.clock.now()));
+    });
+  }
+
   /** Remembers an event id, unless it was seen within the window. Call it only once the event's shape is right. */
   admit(
     sourceId: string,
@@ -52,7 +60,10 @@ export class EventHistory {
       const now = this.clock.now();
       const log = await this.read(sourceId);
       if (log[1]) return Fail(log[1]);
-      const [secrets, secretsFailure] = await this.officeSecrets.list();
+      // Only the field names need the secrets, to be cleaned of them.
+      const [secrets, secretsFailure] = dataFields.length
+        ? await this.officeSecrets.list()
+        : Ok([] as readonly string[]);
       if (secretsFailure) return Fail(secretsFailure);
       if (this.logs.isSeen(log[0], digest, now)) return Ok('duplicate' as const);
       const { log: seen, evicted } = this.logs.withSeen(log[0], digest, now);

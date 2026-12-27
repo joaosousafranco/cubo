@@ -40,6 +40,7 @@ import { ConnectorsRepository } from '../../repositories/connectors-repository/C
 import { EventLogRepository } from '../../repositories/event-log-repository/EventLogRepository';
 import { EventSourceSecretsRepository } from '../../repositories/event-source-secrets-repository/EventSourceSecretsRepository';
 import { EventSourcesRepository } from '../../repositories/event-sources-repository/EventSourcesRepository';
+import { EventTriggerProposalsRepository } from '../../repositories/event-trigger-proposals-repository/EventTriggerProposalsRepository';
 import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
 import { HarnessesRepository } from '../../repositories/harnesses-repository/HarnessesRepository';
 import { KeptScriptsRepository } from '../../repositories/kept-scripts-repository/KeptScriptsRepository';
@@ -62,6 +63,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   EventLogRepository,
   EventSecrets,
   EventSourceSecretsRepository,
+  EventTriggerProposalsRepository,
   EventSourcesRepository,
   OfficeSecrets,
   WorkshopContexts,
@@ -134,7 +136,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 34,
+        built: 35,
       });
     });
   });

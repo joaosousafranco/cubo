@@ -8,6 +8,8 @@ import type { Task } from '../../../domain/models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../../domain/ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventTriggerProposals } from '../../../domain/services/event-trigger-proposals/EventTriggerProposals';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
@@ -27,6 +29,7 @@ export class ScheduleTools extends ToolFamily {
     private readonly access: TaskTerminalAccess,
     private readonly clock: Clock,
     private readonly repeat: Repeat,
+    private readonly proposals: EventTriggerProposals,
   ) {
     super();
   }
@@ -56,10 +59,17 @@ export class ScheduleTools extends ToolFamily {
             .describe(
               'A shell command that prints the state to compare, e.g. `gh pr view 42 --json state,reviews`.',
             ),
+          eventSourceId: z.string().optional().describe('Start on its events; user OKs'),
         }),
-        run: async ({ taskId }, { instruction, everySeconds, check }) => {
+        run: async ({ taskId }, { instruction, everySeconds, check, eventSourceId }) => {
           const command = check?.trim();
-          if (command) {
+          const [, unreadable] = this.proposals.readableCheck(command ?? '');
+          if (unreadable) return this.refuse(`Not scheduled: ${unreadable.message}`);
+          let checkApproved = false;
+          if (
+            command &&
+            !this.proposals.waitsForUser(taskId, { instruction, everySeconds, check: command })
+          ) {
             const allowed = await this.access.approve(
               taskId,
               'Run a check before each scheduled run',
@@ -70,16 +80,16 @@ export class ScheduleTools extends ToolFamily {
                 'Not scheduled: the user did not allow the check. Schedule it without one, or ask them.',
               );
             }
+            checkApproved = true;
           }
-          return this.said(
-            'Scheduled. ',
-            'Not scheduled',
-            this.repeats.schedule(taskId, {
-              instruction,
-              everySeconds,
-              ...(command ? { check: command } : {}),
-            }),
-          );
+          const [scheduled, failure] = await this.proposals.fromAgent(taskId, {
+            instruction,
+            everySeconds,
+            ...(command ? { check: command, checkApproved } : {}),
+            ...(eventSourceId ? { eventSourceId } : {}),
+          });
+          if (failure) return this.refuse(`Not scheduled: ${this.why(failure)}`);
+          return this.said('Scheduled. ', 'Not scheduled', Ok(scheduled.task), scheduled.waiting);
         },
       }),
       this.define({
@@ -128,10 +138,25 @@ export class ScheduleTools extends ToolFamily {
       .describe(`${what}, ${MIN_REPEAT_SECONDS} to ${MAX_REPEAT_SECONDS} (a day).`);
   }
 
-  private said(lead: string, refused: string, [task, failure]: Result<Task, Failure>): Reply {
-    return failure
-      ? this.refuse(`${refused}: ${this.why(failure)}`)
-      : this.reply(`${lead}${this.repeat.describeRepeat(task, this.clock.now())}`);
+  private said(
+    lead: string,
+    refused: string,
+    [task, failure]: Result<Task, Failure>,
+    waiting: { readonly trigger: boolean; readonly change: boolean } = {
+      trigger: false,
+      change: false,
+    },
+  ): Reply {
+    if (failure) return this.refuse(`${refused}: ${this.why(failure)}`);
+    const held = [
+      waiting.trigger
+        ? ' The event trigger waits for the user’s OK; until then it repeats on its schedule.'
+        : '',
+      waiting.change
+        ? ' The change to what it does waits for the user’s OK; the old instruction, check and interval stay until then.'
+        : '',
+    ].join('');
+    return this.reply(`${lead}${this.repeat.describeRepeat(task, this.clock.now())}${held}`);
   }
 
   private refuse(text: string): Reply {

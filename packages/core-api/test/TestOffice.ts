@@ -1,4 +1,5 @@
 import type { LeadEntry } from '@cubo/contract/kernel/Lead';
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { GitChangesReader } from '../src/adapters/git-changes-reader/GitChangesReader';
 import { GitCommand } from '../src/adapters/git-command/GitCommand';
@@ -13,6 +14,7 @@ import type { Connector } from '../src/domain/models/Connector';
 import type { Design } from '../src/domain/models/Design';
 import { EventRateLimits } from '../src/domain/models/EventRateLimits';
 import type { EventLog, EventSource, EventSourceSecret } from '../src/domain/models/EventSource';
+import type { EventTriggerProposal } from '../src/domain/models/EventTriggerProposal';
 import type { Floor } from '../src/domain/models/Floor';
 import type { FloorChat } from '../src/domain/models/FloorChat';
 import type { Harness } from '../src/domain/models/Harness';
@@ -54,6 +56,7 @@ import { EventIntake } from '../src/domain/services/event-intake/EventIntake';
 import { EventRounds } from '../src/domain/services/event-rounds/EventRounds';
 import { EventSignature } from '../src/domain/services/event-signature/EventSignature';
 import { EventSourcesService } from '../src/domain/services/event-sources-service/EventSourcesService';
+import { EventTriggerProposals } from '../src/domain/services/event-trigger-proposals/EventTriggerProposals';
 import { FilesService } from '../src/domain/services/files-service/FilesService';
 import { FloorBrowsers } from '../src/domain/services/floor-browsers/FloorBrowsers';
 import { FloorChats } from '../src/domain/services/floor-chats/FloorChats';
@@ -652,6 +655,17 @@ export function testOffice(options: TestOfficeOptions = {}) {
     ids,
     clock,
   );
+  const eventProposalRecords = new InMemoryRepository<EventTriggerProposal>();
+  const eventProposals = new EventTriggerProposals(
+    eventProposalRecords,
+    repeats,
+    eventSources,
+    journal,
+    notices,
+    ids,
+    clock,
+    new PlainTexts(),
+  );
   const eventRounds = new EventRounds(
     journal,
     repeats,
@@ -859,6 +873,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.playbookRules,
     models.folderAccess,
     models.autonomy,
+    new PlainTexts(),
   );
   const settingsStore = new InMemorySettingsStore();
   const settingsService = new SettingsService(settingsStore, notices, models.settingsRules);
@@ -1082,6 +1097,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     repeats,
     automations,
     eventSources,
+    eventProposals,
+    eventProposalRecords,
     eventSourceRecords,
     eventSourceSecrets,
     eventLogRecords,

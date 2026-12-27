@@ -9,6 +9,7 @@ import { EventIntake } from '../../domain/services/event-intake/EventIntake';
 import { EventRounds } from '../../domain/services/event-rounds/EventRounds';
 import { EventSignature } from '../../domain/services/event-signature/EventSignature';
 import { EventSourcesService } from '../../domain/services/event-sources-service/EventSourcesService';
+import { EventTriggerProposals } from '../../domain/services/event-trigger-proposals/EventTriggerProposals';
 import { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
 import { FloorInterview } from '../../domain/services/floor-interview/FloorInterview';
 import { FloorLead } from '../../domain/services/floor-lead/FloorLead';
@@ -44,6 +45,7 @@ export const peopleProviders: Provider[] = [
   EventRateLimits,
   EventRounds,
   EventSignature,
+  EventTriggerProposals,
   EventSourcesService,
   FloorDirector,
   FloorInterview,

@@ -11,6 +11,7 @@ import { ConsoleController } from '../../communication/controllers/console/conso
 import { DepartmentsController } from '../../communication/controllers/departments/departments.controller';
 import { DesignsController } from '../../communication/controllers/designs/designs.controller';
 import { EventSourcesController } from '../../communication/controllers/event-sources/event-sources.controller';
+import { EventTriggerProposalsController } from '../../communication/controllers/event-trigger-proposals/event-trigger-proposals.controller';
 import { FileBrowsingController } from '../../communication/controllers/file-browsing/file-browsing.controller';
 import { FilesController } from '../../communication/controllers/files/files.controller';
 import { FloorsController } from '../../communication/controllers/floors/floors.controller';
@@ -83,6 +84,7 @@ export const communicationControllers: Type[] = [
   DepartmentsController,
   DesignsController,
   EventSourcesController,
+  EventTriggerProposalsController,
   FilesController,
   FloorsController,
   HarnessesController,

@@ -29,6 +29,9 @@ const compacted = { compactions: count.optional(), freed: count.optional() };
 export class ResponseSchemas {
   readonly failureView = z.looseObject({ name: z.string(), message: z.string().optional() });
 
+  /** The answer of a route that has nothing to say beyond that it did it. */
+  readonly done = z.object({});
+
   readonly commandResult = z.union([
     z.object({ ok: z.literal(true), value: z.unknown() }),
     z.object({ ok: z.literal(false), failure: this.failureView }),

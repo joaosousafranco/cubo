@@ -1,10 +1,10 @@
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import type { InstallPlanView, ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { AlertTriangle, Check, Copy, PackagePlus, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OfficeFailure } from '../../../domain/models/OfficeFailure';
-import { PlainTexts } from '../../../domain/models/PlainTexts';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { failureMessage } from '../failures/failureMessage';
 import { Badge } from '../primitives/badge';

@@ -1,4 +1,7 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { OfficeHours } from '@cubo/contract/kernel/Automations';
+import type { AutomationPlan } from '@cubo/contract/kernel/EventSources';
+import type { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import type { TFunction } from 'i18next';
 import type { Repeats } from '../../../domain/models/Repeats';
 
@@ -37,4 +40,56 @@ export function repeatStatusText(
         ? t('repeat.dueNow')
         : t('repeat.nextIn', { time: repeats.clockText(phase.seconds) });
   }
+}
+
+/** The days of a week, Monday first, as `Date.getDay` numbers them. */
+export const WEEK = [1, 2, 3, 4, 5, 6, 0] as const;
+const SUNDAY = new Date(2026, 0, 4);
+
+export const dayName = (day: number, language: string, weekday: 'short' | 'long' = 'short') =>
+  new Date(SUNDAY.getFullYear(), SUNDAY.getMonth(), SUNDAY.getDate() + day).toLocaleDateString(
+    language,
+    { weekday },
+  );
+
+/** "Mon, Tue, 09:00–18:00": when rounds may run. */
+export function hoursText(
+  hours: OfficeHours,
+  officeClock: OfficeClock,
+  language: string,
+  t: TFunction,
+): string {
+  return t('automations.hours', {
+    days: WEEK.filter((day) => hours.days.includes(day))
+      .map((day) => dayName(day, language))
+      .join(', '),
+    from: officeClock.clockText(hours.from),
+    to: officeClock.clockText(hours.to),
+  });
+}
+
+/** What starts a round on the schedule's side: the interval, or what is looked at that often. */
+export function scheduleText(
+  plan: Pick<AutomationPlan, 'everySeconds' | 'trigger'>,
+  checkTitle: (ruleId: string) => string | undefined,
+  stepLabel: (appId: string, command: string) => string | undefined,
+  t: TFunction,
+): string {
+  const every = everyText(plan.everySeconds, t);
+  const trigger = plan.trigger;
+  if (trigger?.kind === 'app') {
+    return t('automations.onApp', {
+      step: stepLabel(trigger.appId, trigger.command) ?? t('automations.goneApp'),
+      every,
+    });
+  }
+  if (trigger?.kind === 'files')
+    return t('automations.onFiles', { paths: trigger.paths.join(', '), every });
+  if (trigger?.kind === 'failingCheck') {
+    return t('automations.onCheck', {
+      check: checkTitle(trigger.ruleId) ?? t('automations.goneCheck'),
+      every,
+    });
+  }
+  return t('automations.onSchedule', { every });
 }

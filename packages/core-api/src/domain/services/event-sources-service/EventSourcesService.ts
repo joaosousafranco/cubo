@@ -51,6 +51,8 @@ type ResumeFailed = Failed | EventSourceNotPausedFailure;
  */
 @Injectable()
 export class EventSourcesService {
+  private tail: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly sources: EventSourcesRepository,
     private readonly secrets: EventSourceSecretsRepository,
@@ -134,7 +136,11 @@ export class EventSourcesService {
   }
 
   /** A new secret for a source: the old one ends at once. */
-  async newSecret(sourceId: string): Promise<Result<SourceWithSecret, Failed>> {
+  newSecret(sourceId: string): Promise<Result<SourceWithSecret, Failed>> {
+    return this.serially(() => this.newSecretNow(sourceId));
+  }
+
+  private async newSecretNow(sourceId: string): Promise<Result<SourceWithSecret, Failed>> {
     const [source, failure] = await this.get(sourceId);
     if (failure) return Fail(failure);
     const [stored, storedFailure] = await this.secrets.get(sourceId);
@@ -154,7 +160,11 @@ export class EventSourcesService {
    * the key is forgotten. The key is kept before the source says it signs, and forgotten after it stops saying so, so a source
    * never signs without a key.
    */
-  async setSigning(
+  setSigning(sourceId: string, signing: boolean): Promise<Result<SourceWithSigningKey, Failed>> {
+    return this.serially(() => this.setSigningNow(sourceId, signing));
+  }
+
+  private async setSigningNow(
     sourceId: string,
     signing: boolean,
   ): Promise<Result<SourceWithSigningKey, Failed>> {
@@ -180,7 +190,11 @@ export class EventSourcesService {
   }
 
   /** A source paused for flooding takes events again, and its flood is counted from nothing. */
-  async resume(sourceId: string): Promise<Result<EventSource, ResumeFailed>> {
+  resume(sourceId: string): Promise<Result<EventSource, ResumeFailed>> {
+    return this.serially(() => this.resumeNow(sourceId));
+  }
+
+  private async resumeNow(sourceId: string): Promise<Result<EventSource, ResumeFailed>> {
     const [source, failure] = await this.get(sourceId);
     if (failure) return Fail(failure);
     if (!source.pausedAt) return Fail(new EventSourceNotPausedFailure(sourceId));
@@ -195,7 +209,11 @@ export class EventSourcesService {
    * Removes a source: its secret goes first, so a sender holding it is refused from this moment; then the source, its log and
    * what the office counted for it. Each automation that started on its events keeps its schedule and says so.
    */
-  async remove(sourceId: string): Promise<Result<void, Failed>> {
+  remove(sourceId: string): Promise<Result<void, Failed>> {
+    return this.serially(() => this.removeNow(sourceId));
+  }
+
+  private async removeNow(sourceId: string): Promise<Result<void, Failed>> {
     const [source, failure] = await this.get(sourceId);
     if (failure) return Fail(failure);
     const [, secretFailure] = await this.secrets.remove(sourceId);
@@ -250,5 +268,12 @@ export class EventSourcesService {
     const [source, failure] = await this.sources.get(sourceId);
     if (failure) return Fail(failure);
     return source ? Ok(source) : Fail(new EventSourceNotFoundFailure(sourceId));
+  }
+
+  /** Changes to a source and its secrets run one at a time: two read-then-write changes at once would lose one. */
+  private serially<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(work, work);
+    this.tail = next.catch(() => undefined);
+    return next;
   }
 }

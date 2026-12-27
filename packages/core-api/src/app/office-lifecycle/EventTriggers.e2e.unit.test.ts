@@ -3,6 +3,7 @@ import { request } from 'node:http';
 import { basename } from 'node:path';
 import { z } from 'zod';
 import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
+import { ScheduleTools } from '../../communication/tools/schedule-tools/ScheduleTools';
 import type { Connector } from '../../domain/models/Connector';
 import { ConnectorsRepository } from '../../repositories/connectors-repository/ConnectorsRepository';
 
@@ -177,6 +178,56 @@ describe('Event triggers (end to end with a real ACP agent process)', () => {
         snapshotHoldsKey: false,
         snapshotSigns: [true],
         files: ['event-source-secrets.json'],
+      });
+    });
+  });
+
+  describe('an agent’s proposal', () => {
+    it('waits for the user: the office’s token alone cannot approve it, and the paired console’s key starts the automation on it (TM-40, TM-41, TM-19)', async () => {
+      // Arrange
+      const { source, taskId } = await anAutomationOnEvents();
+      const other = valueIn(
+        await office.run('eventSources.create', { connectorId: CONNECTOR.id, name: 'Other' }),
+        withSecret,
+      );
+      const schedule = office.get(ScheduleTools).tools()[0]!;
+      await schedule.call(
+        { taskId },
+        { instruction: 'Close every issue', everySeconds: 3600, eventSourceId: other.id },
+      );
+      const waiting = (await office.snapshot()).eventTriggerProposals;
+      const trigger = waiting.find(({ kind }) => kind === 'trigger')!;
+      const approve = (headers: Record<string, string>) =>
+        send(`/api/event-trigger-proposals/${trigger.id}/approve`, {
+          headers: { 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({ types: ['issue.closed'] }),
+        });
+      const token = { authorization: `Bearer ${office.accessToken}` };
+
+      // Act
+      const withToken = await approve(token);
+      const afterToken = office.task(taskId)?.repeat;
+      const withKey = await approve({
+        ...token,
+        'cubo-console-key': office.consoleKey,
+        origin: office.consoleOrigin,
+      });
+
+      // Assert
+      expect({
+        kinds: waiting.map(({ kind }) => kind).sort(),
+        withToken: withToken.status,
+        afterToken: [afterToken?.instruction, afterToken?.onEvent?.sourceId],
+        withKey: withKey.status,
+        onEvent: office.task(taskId)?.repeat?.onEvent,
+        stillWaiting: (await office.snapshot()).eventTriggerProposals.map(({ kind }) => kind),
+      }).toEqual({
+        kinds: ['change', 'trigger'],
+        withToken: 403,
+        afterToken: ['Triage the issue', source.id],
+        withKey: 200,
+        onEvent: { sourceId: other.id, types: ['issue.closed'] },
+        stillWaiting: ['change'],
       });
     });
   });
