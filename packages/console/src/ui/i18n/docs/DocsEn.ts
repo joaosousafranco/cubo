@@ -238,7 +238,7 @@ export const docsEn = {
           s1: 'Open the person’s drawer or the task room.',
           s2: 'Choose {drawer.interrupt} to cut the turn short, or write a message and choose {drawer.steer}.',
           s3: 'Choose {drawer.stop} to stop the whole task.',
-          t1: 'After an interrupt the task stays with the person, ready for your next message. A message interrupted or stopped before the agent received it goes along with your next one.',
+          t1: 'After an interrupt the task stays with the person, ready for your next message. A message interrupted or stopped before the agent received it, or not accepted because the agent wanted you to sign in, goes along with your next one.',
         },
         needsReply: {
           q: 'An agent asked me something. Where do I answer?',
