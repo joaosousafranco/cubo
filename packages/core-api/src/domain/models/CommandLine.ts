@@ -48,10 +48,61 @@ const INSIDE_DOUBLE_QUOTES = /[$`!\\]/;
 const SEARCH_OPTION = /^(?:-[rRnilcowEFhHqsI]+$|--(?:include|exclude|exclude-dir)=)/;
 
 /**
- * What makes git run a command or write a file of its own: the options that name a program or an output file, however
- * much of each is typed, and a remote that is a command. A piece with one could use another piece's text.
+ * The long options a git piece may be split with, each written in full: none names a program to run or a file to write.
+ * Git takes many spellings of the others, so a piece with any other long option leaves the line whole.
  */
-const RUNS_OR_WRITES = /^--(?:ou|upl|rece|ex(?:e|=|$))|ext::/;
+const GIT_OPTIONS = new Set([
+  '--',
+  '--abbrev-commit',
+  '--abbrev-ref',
+  '--all',
+  '--amend',
+  '--author',
+  '--branches',
+  '--cached',
+  '--count',
+  '--decorate',
+  '--diff-filter',
+  '--dry-run',
+  '--exit-code',
+  '--follow',
+  '--force',
+  '--force-with-lease',
+  '--format',
+  '--graph',
+  '--heads',
+  '--is-inside-work-tree',
+  '--list',
+  '--max-count',
+  '--merged',
+  '--message',
+  '--name-only',
+  '--name-status',
+  '--no-color',
+  '--no-merged',
+  '--no-verify',
+  '--numstat',
+  '--oneline',
+  '--porcelain',
+  '--pretty',
+  '--prune',
+  '--quiet',
+  '--recurse-submodules',
+  '--reverse',
+  '--set-upstream',
+  '--short',
+  '--show-current',
+  '--show-toplevel',
+  '--since',
+  '--staged',
+  '--stat',
+  '--tags',
+  '--until',
+  '--verify',
+]);
+
+/** A remote that is itself a command. */
+const COMMAND_REMOTE = /ext::/;
 
 const COMMIT_SWITCHES = new Set(['-a', '-q', '-s', '--amend']);
 
@@ -177,8 +228,14 @@ export class CommandLine {
     const [program, subcommand] = words;
     if (program?.form !== 'bare') return false;
     if (program.value !== 'git') return PROGRAMS.has(program.value);
-    if (words.some(({ value }) => RUNS_OR_WRITES.test(value))) return false;
+    if (words.some(({ value }) => this.mayRunOrWrite(value))) return false;
     return subcommand?.form === 'bare' && GIT_SUBCOMMANDS.has(subcommand.value);
+  }
+
+  /** Whether a word of a git piece could make git run a command or write a file of its own. */
+  private mayRunOrWrite(word: string): boolean {
+    if (COMMAND_REMOTE.test(word)) return true;
+    return word.startsWith('--') && !GIT_OPTIONS.has(word.replace(/=.*$/s, ''));
   }
 
   private textOf(line: string, piece: Piece): string {

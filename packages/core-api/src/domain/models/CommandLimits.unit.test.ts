@@ -70,6 +70,10 @@ const PASSES: readonly (readonly [name: string, command: string, description?: s
     'git options that only look alike',
     "git push --recurse-submodules=check && git diff --exit-code && git commit -m 'sudo ls'",
   ],
+  [
+    'the everyday long options of git',
+    "git add --all && git commit -m 'sudo ls' && git log --oneline --stat --format=%h -- src && git push --set-upstream origin x",
+  ],
   ['separators that end nothing', ';\ngrep sudo f || echo no;'],
 ];
 
@@ -113,6 +117,22 @@ const REFUSED: readonly (readonly [name: string, command: string])[] = [
   ['35 a full path', '/usr/bin/sudo ls'],
   ['a command longer than a detail is cut at', `echo ${'x'.repeat(5000)}; sudo ls`],
   ['an unclosed quote', "grep 'sudo"],
+  [
+    'a saved message run by git ls-remote --u',
+    "git commit -m 'sudo ls' && git ls-remote --u='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git ls-remote --up',
+    "git commit -m 'sudo ls' && git ls-remote --up='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git push --e',
+    "git commit -m 'sudo ls' && git push --e='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git fetch --unheard-of',
+    "git commit -m 'sudo ls' && git fetch --unheard-of='git log -1 --format=%B | sh' .",
+  ],
   [
     'a saved message run by git fetch --upload-pack',
     "git commit -m 'sudo ls' && git fetch --upload-pack='git log -1 --format=%B | sh' .",
