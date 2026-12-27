@@ -19,13 +19,14 @@ export type PlanRequest = {
 export const APT_PKEXEC_ARGS = ['--disable-internal-agent', '/usr/bin/apt-get'] as const;
 
 /**
- * What apt is always told: remove nothing, and on a changed configuration file take the package's default or else keep
+ * What apt is always told: upgrade nothing that is there already, remove nothing, and on a changed configuration file take the package's default or else keep
  * the person's, so it never stops to ask.
  */
 const APT_FLAGS = [
   '--yes',
   '--no-install-recommends',
   '--no-remove',
+  '--no-upgrade',
   '-o',
   'Dpkg::Options::=--force-confdef',
   '-o',
@@ -116,6 +117,7 @@ export class InstallPlans {
           ...(scope === 'user' ? ['--scope', 'user'] : []),
           '--version',
           version,
+          '--no-upgrade',
           '--accept-package-agreements',
           '--accept-source-agreements',
           '--disable-interactivity',
