@@ -1220,8 +1220,6 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
         ['read-only', 'auto', 'full'],
         ['read-only'],
       ],
-      ['nothing when it maps neither', {}, ['auto'], []],
-      ['nothing when it offers no such mode', { manual: 'default' }, ['auto'], []],
     ])('sets %s before the prompt', async (_case, modeMap, offered, set) => {
       // Arrange
       const { runtime, oracle } = measuring(inMode('auto', offered), { modeMap });
@@ -1258,6 +1256,23 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
   });
 
   describe('error handling', () => {
+    it.each([
+      ['maps no such mode', {}],
+      ['does not offer the mode it maps', { manual: 'default' }],
+    ])('sends nothing to a harness that %s', async (_case, modeMap) => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode('auto', ['auto']), { modeMap });
+
+      // Act
+      const [, failure] = await oracle.askMeasured(ASKING);
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: new OracleFailure('the harness has no mode in which it asks before it uses tools'),
+        prompts: [],
+      });
+    });
+
     it('asks nothing when the harness will not be set to its asking mode', async () => {
       // Arrange
       const { runtime, oracle } = measuring(

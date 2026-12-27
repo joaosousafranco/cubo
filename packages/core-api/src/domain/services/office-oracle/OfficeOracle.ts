@@ -47,7 +47,7 @@ export type OracleQuestion = {
   readonly tier?: ModelTier;
   /**
    * The session is set to the mode in which the harness asks before it uses a tool, or else to its plan mode, so that a
-   * tool it would run unprompted is refused here. A harness that maps and offers neither stays in its own mode.
+   * tool it would run unprompted is refused here. A harness that maps and offers neither is sent nothing.
    */
   readonly askingMode?: true;
 };
@@ -370,16 +370,19 @@ export class OfficeOracle {
       const [, refused] = changed.done;
       modelId = refused ? undefined : wanted;
     }
-    const mode = question.askingMode ? this.askingModeOf(harness, session) : undefined;
-    if (mode && mode !== session.controls.currentModeId) {
-      const changed = await deadline.within(() => session.setMode(mode));
-      if ('stopped' in changed) return changed;
-      const [, refused] = changed.done;
-      if (refused) {
-        const unasking = new AgentTurnFailure(
-          'the harness would not be set to ask before it uses tools',
+    if (question.askingMode) {
+      const mode = this.askingModeOf(harness, session);
+      if (mode === undefined)
+        return this.unasked(
+          'the harness has no mode in which it asks before it uses tools',
+          modelId,
         );
-        return { done: { result: Fail(unasking), modelId } };
+      if (mode !== session.controls.currentModeId) {
+        const changed = await deadline.within(() => session.setMode(mode));
+        if ('stopped' in changed) return changed;
+        const [, refused] = changed.done;
+        if (refused)
+          return this.unasked('the harness would not be set to ask before it uses tools', modelId);
       }
     }
     const answered = await deadline.within(() =>
@@ -387,6 +390,11 @@ export class OfficeOracle {
     );
     if ('stopped' in answered) return answered;
     return { done: { result: answered.done, modelId } };
+  }
+
+  /** A turn that was never sent, because its session could not be made to ask. */
+  private unasked(message: string, modelId: string | undefined): Limited<Turn> {
+    return { done: { result: Fail(new AgentTurnFailure(message)), modelId } };
   }
 
   private askingModeOf(harness: Harness, session: AgentSession): string | undefined {
