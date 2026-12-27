@@ -107,4 +107,15 @@ describe('TaskTerminalAccess', () => {
     // Assert
     expect(allowed).toBe(false);
   });
+
+  it('names the limit that refused what the user was not asked about', async () => {
+    // Arrange
+    const { access } = await accessFor([aTask({ status: 'working', runMode: 'manual' })]);
+
+    // Act
+    const decided = await access.decide('task-1', 'Run in terminal tab 1', 'git push -f');
+
+    // Assert
+    expect(decided).toEqual({ allowed: false, limit: 'Never force-push (short flag)' });
+  });
 });

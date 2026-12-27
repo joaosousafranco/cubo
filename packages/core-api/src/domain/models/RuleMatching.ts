@@ -1,9 +1,11 @@
 import type { LimitTarget, RuleKind, SentenceOutcome } from '@cubo/contract/kernel/Rules';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { CommandLine } from './CommandLine';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
-import type { PermissionRequest } from './Task';
+import type { CommandWords, PermissionRequest } from './Task';
 
 const MAX_TITLE = 80;
 /** A shorter sentence says too little for a reviewer to judge a request by. */
@@ -19,9 +21,21 @@ const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
 
 const EDIT_KINDS = ['edit', 'delete', 'move'];
 
+/** A pattern that names one of these speaks of how commands are joined, so it sees the whole line. */
+const JOINING = /[|;&<>()$`]/;
+
+/** A harness may tell its agent that the user refused. */
+const OFFICE_REFUSED =
+  'If a command matching one of these is refused, the office refused it, not a person. Your harness may say the user did.';
+
+/** What a request says it would run. */
+type Running = Pick<PermissionRequest, 'title' | 'detail'> & CommandWords;
+
 /** Which of the floor's rules apply to a request, what they allow, and the block a prompt carries. */
 @Injectable()
 export class RuleMatching {
+  constructor(private readonly commandLine: CommandLine) {}
+
   isBuiltInRule(ruleId: string): boolean {
     return BUILT_IN_RULES.some((rule) => rule.id === ruleId);
   }
@@ -87,29 +101,48 @@ export class RuleMatching {
 
   /**
    * The limit a request breaks, if any: an edit, delete or move of a path that matches a path limit (relative to the task's
-   * folder, or as written when it lies outside it), or a command that matches a command limit.
+   * folder, or as written when it lies outside it), or a command that matches a command limit. Command limits apply to
+   * every request that names its command, whatever its kind.
    */
   brokenLimit(
     rules: readonly Rule[],
-    request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail' | 'paths'>,
+    request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail' | 'paths'> & CommandWords,
     root: string,
   ): Rule | undefined {
     const limits = rules.filter((rule) => rule.kind === 'limit');
     const kind = request.toolKind;
     if (kind !== undefined && EDIT_KINDS.includes(kind)) {
       const paths = (request.paths ?? []).map((path) => this.relativeTo(root, path));
-      return limits.find(
+      const edited = limits.find(
         (rule) =>
           rule.limitOn === 'path' && paths.some((path) => this.globPattern(rule.text).test(path)),
       );
+      if (edited) return edited;
     }
-    if (kind === 'execute') {
-      const command = `${request.title}\n${request.detail ?? ''}`.replace(/\s+/g, ' ');
-      return limits.find(
-        (rule) => rule.limitOn === 'command' && this.commandPattern(rule.text).test(command),
-      );
-    }
-    return undefined;
+    if (kind !== 'execute' && request.command === undefined) return undefined;
+    const pieces = this.piecesOf(request);
+    return limits.find((rule) => rule.limitOn === 'command' && this.stops(rule, request, pieces));
+  }
+
+  /** The command of a request read piece by piece; nothing where every limit must see it whole. */
+  private piecesOf({ command, otherShell }: Running): readonly string[] | undefined {
+    return command === undefined || otherShell ? undefined : this.commandLine.pieces(command);
+  }
+
+  /**
+   * Whether a command limit stops a request. A built-in limit reads a plain command line piece by piece, without the
+   * text that only says something; a limit you wrote, and any line that is not plain, is matched whole. Every other text
+   * of the request is matched whole, on its own. A request that does not name its command is matched by its title and
+   * detail together.
+   */
+  private stops(rule: Rule, request: Running, pieces: readonly string[] | undefined): boolean {
+    const pattern = this.commandPattern(rule.text);
+    const found = (text: string) => pattern.test(text.replace(/\s+/g, ' '));
+    if ((request.commandContext ?? []).some(found)) return true;
+    const { command } = request;
+    if (command === undefined) return found(`${request.title}\n${request.detail ?? ''}`);
+    const read = rule.builtIn && !JOINING.test(rule.text) ? pieces : undefined;
+    return (read ?? [command]).some(found);
   }
 
   /** A request's words, the same whatever its case and spacing: what an allow rule holds. */
@@ -133,6 +166,7 @@ export class RuleMatching {
         (rule) =>
           `- ${rule.title}: ${rule.limitOn === 'path' ? 'no edits to' : 'no commands matching'} ${rule.text}`,
       );
+      if (limits.some((rule) => rule.limitOn === 'command')) lines.push(OFFICE_REFUSED);
       blocks.push(`[Limits: the office denies these]\n${lines.join('\n')}`);
     }
     if (instructions.length > 0) {

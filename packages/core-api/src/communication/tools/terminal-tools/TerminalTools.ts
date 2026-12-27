@@ -184,9 +184,15 @@ export class TerminalTools extends ToolFamily {
     title: string,
     detail: string,
   ): Promise<Result<void, ToolRefusal>> {
-    return (await this.access.approve(taskId, title, detail))
-      ? Ok(undefined)
-      : Fail(new ToolRefusal('The user did not allow it. Do not try again unless they ask.'));
+    const { allowed, limit } = await this.access.decide(taskId, title, detail);
+    if (allowed) return Ok(undefined);
+    return Fail(
+      new ToolRefusal(
+        limit === undefined
+          ? 'The user did not allow it. Do not try again unless they ask.'
+          : `The office refused this, not the user: the limit “${limit}” stops it. Do not try to get around it.`,
+      ),
+    );
   }
 
   private gone(): ToolRefusal {

@@ -49,6 +49,15 @@ export class TaskTerminalAccess {
 
   /** Asks the user, unless the task's run mode allows it; true when they allowed it. */
   async approve(taskId: string, title: string, detail: string): Promise<boolean> {
+    return (await this.decide(taskId, title, detail)).allowed;
+  }
+
+  /** As approve, and names the limit when the office refused without asking the user. */
+  async decide(
+    taskId: string,
+    title: string,
+    detail: string,
+  ): Promise<{ readonly allowed: boolean; readonly limit?: string }> {
     const decision = await this.permissions.ask(taskId, {
       id: this.ids.newId('permission'),
       title,
@@ -59,6 +68,9 @@ export class TaskTerminalAccess {
         { id: 'reject', name: 'Reject', kind: 'reject_once' },
       ],
     });
-    return decision.outcome === 'selected' && decision.optionId === 'allow';
+    return {
+      allowed: decision.outcome === 'selected' && decision.optionId === 'allow',
+      ...(decision.limit ? { limit: decision.limit } : {}),
+    };
   }
 }

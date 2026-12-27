@@ -2246,7 +2246,8 @@ export const pt: Dictionary = {
     tabSpec: 'Especificação',
     limits: 'Limites',
     limitsTag: 'impostos',
-    limitsHint: 'O escritório recusa uma edição ou comando correspondente antes de chegar a si.',
+    limitsHint:
+      'O escritório recusa uma edição ou comando correspondente antes de chegar a si. Os limites travam um comando que venha escrito no pedido. Apanham enganos e mantêm no bom caminho um agente honesto. Não são uma sandbox: um agente pode pôr o mesmo comando num script e executar o script.',
     checks: 'Verificações',
     checksTag: 'condicionam um passo',
     checksHint: 'Um comando que tem de passar antes de uma tarefa ir para revisão.',
