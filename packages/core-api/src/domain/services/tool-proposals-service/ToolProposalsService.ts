@@ -12,7 +12,9 @@ import { ProposalRefusal } from '../../models/ProposalRefusal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ProposedPlans } from '../../models/ProposedPlans';
 import type { ResolveFailure } from '../../models/ResolveFailure';
-import type { StorageFailure } from '../../models/StorageFailure';
+import { StorageFailure } from '../../models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StoredToolProposals } from '../../models/StoredToolProposals';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
@@ -26,6 +28,7 @@ import { ToolNames } from '../../models/ToolNames';
 import {
   MAX_EVIDENCE,
   MAX_INSTEAD,
+  MAX_PENDING_PER_FLOOR,
   MAX_TOOL_PROPOSALS,
   MAX_WHY,
   type ToolProposal,
@@ -37,6 +40,8 @@ import { ToolProposalStates } from '../../models/ToolProposalStates';
 import { Installer } from '../../ports/Installer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { type DroppedProposal, ProposalLog } from '../../ports/ProposalLog';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -57,6 +62,12 @@ export type ProposalFailure = ProposalRefusal | StorageFailure;
 
 /** What a proposal came to: the proposal, and whether it joined one a task already made. */
 export type Proposed = { readonly proposal: ToolProposal; readonly joined: boolean };
+
+type PackageOf = { readonly manager: PackageManager; readonly id: string };
+
+/** What a name shown in the log line loses: control and format characters (a new line, a bidi mark), line separators, and the `·` that parts the line. */
+const PERSON_STRIPPED = /[\p{Cc}\p{Cf}\u2028\u2029·]/gu;
+const MAX_PERSON_SHOWN = 40;
 
 const settled = (): void => undefined;
 
@@ -82,29 +93,63 @@ export class ToolProposalsService {
     private readonly packageIds: PackageIds,
     private readonly lookAlikes: LookAlikes,
     private readonly plans: ProposedPlans,
+    private readonly checked: StoredToolProposals,
     private readonly states: ToolProposalStates,
     private readonly journal: TaskJournal,
     private readonly ids: IdGenerator,
     private readonly events: OfficeEvents,
     private readonly clock: Clock,
+    private readonly dropped: ProposalLog,
   ) {}
 
   /**
-   * Reads the stored proposals. Each plan is checked again: it must be one `InstallPlans` builds, with its own digest. A
-   * proposal that waits for a decision or an install without one is left out, and a decided one loses its plan: a file
-   * someone edited never gives the office a command.
+   * Reads the stored proposals. A file is data anyone can edit, so each proposal is parsed again, and what is not one (a
+   * `null`, an unknown state, a tool or ids that are not shaped as the office's, texts too long) is left out. Its plan must
+   * be one `InstallPlans` builds, for its own package, with the office's digest: a proposal that waits for a decision
+   * without one is left out, and a decided one loses its plan. One approved or installing when the office stopped is no
+   * longer so: nothing here knows what became of the install, so it is expired, and the user proposes it again.
    */
   async load(): Promise<Result<void, StorageFailure>> {
     const [stored, failure] = await this.repository.list();
     if (failure) return Fail(failure);
-    for (const proposal of stored) {
+    const left: DroppedProposal[] = [];
+    for (const entry of stored) {
+      const proposal = this.checked.read(entry);
+      if (!proposal) {
+        // A decline that no longer passes is kept as a bare decline: dropping it would let the tool be proposed again.
+        const decline = this.checked.readDecline(entry);
+        if (decline) this.proposals.set(decline.id, decline);
+        else left.push('not-a-proposal');
+        continue;
+      }
       const { plan: unchecked, ...rest } = proposal;
-      const plan = this.plans.read(unchecked);
+      const plan = this.plans.read(unchecked, {
+        floorId: proposal.floorId,
+        tool: proposal.tool,
+        ids: proposal.ids,
+      });
       const live = ['pending', 'approved', 'installing'].includes(proposal.state);
-      if (live && !plan) continue;
+      if (live && !plan) {
+        left.push('unverified-plan');
+        continue;
+      }
+      if (proposal.state === 'approved' || proposal.state === 'installing') {
+        await this.expire({ ...rest, state: 'expired', updatedAt: this.clock.now() });
+        continue;
+      }
       this.proposals.set(proposal.id, plan ? { ...rest, plan } : rest);
     }
+    if (left.length > 0) this.dropped.dropped(left);
     return Ok(undefined);
+  }
+
+  /** An install the office cannot know the end of is expired, in memory and, when it can, in the file. */
+  private async expire(proposal: ToolProposal): Promise<void> {
+    // Set directly, not through `move`: `ToolProposalStates` has no move from `installing` to `expired`, and this is not a
+    // decision but the office forgetting an install it cannot follow.
+    this.proposals.set(proposal.id, proposal);
+    // Not saving is no harm: the next load expires it again.
+    await this.repository.save(proposal);
   }
 
   /** Every proposal and decline, oldest first. */
@@ -254,9 +299,21 @@ export class ToolProposalsService {
         ),
       );
     }
-    const pending = onFloor.find((proposal) => proposal.state === 'pending');
-    if (pending?.taskIds.includes(task.id)) return Ok({ proposal: pending, joined: true });
-    if (this.proposedBy(task.id) >= MAX_TOOL_PROPOSALS) {
+    const same = this.declinedSamePackage(task.floorId, input.tool, known, ids);
+    if (same) {
+      return Fail(
+        new ProposalRefusal(
+          'declined',
+          `The user declined ${same.tool} on this floor, and ${input.tool} is the same package.`,
+        ),
+      );
+    }
+    // A proposal that cannot be installed here waits too, as a note to the user: the same tool joins it, it is not made again.
+    const pending = onFloor.find((proposal) =>
+      ['pending', 'cannot-install'].includes(proposal.state),
+    );
+    const member = pending?.taskIds.includes(task.id) ?? false;
+    if (!member && this.proposedBy(task.id) >= MAX_TOOL_PROPOSALS) {
       return Fail(
         new ProposalRefusal(
           'limit',
@@ -264,7 +321,23 @@ export class ToolProposalsService {
         ),
       );
     }
-    if (pending) return this.join(pending, task.id, ids);
+    if (pending) {
+      // A note that nothing here could install is checked again: the system may have a manager for it by now.
+      if (pending.state === 'cannot-install') {
+        const [renewed, failure] = await this.renew(pending, task.id, known, ids);
+        if (failure) return Fail(failure);
+        if (renewed) return Ok({ proposal: renewed, joined: false });
+      }
+      return member ? Ok({ proposal: pending, joined: true }) : this.join(pending, task.id, ids);
+    }
+    if (this.waitingOn(task.floorId) >= MAX_PENDING_PER_FLOOR) {
+      return Fail(
+        new ProposalRefusal(
+          'limit',
+          `${MAX_PENDING_PER_FLOOR} tools already wait for the user on this floor. Carry on without ${input.tool}.`,
+        ),
+      );
+    }
     return this.create(task, input, known, ids);
   }
 
@@ -312,8 +385,102 @@ export class ToolProposalsService {
     return Ok(ids);
   }
 
+  private waitingOn(floorId: string): number {
+    return this.list().filter(
+      (proposal) =>
+        proposal.floorId === floorId && ['pending', 'cannot-install'].includes(proposal.state),
+    ).length;
+  }
+
+  /** The package each manager would install for a proposal: the catalogue's, the id named, or the tool's own name. */
+  private packagesOf(
+    tool: string,
+    known: CatalogueTool | undefined,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): PackageOf[] {
+    const packages: PackageOf[] = [];
+    for (const manager of PACKAGE_MANAGERS) {
+      const id = known ? known.packages[manager] : (ids[manager] ?? tool);
+      if (id !== undefined) packages.push({ manager, id });
+    }
+    return packages;
+  }
+
+  /** A declined proposal on the floor for a package this one would install, whatever either is called, and in whatever case: winget reads ids without it. */
+  private declinedSamePackage(
+    floorId: string,
+    tool: string,
+    known: CatalogueTool | undefined,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): ToolProposal | undefined {
+    const wanted = this.packagesOf(tool, known, ids);
+    return this.list().find((declined) => {
+      if (declined.floorId !== floorId || declined.state !== 'declined') return false;
+      const was = this.packagesOf(declined.tool, this.catalogue.find(declined.tool), declined.ids);
+      if (declined.plan) {
+        was.push({ manager: declined.plan.plan.method, id: declined.plan.plan.packageId });
+      }
+      return wanted.some((one) =>
+        was.some(
+          (other) =>
+            other.manager === one.manager && other.id.toLowerCase() === one.id.toLowerCase(),
+        ),
+      );
+    });
+  }
+
   private proposedBy(taskId: string): number {
     return this.list().filter((proposal) => proposal.taskIds.includes(taskId)).length;
+  }
+
+  /** Whether an id was named that the proposal waiting on the floor does not have. */
+  private differs(
+    pending: ToolProposal,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): boolean {
+    return PACKAGE_MANAGERS.some((manager) => {
+      const named = ids[manager];
+      return named !== undefined && named !== pending.ids[manager];
+    });
+  }
+
+  /**
+   * Replaces a note that the tool cannot be installed by a pending proposal, when the system resolves it now. Nothing when
+   * it still cannot, or when other ids are named: the note stays, and is joined or refused as any other.
+   */
+  private async renew(
+    note: ToolProposal,
+    taskId: string,
+    known: CatalogueTool | undefined,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): Promise<Result<ToolProposal | undefined, ProposalFailure>> {
+    if (this.differs(note, ids)) return Ok(undefined);
+    const [resolved, unresolved] = await this.installer.resolve({
+      tool: note.tool,
+      ids: note.ids,
+      ...(known ? { known } : {}),
+    });
+    if (unresolved) return Ok(undefined);
+    const [plan, unbuilt] = this.plans.seal(
+      resolved,
+      this.lookAlikes.of(note.tool, [...Object.values(note.ids), resolved.plan.packageId]),
+      { floorId: note.floorId, tool: note.tool, ids: note.ids },
+    );
+    if (unbuilt) return Ok(undefined);
+    const now = this.clock.now();
+    const { cannotInstall: _gone, ...kept } = note;
+    const [, removal] = await this.repository.remove(note.id);
+    if (removal) return Fail(removal);
+    this.proposals.delete(note.id);
+    return this.save({
+      ...kept,
+      id: this.ids.newId('tool-proposal'),
+      taskIds: note.taskIds.includes(taskId) ? note.taskIds : [...note.taskIds, taskId],
+      state: 'pending',
+      plan,
+      createdAt: now,
+      updatedAt: now,
+    });
   }
 
   /** Another task asks for the tool a proposal already waits on: with the same ids it joins, and the plan is untouched. */
@@ -322,11 +489,7 @@ export class ToolProposalsService {
     taskId: string,
     ids: Partial<Record<PackageManager, string>>,
   ): Promise<Result<Proposed, ProposalFailure>> {
-    const differs = PACKAGE_MANAGERS.some((manager) => {
-      const named = ids[manager];
-      return named !== undefined && named !== pending.ids[manager];
-    });
-    if (differs) {
+    if (this.differs(pending, ids)) {
       return Fail(
         new ProposalRefusal(
           'ids-differ',
@@ -374,9 +537,12 @@ export class ToolProposalsService {
     const [plan, unbuilt] = this.plans.seal(
       resolved,
       this.lookAlikes.of(input.tool, [...named, resolved.plan.packageId]),
+      { floorId: task.floorId, tool: input.tool, ids },
     );
-    if (unbuilt)
+    if (unbuilt) {
+      if (isFailure(StorageFailure)(unbuilt)) return Fail(unbuilt);
       return Fail(new ProposalRefusal('plan', unbuilt.message, [], resolved.plan.method));
+    }
     const [saved, saveFailure] = await this.save({ ...base, plan });
     if (saveFailure) return Fail(saveFailure);
     return Ok({ proposal: saved, joined: false });
@@ -428,7 +594,7 @@ export class ToolProposalsService {
       this.clock.now(),
       `floor ${task.floorId}`,
       `task ${task.id}`,
-      `person ${person ?? '-'}`,
+      `person ${this.personShown(person)}`,
       `tool ${toolShown}`,
       `manager ${manager ?? '-'}`,
       `package ${packageShown}`,
@@ -440,6 +606,16 @@ export class ToolProposalsService {
       severity: outcome.startsWith('refused') ? 'warning' : 'info',
       text: `Tool proposal: ${parts.join(' · ')}`,
     });
+  }
+
+  /** A person's name as one word of the line: no control, format or separator characters, and no longer than a name is. */
+  private personShown(person: string | undefined): string {
+    const clean = (person ?? '')
+      .replace(PERSON_STRIPPED, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_PERSON_SHOWN);
+    return clean === '' ? '-' : clean;
   }
 
   private serial<T>(change: () => Promise<T>): Promise<T> {

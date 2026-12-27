@@ -457,6 +457,21 @@ describe('FloorSplitRepository', () => {
       expect(listed).toEqual([{ id: '2', floorId: 'b' }]);
     });
 
+    it('skips an entry of a file that is no record with an id', async () => {
+      // Arrange
+      await floorFile(
+        'a',
+        JSON.stringify([null, 5, 'text', { floorId: 'a' }, { id: 7 }, { id: '1', floorId: 'a' }]),
+      );
+      const repository = repositoryOver();
+
+      // Act
+      const [listed] = await repository.list();
+
+      // Assert
+      expect(listed).toEqual([{ id: '1', floorId: 'a' }]);
+    });
+
     it('refuses to write a damaged file', async () => {
       // Arrange
       const path = await floorFile('a', '{oops');
