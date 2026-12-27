@@ -416,6 +416,8 @@ export const en = {
         'The agent could not be kept in the mode that asks first, so Cubo stopped it. Restart the task, or tell the agent what to do next.',
       noAskingMode:
         'The agent changed its own mode, but this harness has no mode that asks first, so Cubo cannot set it back. It carries on.',
+      keptMessageDropped:
+        'A message held back earlier went with a turn that failed and will not be sent again. Send it again if you still need it.',
       turnStalledStopped:
         'The agent went silent again and again, so Cubo stopped the task. Restart it, or tell the agent what to do next.',
       startedFresh: 'Started fresh: the conversation was cleared and careful mode lifted.',

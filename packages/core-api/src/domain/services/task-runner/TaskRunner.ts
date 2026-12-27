@@ -100,6 +100,24 @@ import { UsageLedger } from '../usage-ledger/UsageLedger';
 
 /** How a steered message reaches the agent, which never sees the turn it cut short end. */
 export const STEER_PREFIX = '[Added while you worked]';
+/** Goes ahead of a message kept from an interrupt or a stop, so what follows it is not read as a second live order. */
+export const KEPT_NOTE =
+  '[The following was interrupted or stopped before you received it. Where a later message differs, follow the later one.]\n\n';
+const KEPT_NOTE_BLOCK: PromptContent = { type: 'text', text: KEPT_NOTE };
+const BREAK: PromptContent = { type: 'text', text: '\n\n' };
+
+/** A prompt as it goes to the agent, with what of it is kept should it never get there. */
+type Draft = {
+  readonly content: readonly PromptContent[];
+  /** The user's own words and attachments alone, for a next person who has an opening of their own. */
+  readonly bare: readonly PromptContent[];
+  readonly attachments: readonly Attachment[];
+  /** Whether the content holds the recap of a rewound conversation. */
+  readonly recap: boolean;
+};
+
+/** What a session's first turn is told apart by: the user's own words in it, and whether it carries a recap. */
+type Opening = { readonly said: string; readonly recap: boolean };
 
 /** A model or effort chosen for a person that their harness does not offer now. */
 type ChoiceFailure = ModelUnavailableFailure | EffortUnavailableFailure;
@@ -143,7 +161,7 @@ export class TaskRunner {
    * What a turn cancelled before its prompt went out would have sent: it goes ahead of the task's next prompt. Held in
    * memory, so an office restart loses it.
    */
-  private readonly unsent = new Map<string, readonly PromptContent[]>();
+  private readonly unsent = new Map<string, Draft>();
   /** The folder each live session works in: where files sent to its agent go. */
   private readonly workspaces = new Map<string, string>();
   /** Checkpoints being taken, with their task: the office waits for them before it stops or drops a task's checkpoints. */
@@ -347,12 +365,12 @@ export class TaskRunner {
     }
     const opening = this.prompts.promptFor(starting, intent, resumedContext);
     // After a rewind the new session starts from a recap of the conversation up to there; it is said once.
-    const recap = resumedContext ? '' : (starting.recap ?? '');
-    if (starting.recap) {
-      const { recap: _recap, ...rest } = this.journal.get(taskId)!;
-      this.journal.save(rest);
-    }
-    await this.runTurn(taskId, opening, `${recap}${opening}`, true);
+    // It stays on the task until a prompt goes out; a kept prompt that already holds it does not get it twice.
+    const recap = resumedContext || this.unsent.get(taskId)?.recap ? '' : (starting.recap ?? '');
+    await this.runTurn(taskId, opening, `${recap}${opening}`, {
+      said: intent.kind === 'message' ? intent.text : '',
+      recap: recap !== '',
+    });
     return Ok(undefined);
   }
 
@@ -477,6 +495,7 @@ export class TaskRunner {
     );
     if (failure) return Fail(failure);
     this.journal.save(queued);
+    this.keepOnlyUserWords(taskId);
     await this.closeSession(taskId, this.sessions.get(taskId));
     this.pump();
     return Ok(undefined);
@@ -966,7 +985,7 @@ export class TaskRunner {
     taskId: string,
     text: string,
     prompt = text,
-    opening = false,
+    opening?: Opening,
   ): Promise<void> {
     this.turning.add(taskId);
     let ended = false;
@@ -983,7 +1002,7 @@ export class TaskRunner {
     taskId: string,
     text: string,
     prompt: string,
-    opening: boolean,
+    opening: Opening | undefined,
   ): Promise<boolean> {
     const session = this.sessions.get(taskId)!;
     this.journal.save(
@@ -1006,13 +1025,16 @@ export class TaskRunner {
     const scripts = opening ? await this.scripts.open(this.journal.get(taskId)!) : '';
     const toolsList = opening ? await this.toolsForScripts.open(this.journal.get(taskId)!) : '';
     const spec = opening ? this.spec.open(this.journal.get(taskId)!) : '';
-    const content = await this.promptContent(
+    const steered = prompt.startsWith(STEER_PREFIX);
+    const draft = await this.draft(
       taskId,
       session,
       `${notebook}${scripts}${toolsList}${spec}${this.ruleMatching.rulesBlock(rules)}${this.prompts.repeatNote(this.journal.get(taskId)!, text)}${prompt}`,
+      opening?.said ?? (steered ? prompt : text),
       attachments,
+      opening?.recap ?? false,
     );
-    const [end, failure] = await this.deliver(taskId, session, content);
+    const [end, failure] = await this.deliver(taskId, session, draft, steered);
     if (!failure && end.tokens) this.counted(taskId, session, end.tokens);
     const task = this.journal.get(taskId)!;
     const stopRequested = this.stopRequests.delete(taskId);
@@ -1020,6 +1042,9 @@ export class TaskRunner {
     this.interrupts.delete(taskId);
     // Dismissed while it worked: the task is closed and its session gone, so how the turn ended no longer matters.
     if (task.status === 'closed') return false;
+    // The stop outweighs the steer, which has not gone out: both wait for the next prompt.
+    if (end?.unsent && stopRequested && interrupted?.steer !== undefined)
+      this.keepSteer(taskId, interrupted.steer);
     if (failure) {
       this.fail(taskId, failure);
       await this.closeSession(taskId, session);
@@ -1066,33 +1091,90 @@ export class TaskRunner {
   }
 
   /**
-   * Prompts the session with what was not sent before, then `content`. A turn interrupted, stopped or dismissed while its
+   * Prompts the session with what was not sent before, then the draft. A turn interrupted, stopped or dismissed while its
    * prompt was put together is not prompted: an agent may drop a prompt cancelled that early, so it is kept whole for the
-   * next one.
+   * next one. A kept message goes out once more at most, unless the harness asks for a sign-in and so takes no prompt.
    */
   private async deliver(
     taskId: string,
     session: AgentSession,
-    content: readonly PromptContent[],
+    draft: Draft,
+    steered: boolean,
   ): Promise<Result<TurnEnd, TurnFailure>> {
     const kept = this.unsent.get(taskId);
-    const whole: readonly PromptContent[] = kept
-      ? [...kept, { type: 'text', text: '\n\n' }, ...content]
-      : content;
+    const whole = kept ? this.afterKept(kept, draft, steered) : draft;
     let result: Result<TurnEnd, TurnFailure>;
     if (this.interrupts.has(taskId) || this.stopRequests.has(taskId)) {
       result = Ok({ stopReason: 'cancelled', unsent: true });
     } else {
       this.turnWatch.started(taskId);
-      result = await session.prompt(whole);
+      result = await session.prompt(whole.content);
       this.turnWatch.ended(taskId);
     }
-    const [end] = result;
-    // A closed task has no next prompt. A failed one leaves what was kept, to be sent again.
-    if (end?.unsent && this.journal.get(taskId)!.status !== 'closed')
+    const [end, failure] = result;
+    // A closed task has no next prompt.
+    if (this.journal.get(taskId)!.status === 'closed') return result;
+    if (end?.unsent) {
       this.unsent.set(taskId, whole);
-    else if (end) this.unsent.delete(taskId);
+    } else if (end) {
+      this.unsent.delete(taskId);
+      this.recapSent(taskId);
+    } else if (kept && !isFailure(HarnessAuthenticationFailure)(failure)) {
+      this.unsent.delete(taskId);
+      this.journal.record(taskId, {
+        type: 'notice',
+        severity: 'warning',
+        text: 'office:kept-message-dropped',
+      });
+    }
     return result;
+  }
+
+  /** The kept prompt then the new one. A steer says itself that it came later; any other message needs the note. */
+  private afterKept(kept: Draft, next: Draft, steered: boolean): Draft {
+    const marked =
+      steered || kept.content[0] === KEPT_NOTE_BLOCK
+        ? kept.content
+        : [KEPT_NOTE_BLOCK, ...kept.content];
+    return {
+      content: this.paragraphs(marked, next.content),
+      bare: this.paragraphs(kept.bare, next.bare),
+      attachments: [...kept.attachments, ...next.attachments],
+      recap: kept.recap || next.recap,
+    };
+  }
+
+  private paragraphs(
+    first: readonly PromptContent[],
+    second: readonly PromptContent[],
+  ): readonly PromptContent[] {
+    return first.length > 0 && second.length > 0
+      ? [...first, BREAK, ...second]
+      : [...first, ...second];
+  }
+
+  private keepSteer(taskId: string, steer: string): void {
+    const kept = this.unsent.get(taskId)!;
+    const added: readonly PromptContent[] = [{ type: 'text', text: `${STEER_PREFIX} ${steer}` }];
+    this.journal.addEntry(taskId, { kind: 'user', text: steer });
+    this.unsent.set(taskId, {
+      ...kept,
+      content: this.paragraphs(kept.content, added),
+      bare: this.paragraphs(kept.bare, added),
+    });
+  }
+
+  /** What was kept for the person handing over, cut to what the user said: the next one has their own opening. */
+  private keepOnlyUserWords(taskId: string): void {
+    const kept = this.unsent.get(taskId);
+    if (!kept) return;
+    if (kept.bare.length === 0) this.unsent.delete(taskId);
+    else this.unsent.set(taskId, { ...kept, content: kept.bare, recap: false });
+  }
+
+  private recapSent(taskId: string): void {
+    const { recap, ...rest } = this.journal.get(taskId)!;
+    if (recap !== undefined) this.journal.save(rest);
   }
 
   /**
@@ -1191,33 +1273,50 @@ export class TaskRunner {
 
   /**
    * The prompt with its attachments: images inline when the agent takes them; other files, and images it does not take, in
-   * the task's folder. One line tells the agent which label is which file and where it is.
+   * the task's folder. One line tells the agent which label is which file and where it is. Attachments already kept are put
+   * there again with the new ones, so that no name or label is used twice.
    */
-  private async promptContent(
+  private async draft(
     taskId: string,
     session: AgentSession,
     text: string,
+    said: string,
     attachments: readonly Attachment[],
-  ): Promise<PromptContent[]> {
+    recap: boolean,
+  ): Promise<Draft> {
+    const before = this.unsent.get(taskId)?.attachments ?? [];
+    const all = [...before, ...attachments];
     const inline = session.acceptsImages
-      ? attachments.filter((each) => this.attachmentRules.attachmentKind(each) === 'image')
+      ? all.filter((each) => this.attachmentRules.attachmentKind(each) === 'image')
       : [];
-    const staged = attachments.filter((each) => !inline.includes(each));
+    const staged = all.filter((each) => !inline.includes(each));
     const [paths, failure] =
-      staged.length > 0
+      attachments.length > 0 && staged.length > 0
         ? await this.attachments.stage(this.workspaces.get(taskId)!, staged)
         : [[], undefined];
     if (failure)
       this.journal.record(taskId, { type: 'notice', severity: 'warning', text: failure.message });
     const where = (index: number) => paths?.[staged.indexOf(attachments[index]!)];
-    return [
-      { type: 'text', text: this.attachmentRules.composeWithLegend(text, attachments, where) },
-      ...inline.map((each) => ({
+    const images = attachments
+      .filter((each) => inline.includes(each))
+      .map((each) => ({
         type: 'image' as const,
         mimeType: this.attachmentRules.imageMediaType(each),
         data: each.data,
-      })),
+      }));
+    const composed = (words: string): PromptContent[] => [
+      {
+        type: 'text',
+        text: this.attachmentRules.composeWithLegend(words, attachments, where, before),
+      },
+      ...images,
     ];
+    return {
+      content: composed(text),
+      bare: said || attachments.length > 0 ? composed(said) : [],
+      attachments,
+      recap,
+    };
   }
 
   private async sendQueuedMessages(taskId: string): Promise<boolean> {

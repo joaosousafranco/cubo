@@ -135,6 +135,21 @@ describe('Attachments', () => {
       expect(text).toBe('See\n\n[Attached to this message, in order: {image 1} shot.png.]');
     });
 
+    it('numbers after the attachments that go before it, in the line and in the text', () => {
+      // Act
+      const text = attachments.composeWithLegend(
+        'Compare {image 1} with {file 1}, not {file 2}',
+        [image(), file()],
+        undefined,
+        [image('old.png'), file()],
+      );
+
+      // Assert
+      expect(text).toBe(
+        'Compare {image 2} with {file 2}, not {file 2}\n\n[Attached to this message, in order: {image 2} shot.png; {file 2} notes.txt.]',
+      );
+    });
+
     it('leaves a message without attachments as it is', () => {
       // Act
       const text = attachments.composeWithLegend('Just text', []);
