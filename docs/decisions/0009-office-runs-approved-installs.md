@@ -1,7 +1,6 @@
 # 0009: the office runs the installs a person approved
 
-Date: 2026-12-27. Status: accepted. The runner and the installers are built; nothing calls them until the approval
-command does.
+Date: 2026-12-27. Status: accepted.
 
 ## Context
 
@@ -29,6 +28,22 @@ nothing runs without a person's click.
   root, by the system's consent dialog.
 - **Who approves.** A paired console with its console key (see
   [0008](0008-console-pairing-for-approvals.md)).
+- **Only where it was tried.** *Approve install* is offered, and accepted by the server, only on a system where
+  installing has been tried for real: today macOS with Homebrew (`APPROVE_INSTALL_SYSTEMS`). Debian, Ubuntu and Windows
+  proposals keep *Copy command*. A system joins that list after someone has tried it there.
+- **Extra packages.** A package manager may bring dependencies the card does not name. The person accepts that when they
+  come from official sources, so the apt check of every package it would unpack stays on.
+- **One run at a time** for the whole computer. A run past its time limit that goes on holds the queue until it really
+  ends.
+- **Checked again when its turn comes.** The approval is under a day old, the package was not declined meanwhile, the
+  plan is the approved one and the system is still one where it may run. An approval still waiting when every task that
+  asked for it closes expires; a run already begun goes on.
+- **The package manager's record is the result.** After a run the office reads the recorded version and shows it beside
+  the approved one, and says when the manager ended well and records nothing. A command found on the `PATH` proves
+  nothing: it may be anyone's file.
+- **What the run prints is hostile.** Control, terminal and direction characters, secrets, the home folder and the user
+  name are taken out, then the last 500 characters are kept for the card. None of it goes to a log, a task's record or
+  an agent. An agent gets a fixed message with the checked tool name and version, and is told not to do it by hand.
 - **Fixed places.** Package managers and system helpers are started only from fixed paths, never from the `PATH`, with
   an environment built from an allowlist.
 - **Checked again just before running.** The stored plan must be exactly what the office builds. brew: the formula is
@@ -73,8 +88,14 @@ nothing runs without a person's click.
 - A polkit rule added by the machine's administrator can change what `pkexec` asks, and the default the office reads
   does not show it.
 - An elevated install still running when the office stops loses the pipes it writes to.
-- winget's `0x8A150109` (restart required to finish) and `0x8A15010B` (restart initiated) count as installed, and
-  whoever asked for the install is not told that a restart is pending. Whatever calls the installers has to add that.
+- winget's `0x8A150109` (restart required to finish) and `0x8A15010B` (restart initiated) count as installed, with a
+  restart pending; the record is not expected before it.
+- **The office stopping during a run.** The run is not ended with it: brew runs in its own process group and may finish,
+  and a run that loses the pipes it writes to may stop half way, leaving a package partly there. On the next start the
+  proposal is `failed` ("the office stopped"), and no agent is told. *Approve install* works again; a manager still
+  holding its lock then makes that run fail. An approval that was still waiting is `expired`.
+- A run past its time limit that never ends keeps the queue until the office restarts.
+- On Windows the end of a run follows `winget` only: an elevated program it started may still be running.
 - On Windows `winget` is started through its app execution alias, under the user's own `%LOCALAPPDATA%`. Whether a
   same-user program can replace that alias has **not been checked on Windows**, and needs to be.
 - Ending a run may miss part of it: a process that left the group, or a member of it that ignores SIGTERM after the

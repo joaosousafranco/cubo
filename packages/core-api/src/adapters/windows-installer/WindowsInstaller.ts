@@ -12,7 +12,10 @@ import { ResolveFailure } from '../../domain/models/ResolveFailure';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
 import type { Installer } from '../../domain/ports/Installer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
+import {
+  type InstallDone,
+  PackageInstalls,
+} from '../../domain/services/package-installs/PackageInstalls';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 
@@ -29,15 +32,17 @@ const WINGET_NOT_FOUND = 0x8a150014;
 /** `NO_MANIFEST_FOUND`: the source has no such version. */
 const WINGET_NO_VERSION = 0x8a150017;
 
-/** The codes by which winget says the package is there, or will be after a restart. */
-const WINGET_DONE = [
-  0x8a15002b, // UPDATE_NOT_APPLICABLE: already installed, with nothing newer
-  0x8a150061, // PACKAGE_ALREADY_INSTALLED
+/** The codes by which winget says the package will be there after a restart. */
+const WINGET_RESTART = [
   0x8a150109, // INSTALL_REBOOT_REQUIRED_TO_FINISH
   0x8a15010b, // INSTALL_REBOOT_INITIATED
 ] as const;
 
 const WINGET_FAILURES: Readonly<Record<number, InstallWhy>> = {
+  // UPDATE_NOT_APPLICABLE and PACKAGE_ALREADY_INSTALLED: something is installed, maybe not the approved version. The
+  // record decides.
+  [0x8a15002b]: 'other-version',
+  [0x8a150061]: 'other-version',
   // INSTALL_REBOOT_REQUIRED_FOR_INSTALL: it failed, and may work after a restart.
   [0x8a15010a]: 'restart-needed',
   // INSTALL_CANCELLED_BY_USER
@@ -65,7 +70,7 @@ export class WindowsInstaller implements Installer {
    * pins for the package: a stored plan cannot vouch for itself. A run Windows may ask about is not the office's to
    * end: the installer it starts has more rights.
    */
-  async install(approved: ResolvedInstall): Promise<Result<true, InstallFailure>> {
+  async install(approved: ResolvedInstall): Promise<Result<InstallDone, InstallFailure>> {
     const { plan, elevation, publisher } = approved;
     if (plan.method !== 'winget' || elevation === 'you-run-it') {
       return Fail(new InstallFailure('you-run-it'));
@@ -90,13 +95,30 @@ export class WindowsInstaller implements Installer {
     ) {
       return Fail(new InstallFailure('source-changed'));
     }
-    return this.installs.run({
+    const run = await this.installs.run({
       program: plan.program,
       args: plan.argv,
       canStop: elevation === 'none',
       failureCodes: WINGET_FAILURES,
-      doneCodes: WINGET_DONE,
+      restartCodes: WINGET_RESTART,
     });
+    return this.confirmed(plan, run);
+  }
+
+  /** A run winget ended with "already there" succeeded only when its record holds the approved version. */
+  private async confirmed(
+    plan: InstallPlan,
+    [done, failure]: Result<InstallDone, InstallFailure>,
+  ): Promise<Result<InstallDone, InstallFailure>> {
+    if (!failure) return Ok(done);
+    if (failure.why === 'still-running' && failure.ended) {
+      const ended = failure.ended.then((end) => this.confirmed(plan, end));
+      return Fail(new InstallFailure(failure.why, failure.output, ended));
+    }
+    if (failure.why !== 'other-version') return Fail(failure);
+    const [version, unread] = await this.installedVersion(plan);
+    if (unread) return Fail(new InstallFailure('unchecked', failure.output));
+    return version === plan.version ? Ok(true) : Fail(failure);
   }
 
   async installedVersion(plan: InstallPlan): Promise<Result<string | undefined, InstallFailure>> {

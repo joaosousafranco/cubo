@@ -104,6 +104,28 @@ describe('ToolProposalViews', () => {
       });
     });
 
+    it('says approving is offered, and what became of the approval, without its time', () => {
+      // Arrange
+      const install = {
+        approvedAt: '2026-01-02T00:00:00.000Z',
+        approvedVersion: '1.7.1',
+        installedVersion: '1.6',
+        why: 'other-version' as const,
+        detail: 'jq 1.6 is already there',
+        restartPending: true as const,
+      };
+
+      // Act
+      const view = models.toolProposalViews.view(proposal({ state: 'failed', install }), true);
+
+      // Assert
+      const { approvedAt: _kept, ...shown } = install;
+      expect({ install: view.install, offered: view.approveOffered }).toEqual({
+        install: shown,
+        offered: true,
+      });
+    });
+
     it('leaves out the publisher when the manager gave none', () => {
       // Arrange
       const base = proposal();

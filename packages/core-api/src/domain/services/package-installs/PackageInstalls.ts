@@ -12,6 +12,9 @@ export const INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 /** How much of the end of each of an install's outputs is kept. */
 export const INSTALL_OUTPUT_KEPT = 4000;
 
+/** How a successful run ended: done, or done once the computer restarts. */
+export type InstallDone = true | 'restart-pending';
+
 /** The one run that changes the system, as an installer asks for it. */
 export type InstallRun = {
   readonly program: string;
@@ -22,6 +25,8 @@ export type InstallRun = {
   readonly failureCodes?: Readonly<Record<number, InstallWhy>>;
   /** Exit codes other than 0 by which the program says the package is there, or will be after a restart. */
   readonly doneCodes?: readonly number[];
+  /** Exit codes by which the program says the package will be there after a restart. */
+  readonly restartCodes?: readonly number[];
 };
 
 /** Runs the installs the installers have checked, and says how each ended. */
@@ -29,7 +34,7 @@ export type InstallRun = {
 export class PackageInstalls {
   constructor(private readonly runner: ProgramRunner) {}
 
-  async run(install: InstallRun): Promise<Result<true, InstallFailure>> {
+  async run(install: InstallRun): Promise<Result<InstallDone, InstallFailure>> {
     const [output, failure] = await this.runner.runInstall(install.program, install.args, {
       timeoutMs: INSTALL_TIMEOUT_MS,
       maxBytes: INSTALL_OUTPUT_KEPT,
@@ -42,7 +47,11 @@ export class PackageInstalls {
     return this.outcomeOf(install, output);
   }
 
-  private outcomeOf(install: InstallRun, output: ProgramOutput): Result<true, InstallFailure> {
+  private outcomeOf(
+    install: InstallRun,
+    output: ProgramOutput,
+  ): Result<InstallDone, InstallFailure> {
+    if (install.restartCodes?.includes(output.code)) return Ok('restart-pending');
     if (output.code === 0 || install.doneCodes?.includes(output.code)) return Ok(true);
     const why = install.failureCodes?.[output.code] ?? 'exited';
     return Fail(new InstallFailure(why, [output.stdout, output.stderr].filter(Boolean).join('\n')));
@@ -50,7 +59,7 @@ export class PackageInstalls {
 
   private failureOf(
     reason: ProgramFailureReason,
-    ended: Promise<Result<true, InstallFailure>> | undefined,
+    ended: Promise<Result<InstallDone, InstallFailure>> | undefined,
   ): InstallFailure {
     if (reason === 'timeout') return new InstallFailure('timed-out');
     if (reason === 'still-running') return new InstallFailure('still-running', '', ended);

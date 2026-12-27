@@ -1,6 +1,7 @@
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import type { Abstract, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { AccountDetails } from '../../domain/ports/AccountDetails';
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { EventSecrets } from '../../domain/ports/EventSecrets';
@@ -67,6 +68,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   EventSourcesRepository,
   OfficeSecrets,
   WorkshopContexts,
+  AccountDetails,
   AgentRuntime,
   AgentTypesRepository,
   AppsService,
@@ -136,7 +138,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 35,
+        built: 36,
       });
     });
   });

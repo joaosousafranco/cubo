@@ -59,6 +59,27 @@ describe('TaskJournal', () => {
       expect(parents).toEqual(['p', undefined, undefined]);
     });
 
+    it('tells a listener once, when an open task is saved closed', async () => {
+      // Arrange
+      const { journal } = setup([
+        aTask({ id: 't1', status: 'working' }),
+        aTask({ id: 'was', status: 'closed' }),
+      ]);
+      await journal.load();
+      const closed: string[] = [];
+      journal.onClosed((task) => closed.push(task.id));
+
+      // Act
+      journal.save(aTask({ id: 't1', status: 'idle' }));
+      journal.save(aTask({ id: 't1', status: 'closed' }));
+      journal.save(aTask({ id: 't1', status: 'closed' }));
+      journal.save(aTask({ id: 'was', status: 'closed' }));
+      journal.save(aTask({ id: 'new', status: 'closed' }));
+
+      // Assert
+      expect(closed).toEqual(['t1']);
+    });
+
     it('changes a task as it is now, and leaves alone one that is not there', async () => {
       // Arrange
       const { journal } = setup([aTask({ id: 't1', title: 'Old' })]);
