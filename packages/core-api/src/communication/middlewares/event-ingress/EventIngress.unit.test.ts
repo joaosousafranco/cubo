@@ -20,7 +20,7 @@ import {
   EVENT_FLOOD_EVENTS,
   EVENT_PREAUTH_PER_MINUTE,
   EVENT_SOURCE_PER_MINUTE,
-  EVENT_UNPROVEN_READING,
+  EVENT_UNPROVEN_READING_PER_PEER,
   MINUTE_MS,
 } from '../../../domain/models/EventRateLimits';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
@@ -639,7 +639,7 @@ describe('EventIngress', () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const test = await signingDoor();
-      const slow = Array.from({ length: EVENT_UNPROVEN_READING }, () =>
+      const slow = Array.from({ length: EVENT_UNPROVEN_READING_PER_PEER }, () =>
         test.post({ stalls: true }),
       );
       await vi.advanceTimersByTimeAsync(0);

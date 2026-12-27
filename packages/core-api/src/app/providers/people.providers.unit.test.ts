@@ -136,7 +136,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 34,
+        built: 35,
       });
     });
   });

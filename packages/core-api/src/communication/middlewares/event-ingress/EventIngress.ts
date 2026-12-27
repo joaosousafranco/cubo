@@ -166,7 +166,7 @@ export class EventIngress {
     // A source that signs counts only what is verified, so its limits are taken once the body's signature is checked.
     if (source.signing) {
       if (source.pausedAt) return { status: 423, code: 'paused' };
-      const [done, busy] = this.intake.startReading(source);
+      const [done, busy] = this.intake.startReading(source, request.socket.remoteAddress ?? '');
       if (busy) return this.tooMany(busy, 'busy');
       try {
         return await this.receive(request, source, measured);

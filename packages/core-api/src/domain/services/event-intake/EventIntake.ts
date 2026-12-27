@@ -100,8 +100,8 @@ export class EventIntake {
    * Before the body of a request to a source that signs is read: only so many are read and checked at once. Call what it
    * returns once the request is done with.
    */
-  startReading(source: EventSource): Result<() => void, EventTooManyFailure> {
-    return this.limits.startReading(source.id);
+  startReading(source: EventSource, peer: string): Result<() => void, EventTooManyFailure> {
+    return this.limits.startReading(source.id, peer);
   }
 
   /**
@@ -111,9 +111,10 @@ export class EventIntake {
    */
   async take(
     source: EventSource,
+    event?: string,
   ): Promise<Result<void, EventTooManyFailure | EventSourcePausedFailure>> {
     if (source.pausedAt) return Fail(new EventSourcePausedFailure());
-    const count = this.limits.noteFlood(source.id);
+    const count = this.limits.noteFlood(source.id, event);
     if (count > EVENT_FLOOD_EVENTS) {
       // Each request over the line tries the pause until it is kept: one that could not be saved is tried again by the next.
       await this.pause(source);
@@ -188,7 +189,8 @@ export class EventIntake {
       const [seen, failure] = await this.history.seen(source.id, digest);
       if (failure) return Fail(failure);
       if (seen) return this.duplicate(source, event, signed);
-      const [, held] = await this.take(source);
+      // Sent again after it was held, the same event counts towards the flood no more.
+      const [, held] = await this.take(source, digest);
       if (held) return Fail(held);
     }
     const [admitted, failure] = await this.history.admit(

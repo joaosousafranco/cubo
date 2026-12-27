@@ -16,6 +16,7 @@ import {
   EVENT_SOURCE_PER_MINUTE,
   EVENT_UNPROVEN_PER_MINUTE,
   EVENT_UNPROVEN_READING,
+  EVENT_UNPROVEN_READING_PER_PEER,
   HOUR_MS,
   MINUTE_MS,
 } from '../../models/EventRateLimits';
@@ -1015,6 +1016,24 @@ describe('EventIntake', () => {
       expect({ held, again }).toEqual({ held: new EventTooManyFailure(60), again: undefined });
     });
 
+    it('counts an event held by the minute’s limit towards the pause once, however often it is sent again', async () => {
+      // Arrange
+      const test = await signingOffice();
+      for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1)
+        await send(test, `evt-${index}`);
+      for (let index = 0; index <= EVENT_FLOOD_EVENTS; index += 1) await send(test, 'evt-held');
+      test.clock.set(new Date(Date.parse(TEST_NOW) + MINUTE_MS).toISOString());
+
+      // Act
+      const failure = await send(test, 'evt-held');
+
+      // Assert
+      expect({ failure, paused: paused(test) }).toEqual({
+        failure: undefined,
+        paused: undefined,
+      });
+    });
+
     it('pauses a source whose verified events flood it', async () => {
       // Arrange
       const test = await signingOffice();
@@ -1064,14 +1083,14 @@ describe('EventIntake', () => {
     it('lets so many requests of a source be read at once, and no more until one is done', async () => {
       // Arrange
       const test = await signingOffice();
-      const held = Array.from({ length: EVENT_UNPROVEN_READING }, () =>
-        test.eventIntake.startReading(test.source),
+      const held = Array.from({ length: EVENT_UNPROVEN_READING }, (_, index) =>
+        test.eventIntake.startReading(test.source, `10.0.0.${index}`),
       );
-      const [, full] = test.eventIntake.startReading(test.source);
+      const [, full] = test.eventIntake.startReading(test.source, '10.0.1.1');
       held[0]?.[0]?.();
 
       // Act
-      const [release, failure] = test.eventIntake.startReading(test.source);
+      const [release, failure] = test.eventIntake.startReading(test.source, '10.0.1.1');
 
       // Assert
       expect({
@@ -1085,6 +1104,20 @@ describe('EventIntake', () => {
         failure: undefined,
         release: 'function',
       });
+    });
+
+    it('leaves room for other senders when one address holds its share of the reads', async () => {
+      // Arrange
+      const test = await signingOffice();
+      for (let index = 0; index < EVENT_UNPROVEN_READING_PER_PEER; index += 1)
+        test.eventIntake.startReading(test.source, '10.0.0.1');
+
+      // Act
+      const [, same] = test.eventIntake.startReading(test.source, '10.0.0.1');
+      const [, other] = test.eventIntake.startReading(test.source, '10.0.0.2');
+
+      // Assert
+      expect([same, other]).toEqual([new EventTooManyFailure(1), undefined]);
     });
 
     it('lets the console’s test event through a source that signs', async () => {
