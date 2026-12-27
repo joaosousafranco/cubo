@@ -1130,9 +1130,18 @@ export const en = {
     waits: 'Waits for your OK',
     source: 'Events from: {{name}}',
     removedSource: 'a source that was removed',
-    agentSays: 'The agent says',
+    eachRound: 'What each round does',
     agentAsks: 'The agent asks for',
-    every: 'Every {{every}}',
+    check: 'Check command, run before each round',
+    noCheck: 'No check command',
+    typesNow: 'Event types: {{types}}',
+    conditions: 'Only when the event’s data matches: {{conditions}}',
+    condition: '{{field}} {{op}} “{{value}}”',
+    noConditions: 'No conditions on the event’s data',
+    fieldsNow: 'Fields it reads: {{fields}}',
+    noFields: 'Fields it reads: none',
+    roundsPerHour: 'At most {{n}} event rounds an hour',
+    hours: 'Only in office hours: {{hours}}',
     types: 'Event types it starts on',
     typesHint: 'issue.opened, issue.closed',
     fields: 'Fields it reads: none. You can choose them in the automation later.',
@@ -2909,6 +2918,10 @@ export const en = {
     new: 'Unread',
   },
   failures: {
+    EventProposalNotFoundFailure:
+      'That proposal is not waiting any more: it was decided, or a newer one replaced it. Nothing was changed.',
+    EventProposalOutdatedFailure:
+      'The automation or its event source changed after the agent asked, so this would not run what the card shows. Nothing was changed. Decline it, and ask the agent again.',
     SpecPicksNeededFailure:
       'Changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
     SpecPicksNeededFailure_one:

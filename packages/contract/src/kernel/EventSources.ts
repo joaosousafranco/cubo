@@ -2,6 +2,7 @@
  * An event source is an address on this computer where a program the user runs can post events (`POST /events/<id>`), with
  * a secret of its own. An automation may also start a round when a matching event arrives.
  */
+import type { AutomationTrigger, OfficeHours } from './Automations';
 
 /** How a condition reads a top-level `data` field of an event: its whole text, or a part of it. */
 export const EVENT_CONDITION_OPS = ['equals', 'contains'] as const;
@@ -70,24 +71,31 @@ export const EVENT_PROPOSAL_KINDS = ['trigger', 'change'] as const;
 
 export type EventProposalKind = (typeof EVENT_PROPOSAL_KINDS)[number];
 
+/** What an automation does at each run, how often, and what starts it: everything that decides what runs. */
+export type AutomationPlan = {
+  readonly instruction: string;
+  readonly everySeconds: number;
+  /** A shell command run before each run. */
+  readonly check?: string;
+  /** What starts a round besides the schedule. */
+  readonly trigger?: AutomationTrigger;
+  /** When rounds may run. */
+  readonly hours?: OfficeHours;
+  /** The source and filters of the events that start a round. */
+  readonly onEvent?: EventTrigger;
+};
+
 /**
  * A pending proposal of an agent, as the console shows it: to start its automation on a source's events (`trigger`), or to
- * change what an automation that starts on events does (`change`). The agent's words are shown as plain text; the event types
- * are the user's to choose when approving.
+ * change what an automation that starts on events does (`change`). `runs` is exactly what approving it sets up; on a
+ * `trigger` the event types are empty, the user's to choose. The agent's words in it are shown as plain text.
  */
 export type EventTriggerProposalView = {
   readonly id: string;
   readonly taskId: string;
   readonly kind: EventProposalKind;
   readonly requestedAt: string;
-  /** `trigger`: the source the agent asked to start on. */
-  readonly sourceId?: string;
-  /** What the automation does at each run: the agent's own words (`trigger`: as it is now; `change`: as it would become). */
-  readonly instruction: string;
-  /** `change`: the check command it would run before each run. */
-  readonly check?: string;
-  /** `change`: how often, in seconds. */
-  readonly everySeconds?: number;
+  readonly runs: AutomationPlan;
 };
 
 /** The events a source took today, by what became of them: nothing more is counted. */

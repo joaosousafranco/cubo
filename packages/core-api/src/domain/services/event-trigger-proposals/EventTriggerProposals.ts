@@ -1,9 +1,14 @@
-import type { EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
+import { isDeepStrictEqual } from 'node:util';
+import type {
+  AutomationPlan,
+  EventTriggerProposalView,
+} from '@cubo/contract/kernel/EventSources';
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventTriggerProposalsRepository } from '../../../repositories/event-trigger-proposals-repository/EventTriggerProposalsRepository';
 import { EventProposalNotFoundFailure } from '../../models/EventProposalNotFoundFailure';
+import { EventProposalOutdatedFailure } from '../../models/EventProposalOutdatedFailure';
 import type { EventProposalState, EventTriggerProposal } from '../../models/EventTriggerProposal';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
 import type { RepeatInput } from '../../models/Repeat';
@@ -30,6 +35,8 @@ export type AgentSchedule = {
   readonly instruction: string;
   readonly everySeconds: number;
   readonly check?: string;
+  /** Whether the user allowed `check` for this call; a check nothing else holds for them is written only then. */
+  readonly checkApproved?: boolean;
   /** The source whose events it would like its automation to start on. */
   readonly eventSourceId?: string;
 };
@@ -49,6 +56,9 @@ export type AgentScheduled = {
  */
 @Injectable()
 export class EventTriggerProposals {
+  /** Calls and decisions take turns, so none of them acts on what another is still changing. */
+  private turn: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly proposals: EventTriggerProposalsRepository,
     private readonly repeats: TaskRepeats,
@@ -73,43 +83,8 @@ export class EventTriggerProposals {
    * An agent's call to repeat its task. It always sets the repeat, as a person may; but an event trigger, or a change to
    * what an automation that starts on events does, is only proposed: the old stays until the user approves.
    */
-  async fromAgent(taskId: string, input: AgentSchedule): Promise<Result<AgentScheduled, Failure>> {
-    const task = this.journal.get(taskId);
-    if (!task) return Fail(new TaskNotFoundFailure(taskId));
-    const sourceId = input.eventSourceId?.trim() || undefined;
-    if (sourceId && !(await this.sources.exists(sourceId)))
-      return Fail(new InvalidRepeatFailure('That event source does not exist.'));
-    const change = this.waitsForUser(taskId, input);
-    const current = task.repeat;
-    const [scheduled, failure] = this.repeats.schedule(
-      taskId,
-      change && current
-        ? this.inputOf(current, { everySeconds: input.everySeconds })
-        : {
-            instruction: input.instruction,
-            everySeconds: input.everySeconds,
-            ...(input.check ? { check: input.check } : {}),
-          },
-    );
-    if (failure) return Fail(failure);
-    const trigger = sourceId !== undefined && current?.onEvent?.sourceId !== sourceId;
-    if (trigger) {
-      const [, kept] = await this.keep(taskId, 'trigger', {
-        sourceId,
-        instruction: input.instruction.trim(),
-      });
-      if (kept) return Fail(this.notKept(kept));
-    }
-    if (change) {
-      const [, kept] = await this.keep(taskId, 'change', {
-        instruction: input.instruction.trim(),
-        everySeconds: input.everySeconds,
-        ...(input.check?.trim() ? { check: input.check.trim() } : {}),
-      });
-      if (kept) return Fail(this.notKept(kept));
-    }
-    if (trigger || change) this.events.publish({ type: 'office.changed' });
-    return Ok({ task: scheduled, waiting: { trigger, change } });
+  fromAgent(taskId: string, input: AgentSchedule): Promise<Result<AgentScheduled, Failure>> {
+    return this.inTurn(() => this.scheduled(taskId, input));
   }
 
   /** What waits for the user, oldest first; one whose automation is gone is left out. */
@@ -122,59 +97,168 @@ export class EventTriggerProposals {
           (proposal) => proposal.state === 'pending' && this.journal.get(proposal.taskId)?.repeat,
         )
         .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
-        .map(({ state: _state, decidedAt: _decided, by: _by, ...view }) => view),
+        .map(({ state: _state, decidedAt: _decided, by: _by, over: _over, ...view }) => view),
     );
   }
 
   /**
    * The user's yes, from the paired console. A trigger starts the automation on the source's events, of the types the user
-   * chose; a change gives the automation what the agent asked for. It stays pending when it cannot be applied.
+   * chose; a change gives the automation what the proposal showed. It is refused, and stays pending, once the automation
+   * differs from what the proposal was made over.
    */
-  async approve(
+  approve(
     proposalId: string,
     types: readonly string[],
-  ): Promise<Result<void, EventProposalNotFoundFailure | InvalidRepeatFailure | Failure>> {
-    const [proposal, failure] = await this.waiting(proposalId);
-    if (failure) return Fail(failure);
-    const repeat = this.journal.get(proposal.taskId)?.repeat;
-    if (!repeat) return Fail(new InvalidRepeatFailure('This task does not repeat any more.'));
-    const asked = this.applied(repeat, proposal, types);
-    if (!asked)
-      return Fail(new InvalidRepeatFailure('This proposal does not say what to start on.'));
-    const [, editFailure] = this.repeats.edit(proposal.taskId, asked);
-    if (editFailure) return Fail(editFailure);
-    return this.decide(proposal, 'approved');
+  ): Promise<
+    Result<void, EventProposalNotFoundFailure | EventProposalOutdatedFailure | Failure>
+  > {
+    return this.inTurn(() => this.approved(proposalId, types));
   }
 
   /** The user's no: the automation stays as it is. */
-  async decline(
+  decline(
     proposalId: string,
   ): Promise<Result<void, EventProposalNotFoundFailure | StorageFailure>> {
+    return this.inTurn(async () => {
+      const [proposal, failure] = await this.waiting(proposalId);
+      if (failure) return Fail(failure);
+      return this.decide(proposal, 'declined');
+    });
+  }
+
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.turn.then(work);
+    this.turn = done.catch(() => undefined);
+    return done;
+  }
+
+  private async scheduled(
+    taskId: string,
+    input: AgentSchedule,
+  ): Promise<Result<AgentScheduled, Failure>> {
+    const sourceId = input.eventSourceId?.trim() || undefined;
+    if (sourceId && !(await this.sources.exists(sourceId)))
+      return Fail(new InvalidRepeatFailure('That event source does not exist.'));
+    // Nothing is awaited from here to the write, so what is decided is what is written.
+    const task = this.journal.get(taskId);
+    if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    const change = this.waitsForUser(taskId, input);
+    const check = input.check?.trim() || undefined;
+    if (check && !change && !input.checkApproved) {
+      return Fail(
+        new InvalidRepeatFailure(
+          'The automation changed while the call was under way, so the check was not approved: call again.',
+        ),
+      );
+    }
+    const current = task.repeat;
+    const [scheduled, failure] = this.repeats.schedule(
+      taskId,
+      change && current
+        ? this.inputOf(current, { everySeconds: input.everySeconds })
+        : {
+            instruction: input.instruction,
+            everySeconds: input.everySeconds,
+            ...(check ? { check } : {}),
+          },
+    );
+    if (failure) return Fail(failure);
+    const over = this.inputOf(scheduled.repeat!, {});
+    const trigger = sourceId !== undefined && current?.onEvent?.sourceId !== sourceId;
+    if (trigger) {
+      const [, kept] = await this.keep(taskId, 'trigger', this.started(over, sourceId), over);
+      if (kept) return Fail(this.notKept(kept));
+    }
+    if (change) {
+      const runs = this.changedPlan(over, input.instruction.trim(), check);
+      const [, kept] = await this.keep(taskId, 'change', runs, over);
+      if (kept) return Fail(this.notKept(kept));
+    }
+    const [, stale] = await this.refresh(taskId, sourceId);
+    if (stale) return Fail(this.notKept(stale));
+    if (trigger || change) this.events.publish({ type: 'office.changed' });
+    return Ok({ task: scheduled, waiting: { trigger, change } });
+  }
+
+  private async approved(
+    proposalId: string,
+    types: readonly string[],
+  ): Promise<Result<void, EventProposalNotFoundFailure | EventProposalOutdatedFailure | Failure>> {
     const [proposal, failure] = await this.waiting(proposalId);
     if (failure) return Fail(failure);
-    return this.decide(proposal, 'declined');
+    const { onEvent } = proposal.runs;
+    if (proposal.kind === 'trigger' && !onEvent)
+      return Fail(new InvalidRepeatFailure('This proposal does not say what to start on.'));
+    if (proposal.kind === 'trigger' && !(await this.sources.exists(onEvent!.sourceId)))
+      return Fail(new EventProposalOutdatedFailure(proposalId));
+    const repeat = this.journal.get(proposal.taskId)?.repeat;
+    if (!repeat) return Fail(new InvalidRepeatFailure('This task does not repeat any more.'));
+    if (!isDeepStrictEqual(this.inputOf(repeat, {}), proposal.over))
+      return Fail(new EventProposalOutdatedFailure(proposalId));
+    const [, editFailure] = this.repeats.edit(
+      proposal.taskId,
+      proposal.kind === 'trigger'
+        ? { ...proposal.runs, onEvent: { ...onEvent!, types } }
+        : proposal.runs,
+    );
+    if (editFailure) return Fail(editFailure);
+    const [, decideFailure] = await this.decide(proposal, 'approved');
+    if (decideFailure) return Fail(decideFailure);
+    // What else waits for this task was made over the automation before: show what it would set up now. The approval
+    // stands if that cannot be kept, as a proposal left behind is refused when approved.
+    await this.refresh(proposal.taskId);
+    return Ok(undefined);
   }
 
-  private applied(
-    repeat: TaskRepeat,
-    proposal: EventTriggerProposal,
-    types: readonly string[],
-  ): RepeatInput | undefined {
-    if (proposal.kind === 'trigger') {
-      return proposal.sourceId
-        ? this.inputOf(repeat, { onEvent: { sourceId: proposal.sourceId, types } })
-        : undefined;
+  /** `over`, starting on the source's events; the types are the user's to choose. */
+  private started(over: AutomationPlan, sourceId: string): AutomationPlan {
+    return { ...over, onEvent: { sourceId, types: [] } };
+  }
+
+  /** `over`, doing what the agent asks: its words and its check, or none. */
+  private changedPlan(over: AutomationPlan, instruction: string, check?: string): AutomationPlan {
+    const { check: _old, ...kept } = over;
+    return { ...kept, instruction, ...(check ? { check } : {}) };
+  }
+
+  /**
+   * Replaces each pending proposal of the task made over another automation than the one now, so what the user sees is what
+   * approving gives, under a new id. One the automation has no use for is dropped, as is a trigger once the agent asks for
+   * the source the automation has (`asked`).
+   */
+  private async refresh(taskId: string, asked?: string): Promise<Result<void, StorageFailure>> {
+    const repeat = this.journal.get(taskId)?.repeat;
+    if (!repeat) return Ok(undefined);
+    const over = this.inputOf(repeat, {});
+    const [all, failure] = await this.proposals.list();
+    if (failure) return Fail(failure);
+    let replaced = false;
+    for (const old of all.filter((one) => one.taskId === taskId && one.state === 'pending')) {
+      const sourceId = old.runs.onEvent?.sourceId;
+      const withdrawn =
+        old.kind === 'trigger' && asked !== undefined && over.onEvent?.sourceId === asked;
+      if (!withdrawn && isDeepStrictEqual(old.over, over)) continue;
+      replaced = true;
+      const useless =
+        withdrawn ||
+        (old.kind === 'change' ? !over.onEvent : over.onEvent?.sourceId === sourceId);
+      if (useless) {
+        const [, removeFailure] = await this.proposals.remove(old.id);
+        if (removeFailure) return Fail(removeFailure);
+        continue;
+      }
+      const runs =
+        old.kind === 'change'
+          ? this.changedPlan(over, old.runs.instruction, old.runs.check)
+          : this.started(over, sourceId!);
+      const [, keepFailure] = await this.keep(taskId, old.kind, runs, over);
+      if (keepFailure) return Fail(keepFailure);
     }
-    const { check: _old, ...kept } = this.inputOf(repeat, {});
-    return {
-      ...kept,
-      instruction: proposal.instruction,
-      everySeconds: proposal.everySeconds ?? repeat.everySeconds,
-      ...(proposal.check ? { check: proposal.check } : {}),
-    };
+    if (replaced) this.events.publish({ type: 'office.changed' });
+    return Ok(undefined);
   }
 
-  private inputOf(repeat: TaskRepeat, over: Partial<RepeatInput>): RepeatInput {
+  private inputOf(repeat: TaskRepeat | AutomationPlan, over: Partial<RepeatInput>): RepeatInput {
     return {
       instruction: repeat.instruction,
       everySeconds: repeat.everySeconds,
@@ -185,7 +269,6 @@ export class EventTriggerProposals {
       ...over,
     };
   }
-
   private async waiting(
     proposalId: string,
   ): Promise<Result<EventTriggerProposal, EventProposalNotFoundFailure | StorageFailure>> {
@@ -212,25 +295,33 @@ export class EventTriggerProposals {
     return Ok(undefined);
   }
 
-  /** Keeps a proposal pending for the task; a pending one of the same kind before it is dropped. */
+  /**
+   * Keeps a proposal pending for the task in place of the pending ones of the same kind. One that already says exactly this
+   * stays, with its id.
+   */
   private async keep(
     taskId: string,
     kind: EventTriggerProposal['kind'],
-    what: Pick<EventTriggerProposal, 'sourceId' | 'instruction' | 'check' | 'everySeconds'>,
+    runs: AutomationPlan,
+    over: AutomationPlan,
   ): Promise<Result<void, StorageFailure>> {
     const [all, failure] = await this.proposals.list();
     if (failure) return Fail(failure);
-    for (const old of all.filter(
+    const before = all.filter(
       (one) => one.taskId === taskId && one.kind === kind && one.state === 'pending',
-    )) {
+    );
+    if (before.some((one) => isDeepStrictEqual([one.runs, one.over], [runs, over])))
+      return Ok(undefined);
+    for (const old of before) {
       const [, removeFailure] = await this.proposals.remove(old.id);
       if (removeFailure) return Fail(removeFailure);
     }
     return this.proposals.save({
-      ...what,
       id: this.ids.newId('event-proposal'),
       taskId,
       kind,
+      runs,
+      over,
       state: 'pending',
       requestedAt: this.clock.now(),
     });

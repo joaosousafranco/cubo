@@ -28,8 +28,11 @@ const TRIGGER: EventTriggerProposalView = {
   id: 'p-1',
   taskId: 'lead',
   kind: 'trigger',
-  sourceId: SOURCE.id,
-  instruction: 'Triage what arrives',
+  runs: {
+    instruction: 'Triage what arrives',
+    everySeconds: 3600,
+    onEvent: { sourceId: SOURCE.id, types: [] },
+  },
   requestedAt: '2026-12-12T10:00:00.000Z',
 };
 
@@ -37,9 +40,12 @@ const CHANGE: EventTriggerProposalView = {
   id: 'p-2',
   taskId: 'lead',
   kind: 'change',
-  instruction: 'Close them all',
-  check: 'gh issue list',
-  everySeconds: 600,
+  runs: {
+    instruction: 'Close them all',
+    check: 'gh issue list',
+    everySeconds: 600,
+    onEvent: { sourceId: SOURCE.id, types: ['issue.opened', 'issue.closed'] },
+  },
   requestedAt: '2026-12-12T11:00:00.000Z',
 };
 
@@ -83,7 +89,7 @@ describe('EventProposalCard', () => {
     }).toEqual({
       blocked: true,
       text: expect.stringMatching(
-        /Events from: Deploys.*The agent says.*Triage what arrives.*Fields it reads: none.*careful mode/,
+        /What each round does.*Triage what arrives.*No check command.*Every hour.*Events from: Deploys.*Fields it reads: none.*careful mode/,
       ),
       decisions: [{ id: 'p-1', types: ['issue.opened', 'issue.closed'] }],
     });
@@ -113,15 +119,60 @@ describe('EventProposalCard', () => {
     });
     expect({ text: card.textContent, decisions: client.proposalDecisions }).toEqual({
       text: expect.stringMatching(
-        /The agent asks for.*Close them all.*gh issue list.*Every 10 minutes/,
+        /The agent asks for.*Close them all.*gh issue list.*Every 10 minutes.*Events from: Deploys.*Event types: issue\.opened, issue\.closed.*No conditions.*Fields it reads: none.*At most 12 event rounds an hour/,
       ),
       decisions: [{ id: 'p-2', types: [] }],
     });
   });
 
+  it('shows the filters, the rounds an hour, the office hours and what else starts a round', () => {
+    // Act
+    renderCard({
+      ...CHANGE,
+      runs: {
+        ...CHANGE.runs,
+        trigger: { kind: 'files', paths: ['docs'] },
+        hours: { days: [2, 1], from: 540, to: 1080 },
+        onEvent: {
+          sourceId: SOURCE.id,
+          types: ['issue.opened'],
+          conditions: [
+            { field: 'label', op: 'equals', value: 'bug' },
+            { field: 'title', op: 'contains', value: 'crash' },
+          ],
+          fields: ['title', 'url'],
+          roundsPerHour: 3,
+        },
+      },
+    });
+
+    // Assert
+    expect(screen.getByRole('region').textContent).toMatch(
+      /gh issue list.*When docs change · looks every 10 minutes.*Only in office hours: Mon, Tue, 09:00–18:00.*label equals “bug”; title contains “crash”.*Fields it reads: title, url.*At most 3 event rounds an hour/,
+    );
+  });
+
+  it.each([
+    [{ kind: 'failingCheck' as const, ruleId: 'gone' }, /When “a check that is gone” fails/],
+    [
+      { kind: 'app' as const, appId: 'gone', command: 'go' },
+      /When “an app command that is gone” prints something new/,
+    ],
+  ])('names what else starts a round (%o)', (trigger, text) => {
+    // Act
+    renderCard({ ...CHANGE, runs: { ...CHANGE.runs, trigger } });
+
+    // Assert
+    expect(screen.getByRole('region').textContent).toMatch(text);
+  });
+
   it('says a removed source was removed, and leaves out the title of a task that is gone', () => {
     // Act
-    renderCard({ ...TRIGGER, sourceId: 'gone', taskId: 'gone' });
+    renderCard({
+      ...TRIGGER,
+      taskId: 'gone',
+      runs: { ...TRIGGER.runs, onEvent: { sourceId: 'gone', types: [] } },
+    });
 
     // Assert
     expect([
@@ -134,17 +185,17 @@ describe('EventProposalCard', () => {
 describe('where a proposal waits', () => {
   const heading = 'An agent asks to start this automation on events';
 
-  it('shows it in the Automations view of its floor', () => {
+  it('shows it in the Automations view of its floor', async () => {
     // Act
     renderWithOffice(<AutomationsView floorId="floor-1" onOpen={() => {}} />, {
       snapshot: snapshotWith(TRIGGER, { ...TRIGGER, id: 'p-9', taskId: 'elsewhere' }),
     });
 
     // Assert
-    expect(screen.getAllByRole('region', { name: heading })).toHaveLength(1);
+    expect(await screen.findAllByRole('region', { name: heading })).toHaveLength(1);
   });
 
-  it('shows it in its task’s room', () => {
+  it('shows it in its task’s room', async () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.transcripts.lead = [];
@@ -158,10 +209,10 @@ describe('where a proposal waits', () => {
     });
 
     // Assert
-    expect(screen.getAllByRole('region', { name: heading })).toHaveLength(1);
+    expect(await screen.findAllByRole('region', { name: heading })).toHaveLength(1);
   });
 
-  it('is a row of the decisions, waiting for the user’s OK', () => {
+  it('is a row of the decisions, waiting for the user’s OK', async () => {
     // Act
     renderWithOffice(
       <DecideList
@@ -183,7 +234,7 @@ describe('where a proposal waits', () => {
     // Assert
     expect([
       screen.getByText('Waits for your OK').textContent,
-      screen.getByRole('region', { name: heading }) !== null,
+      (await screen.findByRole('region', { name: heading })) !== null,
       screen.getByRole('button', { name: 'Open task' }) !== null,
     ]).toEqual(['Waits for your OK', true, true]);
   });

@@ -63,6 +63,7 @@ export class ScheduleTools extends ToolFamily {
         }),
         run: async ({ taskId }, { instruction, everySeconds, check, eventSourceId }) => {
           const command = check?.trim();
+          let checkApproved = false;
           if (command && !this.proposals.waitsForUser(taskId, { instruction, check: command })) {
             const allowed = await this.access.approve(
               taskId,
@@ -74,11 +75,12 @@ export class ScheduleTools extends ToolFamily {
                 'Not scheduled: the user did not allow the check. Schedule it without one, or ask them.',
               );
             }
+            checkApproved = true;
           }
           const [scheduled, failure] = await this.proposals.fromAgent(taskId, {
             instruction,
             everySeconds,
-            ...(command ? { check: command } : {}),
+            ...(command ? { check: command, checkApproved } : {}),
             ...(eventSourceId ? { eventSourceId } : {}),
           });
           if (failure) return this.refuse(`Not scheduled: ${this.why(failure)}`);

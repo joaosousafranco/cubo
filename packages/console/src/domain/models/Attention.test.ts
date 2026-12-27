@@ -98,7 +98,7 @@ describe('Attention', () => {
       id: 'p1',
       taskId: 't1',
       kind: 'change' as const,
-      instruction: 'New',
+      runs: { instruction: 'New', everySeconds: 3600 },
       requestedAt: '2026-12-12T10:00:00.000Z',
     };
     const snapshot = aSnapshot({

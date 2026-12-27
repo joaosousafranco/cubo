@@ -161,7 +161,7 @@ describe('CatchUpDialog', () => {
           id: 'p1',
           taskId: 'loop',
           kind: 'change',
-          instruction: 'New',
+          runs: { instruction: 'New', everySeconds: 3600 },
           requestedAt: RECENT,
         },
       ],

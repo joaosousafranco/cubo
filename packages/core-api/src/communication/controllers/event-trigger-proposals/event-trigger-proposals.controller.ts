@@ -3,6 +3,7 @@ import { SafeParams } from '@jsfsi-core/ts-nestjs';
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   HttpCode,
   HttpStatus,
@@ -12,6 +13,7 @@ import {
 import { z } from 'zod';
 
 import { EventProposalNotFoundFailure } from '../../../domain/models/EventProposalNotFoundFailure';
+import { EventProposalOutdatedFailure } from '../../../domain/models/EventProposalOutdatedFailure';
 import { InvalidRepeatFailure } from '../../../domain/models/InvalidRepeatFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventTriggerProposals } from '../../../domain/services/event-trigger-proposals/EventTriggerProposals';
@@ -62,6 +64,8 @@ export class EventTriggerProposalsController {
     if (!failure) return {};
     if (isFailure(EventProposalNotFoundFailure)(failure))
       throw new NotFoundException(failureView(failure));
+    if (isFailure(EventProposalOutdatedFailure)(failure))
+      throw new ConflictException(failureView(failure));
     if (isFailure(InvalidRepeatFailure)(failure))
       throw new BadRequestException(failureView(failure));
     throw failure;

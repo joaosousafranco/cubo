@@ -6,6 +6,7 @@ import request from 'supertest';
 import { communicationTestingApp } from '../../../../test/CommunicationTesting';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { EventProposalNotFoundFailure } from '../../../domain/models/EventProposalNotFoundFailure';
+import { EventProposalOutdatedFailure } from '../../../domain/models/EventProposalOutdatedFailure';
 import { InvalidRepeatFailure } from '../../../domain/models/InvalidRepeatFailure';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
 import { SecurityLog } from '../../../domain/ports/SecurityLog';
@@ -139,6 +140,24 @@ describe('EventTriggerProposalsController', () => {
         expect({ status: response.status, name: response.body.name }).toEqual({
           status: 404,
           name: 'EventProposalNotFoundFailure',
+        });
+      });
+
+      it('answers 409 for a proposal the automation no longer matches', async () => {
+        // Arrange
+        vi.mocked(proposals.approve).mockResolvedValue(
+          Fail(new EventProposalOutdatedFailure('p-1')),
+        );
+
+        // Act
+        const response = await post('/api/event-trigger-proposals/p-1/approve', {
+          types: ['push'],
+        });
+
+        // Assert
+        expect({ status: response.status, name: response.body.name }).toEqual({
+          status: 409,
+          name: 'EventProposalOutdatedFailure',
         });
       });
 

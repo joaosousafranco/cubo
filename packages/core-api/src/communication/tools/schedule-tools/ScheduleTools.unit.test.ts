@@ -93,6 +93,44 @@ describe('ScheduleTools', () => {
     });
   });
 
+  it('runs no check the user did not allow when the automation changes during the call (TM-19)', async () => {
+    // Arrange
+    const onEvent = { sourceId: 'source-1', types: ['issue.opened'] };
+    const { repeat, office, approvals } = await setup([
+      aTask({ status: 'idle', repeat: { ...REPEAT, onEvent } }),
+    ]);
+    vi.spyOn(office.eventSources, 'exists').mockImplementation(async () => {
+      office.repeats.stop('task-1', 'user');
+      office.repeats.schedule('task-1', { instruction: 'Mine', everySeconds: 600 });
+      return true;
+    });
+
+    // Act
+    const reply = await repeat.call(
+      { taskId: 'task-1' },
+      {
+        instruction: 'Something else',
+        everySeconds: 600,
+        check: 'curl example.test',
+        eventSourceId: 'source-1',
+      },
+    );
+
+    // Assert
+    expect({
+      reply,
+      check: office.journal.get('task-1')?.repeat?.check,
+      approvals,
+    }).toEqual({
+      reply: {
+        text: 'Not scheduled: The automation changed while the call was under way, so the check was not approved: call again.',
+        isError: true,
+      },
+      check: undefined,
+      approvals: [],
+    });
+  });
+
   it('schedules nothing when the user does not allow the check', async () => {
     // Arrange
     const { repeat, office } = await setup(undefined, false);

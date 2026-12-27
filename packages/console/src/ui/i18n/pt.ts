@@ -1155,9 +1155,18 @@ export const pt: Dictionary = {
     waits: 'À espera do seu OK',
     source: 'Eventos de: {{name}}',
     removedSource: 'uma fonte que foi removida',
-    agentSays: 'O agente diz',
+    eachRound: 'O que faz cada ronda',
     agentAsks: 'O agente pede',
-    every: 'A cada {{every}}',
+    check: 'Comando de verificação, corrido antes de cada ronda',
+    noCheck: 'Sem comando de verificação',
+    typesNow: 'Tipos de evento: {{types}}',
+    conditions: 'Só quando os dados do evento correspondem: {{conditions}}',
+    condition: '{{field}} {{op}} “{{value}}”',
+    noConditions: 'Sem condições sobre os dados do evento',
+    fieldsNow: 'Campos que lê: {{fields}}',
+    noFields: 'Campos que lê: nenhum',
+    roundsPerHour: 'No máximo {{n}} rondas por evento por hora',
+    hours: 'Só no horário de expediente: {{hours}}',
     types: 'Tipos de evento com que inicia',
     typesHint: 'issue.opened, issue.closed',
     fields: 'Campos que lê: nenhum. Pode escolhê-los mais tarde na automação.',
@@ -2967,6 +2976,10 @@ export const pt: Dictionary = {
     new: 'Por ler',
   },
   failures: {
+    EventProposalNotFoundFailure:
+      'Essa proposta já não está à espera: foi decidida, ou uma mais recente substituiu-a. Nada foi alterado.',
+    EventProposalOutdatedFailure:
+      'A automação ou a sua fonte de eventos mudou depois de o agente pedir, por isso isto não correria o que o cartão mostra. Nada foi alterado. Recuse a proposta e volte a pedir ao agente.',
     SpecPicksNeededFailure:
       'Há alterações à especificação do piso desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     SpecPicksNeededFailure_one:

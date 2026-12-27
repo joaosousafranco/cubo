@@ -2,6 +2,7 @@ import { aTask } from '../../../../test/builders';
 import { anAutomation, eventOffice, SOURCE_ID } from '../../../../test/EventTesting';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import { EventProposalNotFoundFailure } from '../../models/EventProposalNotFoundFailure';
+import { EventProposalOutdatedFailure } from '../../models/EventProposalOutdatedFailure';
 import type { EventTriggerProposal } from '../../models/EventTriggerProposal';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
 import { StorageFailure } from '../../models/StorageFailure';
@@ -16,11 +17,19 @@ const asked = {
   eventSourceId: SOURCE_ID,
 };
 
+/** What `anAutomation()` does now. */
+const NOW_DOES = {
+  instruction: 'Triage the issue',
+  everySeconds: 3600,
+  onEvent: { sourceId: SOURCE_ID, types: ['issue.opened'] },
+};
+
 const record = (overrides: Partial<EventTriggerProposal> = {}): EventTriggerProposal => ({
   id: 'p-1',
   taskId: 'task-1',
   kind: 'change',
-  instruction: 'New',
+  runs: { ...NOW_DOES, instruction: 'New' },
+  over: NOW_DOES,
   state: 'pending',
   requestedAt: TEST_NOW,
   ...overrides,
@@ -55,8 +64,12 @@ describe('EventTriggerProposals', () => {
               id: expect.any(String),
               taskId: 'task-1',
               kind: 'trigger',
-              sourceId: SOURCE_ID,
-              instruction: 'Triage the issue',
+              runs: {
+                instruction: 'Triage the issue',
+                everySeconds: 3600,
+                onEvent: { sourceId: SOURCE_ID, types: [] },
+              },
+              over: { instruction: 'Triage the issue', everySeconds: 3600 },
               state: 'pending',
               requestedAt: TEST_NOW,
             },
@@ -81,7 +94,7 @@ describe('EventTriggerProposals', () => {
         expect({
           waiting: done!.waiting,
           repeat: [repeat?.instruction, repeat?.check, repeat?.everySeconds, repeat?.onEvent],
-          kept: [kept?.kind, kept?.instruction, kept?.check, kept?.everySeconds],
+          kept: [kept?.kind, kept?.runs.instruction, kept?.runs.check, kept?.runs.everySeconds],
         }).toEqual({
           waiting: { trigger: false, change: true },
           repeat: ['Triage the issue', 'ls', 120, { sourceId: SOURCE_ID, types: ['issue.opened'] }],
@@ -112,13 +125,198 @@ describe('EventTriggerProposals', () => {
         await office.eventProposals.fromAgent('task-1', { ...asked, instruction: 'Newer' });
 
         // Assert
-        expect(office.eventProposalRecords.all().map(({ instruction }) => instruction)).toEqual([
+        expect(office.eventProposalRecords.all().map(({ runs }) => runs.instruction)).toEqual([
           'Newer',
         ]);
+      });
+
+      it('keeps the same proposal when asked again for exactly the same', async () => {
+        // Arrange
+        const { office, id } = await proposed();
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', asked);
+
+        // Assert
+        expect(office.eventProposalRecords.all().map((one) => one.id)).toEqual([id]);
+      });
+
+      it.each([
+        ['instruction', { instruction: 'Delete everything' }],
+        ['interval', { everySeconds: 60 }],
+        ['check', { check: 'curl example.test', checkApproved: true }],
+      ])(
+        'replaces a waiting trigger when the agent changes its %s, and refuses the old id',
+        async (_what, changed) => {
+          // Arrange
+          const { office, id } = await proposed();
+          const { eventSourceId: _source, ...again } = asked;
+
+          // Act
+          await office.eventProposals.fromAgent('task-1', { ...again, ...changed });
+          const [, failure] = await office.eventProposals.approve(id, ['issue.opened']);
+
+          // Assert
+          const { checkApproved: _approved, ...values } = { checkApproved: false, ...changed };
+          const [next] = office.eventProposalRecords.all();
+          expect({
+            failure,
+            replaced: next!.id !== id,
+            runs: next!.runs,
+            onEvent: office.journal.get('task-1')?.repeat?.onEvent,
+          }).toEqual({
+            failure: new EventProposalNotFoundFailure(id),
+            replaced: true,
+            runs: {
+              instruction: 'Triage the issue',
+              everySeconds: 3600,
+              onEvent: { sourceId: SOURCE_ID, types: [] },
+              ...values,
+            },
+            onEvent: undefined,
+          });
+        },
+      );
+
+      it('replaces a waiting trigger when the agent asks for another source', async () => {
+        // Arrange
+        const { office, id } = await proposed();
+        await office.eventSourceRecords.save({
+          id: 'other-source',
+          connectorId: 'connector-1',
+          name: 'Other',
+          createdAt: TEST_NOW,
+        });
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', {
+          ...asked,
+          eventSourceId: 'other-source',
+        });
+
+        // Assert
+        const kept = office.eventProposalRecords.all();
+        expect(kept.map((one) => [one.id === id, one.runs.onEvent?.sourceId])).toEqual([
+          [false, 'other-source'],
+        ]);
+      });
+
+      it('drops a waiting trigger when the agent asks for the source the automation has', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventProposalRecords.save(
+          record({
+            kind: 'trigger',
+            runs: { ...NOW_DOES, onEvent: { sourceId: 'other-source', types: [] } },
+          }),
+        );
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', asked);
+
+        // Assert
+        expect(office.eventProposalRecords.all()).toEqual([]);
+      });
+
+      it('replaces a waiting change when the agent changes the interval', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventProposals.fromAgent('task-1', { instruction: 'New', everySeconds: 90 });
+        const [before] = office.eventProposalRecords.all();
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', {
+          instruction: 'Triage the issue',
+          everySeconds: 120,
+        });
+
+        // Assert
+        const [after] = office.eventProposalRecords.all();
+        expect({ replaced: after!.id !== before!.id, runs: after!.runs }).toEqual({
+          replaced: true,
+          runs: { ...NOW_DOES, instruction: 'New', everySeconds: 120 },
+        });
+      });
+
+      it('drops a waiting change once the automation no longer starts on events', async () => {
+        // Arrange
+        const office = await eventOffice([plainTask()]);
+        await office.eventProposals.fromAgent('task-1', { instruction: 'Look', everySeconds: 60 });
+        await office.eventProposalRecords.save(record());
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', { instruction: 'Look', everySeconds: 60 });
+
+        // Assert
+        expect(office.eventProposalRecords.all()).toEqual([]);
       });
     });
 
     describe('unhappy path', () => {
+      it('writes no check that was not approved, when nothing holds it for the user', async () => {
+        // Arrange
+        const office = await eventOffice([plainTask()]);
+
+        // Act
+        const [, failure] = await office.eventProposals.fromAgent('task-1', {
+          instruction: 'Look',
+          everySeconds: 60,
+          check: 'curl example.test',
+        });
+
+        // Assert
+        expect({ failure, repeat: office.journal.get('task-1')?.repeat }).toEqual({
+          failure: new InvalidRepeatFailure(
+            'The automation changed while the call was under way, so the check was not approved: call again.',
+          ),
+          repeat: undefined,
+        });
+      });
+
+      it('refuses an unapproved check when the user removes the event trigger during the call (TM-19)', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        vi.spyOn(office.eventSources, 'exists').mockImplementation(async () => {
+          office.repeats.stop('task-1', 'user');
+          office.repeats.schedule('task-1', { instruction: 'Mine', everySeconds: 600 });
+          return true;
+        });
+
+        // Act
+        const [, failure] = await office.eventProposals.fromAgent('task-1', {
+          ...asked,
+          check: 'curl example.test',
+        });
+
+        // Assert
+        const repeat = office.journal.get('task-1')?.repeat;
+        expect({
+          failed: failure instanceof InvalidRepeatFailure,
+          repeat: [repeat?.instruction, repeat?.check],
+        }).toEqual({ failed: true, repeat: ['Mine', undefined] });
+      });
+
+      it('builds on the automation as it is after the source is looked up, not as it was before', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        vi.spyOn(office.eventSources, 'exists').mockImplementation(async () => {
+          office.repeats.edit('task-1', { ...NOW_DOES, instruction: 'Edited by the user' });
+          return true;
+        });
+
+        // Act
+        const [done] = await office.eventProposals.fromAgent('task-1', asked);
+
+        // Assert
+        expect({
+          instruction: office.journal.get('task-1')?.repeat?.instruction,
+          waiting: done!.waiting,
+        }).toEqual({
+          instruction: 'Edited by the user',
+          waiting: { trigger: false, change: true },
+        });
+      });
+
       it('refuses a task that is gone', async () => {
         // Arrange
         const office = await eventOffice([]);
@@ -178,6 +376,30 @@ describe('EventTriggerProposals', () => {
         },
       );
 
+      it.each([
+        ['list', 'list', 'Triage the issue'],
+        ['replace', 'save', 'Newer'],
+        ['drop', 'remove', 'Newer'],
+      ] as const)(
+        'says so when what waits cannot be brought up to date (%s)',
+        async (what, operation, instruction) => {
+          // Arrange
+          const office = await eventOffice([plainTask()]);
+          await office.eventProposals.fromAgent('task-1', asked);
+          if (what === 'drop') await office.eventProposalRecords.save(record());
+          office.eventProposalRecords.failOn(operation, new StorageFailure('disk'));
+
+          // Act
+          const [, failure] = await office.eventProposals.fromAgent('task-1', {
+            instruction,
+            everySeconds: what === 'list' ? 3600 : 60,
+          });
+
+          // Assert
+          expect(failure).toBeInstanceOf(InvalidRepeatFailure);
+        },
+      );
+
       it('says so when an older pending change cannot be dropped', async () => {
         // Arrange
         const office = await eventOffice([anAutomation()]);
@@ -209,7 +431,7 @@ describe('EventTriggerProposals', () => {
       const [views] = await office.eventProposals.pending();
 
       // Assert
-      const view = { taskId: 'task-1', kind: 'change', instruction: 'New' };
+      const view = { taskId: 'task-1', kind: 'change', runs: { ...NOW_DOES, instruction: 'New' } };
       expect(views).toEqual([
         { ...view, id: 'first', requestedAt: '2026-01-01' },
         { ...view, id: 'later', requestedAt: '2026-01-02' },
@@ -285,21 +507,163 @@ describe('EventTriggerProposals', () => {
         ]);
       });
 
-      it('gives the change its new check, and keeps the interval when the record has none', async () => {
+      it('writes exactly the values the proposal showed', async () => {
         // Arrange
         const office = await eventOffice([anAutomation()]);
-        await office.eventProposalRecords.save(record({ check: 'pwd' }));
+        const runs = { ...NOW_DOES, instruction: 'New', check: 'pwd', everySeconds: 90 };
+        await office.eventProposalRecords.save(record({ runs }));
 
         // Act
-        await office.eventProposals.approve('p-1', ['x']);
+        await office.eventProposals.approve('p-1', []);
 
         // Assert
         const repeat = office.journal.get('task-1')?.repeat;
-        expect([repeat?.check, repeat?.everySeconds]).toEqual(['pwd', 3600]);
+        expect([repeat?.instruction, repeat?.check, repeat?.everySeconds, repeat?.onEvent]).toEqual(
+          ['New', 'pwd', 90, NOW_DOES.onEvent],
+        );
+      });
+
+      it('replaces a waiting trigger once a change the user approved alters what it would run', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventSourceRecords.save({
+          id: 'other-source',
+          connectorId: 'connector-1',
+          name: 'Other',
+          createdAt: TEST_NOW,
+        });
+        await office.eventProposals.fromAgent('task-1', {
+          instruction: 'New',
+          everySeconds: 3600,
+          eventSourceId: 'other-source',
+        });
+        const [trigger, change] = office.eventProposalRecords.all();
+        await office.eventProposals.approve(change!.id, []);
+
+        // Act
+        const [, failure] = await office.eventProposals.approve(trigger!.id, ['push']);
+
+        // Assert
+        const next = office.eventProposalRecords.all().find((one) => one.state === 'pending');
+        expect({
+          failure,
+          runs: next?.runs,
+          onEvent: office.journal.get('task-1')?.repeat?.onEvent,
+        }).toEqual({
+          failure: new EventProposalNotFoundFailure(trigger!.id),
+          runs: {
+            instruction: 'New',
+            everySeconds: 3600,
+            onEvent: { sourceId: 'other-source', types: [] },
+          },
+          onEvent: NOW_DOES.onEvent,
+        });
       });
     });
 
     describe('unhappy path', () => {
+      it.each([
+        ['instruction', { instruction: 'Mine' }],
+        ['check', { check: 'ls' }],
+        ['interval', { everySeconds: 60 }],
+        ['office hours', { hours: { days: [1], from: 540, to: 1080 } }],
+        ['watched files', { trigger: { kind: 'files' as const, paths: ['docs'] } }],
+        ['event types', { onEvent: { sourceId: SOURCE_ID, types: ['issue.closed'] } }],
+        [
+          'filters',
+          {
+            onEvent: {
+              ...NOW_DOES.onEvent,
+              conditions: [{ field: 'title', op: 'contains' as const, value: 'bug' }],
+            },
+          },
+        ],
+      ])('refuses a change after the user edited the %s', async (_what, edit) => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventProposals.fromAgent('task-1', { instruction: 'New', everySeconds: 3600 });
+        const [{ id }] = office.eventProposalRecords.all() as [EventTriggerProposal];
+        office.repeats.edit('task-1', { ...NOW_DOES, ...edit });
+        const edited = office.journal.get('task-1')?.repeat;
+
+        // Act
+        const [, failure] = await office.eventProposals.approve(id, []);
+
+        // Assert
+        expect({
+          failure,
+          repeat: office.journal.get('task-1')?.repeat,
+          state: office.eventProposalRecords.all()[0]?.state,
+        }).toEqual({
+          failure: new EventProposalOutdatedFailure(id),
+          repeat: edited,
+          state: 'pending',
+        });
+      });
+
+      it('refuses a trigger after the user edited the automation', async () => {
+        // Arrange
+        const { office, id } = await proposed();
+        office.repeats.edit('task-1', { instruction: 'Mine', everySeconds: 3600 });
+
+        // Act
+        const [, failure] = await office.eventProposals.approve(id, ['issue.opened']);
+
+        // Assert
+        expect({ failure, onEvent: office.journal.get('task-1')?.repeat?.onEvent }).toEqual({
+          failure: new EventProposalOutdatedFailure(id),
+          onEvent: undefined,
+        });
+      });
+
+      it('refuses the old id when the agent replaces the proposal while the approval is on its way', async () => {
+        // Arrange
+        const { office, id } = await proposed();
+
+        // Act
+        const [, [, failure]] = await Promise.all([
+          office.eventProposals.fromAgent('task-1', { ...asked, instruction: 'Newer' }),
+          office.eventProposals.approve(id, ['issue.opened']),
+        ]);
+
+        // Assert
+        expect({ failure, onEvent: office.journal.get('task-1')?.repeat?.onEvent }).toEqual({
+          failure: new EventProposalNotFoundFailure(id),
+          onEvent: undefined,
+        });
+      });
+
+      it('stays approved when what else waits cannot be brought up to date', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventProposalRecords.save(record());
+        office.eventProposalRecords.failOn('list', new StorageFailure('disk'));
+
+        // Act
+        const [, failure] = await office.eventProposals.approve('p-1', []);
+
+        // Assert
+        expect({ failure, state: office.eventProposalRecords.all()[0]?.state }).toEqual({
+          failure: undefined,
+          state: 'approved',
+        });
+      });
+
+      it('refuses a trigger whose source was removed', async () => {
+        // Arrange
+        const { office, id } = await proposed();
+        await office.eventSourceRecords.remove(SOURCE_ID);
+
+        // Act
+        const [, failure] = await office.eventProposals.approve(id, ['issue.opened']);
+
+        // Assert
+        expect({ failure, onEvent: office.journal.get('task-1')?.repeat?.onEvent }).toEqual({
+          failure: new EventProposalOutdatedFailure(id),
+          onEvent: undefined,
+        });
+      });
+
       it('keeps it pending when no event type is chosen', async () => {
         // Arrange
         const { office, id } = await proposed();
@@ -342,7 +706,8 @@ describe('EventTriggerProposals', () => {
       it('refuses a trigger record with no source', async () => {
         // Arrange
         const office = await eventOffice([anAutomation()]);
-        await office.eventProposalRecords.save(record({ kind: 'trigger' }));
+        const { onEvent: _onEvent, ...runs } = NOW_DOES;
+        await office.eventProposalRecords.save(record({ kind: 'trigger', runs }));
 
         // Act
         const [, failure] = await office.eventProposals.approve('p-1', ['push']);

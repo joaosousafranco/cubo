@@ -38,7 +38,7 @@ import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
 import { cn } from '../primitives/utils';
-import { EventProposalCard } from '../repeat/EventProposalCard';
+import { LazyEventProposalCard } from '../repeat/LazyEventProposalCard';
 
 type Answer = 'allow' | 'deny';
 
@@ -463,7 +463,7 @@ function DecisionRow({
             {t('attention.asks', { name, task: decision.task.title })} ·{' '}
             <Waiting since={decision.since} />
           </p>
-          <EventProposalCard proposal={decision.proposal} />
+          <LazyEventProposalCard proposal={decision.proposal} />
           <div className="flex flex-wrap gap-2">
             <OpenTask task={decision.task} />
           </div>

@@ -1,4 +1,4 @@
-import type { EventProposalKind } from '@cubo/contract/kernel/EventSources';
+import type { AutomationPlan, EventProposalKind } from '@cubo/contract/kernel/EventSources';
 
 /** Where a proposal stands: waiting for the user, or decided by them from the console. */
 export type EventProposalState = 'pending' | 'approved' | 'declined';
@@ -14,12 +14,10 @@ export type EventTriggerProposal = {
   readonly kind: EventProposalKind;
   readonly state: EventProposalState;
   readonly requestedAt: string;
-  /** `trigger`: the source asked for. */
-  readonly sourceId?: string;
-  /** What the automation does at each run: the agent's words. */
-  readonly instruction: string;
-  readonly check?: string;
-  readonly everySeconds?: number;
+  /** Exactly what approving sets up, as the console shows it; a `trigger`'s event types are the user's to choose. */
+  readonly runs: AutomationPlan;
+  /** The automation as it was when `runs` was made: approving is refused once it differs. */
+  readonly over: AutomationPlan;
   /** When the user decided, and from where: always the paired console. */
   readonly decidedAt?: string;
   readonly by?: 'console-session';

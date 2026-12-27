@@ -8,7 +8,7 @@ import { useSnapshot } from '../../app/OfficeHooks';
 import { TaskPanel } from '../../components/drawer/TaskPanel';
 import { queuedText } from '../../components/people/StatusBadge';
 import { Button } from '../../components/primitives/button';
-import { EventProposalCard } from '../../components/repeat/EventProposalCard';
+import { LazyEventProposalCard } from '../../components/repeat/LazyEventProposalCard';
 
 /** A task still waiting for someone: what it asks, and whom it waits for. */
 function Waiting({ task }: { task: TaskView }) {
@@ -55,7 +55,7 @@ export function TaskRoomPage() {
           .filter((proposal) => proposal.taskId === task.id)
           .map((proposal) => (
             <div key={proposal.id} className="border-b p-4">
-              <EventProposalCard proposal={proposal} />
+              <LazyEventProposalCard proposal={proposal} />
             </div>
           ))}
         {person ? (
