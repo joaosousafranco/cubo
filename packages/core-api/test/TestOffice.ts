@@ -1,4 +1,5 @@
 import type { LeadEntry } from '@cubo/contract/kernel/Lead';
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { GitChangesReader } from '../src/adapters/git-changes-reader/GitChangesReader';
 import { GitCommand } from '../src/adapters/git-command/GitCommand';
@@ -663,6 +664,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     notices,
     ids,
     clock,
+    new PlainTexts(),
   );
   const eventRounds = new EventRounds(
     journal,

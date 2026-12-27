@@ -65,5 +65,57 @@ describe('PlainTexts', () => {
       // Assert
       expect(clean).toBe('jq');
     });
+
+    it('keeps a tab, which shows as a space and a command reads as one', () => {
+      // Act
+      const clean = texts.clean('a\tb');
+
+      // Assert
+      expect(clean).toBe('a\tb');
+    });
+
+    it('takes out lone surrogates, so none joins another into a hidden character', () => {
+      // Act
+      const clean = texts.clean('a\udb40\u200b\udc41b');
+
+      // Assert
+      expect(clean).toBe('ab');
+    });
+
+    it('leaves a text it cleaned as it is', () => {
+      // Arrange
+      const once = texts.clean(' a\u200b\n\n \u2028\n\nb\t\udc41 ');
+
+      // Act
+      const twice = texts.clean(once);
+
+      // Assert
+      expect(twice).toBe(once);
+    });
+  });
+
+  describe('#hides', () => {
+    it.each([
+      ['a bidirectional override', 'ls \u202e'],
+      ['a zero-width space', 'ls\u200b'],
+      ['a carriage return', 'ls\r\npwd'],
+      ['a line separator', 'ls\u2028pwd'],
+      ['a blank Braille pattern', 'ls\u2800'],
+      ['a lone surrogate', 'ls\udc41'],
+    ])('finds %s, every time it is asked', (_what, command) => {
+      // Act
+      const found = [texts.hides(command), texts.hides(command)];
+
+      // Assert
+      expect(found).toEqual([true, true]);
+    });
+
+    it('finds nothing in a command of letters, tabs, line feeds, accents and emoji', () => {
+      // Act
+      const found = texts.hides("echo 'olá' \u{1f389}\n\tgrep -c x");
+
+      // Assert
+      expect(found).toBe(false);
+    });
   });
 });

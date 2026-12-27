@@ -7,7 +7,7 @@ import type { EventTriggerProposal } from '../../models/EventTriggerProposal';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
-import { DECIDED_PROPOSALS_KEPT } from './EventTriggerProposals';
+import { DECIDED_PROPOSALS_KEPT, HIDDEN_CHECK_REFUSAL } from './EventTriggerProposals';
 
 const plainTask = () => aTask({ status: 'idle', sessionId: 'old' });
 
@@ -42,6 +42,116 @@ const proposed = async () => {
 };
 
 describe('EventTriggerProposals', () => {
+  describe('what an agent writes that does not show', () => {
+    const RAW = 'Close\u200b the\u202e issues';
+
+    it('stores, runs and proposes the same cleaned instruction, on a task that does not repeat on events', async () => {
+      // Arrange
+      const office = await eventOffice([plainTask()]);
+
+      // Act
+      await office.eventProposals.fromAgent('task-1', { ...asked, instruction: RAW });
+
+      // Assert
+      const [kept] = office.eventProposalRecords.all();
+      expect([
+        office.journal.get('task-1')?.repeat?.instruction,
+        kept?.runs.instruction,
+        kept?.over.instruction,
+      ]).toEqual(['Close the issues', 'Close the issues', 'Close the issues']);
+    });
+
+    it('proposes a change in the cleaned words, and takes the same raw words again as no change', async () => {
+      // Arrange
+      const office = await eventOffice([anAutomation()]);
+      await office.eventProposals.fromAgent('task-1', { ...asked, instruction: RAW });
+      const [first] = office.eventProposalRecords.all();
+      await office.eventProposals.approve(first!.id, []);
+
+      // Act
+      const [again] = await office.eventProposals.fromAgent('task-1', {
+        ...asked,
+        instruction: RAW,
+      });
+
+      // Assert
+      expect({
+        proposed: first?.runs.instruction,
+        runs: office.journal.get('task-1')?.repeat?.instruction,
+        waiting: again!.waiting,
+      }).toEqual({
+        proposed: 'Close the issues',
+        runs: 'Close the issues',
+        waiting: { trigger: false, change: false },
+      });
+    });
+
+    it('leaves the words the user wrote as they are, when the agent says them back', async () => {
+      // Arrange
+      const office = await eventOffice([anAutomation()]);
+      const written = 'Look\u00ad at\n\n\n\nthe list';
+      office.repeats.edit('task-1', { ...NOW_DOES, instruction: written });
+
+      // Act
+      const [done] = await office.eventProposals.fromAgent('task-1', {
+        ...asked,
+        instruction: written,
+        everySeconds: 120,
+      });
+
+      // Assert
+      expect({
+        waiting: done!.waiting,
+        runs: office.journal.get('task-1')?.repeat?.instruction,
+        proposed: office.eventProposalRecords.all()[0]?.runs.instruction,
+      }).toEqual({
+        waiting: { trigger: false, change: true },
+        runs: written,
+        proposed: written,
+      });
+    });
+
+    it('refuses an instruction with nothing to read, and keeps nothing', async () => {
+      // Arrange
+      const office = await eventOffice([anAutomation()]);
+
+      // Act
+      const [, failure] = await office.eventProposals.fromAgent('task-1', {
+        ...asked,
+        instruction: '\u200b\u2028',
+      });
+
+      // Assert
+      expect({ failure, kept: office.eventProposalRecords.all() }).toEqual({
+        failure: new InvalidRepeatFailure('Say what to do at each run.'),
+        kept: [],
+      });
+    });
+
+    it('refuses a check that holds a hidden character, and sets and keeps nothing', async () => {
+      // Arrange
+      const office = await eventOffice([plainTask()]);
+
+      // Act
+      const [, failure] = await office.eventProposals.fromAgent('task-1', {
+        ...asked,
+        check: 'rm \u202etxt.sh',
+        checkApproved: true,
+      });
+
+      // Assert
+      expect({
+        failure,
+        repeat: office.journal.get('task-1')?.repeat,
+        kept: office.eventProposalRecords.all(),
+      }).toEqual({
+        failure: new InvalidRepeatFailure(HIDDEN_CHECK_REFUSAL),
+        repeat: undefined,
+        kept: [],
+      });
+    });
+  });
+
   describe('#fromAgent', () => {
     describe('happy path', () => {
       it('sets the repeat without the trigger and keeps it waiting for the user (TM-40)', async () => {

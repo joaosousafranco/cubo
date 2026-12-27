@@ -11,6 +11,7 @@ import { ModelTiers } from '@cubo/contract/kernel/ModelTiers';
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { OfficeTools } from '@cubo/contract/kernel/OfficeTools';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import { ToolVersionTexts } from '@cubo/contract/kernel/ToolsForScripts';
 import { Transcript } from '@cubo/contract/kernel/Transcript';
@@ -126,6 +127,7 @@ export const modelsProviders: Provider[] = [
   ManifestText,
   ModelTiers,
   OfficeClock,
+  PlainTexts,
   OfficeTools,
   PageDocument,
   Tokens,

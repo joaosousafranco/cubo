@@ -1156,6 +1156,7 @@ export const pt: Dictionary = {
     source: 'Eventos de: {{name}}',
     removedSource: 'uma fonte que foi removida',
     eachRound: 'O que faz cada ronda, nas palavras do agente',
+    eachRoundKept: 'O que faz cada ronda',
     agentAsks: 'O agente pede, nas suas palavras',
     check: 'Comando de verificação, corrido antes de cada ronda agendada',
     updated: 'Atualizado',

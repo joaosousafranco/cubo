@@ -234,6 +234,29 @@ describe('EventProposalCard', () => {
     });
   });
 
+  it('does not call the instruction a move keeps the agent’s words', () => {
+    // Arrange
+    const moved = aTask({
+      ...TASK,
+      repeat: {
+        instruction: 'Triage what arrives',
+        everySeconds: 3600,
+        paused: false,
+        runs: 1,
+        onEvent: { sourceId: 'old-source', types: ['issue.opened'] },
+      },
+    });
+
+    // Act
+    renderWithOffice(<EventProposalCard proposal={TRIGGER} />, {
+      snapshot: aSnapshot({ ...snapshotWith(TRIGGER), tasks: [moved] }),
+    });
+
+    // Assert
+    const label = screen.getByRole('group').querySelector('legend');
+    expect(label?.textContent).toBe('What each round does');
+  });
+
   it('says a move replaces the current source, what it drops and the rounds an hour it keeps', () => {
     // Arrange
     const task = {

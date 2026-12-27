@@ -63,6 +63,8 @@ export class ScheduleTools extends ToolFamily {
         }),
         run: async ({ taskId }, { instruction, everySeconds, check, eventSourceId }) => {
           const command = check?.trim();
+          const [, unreadable] = this.proposals.readableCheck(command ?? '');
+          if (unreadable) return this.refuse(`Not scheduled: ${unreadable.message}`);
           let checkApproved = false;
           if (
             command &&

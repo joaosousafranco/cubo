@@ -4,13 +4,13 @@ import {
   type EventTriggerProposalView,
 } from '@cubo/contract/kernel/EventSources';
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Apps } from '../../../domain/models/Apps';
 import { CommandTexts } from '../../../domain/models/CommandTexts';
-import { PlainTexts } from '../../../domain/models/PlainTexts';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { Badge } from '../primitives/badge';
@@ -102,6 +102,12 @@ function ProposedPlan({ proposal }: { proposal: EventTriggerProposalView }) {
   const task = snapshot.tasks.find((one) => one.id === proposal.taskId);
   const source = snapshot.eventSources.find((one) => one.id === onEvent?.sourceId);
   const trigger = proposal.kind === 'trigger';
+  // A move keeps the instruction the automation has, which the user may have written.
+  const label = trigger
+    ? task?.repeat?.onEvent
+      ? 'proposal.eachRoundKept'
+      : 'proposal.eachRound'
+    : 'proposal.agentAsks';
   const checkTitle = (ruleId: string) => snapshot.rules.find((rule) => rule.id === ruleId)?.title;
   const stepLabel = (appId: string, command: string) =>
     task &&
@@ -134,9 +140,7 @@ function ProposedPlan({ proposal }: { proposal: EventTriggerProposalView }) {
       </p>
       {check && <Command command={check} />}
       <fieldset className="min-w-0 rounded-md border border-dashed bg-muted/40 px-3 py-2">
-        <legend className="px-1 text-xs font-medium text-muted-foreground">
-          {t(trigger ? 'proposal.eachRound' : 'proposal.agentAsks')}
-        </legend>
+        <legend className="px-1 text-xs font-medium text-muted-foreground">{t(label)}</legend>
         <p className="break-words whitespace-pre-wrap">{texts.clean(instruction)}</p>
       </fieldset>
       <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground break-words">

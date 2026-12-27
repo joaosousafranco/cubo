@@ -1131,6 +1131,7 @@ export const en = {
     source: 'Events from: {{name}}',
     removedSource: 'a source that was removed',
     eachRound: 'What each round does, in the agent’s words',
+    eachRoundKept: 'What each round does',
     agentAsks: 'The agent asks for, in its words',
     check: 'Check command, run before each scheduled run',
     updated: 'Updated',

@@ -4,6 +4,7 @@ import { TestModels } from '../../../../test/TestModels';
 import { testOffice } from '../../../../test/TestOffice';
 import type { TaskRepeat } from '../../../domain/models/Repeat';
 import type { Task } from '../../../domain/models/Task';
+import { HIDDEN_CHECK_REFUSAL } from '../../../domain/services/event-trigger-proposals/EventTriggerProposals';
 import { EVENT_AUTOMATION_HELD } from '../../../domain/services/task-repeats/TaskRepeats';
 import type { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import { ScheduleTools } from './ScheduleTools';
@@ -147,6 +148,24 @@ describe('ScheduleTools', () => {
         text: 'Not scheduled: the user did not allow the check. Schedule it without one, or ask them.',
         isError: true,
       },
+      repeat: undefined,
+    });
+  });
+
+  it('refuses a check with a hidden character, and asks the user nothing', async () => {
+    // Arrange
+    const { repeat, office, approvals } = await setup();
+
+    // Act
+    const reply = await repeat.call(
+      { taskId: 'task-1' },
+      { instruction: 'Review', everySeconds: 300, check: 'ls \u202egnp.sh' },
+    );
+
+    // Assert
+    expect({ reply, approvals, repeat: office.journal.get('task-1')?.repeat }).toEqual({
+      reply: { text: `Not scheduled: ${HIDDEN_CHECK_REFUSAL}`, isError: true },
+      approvals: [],
       repeat: undefined,
     });
   });

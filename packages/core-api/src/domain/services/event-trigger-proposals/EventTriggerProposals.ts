@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { AutomationPlan, EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -26,6 +28,10 @@ import { TaskRepeats } from '../task-repeats/TaskRepeats';
 
 /** How many decided proposals the office keeps, newest first, beside the pending ones. */
 export const DECIDED_PROPOSALS_KEPT = 20;
+
+/** What the agent is told when its check holds what would not show: cleaned, it could run something else. */
+export const HIDDEN_CHECK_REFUSAL =
+  'The check command holds invisible or bidirectional characters. Write it again in plain characters, on lines that end with a line feed only.';
 
 /** What the agent's schedule call asked for. */
 export type AgentSchedule = {
@@ -72,12 +78,22 @@ export class EventTriggerProposals {
     private readonly events: OfficeEvents,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
+    private readonly texts: PlainTexts,
   ) {}
+
+  /** Refuses a check that would not be read as it runs; asked before anybody is shown it. */
+  readableCheck(check: string): Result<void, InvalidRepeatFailure> {
+    return this.texts.hides(check.trim())
+      ? Fail(new InvalidRepeatFailure(HIDDEN_CHECK_REFUSAL))
+      : Ok(undefined);
+  }
 
   /** Whether the call would change what an automation that starts on events does, which only the user may do. */
   waitsForUser(taskId: string, input: Held): boolean {
     const repeat = this.journal.get(taskId)?.repeat;
-    return !!repeat?.onEvent && !isDeepStrictEqual(this.heldOf(input), this.heldOf(repeat));
+    if (!repeat?.onEvent) return false;
+    const asked = { ...input, instruction: this.written(taskId, input.instruction) };
+    return !isDeepStrictEqual(this.heldOf(asked), this.heldOf(repeat));
   }
 
   /**
@@ -138,17 +154,32 @@ export class EventTriggerProposals {
     return done;
   }
 
+  /**
+   * An agent's instruction as the office keeps, shows, compares and runs it: without what would not show. The words the
+   * automation already has, said back as they are, stay as they are: the user may have written them.
+   */
+  private written(taskId: string, instruction: string): string {
+    const current = this.journal.get(taskId)?.repeat?.instruction;
+    return current !== undefined && current.trim() === instruction.trim()
+      ? current
+      : this.texts.clean(instruction);
+  }
+
   private async scheduled(
     taskId: string,
-    input: AgentSchedule,
+    asked: AgentSchedule,
   ): Promise<Result<AgentScheduled, Failure>> {
-    const sourceId = input.eventSourceId?.trim() || undefined;
+    const [, unreadable] = this.readableCheck(asked.check ?? '');
+    if (unreadable) return Fail(unreadable);
+    const sourceId = asked.eventSourceId?.trim() || undefined;
     if (sourceId && !(await this.sources.exists(sourceId)))
       return Fail(new InvalidRepeatFailure('That event source does not exist.'));
     await this.noteWaiting(taskId);
     // Nothing is awaited from here to the write, so what is decided is what is written.
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    const input = { ...asked, instruction: this.written(taskId, asked.instruction) };
+    if (!input.instruction) return Fail(new InvalidRepeatFailure('Say what to do at each run.'));
     const change = this.waitsForUser(taskId, input);
     const check = input.check?.trim() || undefined;
     if (check && !change && !input.checkApproved) {
