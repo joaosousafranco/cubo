@@ -34,7 +34,7 @@ import { OFFICE_TOOLS } from '../kernel/OfficeTools';
 import { MAX_PREFERENCE, PREFERENCE_KEYS } from '../kernel/Preferences';
 import { CONFLICT_PICKS, SHIP_WAYS } from '../kernel/Review';
 import { MAX_ATTEMPTS } from '../kernel/Rewind';
-import { LIMIT_TARGETS, RULE_KINDS } from '../kernel/Rules';
+import { LIMIT_TARGETS, RULE_KINDS, SENTENCE_OUTCOMES } from '../kernel/Rules';
 import { RUN_MODES } from '../kernel/RunMode';
 import {
   CAPABILITY_DESCRIPTION_MAX,
@@ -629,6 +629,7 @@ export const COMMANDS = {
     title: z.string().max(80),
     text: z.string().max(4000),
     limitOn: z.enum(LIMIT_TARGETS).optional(),
+    outcome: z.enum(SENTENCE_OUTCOMES).optional(),
     floorId: id.optional(),
     agentTypeId: id.optional(),
   }),
@@ -637,6 +638,7 @@ export const COMMANDS = {
     title: z.string().max(80).optional(),
     text: z.string().max(4000).optional(),
     limitOn: z.enum(LIMIT_TARGETS).optional(),
+    outcome: z.enum(SENTENCE_OUTCOMES).optional(),
     floorId: id.nullable().optional(),
     agentTypeId: id.nullable().optional(),
     off: z.boolean().optional(),

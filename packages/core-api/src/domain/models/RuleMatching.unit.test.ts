@@ -62,6 +62,123 @@ describe('RuleMatching', () => {
     });
   });
 
+  describe('ruleText, a rule written as a sentence', () => {
+    const SENTENCE = 'Ask me before anything is published';
+
+    it('titles the rule with its sentence when no title is given', () => {
+      // Arrange
+      const input = {
+        kind: 'sentence' as const,
+        title: '',
+        text: ` ${SENTENCE} `,
+        outcome: 'ask' as const,
+      };
+
+      // Act
+      const [text] = models.ruleMatching.ruleText(input);
+
+      // Assert
+      expect(text).toEqual({ title: SENTENCE, text: SENTENCE });
+    });
+
+    it.each([
+      [
+        'a long sentence, on one line',
+        `${'x'.repeat(60)}\n${'y'.repeat(60)}`,
+        `${'x'.repeat(60)} ${'y'.repeat(18)}…`,
+      ],
+      ['a pair of code units at the cut', `${'x'.repeat(78)}😀 and more`, `${'x'.repeat(78)}…`],
+    ])('cuts the title it derives from %s', (_case, sentence, title) => {
+      // Arrange
+      const input = {
+        kind: 'sentence' as const,
+        title: '',
+        text: sentence,
+        outcome: 'block' as const,
+      };
+
+      // Act
+      const [text] = models.ruleMatching.ruleText(input);
+
+      // Assert
+      expect(text?.title).toBe(title);
+    });
+
+    it.each([10, 400])('takes a sentence of %i characters', (length) => {
+      // Arrange
+      const input = {
+        kind: 'sentence' as const,
+        title: 'Mine',
+        text: 'x'.repeat(length),
+        outcome: 'ask' as const,
+      };
+
+      // Act
+      const [text] = models.ruleMatching.ruleText(input);
+
+      // Assert
+      expect(text).toEqual({ title: 'Mine', text: 'x'.repeat(length) });
+    });
+
+    it.each([
+      [
+        { title: '', text: '  email   ', outcome: 'ask' as const },
+        'Write the rule as a full sentence.',
+      ],
+      [
+        { title: '', text: 'x'.repeat(9), outcome: 'ask' as const },
+        'Write the rule as a full sentence.',
+      ],
+      [
+        { title: '', text: 'x'.repeat(401), outcome: 'ask' as const },
+        'A rule in your own words has at most 400 characters.',
+      ],
+      [
+        { title: 'x'.repeat(81), text: SENTENCE, outcome: 'ask' as const },
+        "A rule's title has 1 to 80 characters.",
+      ],
+      [{ title: '', text: SENTENCE }, 'A rule in your own words says what happens: block or ask.'],
+    ])('refuses %o', (input, message) => {
+      // Arrange
+      const rule = { kind: 'sentence' as const, ...input };
+
+      // Act
+      const [, failure] = models.ruleMatching.ruleText(rule);
+
+      // Assert
+      expect(failure).toEqual(new InvalidRuleFailure(message));
+    });
+
+    it('refuses an outcome on any other rule', () => {
+      // Arrange
+      const rule = {
+        kind: 'instruction' as const,
+        title: 'Tests',
+        text: 'Write tests.',
+        outcome: 'ask' as const,
+      };
+
+      // Act
+      const [, failure] = models.ruleMatching.ruleText(rule);
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidRuleFailure('Only a rule in your own words has an outcome.'),
+      );
+    });
+
+    it('keeps a sentence rule out of the block a prompt carries', () => {
+      // Arrange
+      const rule = aRule({ kind: 'sentence', text: SENTENCE, outcome: 'ask' });
+
+      // Act
+      const block = models.ruleMatching.rulesBlock([rule]);
+
+      // Assert
+      expect(block).toBe('');
+    });
+  });
+
   it('knows the built-in rules', () => {
     // Arrange
     const ids = BUILT_IN_RULES.map((rule) => rule.id);

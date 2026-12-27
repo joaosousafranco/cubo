@@ -1427,6 +1427,7 @@ export const pt: Dictionary = {
       check: 'Verificação',
       instruction: 'Instrução',
       allow: 'Pedido permitido',
+      sentence: 'Regra por palavras suas',
     },
     command: {
       catchUpLeft: 'O que aconteceu desde que saí?',

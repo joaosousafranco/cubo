@@ -1,16 +1,19 @@
+import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import { aFloor, aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
 import { FakeScratchSpace } from '../../../../test/FakeScratchSpace';
 import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { flush } from '../../../../test/TestOffice';
-import { FakeFolders } from '../../../../test/TestSystem';
+import { FakeFolders, FixedClock } from '../../../../test/TestSystem';
+import { AgentRequestFailure } from '../../models/AgentRequestFailure';
 import type { Floor } from '../../models/Floor';
 import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
 import { OracleFailure } from '../../models/OracleFailure';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { SessionRequest } from '../../ports/AgentRuntime';
 import {
   ANSWER_TIMEOUT_MS,
   DIRECTOR_ANSWER_MS,
@@ -27,7 +30,15 @@ class TimedOracle extends OfficeOracle {
     floors: InMemoryRepository<Floor>,
     protected override readonly timeoutMs: number,
   ) {
-    super(runtime, harnesses, new FixedSettings(), scratch, floors, new FakeFolders(FOLDERS));
+    super(
+      runtime,
+      harnesses,
+      new FixedSettings(),
+      scratch,
+      floors,
+      new FakeFolders(FOLDERS),
+      new FixedClock(),
+    );
   }
 }
 
@@ -55,6 +66,7 @@ function setup(timeoutMs?: number, quickDirector = false) {
         scratch,
         floors,
         new FakeFolders(FOLDERS),
+        new FixedClock(),
       )
     : timeoutMs === undefined
       ? new OfficeOracle(
@@ -64,6 +76,7 @@ function setup(timeoutMs?: number, quickDirector = false) {
           scratch,
           floors,
           new FakeFolders(FOLDERS),
+          new FixedClock(),
         )
       : new TimedOracle(runtime, harnesses, scratch, floors, timeoutMs);
   return { runtime, harnesses, scratch, floors, oracle };
@@ -675,6 +688,268 @@ describe('OfficeOracle', () => {
       cancelled: 1,
       closed: true,
       removed: ['/scratch/triage-1'],
+    });
+  });
+});
+
+/** A runtime whose sessions open only when the test says so. */
+class SlowRuntime extends FakeAgentRuntime {
+  open: () => void = () => undefined;
+  private readonly opened = new Promise<void>((resolve) => {
+    this.open = resolve;
+  });
+
+  override async openSession(request: SessionRequest) {
+    await this.opened;
+    return super.openSession(request);
+  }
+}
+
+/** A runtime whose sessions refuse a change of model. */
+class RefusingModelRuntime extends FakeAgentRuntime {
+  override async openSession(request: SessionRequest) {
+    const opened = await super.openSession(request);
+    this.lastSession.requestFailure = new AgentRequestFailure('unknown model');
+    return opened;
+  }
+}
+
+/** A runtime whose sessions never answer a change of model. */
+class StuckModelRuntime extends FakeAgentRuntime {
+  override async openSession(request: SessionRequest) {
+    const opened = await super.openSession(request);
+    this.lastSession.setModel = () => new Promise(() => undefined);
+    return opened;
+  }
+}
+
+const LIMIT_MS = 30_000;
+const TOKENS: TurnTokens = { input: 1500, output: 40, cachedRead: 0, cachedWrite: 0, total: 1540 };
+const MEASURED = { kind: 'rule-review', instruction: 'Which rules?', timeoutMs: LIMIT_MS };
+
+function measuring(runtime = new FakeAgentRuntime(), harness: Partial<Harness> = {}) {
+  const scratch = new FakeScratchSpace();
+  const clock = new FixedClock('2026-12-27T10:00:00.000Z');
+  const oracle = new OfficeOracle(
+    runtime,
+    new InMemoryRepository<Harness>([aHarness({ id: 'claude-code', ...harness })]),
+    new FixedSettings(),
+    scratch,
+    new InMemoryRepository<Floor>([aFloor({ id: 'floor-1', path: '/work/orders-api' })]),
+    new FakeFolders(FOLDERS),
+    clock,
+  );
+  return { runtime, scratch, clock, oracle };
+}
+
+function reply(runtime: FakeAgentRuntime, tokens?: TurnTokens): void {
+  runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+  runtime.lastSession.finishTurn('end_turn', tokens);
+}
+
+describe('OfficeOracle, a measured question in a folder of its own', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('happy path', () => {
+    it('opens in a scratch folder, removed after, whatever folder and floor the question names', async () => {
+      // Arrange
+      const { runtime, scratch, oracle } = measuring();
+
+      // Act
+      const answering = oracle.ask({
+        kind: 'rule-review',
+        instruction: 'Which rules?',
+        scratchOnly: true,
+        floorId: 'floor-1',
+        folder: '/work/orders-api.worktrees/fix',
+      });
+      await flush();
+      reply(runtime);
+      await answering;
+
+      // Assert
+      expect({ cwd: runtime.requests[0]?.cwd, removed: scratch.removed }).toEqual({
+        cwd: '/scratch/rule-review-1',
+        removed: ['/scratch/rule-review-1'],
+      });
+    });
+
+    it('answers with the text, the tokens, the tier’s model and how long it took', async () => {
+      // Arrange
+      const { runtime, clock, oracle } = measuring(new FakeAgentRuntime(), {
+        tierMap: { standard: 'sonnet' },
+      });
+
+      // Act
+      const answering = oracle.askMeasured({ ...MEASURED, tier: 'standard' });
+      await flush();
+      clock.set('2026-12-27T10:00:02.400Z');
+      reply(runtime, TOKENS);
+      const [answer] = await answering;
+
+      // Assert
+      expect({ answer, models: runtime.lastSession.models }).toEqual({
+        answer: { text: 'ok', tokens: TOKENS, modelId: 'sonnet', ms: 2400 },
+        models: ['sonnet'],
+      });
+    });
+
+    it.each([
+      ['the harness maps no model to the tier', { pro: 'opus' }, []],
+      ['the harness refuses the tier’s model', { standard: 'gone' }, ['gone']],
+    ])('runs the harness’s default model when %s', async (_case, tierMap, models) => {
+      // Arrange
+      const { runtime, oracle } = measuring(new RefusingModelRuntime(), { tierMap });
+
+      // Act
+      const answering = oracle.askMeasured({ ...MEASURED, tier: 'standard' });
+      await flush();
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect({ answer, models: runtime.lastSession.models }).toEqual({
+        answer: { text: 'ok', ms: 0 },
+        models,
+      });
+    });
+
+    it('gives an unmeasured question the whole of its time for the turn, after its session opened', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runtime = new SlowRuntime();
+      const { oracle } = measuring(runtime);
+      const answering = oracle.ask(MEASURED);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      runtime.open();
+      await vi.advanceTimersByTimeAsync(LIMIT_MS - 1);
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect(answer).toBe('ok');
+    });
+  });
+
+  describe('error handling', () => {
+    it('is still waiting just before its limit, and stops at it', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { runtime, oracle } = measuring();
+      let settled = false;
+      const answering = oracle.askMeasured(MEASURED).finally(() => {
+        settled = true;
+      });
+
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS - 1);
+      const early = settled;
+      await vi.advanceTimersByTimeAsync(1);
+      const [, failure] = await answering;
+
+      // Assert
+      expect({ early, failure, cancelled: runtime.lastSession.cancelled }).toEqual({
+        early: false,
+        failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
+        cancelled: 1,
+      });
+    });
+
+    it('counts the time its session takes to open, and closes the session that opens too late', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runtime = new SlowRuntime();
+      const { scratch, oracle } = measuring(runtime);
+      const answering = oracle.askMeasured(MEASURED);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      const [, failure] = await answering;
+      runtime.open();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Assert
+      expect({
+        failure,
+        closed: runtime.lastSession.closed,
+        prompts: runtime.lastSession.prompts,
+        removed: scratch.removed,
+      }).toEqual({
+        failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
+        closed: true,
+        prompts: [],
+        removed: ['/scratch/rule-review-1'],
+      });
+    });
+
+    it('sends nothing when the model cannot be changed in time', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { runtime, oracle } = measuring(new StuckModelRuntime(), {
+        tierMap: { standard: 'sonnet' },
+      });
+      const answering = oracle.askMeasured({ ...MEASURED, tier: 'standard' });
+
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      const [, failure] = await answering;
+
+      // Assert
+      expect({
+        failure,
+        prompts: runtime.lastSession.prompts,
+        closed: runtime.lastSession.closed,
+      }).toEqual({
+        failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
+        prompts: [],
+        closed: true,
+      });
+    });
+
+    it('stops when it is cancelled', async () => {
+      // Arrange
+      const { oracle } = measuring(new SlowRuntime());
+      const cancel = new AbortController();
+      const answering = oracle.askMeasured({ ...MEASURED, signal: cancel.signal });
+      await flush();
+
+      // Act
+      cancel.abort();
+      const [, failure] = await answering;
+
+      // Assert
+      expect(failure).toEqual(new OracleFailure('the question was cancelled', 'cancelled'));
+    });
+
+    it('passes on why there is no answer', async () => {
+      // Arrange
+      const runtime = new FakeAgentRuntime();
+      runtime.nextFailure = new HarnessAuthenticationFailure('claude-code', 'sign in');
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const [, failure] = await oracle.askMeasured(MEASURED);
+
+      // Assert
+      expect(failure).toBeInstanceOf(HarnessAuthenticationFailure);
+    });
+
+    it('removes its scratch folder when the question fails by throwing', async () => {
+      // Arrange
+      const runtime = new FakeAgentRuntime();
+      runtime.openSession = () => Promise.reject(new Error('broken'));
+      const { scratch, oracle } = measuring(runtime);
+
+      // Act
+      const asking = oracle.ask({ kind: 'rule-review', instruction: 'Which rules?' });
+
+      // Assert
+      await expect(asking).rejects.toThrow('broken');
+      expect(scratch.removed).toEqual(['/scratch/rule-review-1']);
     });
   });
 });

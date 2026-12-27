@@ -11,6 +11,7 @@ import * as Playbooks from './Playbooks';
 import * as Preferences from './Preferences';
 import * as Review from './Review';
 import * as Rewind from './Rewind';
+import * as RuleReview from './RuleReview';
 import * as Rules from './Rules';
 import * as Teamwork from './Teamwork';
 import * as Workshops from './Workshops';
@@ -32,6 +33,7 @@ const VOCABULARY = {
   Playbooks,
   Preferences,
   Review,
+  RuleReview,
   Rewind,
   Rules,
   Teamwork,

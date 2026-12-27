@@ -8,6 +8,7 @@ import type {
 } from './AgentActivity';
 import type { AttachmentInfo } from './Attachments';
 import type { CompactionReason } from './Compaction';
+import type { PermissionReview } from './RuleReview';
 
 export const MAX_TOOL_OUTPUT = 20_000;
 
@@ -79,6 +80,8 @@ export type TranscriptEntry =
       readonly rule?: string;
       /** Who answered the question for the user: the floor director's name. */
       readonly answeredBy?: string;
+      /** The rule reviewer's check of the request, when it had one. */
+      readonly review?: PermissionReview;
       readonly at: string;
     };
 

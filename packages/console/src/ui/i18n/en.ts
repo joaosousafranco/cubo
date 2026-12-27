@@ -1400,6 +1400,7 @@ export const en = {
       check: 'Check',
       instruction: 'Instruction',
       allow: 'Allowed request',
+      sentence: 'Rule in your own words',
     },
     command: {
       catchUpLeft: 'What happened since I left?',

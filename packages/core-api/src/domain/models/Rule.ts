@@ -1,4 +1,4 @@
-import type { LimitTarget, RuleKind } from '@cubo/contract/kernel/Rules';
+import type { LimitTarget, RuleKind, SentenceOutcome } from '@cubo/contract/kernel/Rules';
 
 /** Who proposed a rule that is not yours: a person, from one of their tasks. */
 export type RuleProposer = { readonly name: string; readonly taskId?: string };
@@ -6,16 +6,19 @@ export type RuleProposer = { readonly name: string; readonly taskId?: string };
 /**
  * How work must be done. A limit is enforced (the office refuses a matching edit or command before anyone sees it); a check
  * gates a step (a command that must pass before a review packet); an instruction guides every matching task. Each applies
- * by scope: the whole office, one floor, or one agent type (on one floor, or everywhere).
+ * by scope: the whole office, one floor, or one agent type (on one floor, or everywhere). A sentence rule is read by a
+ * reviewer against each request, and says what happens to one that falls under it.
  */
 export type Rule = {
   readonly id: string;
   readonly kind: RuleKind;
   readonly title: string;
-  /** The instruction; the limit's pattern; the check's command. */
+  /** The instruction; the limit's pattern; the check's command; the sentence. */
   readonly text: string;
   /** What a limit stops. */
   readonly limitOn?: LimitTarget;
+  /** What a sentence rule does; no other rule has one. */
+  readonly outcome?: SentenceOutcome;
   /** Left out: every floor. */
   readonly floorId?: string;
   /** Left out: every agent type. */
@@ -31,6 +34,8 @@ export type Rule = {
 };
 
 export const MAX_RULES = 300;
+/** The most sentence rules that may apply on one floor: the reviewer reads them all at every check. */
+export const MAX_SENTENCE_RULES_PER_FLOOR = 50;
 /** The rules every office starts with. Their text is fixed; each can be switched off. */
 const FIRST_BUILT_IN_RULES: readonly Rule[] = [
   {

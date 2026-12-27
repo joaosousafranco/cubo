@@ -64,15 +64,18 @@ const TEXT_LABEL = {
   check: 'rules.command',
   instruction: 'rules.instruction',
   allow: 'rules.request',
+  sentence: 'rules.instruction',
 } as const;
 
 const PLACEHOLDER = {
   check: 'rules.commandPlaceholder',
   instruction: 'rules.instructionPlaceholder',
   allow: 'rules.requestPlaceholder',
+  sentence: 'rules.instructionPlaceholder',
 } as const;
 
 const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
+  sentence: 400,
   limit: 400,
   check: 1000,
   instruction: 4000,

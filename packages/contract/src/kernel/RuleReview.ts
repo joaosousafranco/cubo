@@ -1,0 +1,31 @@
+/** What the rule reviewer's check of a request came to; the office derives it from the rules the reviewer named. */
+export const REVIEW_VERDICTS = ['none', 'block', 'ask', 'failed'] as const;
+
+export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
+
+/** Why a check came to no verdict. */
+export const REVIEW_FAILURE_CAUSES = [
+  'timeout',
+  'error',
+  'sign-in',
+  'unreadable',
+  'budget',
+] as const;
+
+export type ReviewFailureCause = (typeof REVIEW_FAILURE_CAUSES)[number];
+
+/** One check of a request by the rule reviewer. */
+export type PermissionReview = {
+  readonly verdict: ReviewVerdict;
+  /** The reviewer's own words, cut and with secrets hidden; none for a failed check. */
+  readonly reason?: string;
+  /** The reason copied the action's text, so none of it is kept. */
+  readonly reasonWithheld?: true;
+  readonly cause?: ReviewFailureCause;
+  /** Left out: the harness's default model. */
+  readonly model?: string;
+  readonly ms: number;
+  readonly tokens?: { readonly input: number; readonly output: number };
+  /** The decision on the same request in this task, used again. */
+  readonly cached?: true;
+};

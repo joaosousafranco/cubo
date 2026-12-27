@@ -194,6 +194,11 @@ describe('WorkshopRules', () => {
     ['no frontmatter', 'Write the test.', 'frontmatter'],
     ['a kind it does not know', '---\nkind: law\n---\nx', 'kind is one of'],
     ['no kind', '---\ntitle: Law\n---\nx', 'kind is one of'],
+    [
+      'a rule in your own words, which it does not draft',
+      '---\nkind: sentence\n---\nx',
+      'kind is one of limit, check, instruction, allow.',
+    ],
     ['a limit without what it limits', '---\nkind: allow\n---\nx', 'limit-on'],
     ['a limit on something else', '---\nkind: limit\nlimit-on: network\n---\nx', 'limit-on'],
   ])('refuses a RULE.md with %s', (_case, text, reason) => {
