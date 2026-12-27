@@ -1,7 +1,7 @@
 import type { InstallPlanView, ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { AlertTriangle, Check, Copy, PackagePlus, ShieldCheck } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { PlainTexts } from '../../../domain/models/PlainTexts';
@@ -11,7 +11,7 @@ import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 
-/** What the person decides on a card: no for this task only, or no for the floor. */
+/** What the person decides on a card: what is installed, for this task only, or no for the floor. */
 export type Decided = 'skipped' | 'declined';
 
 const MANAGER_FIELDS = ['homepage', 'description', 'publisher', 'origin', 'tap'] as const;
@@ -102,9 +102,9 @@ function PlanFacts({ plan }: { plan: InstallPlanView }) {
 /**
  * A tool an agent proposed, as the office built it: the command first, then the version, source, publisher and scope, and
  * whether Cubo knows the tool. What the agent and the package manager wrote is in two labelled boxes of plain text. The
- * office does not install yet, so a plan shows *Copy command* for the person to run; the choices left are to go on without
- * the tool or to decline it. After one, focus goes to where the proposal now stands, or `onDecided` puts it in the list
- * that held the card.
+ * office does not install yet, so a plan shows *Copy command* for the person to run; the choices left are to go on with
+ * what is installed, which is also the answer after running the command, or to decline it. After one, focus goes to where
+ * the proposal now stands, or `onDecided` puts it in the list that held the card.
  */
 export function ToolProposalCard({
   proposal,
@@ -119,6 +119,7 @@ export function ToolProposalCard({
   const [deciding, setDeciding] = useState(false);
   const [refusal, setRefusal] = useState<OfficeFailure | undefined>(undefined);
   const standing = useRef<HTMLDivElement>(null);
+  const ranIt = useId();
   const { plan } = proposal;
   // A note that nothing here can install has no plan, and waits to be cleared.
   const pending = proposal.state === 'pending' && plan !== undefined;
@@ -226,6 +227,7 @@ export function ToolProposalCard({
             size="sm"
             variant="outline"
             disabled={deciding}
+            aria-describedby={pending ? ranIt : undefined}
             onClick={() => void decide('skipped')}
           >
             {t('toolProposals.skip')}
@@ -238,6 +240,11 @@ export function ToolProposalCard({
           >
             {t('toolProposals.decline')}
           </Button>
+          {pending && (
+            <p id={ranIt} className="text-xs text-muted-foreground">
+              {t('toolProposals.ranCommand')}
+            </p>
+          )}
         </div>
       )}
     </section>

@@ -247,7 +247,7 @@ export class ToolProposalsService {
     return failure ? changed : undefined;
   }
 
-  /** The user keeps the tool from this task only: the agent goes on without it, and may propose it in a later task. */
+  /** The task goes on with what the computer has: the agent checks for the tool, and may propose it in a later task. */
   skip(proposalId: string): Promise<Result<ToolProposal, ProposalFailure>> {
     return this.serial(() => this.decide(proposalId, 'skipped'));
   }
@@ -550,7 +550,7 @@ export class ToolProposalsService {
     return this.samePackage(declined, tool, known, ids);
   }
 
-  /** The refusal of a tool the user turned down for this task, by its name or as the same package under another. */
+  /** The refusal of a tool already answered for this task, by its name or as the same package under another. */
   private refusedAsSkipped(
     task: Task,
     tool: string,
@@ -567,7 +567,7 @@ export class ToolProposalsService {
     const alias = same.tool === tool ? '' : `, and ${tool} is the same package`;
     return new ProposalRefusal(
       'skipped',
-      `The user chose not to install ${same.tool} for this task${alias}. Carry on without it.`,
+      `The user answered "use what’s installed" for ${same.tool} in this task${alias}. Check whether it is on this computer, and carry on without it if it is not.`,
     );
   }
 

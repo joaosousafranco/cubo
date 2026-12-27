@@ -7,9 +7,12 @@ import { Injectable } from '@nestjs/common';
  */
 @Injectable()
 export class ToolDecisionMessages {
-  /** *Use what's installed*: this task goes on without the tool, and a later task may propose it. */
+  /**
+   * *Use what's installed*: the person may have run the command themselves, so this says nothing about an install and has
+   * the agent look for the tool first. A later task may propose it.
+   */
   skipped(tool: string): string {
-    return `[From the office] The user chose not to install ${tool} for this task. Carry on with what you said you would do instead, or without it. You may propose ${tool} again in a later task.`;
+    return `[From the office] The user answered "use what’s installed" for ${tool}. It may be on this computer now, so check for it before using it, and if it is not there carry on with what you said you would do instead, or without it. You may propose ${tool} again in a later task.`;
   }
 
   /** *Decline*: no one proposes the tool on this floor again until the user allows it. */

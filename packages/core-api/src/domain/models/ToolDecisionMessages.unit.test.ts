@@ -4,13 +4,13 @@ const messages = new ToolDecisionMessages();
 
 describe('ToolDecisionMessages', () => {
   describe('happy path', () => {
-    it('tells the agent a skipped tool is not for this task, and may be proposed in a later one', () => {
+    it('tells the agent to check for a skipped tool, which the person may have installed themselves', () => {
       // Act
       const text = messages.skipped('jq');
 
       // Assert
       expect(text).toBe(
-        '[From the office] The user chose not to install jq for this task. Carry on with what you said you would do instead, or without it. You may propose jq again in a later task.',
+        '[From the office] The user answered "use what’s installed" for jq. It may be on this computer now, so check for it before using it, and if it is not there carry on with what you said you would do instead, or without it. You may propose jq again in a later task.',
       );
     });
 

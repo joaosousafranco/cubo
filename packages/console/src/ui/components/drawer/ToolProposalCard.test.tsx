@@ -386,7 +386,10 @@ describe('ToolProposalCard', () => {
     });
 
     it.each([
-      ['skipped', 'You chose what is installed: the agent goes on without it.'],
+      [
+        'skipped',
+        'You chose what is installed: the agent checks for the tool, and goes on without it if it isn’t there.',
+      ],
       ['declined', 'Declined on this floor: agents do not propose it again.'],
       ['installing', 'Installing…'],
       ['installed', 'Installed.'],
@@ -400,6 +403,37 @@ describe('ToolProposalCard', () => {
       // Assert
       expect(screen.getByRole('status').textContent).toBe(text);
       expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it.each([
+      ['en', 'Ran the command? Choose Use what’s installed and the agent checks for it.'],
+      [
+        'pt-PT',
+        'Já correu o comando? Escolha Usar o que está instalado e o agente procura a ferramenta.',
+      ],
+    ])('tells someone who ran the command which choice to make, in %s', async (language, line) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      render(aToolProposal());
+
+      // Assert
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: i18n.t('toolProposals.skip') }),
+      ).toHaveAccessibleDescription(line);
+    });
+
+    it('says nothing of running a command on a note that has none', () => {
+      // Act
+      render(aToolProposal({ state: 'cannot-install', plan: undefined }));
+
+      // Assert
+      expect(screen.queryByText(/Ran the command/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Use what’s installed' })).not.toHaveAttribute(
+        'aria-describedby',
+      );
     });
 
     it('names no package ids when there are none', () => {

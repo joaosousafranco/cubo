@@ -260,7 +260,10 @@ describe('ScriptsTab', () => {
   });
 
   it.each([
-    ['Use what’s installed', 'jq: the agent goes on without it.'],
+    [
+      'Use what’s installed',
+      'jq: the agent checks for it, and goes on without it if it isn’t there.',
+    ],
     ['Decline', 'Declined jq on this floor.'],
   ])(
     'says the decision and takes focus there after %s on a tool proposal',

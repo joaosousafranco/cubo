@@ -1167,7 +1167,7 @@ export const en = {
     publisherUnchecked: 'Reported by the package manager, not checked',
     notInstalling: 'The office does not install tools yet: you run this command yourself.',
     decided: {
-      skipped: '{{tool}}: the agent goes on without it.',
+      skipped: '{{tool}}: the agent checks for it, and goes on without it if it isn’t there.',
       declined: 'Declined {{tool}} on this floor.',
     },
     scopeLabel: 'Scope',
@@ -1190,6 +1190,7 @@ export const en = {
     youRunIt:
       'Run this command in your own terminal, not in an office terminal tab. Before you press Enter, check that the line you pasted is the one shown here.',
     skip: 'Use what’s installed',
+    ranCommand: 'Ran the command? Choose Use what’s installed and the agent checks for it.',
     decline: 'Decline',
     copy: 'Copy command',
     copied: 'Copied',
@@ -1198,7 +1199,8 @@ export const en = {
     cannotInstall: 'The office cannot install this here: {{message}}',
     cannotInstallIds: 'Package ids you can install in your own way: {{ids}}',
     state: {
-      skipped: 'You chose what is installed: the agent goes on without it.',
+      skipped:
+        'You chose what is installed: the agent checks for the tool, and goes on without it if it isn’t there.',
       declined: 'Declined on this floor: agents do not propose it again.',
       'cannot-install': 'The office cannot install this here.',
       installing: 'Installing…',

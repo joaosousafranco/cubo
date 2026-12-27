@@ -1192,7 +1192,7 @@ export const pt: Dictionary = {
     publisherUnchecked: 'Indicado pelo gestor de pacotes, não verificado',
     notInstalling: 'O escritório ainda não instala ferramentas: é você que corre este comando.',
     decided: {
-      skipped: '{{tool}}: o agente segue sem a ferramenta.',
+      skipped: '{{tool}}: o agente procura-a e, se não estiver lá, segue sem ela.',
       declined: '{{tool}} recusada neste piso.',
     },
     scopeLabel: 'Âmbito',
@@ -1215,6 +1215,8 @@ export const pt: Dictionary = {
     youRunIt:
       'Corra este comando no seu próprio terminal, não num separador de terminal do escritório. Antes de carregar em Enter, confirme que a linha que colou é a que aparece aqui.',
     skip: 'Usar o que está instalado',
+    ranCommand:
+      'Já correu o comando? Escolha Usar o que está instalado e o agente procura a ferramenta.',
     decline: 'Recusar',
     copy: 'Copiar comando',
     copied: 'Copiado',
@@ -1223,7 +1225,8 @@ export const pt: Dictionary = {
     cannotInstall: 'O escritório não consegue instalar isto aqui: {{message}}',
     cannotInstallIds: 'Ids de pacote que pode instalar à sua maneira: {{ids}}',
     state: {
-      skipped: 'Escolheu o que está instalado: o agente segue sem a ferramenta.',
+      skipped:
+        'Escolheu o que está instalado: o agente procura a ferramenta e, se não estiver lá, segue sem ela.',
       declined: 'Recusada neste piso: os agentes não voltam a propô-la.',
       'cannot-install': 'O escritório não consegue instalar isto aqui.',
       installing: 'A instalar…',

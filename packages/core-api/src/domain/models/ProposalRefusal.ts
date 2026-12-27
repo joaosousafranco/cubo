@@ -9,7 +9,7 @@ import type { PackageManager } from './ToolCatalogue';
  * - `tool-name`, `package`: a name or id is not shaped like one;
  * - `id-differs`: an id is not the catalogue's for a tool the catalogue knows;
  * - `declined`: the user declined the tool on this floor;
- * - `skipped`: the user turned the tool down for this task;
+ * - `skipped`: the user answered *Use what's installed* for this task;
  * - `in-progress`: the user approved it, and it is not installed yet;
  * - `elevation`: the person runs the plan's command themselves, so the office has nothing to approve;
  * - `limit`: the task has proposed its share;

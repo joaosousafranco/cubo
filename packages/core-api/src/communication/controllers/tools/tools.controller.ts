@@ -33,7 +33,7 @@ export class ToolsController {
     return commandResult(settled(await this.proposals.approve(proposalId, digest)));
   }
 
-  /** *Use what's installed*: no for this task only; its agents are told to go on without the tool. */
+  /** *Use what's installed*: the answer for this task only; its agents are told to check for the tool. */
   @Command('toolProposals.skip')
   async skip(
     @CommandInput('toolProposals.skip') { proposalId }: ParsedCommand<'toolProposals.skip'>,

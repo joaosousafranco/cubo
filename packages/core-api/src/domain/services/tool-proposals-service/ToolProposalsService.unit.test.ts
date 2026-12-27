@@ -1529,7 +1529,8 @@ describe('ToolProposalsService', () => {
       // Assert
       expect(again).toMatchObject({
         why: 'skipped',
-        message: 'The user chose not to install jq for this task. Carry on without it.',
+        message:
+          'The user answered "use what’s installed" for jq in this task. Check whether it is on this computer, and carry on without it if it is not.',
       });
       expect({ failure, state: later?.proposal.state }).toEqual({
         failure: undefined,
@@ -1552,7 +1553,7 @@ describe('ToolProposalsService', () => {
       expect(failure).toMatchObject({
         why: 'skipped',
         message:
-          'The user chose not to install ripgrep for this task, and rg-x is the same package. Carry on without it.',
+          'The user answered "use what’s installed" for ripgrep in this task, and rg-x is the same package. Check whether it is on this computer, and carry on without it if it is not.',
       });
     });
 
