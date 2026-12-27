@@ -1202,6 +1202,116 @@ describe('OfficeOracle, a measured question whose session misbehaves', () => {
   });
 });
 
+/** A runtime whose sessions never answer a cancel. */
+class HungCancelRuntime extends FakeAgentRuntime {
+  override async openSession(request: SessionRequest) {
+    const opened = await super.openSession(request);
+    this.lastSession.cancel = () => new Promise(() => undefined);
+    return opened;
+  }
+}
+
+/** A runtime whose sessions fail to close. */
+class FailingCloseRuntime extends FakeAgentRuntime {
+  override async openSession(request: SessionRequest) {
+    const opened = await super.openSession(request);
+    this.lastSession.close = async () => {
+      throw new Error('no close');
+    };
+    return opened;
+  }
+}
+
+describe('OfficeOracle, ending a session', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('happy path', () => {
+    it('returns an unmeasured question only once its session is closed', async () => {
+      // Arrange
+      const runtime = new HeldCloseRuntime();
+      const { scratch, oracle } = measuring(runtime);
+      let returned = false;
+      const answering = oracle.ask({ kind: 'name', instruction: 'Name it' }).finally(() => {
+        returned = true;
+      });
+      await flush();
+
+      // Act
+      reply(runtime);
+      await flush();
+      const early = returned;
+      runtime.release();
+      await answering;
+
+      // Assert
+      expect({ early, removed: scratch.removed }).toEqual({
+        early: false,
+        removed: ['/scratch/name-1'],
+      });
+    });
+
+    it('takes an unmeasured answer the model did not finish', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring();
+      const answering = oracle.ask({ kind: 'name', instruction: 'Name it' });
+      await flush();
+
+      // Act
+      runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'Half a name' });
+      runtime.lastSession.finishTurn('max_tokens');
+      const [answer] = await answering;
+
+      // Assert
+      expect(answer).toBe('Half a name');
+    });
+  });
+
+  describe('error handling', () => {
+    it.each([
+      ['an unmeasured', 'ask' as const],
+      ['a measured', 'askMeasured' as const],
+    ])(
+      'closes the session of %s question whose cancel never answers',
+      async (_case, asking) => {
+        // Arrange
+        vi.useFakeTimers();
+        const runtime = new HungCancelRuntime();
+        const { scratch, oracle } = measuring(runtime);
+        const answering = oracle[asking](MEASURED);
+
+        // Act
+        await vi.advanceTimersByTimeAsync(LIMIT_MS);
+        await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
+        await answering;
+
+        // Assert
+        expect({ closed: runtime.lastSession.closed, removed: scratch.removed }).toEqual({
+          closed: true,
+          removed: ['/scratch/rule-review-1'],
+        });
+      },
+    );
+
+    it('removes its scratch folder when the session fails to close', async () => {
+      // Arrange
+      const runtime = new FailingCloseRuntime();
+      const { scratch, oracle } = measuring(runtime);
+      const answering = oracle.ask({ kind: 'name', instruction: 'Name it' });
+      const failed = expect(answering).rejects.toThrow('no close');
+      await flush();
+
+      // Act
+      reply(runtime);
+
+      // Assert
+      await failed;
+      expect(scratch.removed).toEqual(['/scratch/name-1']);
+    });
+  });
+});
+
 /** A session in a mode that does not ask, on a harness with the modes given. */
 function inMode(currentModeId: string, ids: readonly string[], runtime = new FakeAgentRuntime()) {
   runtime.controls = {
@@ -1255,15 +1365,26 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
       });
     });
 
-    it.each([
-      ['a session already in it', ASKING, 'default'],
-      ['another question of the office', MEASURED, 'auto'],
-    ])('leaves the mode of %s', async (_case, question, current) => {
+    it('sets the mode of a session that says it is already in it', async () => {
       // Arrange
-      const { runtime, oracle } = measuring(inMode(current, ['default', 'auto']));
+      const { runtime, oracle } = measuring(inMode('default', ['default', 'auto']));
 
       // Act
-      const answering = oracle.askMeasured(question);
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+      reply(runtime);
+      await answering;
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual(['default']);
+    });
+
+    it('leaves the mode of another question of the office', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode('auto', ['default', 'auto']));
+
+      // Act
+      const answering = oracle.askMeasured(MEASURED);
       await flush();
       reply(runtime);
       await answering;

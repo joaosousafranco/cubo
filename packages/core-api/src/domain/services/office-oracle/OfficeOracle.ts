@@ -46,8 +46,9 @@ export type OracleQuestion = {
   /** The harness's model for this tier answers, where the harness maps one and takes it; else its default model. */
   readonly tier?: ModelTier;
   /**
-   * The session is set to the mode in which the harness asks before it uses a tool, or else to its plan mode, so that a
-   * tool it would run unprompted is refused here. A harness that maps and offers neither is sent nothing.
+   * The session is set to the mode in which the harness asks before it uses a tool, or else to its plan mode, and a tool
+   * it asks about is refused here; one the harness runs without asking never reaches the office. A harness that maps and
+   * offers neither mode is sent nothing.
    */
   readonly askingMode?: true;
 };
@@ -266,7 +267,7 @@ export class OfficeOracle {
         ending = end;
       });
     } finally {
-      const left = ending().then(leave);
+      const left = ending().finally(leave);
       if (measured) this.tidy(left);
       else await left;
     }
@@ -314,11 +315,12 @@ export class OfficeOracle {
     const deadline = whole ?? this.deadline(timeoutMs, signal);
     const turn = await this.turn(session, harness, question, deadline);
     deadline.end();
+    // A cancel that never answers must not keep the session from being closed.
     const close = async () => {
-      if ('stopped' in turn) await session.cancel();
-      await session.close();
+      if ('stopped' in turn) await this.limited(session.cancel());
+      await (measured ? this.limited(session.close()) : session.close());
     };
-    endWith(measured ? () => this.limited(close()) : close);
+    endWith(close);
     if ('stopped' in turn) return Fail(this.stoppedFailure(turn.stopped, timeoutMs, measured));
     const [end, turnFailure] = turn.done.result;
     if (turnFailure) return Fail(this.signInOr(turnFailure));
@@ -377,13 +379,12 @@ export class OfficeOracle {
           'the harness has no mode in which it asks before it uses tools',
           modelId,
         );
-      if (mode !== session.controls.currentModeId) {
-        const changed = await deadline.within(() => session.setMode(mode));
-        if ('stopped' in changed) return changed;
-        const [, refused] = changed.done;
-        if (refused)
-          return this.unasked('the harness would not be set to ask before it uses tools', modelId);
-      }
+      // Set even when the session says it is in this mode already.
+      const changed = await deadline.within(() => session.setMode(mode));
+      if ('stopped' in changed) return changed;
+      const [, refused] = changed.done;
+      if (refused)
+        return this.unasked('the harness would not be set to ask before it uses tools', modelId);
     }
     const answered = await deadline.within(() =>
       session.prompt([{ type: 'text', text: question.instruction }]),
