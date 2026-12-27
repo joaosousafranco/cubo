@@ -4,7 +4,10 @@ import { useTranslation } from 'react-i18next';
 import type { Decided } from './ToolProposalCard';
 
 /** Says a decision on a tool and takes focus there: what a list does when the card that made it leaves the list. */
-export type DecidedSay = { readonly say: (tool: string, state: Decided) => void };
+export type DecidedSay = { readonly say: (tool: string, state: Said) => void };
+
+/** What a list says of a card that leaves it: a decision, or an approval, since the bell lists only what waits for you. */
+export type Said = Decided | 'approved';
 
 /**
  * A live region that is always there, unseen until a decision is made. A list holds one, outside its cards, so the words
@@ -18,7 +21,7 @@ export function DecidedNote({
   className?: string;
 }) {
   const { t } = useTranslation();
-  const [said, setSaid] = useState<{ tool: string; state: Decided } | undefined>(undefined);
+  const [said, setSaid] = useState<{ tool: string; state: Said } | undefined>(undefined);
   const note = useRef<HTMLParagraphElement>(null);
   useImperativeHandle(
     ref,

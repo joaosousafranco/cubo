@@ -1198,8 +1198,9 @@ export const en = {
     publisher: 'Publisher',
     publisherVerified: 'Publisher checked against Cubo’s list',
     publisherUnchecked: 'Reported by the package manager, not checked',
-    notInstalling: 'The office does not install tools yet: you run this command yourself.',
+    notInstalling: 'The office does not run this install here: you run the command yourself.',
     decided: {
+      approved: '{{tool}}: approved. Its task shows how the install goes.',
       skipped: '{{tool}}: the agent checks for it, and goes on without it if it isn’t there.',
       declined: 'Declined {{tool}} on this floor.',
     },
@@ -1227,8 +1228,61 @@ export const en = {
     decline: 'Decline',
     copy: 'Copy command',
     copied: 'Copied',
-    approved:
-      'Approved. The office does not install yet, so nothing has been installed: that comes in a later version of Cubo.',
+    approved: 'Approved. Waiting for its turn: the office installs one tool at a time.',
+    approve: 'Approve install',
+    approveAgain: 'Approve again',
+    morePackages:
+      'The package manager may also install or update other packages this one needs, from its official sources.',
+    passwordWindow:
+      'A password window opens during the install. It names only the system’s installer program, not the tool. Expect exactly one, and cancel any other.',
+    pairFirst:
+      'Approving needs this browser paired as your console. Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs.',
+    planChanged: 'The plan changed while this card was open. Read it again before you approve.',
+    noTaskWaits: 'No task is waiting for this tool any more.',
+    expiresAt: 'If it has not started by {{at}}, the approval expires.',
+    overdue:
+      'Still installing, past its time limit: other installs wait until it ends. If a permission window is open, answer or close it.',
+    unconfirmed:
+      'The install ended without an error, but the office could not confirm it. Check that the tool runs before you rely on it.',
+    installedOther: 'Installed. Approved {{approved}}, installed {{installed}}.',
+    installedVersion: 'Installed {{installed}}.',
+    installedUnknown: 'Installed, version unknown.',
+    restartPending: 'Restart this computer to finish: the tool may not work until then.',
+    stillRunning: 'Not confirmed: the installer may still be running.',
+    approvedInstalled: 'Approved {{approved}}, installed {{installed}}.',
+    recorded: 'The package manager records version {{installed}}.',
+    installerSays: 'The installer’s own words',
+    refused: {
+      newer: 'A newer proposal of this tool replaced this one.',
+      declined: 'This package was declined on this floor.',
+    },
+    end: {
+      'source-changed': 'The package no longer comes from the source on the card, so nothing ran.',
+      'would-remove': 'Installing it would have removed another package, so nothing ran.',
+      'plan-changed': 'The plan is no longer the one you approved, so nothing ran.',
+      unchecked: 'The office could not check the package with the package manager, so nothing ran.',
+      'you-run-it': 'The office may not run this here: you run the command yourself.',
+      'not-offered': 'The office does not run installs here any more, so nothing ran.',
+      exited:
+        'The package manager ended with an error. The tool may be partly installed: check before you use it.',
+      cancelled: 'The system’s permission window was closed or refused.',
+      'restart-needed': 'This computer must restart before the package manager can install it.',
+      'timed-out':
+        'It took too long and was ended. The tool may be partly installed: check before you use it.',
+      'still-running':
+        'It went past its time limit and could not be ended. Check this computer before you approve again.',
+      'could-not-start': 'The package manager could not be started.',
+      'other-version': 'Another version than the one you approved is installed.',
+      'missing-after':
+        'The package manager ended without an error but does not record the package.',
+      'office-stopped':
+        'Cubo stopped before the install ended. Check whether the tool is there before you approve again.',
+      declined: 'The package was declined before the install began.',
+      'approval-expired': 'The install did not start within a day of your approval.',
+      'task-closed': 'Every task that asked for it closed before the install began.',
+      'office-error':
+        'The office failed while running the install. Check whether the tool is there before you approve again.',
+    },
     cannotInstall: 'The office cannot install this here: {{message}}',
     cannotInstallIds: 'Package ids you can install in your own way: {{ids}}',
     state: {
@@ -1236,7 +1290,7 @@ export const en = {
         'You chose what is installed: the agent checks for the tool, and goes on without it if it isn’t there.',
       declined: 'Declined on this floor: agents do not propose it again.',
       'cannot-install': 'The office cannot install this here.',
-      installing: 'Installing…',
+      installing: 'Installing… This can take a few minutes.',
       installed: 'Installed.',
       failed: 'The install failed.',
       cancelled: 'The install was cancelled.',
@@ -3000,7 +3054,7 @@ export const en = {
     ProposalRefusal: '{{message}}',
     ProposalRefusal_state: 'Nothing changed: this proposal is no longer waiting for your decision.',
     ProposalRefusal_digest:
-      'Not approved: the stored plan no longer matches this card, so nothing changed. Reload the page and review it again.',
+      'Not approved: the plan changed, so nothing ran. Read the card as it is now and approve again; if it looks the same, reload the page.',
     ProposalRefusal_key:
       'Not approved: the office cannot read its proposal key, so it cannot check this plan. Nothing changed. Restart Cubo; if this goes on, check the file global/proposal-key in its data folder.',
     SpecPicksNeededFailure:

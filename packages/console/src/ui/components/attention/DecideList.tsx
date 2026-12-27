@@ -32,12 +32,11 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
-import { DecidedNote, type DecidedSay } from '../drawer/DecidedNote';
+import { DecidedNote, type DecidedSay, type Said } from '../drawer/DecidedNote';
 import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
 import { PlaybookStepActions } from '../drawer/PlaybookSteps';
-import type { Decided } from '../drawer/ToolProposalCard';
 import { failureMessage } from '../failures/failureMessage';
 import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
@@ -399,7 +398,7 @@ function ToolRow({
   onDecided,
 }: {
   decision: Extract<Decision, { kind: 'tool' }>;
-  onDecided: (tool: string, state: Decided) => void;
+  onDecided: (tool: string, state: Said) => void;
 }) {
   const { t } = useTranslation();
   const { proposal } = decision;
@@ -417,6 +416,7 @@ function ToolRow({
       <LazyToolProposalCard
         proposal={proposal}
         onDecided={(state) => onDecided(proposal.tool, state)}
+        onApproved={() => onDecided(proposal.tool, 'approved')}
       />
     </Row>
   );
@@ -429,7 +429,7 @@ function DecisionRow({
 }: {
   decision: Decision;
   onStanding: (text: string, floorId: string) => void;
-  onDecided: (tool: string, state: Decided) => void;
+  onDecided: (tool: string, state: Said) => void;
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);

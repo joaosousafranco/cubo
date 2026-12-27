@@ -305,4 +305,44 @@ describe('ScriptsTab', () => {
       screen.getByRole('button', { name: 'Allow proposals of git again' }),
     ).toBeInTheDocument();
   });
+
+  it('keeps an approved tool on the tab, where its install is followed, apart from those waiting', async () => {
+    // Arrange
+    const install = { approvedVersion: '1.7.1' };
+    renderScripts({
+      scripts: [],
+      toolProposals: [
+        aToolProposal({ id: 'a', tool: 'jq', state: 'installing', install }),
+        aToolProposal({ id: 'b', tool: 'rg', state: 'installed', install }),
+        aToolProposal({ id: 'c', tool: 'yq', state: 'skipped', install }),
+      ],
+    });
+
+    // Assert: the tab opens on the proposals while an install is under way.
+    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual([
+      'Tool proposal: jq',
+      'Tool proposal: rg',
+    ]);
+    expect(screen.getByRole('radio', { name: 'Proposals' })).toBeChecked();
+  });
+
+  it('stays on the proposals after approving, even when the install ends before anything else waits', async () => {
+    // Arrange
+    const toolProposals = [aToolProposal({ approveOffered: true })];
+    const { user, client } = renderScripts({ scripts: [], toolProposals });
+    const installed = aToolProposal({ state: 'installed', install: { approvedVersion: '1.7.1' } });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Approve install' }));
+    act(() =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({ scripts: [], toolProposals: [installed] }),
+      }),
+    );
+
+    // Assert
+    expect(screen.getByRole('region', { name: 'Tool proposal: jq' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Proposals' })).toBeChecked();
+  });
 });

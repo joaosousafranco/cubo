@@ -114,6 +114,20 @@ describe('DecideList', () => {
     expect(screen.getByText('Declined jq on this floor.')).toHaveFocus();
   });
 
+  it('says an approval from the list and takes focus there, since the row leaves', async () => {
+    // Arrange
+    const { user } = render({
+      toolProposals: [aToolProposal({ approveOffered: true })],
+      tasks: [aTask({ id: 'task-1' })],
+    });
+
+    // Act
+    await user.click(await screen.findByRole('button', { name: 'Approve install' }));
+
+    // Assert
+    expect(screen.getByText('jq: approved. Its task shows how the install goes.')).toHaveFocus();
+  });
+
   it('says when nothing blocks anyone', () => {
     // Act
     render({});

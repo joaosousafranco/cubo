@@ -32,6 +32,14 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
     (proposal) =>
       proposal.floorId === floor.id && ['pending', 'cannot-install'].includes(proposal.state),
   );
+  // Those that wait for you, and those whose install was approved, so it can be followed and tried again here.
+  const toolCards = snapshot.toolProposals.filter(
+    (proposal) =>
+      proposal.floorId === floor.id &&
+      (['pending', 'cannot-install'].includes(proposal.state) ||
+        (proposal.install !== undefined && !['skipped', 'declined'].includes(proposal.state))),
+  );
+  const underWay = toolCards.some(({ state }) => ['approved', 'installing'].includes(state));
   const declinedTools = snapshot.toolProposals.filter(
     (proposal) => proposal.floorId === floor.id && proposal.state === 'declined',
   );
@@ -41,7 +49,7 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
   );
 
   const [chosen, setChosen] = useState<View | undefined>(undefined);
-  const view = chosen ?? (waiting > 0 ? 'proposals' : 'kept');
+  const view = chosen ?? (waiting > 0 || underWay ? 'proposals' : 'kept');
   const listed = kept.filter((script) => !script.missing).length;
   const decided = useRef<DecidedSay>(null);
 
@@ -67,7 +75,7 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
       {view === 'tools' && <ToolsView />}
       {view === 'proposals' && (
         <>
-          {waiting === 0 && (
+          {proposals.length === 0 && toolCards.length === 0 && (
             <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
               {t('scripts.noProposals')}
             </p>
@@ -82,11 +90,13 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
               </ul>
             </section>
           )}
-          {toolsWaiting.map((proposal) => (
+          {toolCards.map((proposal) => (
             <ToolProposalCard
               key={proposal.id}
               proposal={proposal}
               onDecided={(state) => decided.current?.say(proposal.tool, state)}
+              // The card stays, with its focus: the tab must not move on because nothing waits any more.
+              onApproved={() => setChosen('proposals')}
             />
           ))}
           {declinedTools.length > 0 && <DeclinedTools declined={declinedTools} />}
