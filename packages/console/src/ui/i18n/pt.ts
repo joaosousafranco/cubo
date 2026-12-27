@@ -1851,7 +1851,7 @@ export const pt: Dictionary = {
       secretOnce: 'Copia-o agora. É mostrado só uma vez e não volta a poder ser lido.',
       secretUse: 'Envia-o como token Bearer. Guarda-o numa variável de ambiente, nunca num script:',
       senders:
-        'Só programas deste computador podem enviar: os pedidos vindos de um navegador são recusados.',
+        'Só programas deste computador podem enviar, a não ser que tenha iniciado o escritório com --remote-events: nesse caso, uma fonte que assine também aceita programas de outros computadores. Os pedidos vindos de um navegador são recusados.',
       sign: 'Assinar eventos',
       signed: 'Assinada',
       signingOn: 'Ativar a assinatura de {{name}}',

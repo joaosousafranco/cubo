@@ -745,6 +745,8 @@ describe('EventIngress', () => {
       ['X-Forwarded-For', { 'x-forwarded-for': '203.0.113.9' }],
       ['Forwarded', { forwarded: 'for=203.0.113.9' }],
       ['X-Forwarded-Host', { 'x-forwarded-host': 'office.example' }],
+      ['X-Forwarded-Port', { 'x-forwarded-port': '443' }],
+      ['any other X-Forwarded- header', { 'x-forwarded-client-cert': 'none' }],
       ['X-Real-IP', { 'x-real-ip': '203.0.113.9' }],
       ['Via', { via: '1.1 proxy' }],
     ])(

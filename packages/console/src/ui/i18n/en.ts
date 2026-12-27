@@ -1816,7 +1816,8 @@ export const en = {
       secretOnce: 'Copy it now. It is shown only once and cannot be read again.',
       secretUse:
         'Send it as a Bearer token. Keep it in an environment variable, never in a script:',
-      senders: 'Only programs on this computer can post: requests from a browser are refused.',
+      senders:
+        'Only programs on this computer can post, unless you started the office with --remote-events: a source that signs then takes programs on other computers too. Requests from a browser are refused.',
       sign: 'Sign events',
       signed: 'Signed',
       signingOn: 'Turn on signing for {{name}}',

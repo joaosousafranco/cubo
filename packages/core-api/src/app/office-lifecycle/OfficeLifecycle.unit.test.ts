@@ -232,7 +232,7 @@ describe('OfficeLifecycle', () => {
       expect(lines).toEqual([
         'Cubo is running at http://0.0.0.0:4517/#pair=code-1',
         'Remote access is on: anyone who has this link can run agents on this computer.',
-        'Remote event senders are on: a program on another computer that holds the secret and the signing key of an event source can start work here.',
+        'Remote event senders are on: a program on another computer that holds the secret and the signing key of an event source can start work here. Over plain HTTP the secret and the event’s content can be read on the network, and signing does not encrypt them.',
       ]);
     });
 

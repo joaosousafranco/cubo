@@ -29,14 +29,8 @@ const BROWSER_HEADERS: ReadonlySet<string> = new Set([
   'sec-fetch-user',
 ]);
 /** What a proxy or a forwarder adds when it passes a request on. */
-const FORWARDING_HEADERS = [
-  'forwarded',
-  'x-forwarded-for',
-  'x-forwarded-host',
-  'x-forwarded-proto',
-  'x-real-ip',
-  'via',
-];
+const FORWARDING_HEADERS: ReadonlySet<string> = new Set(['forwarded', 'x-real-ip', 'via']);
+const FORWARDING_PREFIX = 'x-forwarded-';
 const FETCH_MODE = 'sec-fetch-mode';
 /** The one Sec-Fetch-Mode Node's own fetch sends; a browser's navigation or no-cors request sends another. */
 const NODE_FETCH_MODE = 'cors';
@@ -281,7 +275,9 @@ export class EventIngress {
     return (
       local &&
       this.guard.isLoopback(request.headers.host) &&
-      !FORWARDING_HEADERS.some((name) => name in request.headers)
+      !Object.keys(request.headers).some(
+        (name) => FORWARDING_HEADERS.has(name) || name.startsWith(FORWARDING_PREFIX),
+      )
     );
   }
 
