@@ -1,19 +1,24 @@
 import type { ActionKind } from '@cubo/contract/kernel/Autonomy';
 import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import { aFloor, aTask } from '../../../../test/builders';
+import { aFloor, aHarness, aTask } from '../../../../test/builders';
+import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
+import { FakeScratchSpace } from '../../../../test/FakeScratchSpace';
 import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { InMemoryTranscriptStore } from '../../../../test/InMemoryTranscriptStore';
 import { InMemoryUsageStore } from '../../../../test/InMemoryUsageStore';
 import { TestModels } from '../../../../test/TestModels';
+import { flush } from '../../../../test/TestOffice';
 import {
+  FakeFolders,
   FixedClock,
   ReadableDigest,
   RecordingEvents,
   SequentialIds,
 } from '../../../../test/TestSystem';
 import type { Floor } from '../../models/Floor';
+import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
 import { OracleFailure } from '../../models/OracleFailure';
 import type { Rule } from '../../models/Rule';
@@ -27,7 +32,11 @@ import { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
 import type { OfficeSecrets } from '../../ports/OfficeSecrets';
 import type { TextDigest } from '../../ports/System';
-import type { OfficeOracle, OracleAnswer, OracleAskFailure } from '../office-oracle/OfficeOracle';
+import {
+  OfficeOracle,
+  type OracleAnswer,
+  type OracleAskFailure,
+} from '../office-oracle/OfficeOracle';
 import { RulesService } from '../rules-service/RulesService';
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { UsageLedger } from '../usage-ledger/UsageLedger';
@@ -77,6 +86,8 @@ type Setup = {
   readonly digest?: TextDigest;
   readonly secrets?: Result<readonly string[], StorageFailure>;
   readonly listSecrets?: OfficeSecrets['list'];
+  /** The oracle that asks, when not one whose answers the test gives. */
+  readonly oracle?: OfficeOracle;
 };
 
 async function setup({
@@ -84,6 +95,7 @@ async function setup({
   digest = new ReadableDigest(),
   secrets,
   listSecrets = async () => secrets ?? Ok([]),
+  oracle,
 }: Setup = {}) {
   const events = new RecordingEvents();
   const clock = new FixedClock(START);
@@ -114,7 +126,7 @@ async function setup({
   const reviewer = new RuleReviewer(
     rules,
     new RuleReviewing(models.payloadSecrets),
-    mock<OfficeOracle>({ askMeasured }),
+    oracle ?? mock<OfficeOracle>({ askMeasured }),
     new FixedSettings(),
     mock<OfficeSecrets>({ list: listSecrets }),
     digest,
@@ -708,6 +720,43 @@ describe('RuleReviewer', () => {
     });
   });
 
+  describe('error handling, a reviewer that reaches for a tool', () => {
+    it('fails the check, though the reply says no rule applies', async () => {
+      // Arrange
+      const runtime = new FakeAgentRuntime();
+      const oracle = new OfficeOracle(
+        runtime,
+        new InMemoryRepository<Harness>([aHarness({ id: 'claude-code' })]),
+        new FixedSettings(),
+        new FakeScratchSpace(),
+        new InMemoryRepository<Floor>([aFloor()]),
+        new FakeFolders([]),
+        new FixedClock(START),
+        models.harnessRules,
+      );
+      const { addRule, check } = await setup({ oracle });
+      await addRule(ASK_RULE);
+      const checking = check();
+      await flush();
+
+      // Act
+      runtime.lastSession.emit({ type: 'tool', toolCallId: 'call-1' });
+      runtime.lastSession.emit({
+        type: 'message',
+        role: 'agent',
+        text: '{"rules":[],"reason":"x"}',
+      });
+      runtime.lastSession.finishTurn();
+      const verdict = await checking;
+
+      // Assert
+      expect(verdict).toEqual({
+        kind: 'failed',
+        review: { verdict: 'failed', cause: 'error', ms: 0 },
+      });
+    });
+  });
+
   describe('error handling, the budget', () => {
     it('counts a check as it is asked, so checks at once never exceed it', async () => {
       // Arrange
@@ -849,6 +898,46 @@ describe('RuleReviewer', () => {
           'block',
           2,
         ]);
+      },
+    );
+  });
+
+  describe('happy path, a stricter decision kept while a check ran', () => {
+    it.each<[string, Partial<OracleAnswer>, object]>([
+      [
+        'the harness names its model and tokens',
+        {
+          modelId: 'haiku',
+          tokens: { input: 1, output: 2, cachedRead: 3, cachedWrite: 4, total: 10 },
+        },
+        { model: 'haiku', tokens: { input: 8, output: 2 } },
+      ],
+      ['the harness gives neither', { modelId: undefined, tokens: undefined }, {}],
+    ])(
+      'gives the kept verdict and rule with what this check cost, when %s',
+      async (_case, cost, shown) => {
+        // Arrange
+        const { addRule, check, askMeasured, clock } = await setup();
+        const rule = await addRule(ASK_RULE);
+        const release: ((value: Answered) => void)[] = [];
+        askMeasured.mockImplementation(
+          () => new Promise<Answered>((resolve) => release.push(resolve)),
+        );
+        const [one, two] = [check(), check()];
+        release[0]!(answered(['r1']));
+        await one;
+        clock.set(LATER);
+
+        // Act
+        release[1]!(answered([], cost));
+        const later = await two;
+
+        // Assert
+        expect(later).toEqual({
+          kind: 'ask',
+          rule,
+          review: { verdict: 'ask', reason: 'It publishes.', ms: 2400, ...shown },
+        });
       },
     );
   });

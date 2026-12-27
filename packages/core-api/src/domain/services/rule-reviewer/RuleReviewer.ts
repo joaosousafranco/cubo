@@ -128,9 +128,20 @@ export class RuleReviewer {
   /** Keeps the stricter of this decision and one kept meanwhile for the same request, and gives that one. */
   private keep(reviews: TaskReviews, key: string, decision: Decision): Decision {
     const known = reviews.decisions.get(key);
-    if (known && STRICTNESS[known.kind] > STRICTNESS[decision.kind]) return this.again(known);
+    if (known && STRICTNESS[known.kind] > STRICTNESS[decision.kind])
+      return this.paidBy(known, decision);
     reviews.decisions.set(key, decision);
     return decision;
+  }
+
+  /** An earlier decision given for a check that did ask: with that check's model, time and tokens. */
+  private paidBy(earlier: Decision, asked: Decision): Decision {
+    const { model: _model, ms: _ms, tokens: _tokens, ...said } = earlier.review;
+    const { model, ms, tokens } = asked.review;
+    return {
+      ...earlier,
+      review: { ...said, ms, ...(model ? { model } : {}), ...(tokens ? { tokens } : {}) },
+    };
   }
 
   /** A decision used again: nothing was asked, so it cost nothing. */

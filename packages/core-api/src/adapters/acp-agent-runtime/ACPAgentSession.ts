@@ -83,13 +83,23 @@ export class ACPAgentSession implements AgentSession {
     return this.connection.cancel(this.id);
   }
 
+  /** The controls then hold the mode the harness says it is in, or else the one asked for. */
   async setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
     const { modeConfigId } = this.targets;
-    const [, failure] = modeConfigId
-      ? await this.connection.setConfigOption(this.id, modeConfigId, modeId)
-      : await this.connection.setMode(this.id, modeId);
-    if (failure) return Fail(new AgentRequestFailure(this.errors.messageOf(failure.error)));
-    this.current = { ...this.current, currentModeId: modeId };
+    let kept: string | undefined;
+    if (modeConfigId) {
+      const [response, failure] = await this.connection.setConfigOption(
+        this.id,
+        modeConfigId,
+        modeId,
+      );
+      if (failure) return Fail(new AgentRequestFailure(this.errors.messageOf(failure.error)));
+      kept = this.translation.controlsFrom(null, response.configOptions).currentModeId;
+    } else {
+      const [, failure] = await this.connection.setMode(this.id, modeId);
+      if (failure) return Fail(new AgentRequestFailure(this.errors.messageOf(failure.error)));
+    }
+    this.current = { ...this.current, currentModeId: kept ?? modeId };
     return Ok(undefined);
   }
 

@@ -20,7 +20,12 @@ import { WorkshopQuestionFailure } from '../../models/WorkshopQuestionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WorkshopRules } from '../../models/WorkshopRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { AgentRuntime, type AgentSession, type ConnectionFailure } from '../../ports/AgentRuntime';
+import {
+  AgentRuntime,
+  type AgentSession,
+  type ConnectionFailure,
+  REACH_UNHEEDED,
+} from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -167,6 +172,7 @@ export class Workshops {
           if (activity.type === 'compaction') this.book.record(WORKSHOPS_FLOOR, id, activity);
           if (this.contexts.apply(id, activity)) this.events.publish({ type: 'office.changed' });
         },
+        onReach: REACH_UNHEEDED,
         onPermission: async (request) =>
           request.question
             ? this.asked(id, request)
