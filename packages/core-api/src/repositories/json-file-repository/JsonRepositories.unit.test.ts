@@ -16,6 +16,7 @@ import type { SpecCapability } from '../../domain/models/SpecCapability';
 import type { SpecChange } from '../../domain/models/SpecChange';
 import type { StaffMember } from '../../domain/models/StaffMember';
 import type { Task } from '../../domain/models/Task';
+import type { ToolProposal } from '../../domain/models/ToolProposal';
 import type { Identified, Repository } from '../../domain/ports/Repository';
 import type { ActingRecord } from '../../domain/services/acting-log/ActingLog';
 import { JsonActingRecordsRepository } from '../acting-records-repository/JsonActingRecordsRepository';
@@ -46,6 +47,7 @@ import { JsonSpecChangeRepository } from '../spec-change-repository/JsonSpecChan
 import { JsonSpecRepository } from '../spec-repository/JsonSpecRepository';
 import { JsonStaffRepository } from '../staff-repository/JsonStaffRepository';
 import { JsonTasksRepository } from '../tasks-repository/JsonTasksRepository';
+import { JsonToolProposalsRepository } from '../tool-proposals-repository/JsonToolProposalsRepository';
 
 let root: string;
 
@@ -226,6 +228,14 @@ const splits: [string, Split][] = [
       (folder, files) => new JsonAppsRepository(folder, files),
       mock<App>({ id: 'a', floorId: 'floor-1' }),
       mock<App>({ id: 'g', floorId: 'floor-1', global: true }),
+    ),
+  ],
+  [
+    'tool proposals',
+    split(
+      'tools.json',
+      (folder, files) => new JsonToolProposalsRepository(folder, files),
+      mock<ToolProposal>({ id: 'a', floorId: 'floor-1' }),
     ),
   ],
   [

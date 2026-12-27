@@ -54,8 +54,9 @@ import { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { SpecService } from '../spec-service/SpecService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
-
 import { TaskRunner } from '../task-runner/TaskRunner';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolProposalsService } from '../tool-proposals-service/ToolProposalsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { UsageLedger } from '../usage-ledger/UsageLedger';
 
@@ -97,6 +98,7 @@ export class FloorsService {
     private readonly folderDeletion: FolderDeletion,
     private readonly folderAccess: FolderAccess,
     private readonly scripts: KeptScriptsService,
+    private readonly toolProposals: ToolProposalsService,
     private readonly spec: SpecService,
     private readonly specChanges: SpecChangeService,
     /** Removes the floor's own folder in the office's data folder, once nothing writes there any more. */
@@ -303,6 +305,7 @@ export class FloorsService {
     const [, removeFailure] = await this.floors.remove(floor.id);
     if (removeFailure) return this.changedWith(removeFailure);
     await this.scripts.removeFloor(floor.id);
+    await this.toolProposals.removeFloor(floor.id);
     await this.spec.removeFloor(floor.id);
     await this.specChanges.removeFloor(floor.id);
     this.usage.dropFloor(floor.id);

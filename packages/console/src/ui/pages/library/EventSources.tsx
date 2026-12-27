@@ -1,7 +1,7 @@
-import type { EventSourceView } from '@cubo/contract/kernel/EventSources';
+import { EVENT_OUTCOMES, type EventSourceView } from '@cubo/contract/kernel/EventSources';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { Copy, KeyRound, Play, Send, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { Copy, History, KeyRound, Play, Send, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
@@ -24,6 +24,39 @@ type Shown = {
   readonly secret?: string;
   readonly signingKey?: string;
 };
+/** What the office answers when it is asked for a source's history: metadata only. */
+const HISTORY = z.object({
+  lines: z.array(
+    z.object({
+      at: z.string(),
+      outcome: z.enum(EVENT_OUTCOMES),
+      type: z.string().optional(),
+      id: z.string().optional(),
+      size: z.number().optional(),
+      taskId: z.string().optional(),
+      reason: z.string().optional(),
+      lost: z.array(z.object({ type: z.string(), id: z.string() })).optional(),
+    }),
+  ),
+});
+
+type HistoryLines = z.infer<typeof HISTORY>['lines'];
+
+/** The reasons the office gives, each with a text of its own; any other is shown as it is. */
+const REASON_TEXTS = {
+  shape: 'connections.events.reason.shape',
+  'too-deep': 'connections.events.reason.too-deep',
+  'too-many-keys': 'connections.events.reason.too-many-keys',
+  'too-large': 'connections.events.reason.too-large',
+  timeout: 'connections.events.reason.timeout',
+  flood: 'connections.events.reason.flood',
+  'ids-evicted': 'connections.events.reason.ids-evicted',
+  'hours-opened': 'connections.events.reason.hours-opened',
+  'round-failed': 'connections.events.reason.round-failed',
+} as const;
+
+const isKnownReason = (reason: string): reason is keyof typeof REASON_TEXTS =>
+  Object.hasOwn(REASON_TEXTS, reason);
 
 /** The address a sender posts to: this computer, the port the console is served from. */
 const addressOf = (sourceId: string) =>
@@ -164,6 +197,91 @@ const QUESTIONS = {
     yes: 'connections.events.signingOffShort',
   },
 } as const satisfies Record<Asking, { readonly ask: string; readonly yes: string }>;
+/** Each line with a key of its own: the office gives a line no id, and two may be told apart by nothing else. */
+function withKeys(lines: HistoryLines) {
+  const seen = new Map<string, number>();
+  return lines.map((line) => {
+    const base = [line.at, line.outcome, line.id, line.taskId, line.reason].join('|');
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return { key: `${base}|${count}`, line };
+  });
+}
+
+/** The last 100 events of a source, newest first, as the office noted them: what came, what became of it, and where it went. */
+function SourceHistory({ source }: { source: EventSourceView }) {
+  const { t, i18n } = useTranslation();
+  const { run } = useInjection(OfficeStore);
+  const snapshot = useSnapshot();
+  const [read, setRead] = useState<{ readonly of: string; readonly lines: HistoryLines }>();
+  // What the card says of the source's events changes whenever one is noted: the list is read again then.
+  const version = `${source.lastEventAt}|${source.today.accepted}|${source.today.refused}`;
+
+  useEffect(() => {
+    // A late answer to an older read must not overwrite a newer one.
+    let current = true;
+    void run('eventSources.history', { sourceId: source.id }).then(([value, failure]) => {
+      if (!current) return;
+      const answer = HISTORY.safeParse(value);
+      setRead({ of: version, lines: !failure && answer.success ? answer.data.lines : [] });
+    });
+    return () => {
+      current = false;
+    };
+  }, [run, source.id, version]);
+
+  if (!read) return null;
+  const { lines } = read;
+  if (lines.length === 0)
+    return <p className="text-xs text-muted-foreground">{t('connections.events.historyNone')}</p>;
+  return (
+    <ol
+      aria-label={t('connections.events.historyOf', { name: source.name })}
+      className="flex max-h-64 flex-col gap-1 overflow-y-auto text-xs"
+    >
+      {withKeys(lines).map(({ key, line }) => {
+        const automation = snapshot.tasks.find((task) => task.id === line.taskId)?.title;
+        const reason =
+          line.reason && isKnownReason(line.reason) ? t(REASON_TEXTS[line.reason]) : line.reason;
+        return (
+          <li key={key} className="flex flex-wrap items-baseline gap-x-2 border-b py-1">
+            <time dateTime={line.at} className="text-muted-foreground">
+              {new Date(line.at).toLocaleString(i18n.language, {
+                dateStyle: 'short',
+                timeStyle: 'medium',
+              })}
+            </time>
+            <Badge variant="outline">{t(`connections.events.outcome.${line.outcome}`)}</Badge>
+            {line.type && (
+              <span className="font-mono wrap-anywhere" translate="no">
+                {line.type}
+              </span>
+            )}
+            {line.id && (
+              <span className="font-mono text-muted-foreground wrap-anywhere" translate="no">
+                {line.id}
+              </span>
+            )}
+            {line.size !== undefined && (
+              <span className="text-muted-foreground">
+                {t('connections.events.bytes', { count: line.size })}
+              </span>
+            )}
+            {reason && <span className="text-muted-foreground">{reason}</span>}
+            {line.taskId && (
+              <span>{t('connections.events.wentTo', { title: automation ?? line.taskId })}</span>
+            )}
+            {line.lost && (
+              <span className="text-muted-foreground">
+                {t('connections.events.lost', { count: line.lost.length })}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 /** One source: when it last heard, and what the user can do with it. */
 function SourceRow({
@@ -177,6 +295,7 @@ function SourceRow({
   const { run } = useInjection(OfficeStore);
   const [asking, setAsking] = useState<Asking | undefined>();
   const [tested, setTested] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const last = source.lastEventAt
     ? t('connections.events.lastEvent', {
         time: new Date(source.lastEventAt).toLocaleString(i18n.language, {
@@ -222,6 +341,12 @@ function SourceRow({
         {source.pausedAt && <Badge variant="outline">{t('connections.events.paused')}</Badge>}
         <span className="text-xs text-muted-foreground">{last}</span>
       </div>
+      <p className="text-xs text-muted-foreground">
+        {t('connections.events.today', {
+          accepted: source.today.accepted,
+          refused: source.today.refused,
+        })}
+      </p>
       <p className="font-mono text-xs text-muted-foreground wrap-anywhere" translate="no">
         {addressOf(source.id)}
       </p>
@@ -233,6 +358,7 @@ function SourceRow({
           {t('connections.events.tested')}
         </p>
       )}
+      {showHistory && <SourceHistory source={source} />}
       {asking ? (
         <fieldset className="flex flex-wrap items-center gap-2">
           <span className="flex-1">{t(QUESTIONS[asking].ask, { name: source.name })}</span>
@@ -253,6 +379,17 @@ function SourceRow({
               <Play aria-hidden />
             </IconButton>
           )}
+          <IconButton
+            label={t(
+              showHistory ? 'connections.events.hideHistory' : 'connections.events.history',
+              {
+                name: source.name,
+              },
+            )}
+            onClick={() => setShowHistory(!showHistory)}
+          >
+            <History aria-hidden />
+          </IconButton>
           <IconButton label={t('connections.events.test')} onClick={() => void test()}>
             <Send aria-hidden />
           </IconButton>
