@@ -1,4 +1,4 @@
-import type { LimitTarget, RuleKind } from '@cubo/contract/kernel/Rules';
+import type { LimitTarget, RuleKind, SentenceOutcome } from '@cubo/contract/kernel/Rules';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -10,6 +10,7 @@ import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import {
   BUILT_IN_RULES,
   MAX_RULES,
+  MAX_SENTENCE_RULES_PER_FLOOR,
   type Rule,
   type RulePlace,
   type RuleProposer,
@@ -33,6 +34,7 @@ export type NewRule = {
   readonly title: string;
   readonly text: string;
   readonly limitOn?: LimitTarget;
+  readonly outcome?: SentenceOutcome;
   readonly floorId?: string;
   readonly agentTypeId?: string;
   readonly proposedBy?: RuleProposer;
@@ -44,6 +46,7 @@ export type RuleChanges = {
   readonly title?: string;
   readonly text?: string;
   readonly limitOn?: LimitTarget;
+  readonly outcome?: SentenceOutcome;
   readonly floorId?: string | null;
   readonly agentTypeId?: string | null;
   readonly off?: boolean;
@@ -65,6 +68,12 @@ type RuleFailure = RuleNotFoundFailure | InvalidRuleFailure;
 @Injectable()
 export class RulesService implements LimitKeeper {
   private readonly records = new Map<string, Rule>();
+  private changes = 0;
+  /**
+   * No permission request is checked against sentence rules yet, so none is saved: nobody may believe one works. The
+   * change that makes the permission desk check them removes this and `unchecked`.
+   */
+  protected readonly sentenceRulesEnforced: boolean = false;
 
   constructor(
     private readonly repository: RulesRepository,
@@ -148,6 +157,16 @@ export class RulesService implements LimitKeeper {
     return this.list().filter((rule) => this.ruleMatching.appliesTo(rule, place));
   }
 
+  /** The sentence rules a task's requests are checked against. */
+  sentenceRulesFor(place: RulePlace): readonly Rule[] {
+    return this.forPlace(place).filter((rule) => rule.kind === 'sentence');
+  }
+
+  /** Goes up with every rule added, changed or removed: a decision made under another version is not used again. */
+  get version(): number {
+    return this.changes;
+  }
+
   /** The limit a task's request breaks, matched against paths in the task's own folder. */
   async broken(task: Task, request: PermissionRequest): Promise<Rule | undefined> {
     const rules = this.forPlace(task);
@@ -168,6 +187,8 @@ export class RulesService implements LimitKeeper {
   async add(
     input: NewRule,
   ): Promise<Result<Rule, InvalidRuleFailure | FloorNotFoundFailure | StorageFailure>> {
+    const unchecked = this.unchecked(input.kind);
+    if (unchecked) return Fail(unchecked);
     if (input.floorId !== undefined) {
       const [floor, floorFailure] = await this.floors.get(input.floorId);
       if (floorFailure) return Fail(floorFailure);
@@ -180,11 +201,14 @@ export class RulesService implements LimitKeeper {
         new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
       );
     }
+    const crowded = input.kind === 'sentence' ? this.crowded(input.floorId) : undefined;
+    if (crowded) return Fail(crowded);
     const rule: Rule = {
       id: this.ids.newId('rule'),
       kind: input.kind,
       ...text,
       ...(input.kind === 'limit' ? { limitOn: input.limitOn } : {}),
+      ...(input.outcome ? { outcome: input.outcome } : {}),
       ...(input.floorId !== undefined ? { floorId: input.floorId } : {}),
       ...(input.agentTypeId !== undefined ? { agentTypeId: input.agentTypeId } : {}),
       ...(input.proposedBy ? { proposedBy: input.proposedBy } : {}),
@@ -208,12 +232,19 @@ export class RulesService implements LimitKeeper {
     }
     const rule = this.records.get(ruleId);
     if (!rule) return Fail(new RuleNotFoundFailure(ruleId));
+    const unchecked = this.unchecked(rule.kind);
+    if (unchecked) return Fail(unchecked);
     const limitOn = changes.limitOn ?? rule.limitOn;
+    const outcome = changes.outcome ?? rule.outcome;
+    // A title the office took from the sentence follows the sentence.
+    const derived =
+      rule.kind === 'sentence' && rule.title === this.ruleMatching.sentenceTitle(rule.text);
     const [text, invalid] = this.ruleMatching.ruleText({
       kind: rule.kind,
-      title: changes.title ?? rule.title,
+      title: changes.title ?? (derived ? '' : rule.title),
       text: changes.text ?? rule.text,
       ...(limitOn ? { limitOn } : {}),
+      ...(outcome ? { outcome } : {}),
     });
     if (invalid) return Fail(invalid);
     const { floorId: _floorId, agentTypeId: _agentTypeId, off: _off, ...rest } = rule;
@@ -221,10 +252,16 @@ export class RulesService implements LimitKeeper {
     const agentTypeId =
       changes.agentTypeId === null ? undefined : (changes.agentTypeId ?? rule.agentTypeId);
     const off = changes.off ?? rule.off;
+    const crowded =
+      rule.kind === 'sentence' && floorId !== rule.floorId
+        ? this.crowded(floorId, rule.id)
+        : undefined;
+    if (crowded) return Fail(crowded);
     this.keep({
       ...rest,
       ...text,
       ...(rule.kind === 'limit' ? { limitOn } : {}),
+      ...(outcome ? { outcome } : {}),
       ...(floorId !== undefined ? { floorId } : {}),
       ...(agentTypeId !== undefined ? { agentTypeId } : {}),
       ...(off ? { off: true } : {}),
@@ -233,9 +270,11 @@ export class RulesService implements LimitKeeper {
   }
 
   /** A proposed rule you said yes to starts doing its job. */
-  accept(ruleId: string): Result<void, RuleNotFoundFailure> {
+  accept(ruleId: string): Result<void, RuleFailure> {
     const rule = this.records.get(ruleId);
     if (!rule?.suggested) return Fail(new RuleNotFoundFailure(ruleId));
+    const unchecked = this.unchecked(rule.kind);
+    if (unchecked) return Fail(unchecked);
     const { suggested: _suggested, ...rest } = rule;
     this.keep(rest);
     return Ok(undefined);
@@ -256,13 +295,40 @@ export class RulesService implements LimitKeeper {
       if (record.floorId === floorId) this.forget(record.id);
   }
 
+  private unchecked(kind: RuleKind): InvalidRuleFailure | undefined {
+    if (kind !== 'sentence' || this.sentenceRulesEnforced) return undefined;
+    return new InvalidRuleFailure(
+      'The office can’t check rules written in your own words yet, so it doesn’t save them.',
+    );
+  }
+
+  /**
+   * Whether one more sentence rule of that scope would put more than the most on a floor it reaches, counting those off
+   * or waiting for your OK. `moving` is the rule that changes scope, counted where it goes.
+   */
+  private crowded(floorId: string | undefined, moving?: string): InvalidRuleFailure | undefined {
+    const others = this.list().filter((rule) => rule.kind === 'sentence' && rule.id !== moving);
+    const perFloor = new Map<string | undefined, number>();
+    for (const rule of others) perFloor.set(rule.floorId, (perFloor.get(rule.floorId) ?? 0) + 1);
+    const everywhere = perFloor.get(undefined) ?? 0;
+    perFloor.delete(undefined);
+    const there =
+      floorId === undefined ? Math.max(0, ...perFloor.values()) : (perFloor.get(floorId) ?? 0);
+    if (everywhere + there < MAX_SENTENCE_RULES_PER_FLOOR) return undefined;
+    return new InvalidRuleFailure(
+      `A floor has at most ${MAX_SENTENCE_RULES_PER_FLOOR} rules in your own words.`,
+    );
+  }
+
   private keep(rule: Rule): void {
+    this.changes += 1;
     this.records.set(rule.id, rule);
     void this.repository.save(rule);
     this.events.publish({ type: 'office.changed' });
   }
 
   private forget(id: string): void {
+    this.changes += 1;
     this.records.delete(id);
     void this.repository.remove(id);
   }

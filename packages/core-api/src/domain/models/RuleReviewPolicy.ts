@@ -1,0 +1,54 @@
+import type { ActionKind, AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
+import type { ModelTier } from '@cubo/contract/kernel/Models';
+
+/*
+ * Every choice about how the rule reviewer checks a request, in one place. These are constants, not settings: nothing an
+ * agent can reach changes them. Two choices need no constant: a harness that runs actions without asking is not
+ * changed, the office only says that rules cannot see those; and a rule that looks too broad is warned about, not
+ * refused, when it is saved.
+ */
+
+/** How long the reviewer has, from the question to its answer. */
+export const REVIEW_TIMEOUT_MS = 30_000;
+/** What a check that comes to no verdict becomes: the person is asked. */
+export const ON_REVIEW_FAILURE: 'ask' | 'dial' = 'ask';
+/** The tier of the office's harness the reviewer runs on. */
+export const REVIEW_TIER: ModelTier = 'standard';
+/** Rows never reviewed: reading changes nothing. */
+export const UNREVIEWED_ROWS: readonly ActionKind[] = ['read'];
+/** Review every row's requests, not only those the dial would let go: a block rule blocks on a row that asks too. */
+export const REVIEW_ONLY_GOING = false;
+/** Checks a task has before every further request just asks. */
+export const TASK_REVIEW_BUDGET = 200;
+/** The same request of a task, under the same rules, is decided as it was. */
+export const REUSE_DECISIONS = true;
+/**
+ * How far a rule that allows may loosen the dial, per row, once there are such rules: a row that asks goes ahead and is
+ * told, and deleting and shaping the office still ask.
+ */
+export const ALLOW_CEILING: Readonly<Record<ActionKind, AutonomyLevel | 'none'>> = {
+  read: 'tell',
+  edit: 'tell',
+  run: 'tell',
+  network: 'tell',
+  commit: 'tell',
+  pullRequest: 'tell',
+  outside: 'tell',
+  delete: 'none',
+  schedule: 'tell',
+  shape: 'none',
+};
+/** The reviewer is the office itself, not a person on a floor; the console translates this name. */
+export const REVIEWER_NAME = 'Rule reviewer';
+
+/** The most of a request's title and detail the reviewer is sent. */
+export const MAX_REVIEW_TITLE = 200;
+export const MAX_REVIEW_DETAIL = 2_000;
+/** The most of the list of files an action names the reviewer is sent. */
+export const MAX_REVIEW_PATHS = 2_000;
+/** The most of the reviewer's reason that is kept. */
+export const MAX_REVIEW_REASON = 300;
+/** A longer reply is not read. */
+export const MAX_REVIEW_REPLY = 20_000;
+/** A reason holding this many characters in a row from the action is not kept: it may be quoting a secret. */
+export const ECHO_RUN = 16;

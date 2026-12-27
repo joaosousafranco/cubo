@@ -1,3 +1,5 @@
+import type { ModelTier } from '@cubo/contract/kernel/Models';
+import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -10,11 +12,11 @@ import { OracleFailure } from '../../models/OracleFailure';
 import type { PermissionDecision } from '../../models/PermissionPolicy';
 import type { PermissionRequest } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { AgentRuntime } from '../../ports/AgentRuntime';
+import { AgentRuntime, type AgentSession } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ScratchSpace } from '../../ports/ScratchSpace';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { FolderInspector } from '../../ports/System';
+import { Clock, FolderInspector } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SettingsService } from '../settings-service/SettingsService';
 
@@ -31,7 +33,26 @@ export type OracleQuestion = {
   readonly folder?: string;
   /** How long the model has to answer this question, when not the office's usual time. */
   readonly timeoutMs?: number;
+  /** The session opens in a scratch folder whatever `folder` and `floorId` say, so no project file reaches it. */
+  readonly scratchOnly?: true;
+  /** The harness's model for this tier answers, where the harness maps one and takes it; else its default model. */
+  readonly tier?: ModelTier;
 };
+
+/** An answer, and what asking for it cost. */
+export type OracleAnswer = {
+  readonly text: string;
+  /** As the harness reports them; some report none. */
+  readonly tokens?: TurnTokens;
+  /** The model the tier chose; none when the harness's default model answered. */
+  readonly modelId?: string;
+  /** From the question to its answer, opening the session included. */
+  readonly ms: number;
+};
+
+type Stopped = 'timeout' | 'cancelled';
+
+type Reply = Omit<OracleAnswer, 'ms'>;
 
 /** A director's question: its instruction may be written when its turn in the floor's line comes. */
 export type FloorQuestion = Omit<OracleQuestion, 'instruction' | 'timeoutMs'> & {
@@ -51,7 +72,13 @@ export const ORACLE_INSTRUCTIONS =
 /** Why the office got no answer: a sign-in the harness needs is kept apart, so the person is told to sign in. */
 export type OracleAskFailure = OracleFailure | HarnessAuthenticationFailure;
 
-type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancelled' };
+type Limited<T> = { readonly done: T } | { readonly stopped: Stopped };
+
+/** One time limit and one cancellation over one or more waits. */
+type Deadline = {
+  within<T>(work: Promise<T>): Promise<Limited<T>>;
+  end(): void;
+};
 
 /**
  * One-shot model calls the office makes for itself (naming, triage, advice): a session on the office's harness, in the
@@ -80,14 +107,26 @@ export class OfficeOracle {
     private readonly scratch: ScratchSpace,
     private readonly floors: FloorsRepository,
     private readonly folders: FolderInspector,
+    private readonly clock: Clock,
   ) {}
 
   ask(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
-    return this.run(question);
+    return this.textOf(this.run(question));
+  }
+
+  /**
+   * Asks at once, as `ask` does, and says what it cost. The time limit runs from the question, so a harness slow to
+   * open a session is stopped too, and a stop says which kind it was.
+   */
+  async askMeasured(question: OracleQuestion): Promise<Result<OracleAnswer, OracleAskFailure>> {
+    const asked = Date.parse(this.clock.now());
+    const [reply, failure] = await this.run(question, true);
+    if (failure) return Fail(failure);
+    return Ok({ ...reply, ms: Date.parse(this.clock.now()) - asked });
   }
 
   askInLine(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
-    const next = this.line.then(() => this.run(question));
+    const next = this.line.then(() => this.textOf(this.run(question)));
     this.line = next;
     return next;
   }
@@ -106,7 +145,7 @@ export class OfficeOracle {
       const [instruction, failure] =
         typeof written === 'string' ? Ok(written) : await this.written(written);
       if (failure) return Fail(failure);
-      return this.run({ ...rest, instruction, signal, timeoutMs: this.directorMs });
+      return this.textOf(this.run({ ...rest, instruction, signal, timeoutMs: this.directorMs }));
     };
     // A question before that went wrong never holds the line up.
     const next = before.then(turn, turn);
@@ -131,28 +170,45 @@ export class OfficeOracle {
     await Promise.all([...this.asking, this.line, ...this.floorLines.values()]);
   }
 
-  private run(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
+  private async textOf(
+    running: Promise<Result<Reply, OracleAskFailure>>,
+  ): Promise<Result<string, OracleAskFailure>> {
+    const [reply, failure] = await running;
+    return failure ? Fail(failure) : Ok(reply.text);
+  }
+
+  private run(
+    question: OracleQuestion,
+    measured = false,
+  ): Promise<Result<Reply, OracleAskFailure>> {
     if (this.closing.signal.aborted)
       return Promise.resolve(Fail(new OracleFailure('the office is closing')));
-    const running = this.runNow(question);
+    const running = this.runNow(question, measured);
     this.asking.add(running);
     return running.finally(() => this.asking.delete(running));
   }
 
-  private async runNow(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
-    if (question.signal?.aborted) return Fail(new OracleFailure('the question was cancelled'));
+  private async runNow(
+    question: OracleQuestion,
+    measured: boolean,
+  ): Promise<Result<Reply, OracleAskFailure>> {
+    if (question.signal?.aborted) return Fail(this.stoppedFailure('cancelled', 0, measured));
     const harnessId = question.harnessId ?? this.settings.current().officeHarnessId;
     const [harness, failure] = await this.harnesses.get(harnessId);
     if (failure) return Fail(new OracleFailure('the office could not read its harnesses'));
     if (!harness) return Fail(new OracleFailure(`the harness "${harnessId}" is not registered`));
-    const given = await this.folderOnDisk(question.folder);
-    if (given !== undefined) return this.answer(harness, given, question);
-    const floorFolder = await this.floorFolder(question.floorId);
-    if (floorFolder !== undefined) return this.answer(harness, floorFolder, question);
+    if (!question.scratchOnly) {
+      const given = await this.folderOnDisk(question.folder);
+      if (given !== undefined) return this.answer(harness, given, question, measured);
+      const floorFolder = await this.floorFolder(question.floorId);
+      if (floorFolder !== undefined) return this.answer(harness, floorFolder, question, measured);
+    }
     const folder = await this.scratch.create(question.kind);
-    const answer = await this.answer(harness, folder, question);
-    await this.scratch.remove(folder);
-    return answer;
+    try {
+      return await this.answer(harness, folder, question, measured);
+    } finally {
+      await this.scratch.remove(folder);
+    }
   }
 
   /**
@@ -175,43 +231,83 @@ export class OfficeOracle {
     harness: Harness,
     cwd: string,
     question: OracleQuestion,
-  ): Promise<Result<string, OracleAskFailure>> {
-    let reply = '';
-    const [session, failure] = await this.runtime.openSession({
+    measured: boolean,
+  ): Promise<Result<Reply, OracleAskFailure>> {
+    const timeoutMs = question.timeoutMs ?? this.timeoutMs;
+    const signal = question.signal
+      ? AbortSignal.any([question.signal, this.closing.signal])
+      : this.closing.signal;
+    // A measured question's time runs from here; another's from its turn, once its session is open.
+    const whole = measured ? this.deadline(timeoutMs, signal) : undefined;
+    let text = '';
+    const opening = this.runtime.openSession({
       harness,
       cwd,
       instructions: ORACLE_INSTRUCTIONS,
       listener: {
         onActivity: (activity) => {
-          if (activity.type === 'message' && activity.role === 'agent') reply += activity.text;
+          if (activity.type === 'message' && activity.role === 'agent') text += activity.text;
         },
         onPermission: async (request) => this.refuse(request),
       },
     });
-    if (failure) return Fail(this.signInOr(failure));
-    const timeoutMs = question.timeoutMs ?? this.timeoutMs;
-    const turn = await this.limited(
-      session.prompt([{ type: 'text', text: question.instruction }]),
-      timeoutMs,
-      question.signal
-        ? AbortSignal.any([question.signal, this.closing.signal])
-        : this.closing.signal,
-    );
+    const opened = whole ? await whole.within(opening) : { done: await opening };
+    if ('stopped' in opened) {
+      whole?.end();
+      void opening.then(([late]) => late?.close());
+      return Fail(this.stoppedFailure(opened.stopped, timeoutMs, measured));
+    }
+    const [session, failure] = opened.done;
+    if (failure) {
+      whole?.end();
+      return Fail(this.signInOr(failure));
+    }
+    const deadline = whole ?? this.deadline(timeoutMs, signal);
+    const turn = await this.turn(session, harness, question, deadline);
+    deadline.end();
     if ('stopped' in turn) await session.cancel();
     await session.close();
-    if ('stopped' in turn) {
-      return Fail(
-        new OracleFailure(
-          turn.stopped === 'timeout'
-            ? `the model did not answer within ${Math.round(timeoutMs / 1000)} seconds`
-            : 'the question was cancelled',
-        ),
-      );
-    }
-    const [, turnFailure] = turn.done;
+    if ('stopped' in turn) return Fail(this.stoppedFailure(turn.stopped, timeoutMs, measured));
+    const [end, turnFailure] = turn.done.result;
     if (turnFailure) return Fail(this.signInOr(turnFailure));
-    const text = reply.trim();
-    return text ? Ok(text) : Fail(new OracleFailure('the model gave no answer'));
+    const answered = text.trim();
+    if (!answered) return Fail(new OracleFailure('the model gave no answer'));
+    const { modelId } = turn.done;
+    return Ok({
+      text: answered,
+      ...(end.tokens ? { tokens: end.tokens } : {}),
+      ...(modelId ? { modelId } : {}),
+    });
+  }
+
+  /** The model of the question's tier, then its one turn; nothing is sent once the deadline has passed. */
+  private async turn(
+    session: AgentSession,
+    harness: Harness,
+    question: OracleQuestion,
+    deadline: Deadline,
+  ) {
+    let modelId: string | undefined;
+    const wanted = question.tier ? harness.tierMap?.[question.tier] : undefined;
+    if (wanted) {
+      const changed = await deadline.within(session.setModel(wanted));
+      if ('stopped' in changed) return changed;
+      const [, refused] = changed.done;
+      modelId = refused ? undefined : wanted;
+    }
+    const answered = await deadline.within(
+      session.prompt([{ type: 'text', text: question.instruction }]),
+    );
+    if ('stopped' in answered) return answered;
+    return { done: { result: answered.done, modelId } };
+  }
+
+  private stoppedFailure(stopped: Stopped, timeoutMs: number, measured: boolean): OracleFailure {
+    const message =
+      stopped === 'timeout'
+        ? `the model did not answer within ${Math.round(timeoutMs / 1000)} seconds`
+        : 'the question was cancelled';
+    return new OracleFailure(message, measured ? stopped : undefined);
   }
 
   /**
@@ -229,19 +325,19 @@ export class OfficeOracle {
     return option ? { outcome: 'selected', optionId: option.id } : { outcome: 'cancelled' };
   }
 
-  private limited<T>(work: Promise<T>, ms: number, signal: AbortSignal): Promise<Limited<T>> {
-    return new Promise((resolve) => {
-      const finish = (outcome: Limited<T>) => {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', onAbort);
-        resolve(outcome);
-      };
-      const onAbort = () => finish({ stopped: 'cancelled' });
-      const timer = setTimeout(() => finish({ stopped: 'timeout' }), ms);
-      // A question cancelled while its session opened stops at once: an aborted signal fires no more.
+  private deadline(ms: number, signal: AbortSignal): Deadline {
+    const ended = new AbortController();
+    const stopped = new Promise<{ readonly stopped: Stopped }>((resolve) => {
+      const onAbort = () => resolve({ stopped: 'cancelled' });
+      const timer = setTimeout(() => resolve({ stopped: 'timeout' }), ms);
+      ended.signal.addEventListener('abort', () => clearTimeout(timer));
+      // A question cancelled before now stops at once: an aborted signal fires no more.
       if (signal.aborted) onAbort();
-      else signal.addEventListener('abort', onAbort, { once: true });
-      void work.then((done) => finish({ done }));
+      else signal.addEventListener('abort', onAbort, { once: true, signal: ended.signal });
     });
+    return {
+      within: (work) => Promise.race([stopped, work.then((done) => ({ done }))]),
+      end: () => ended.abort(),
+    };
   }
 }
