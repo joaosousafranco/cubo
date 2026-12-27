@@ -351,15 +351,8 @@ export class ToolProposalsService {
         ),
       );
     }
-    const same = this.declinedSamePackage(task.floorId, input.tool, known, ids);
-    if (same) {
-      return Fail(
-        new ProposalRefusal(
-          'declined',
-          `The user declined ${same.tool} on this floor, and ${input.tool} is the same package.`,
-        ),
-      );
-    }
+    const declined = this.refusedAsDeclined(task.floorId, input.tool, known, ids);
+    if (declined) return Fail(declined);
     // A proposal that cannot be installed here waits too, as a note to the user: the same tool joins it, it is not made again.
     const pending = onFloor.find((proposal) =>
       ['pending', 'cannot-install'].includes(proposal.state),
@@ -481,6 +474,21 @@ export class ToolProposalsService {
     });
   }
 
+  /** The refusal of a tool that is, by another name, a package the user declined on the floor. */
+  private refusedAsDeclined(
+    floorId: string,
+    tool: string,
+    known: CatalogueTool | undefined,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): ProposalRefusal | undefined {
+    const same = this.declinedSamePackage(floorId, tool, known, ids);
+    if (!same) return undefined;
+    return new ProposalRefusal(
+      'declined',
+      `The user declined ${same.tool} on this floor, and ${tool} is the same package.`,
+    );
+  }
+
   private proposedBy(taskId: string): number {
     return this.list().filter((proposal) => proposal.taskIds.includes(taskId)).length;
   }
@@ -498,7 +506,9 @@ export class ToolProposalsService {
 
   /**
    * Replaces a note that the tool cannot be installed by a pending proposal, when the system resolves it now. Nothing when
-   * it still cannot, or when other ids are named: the note stays, and is joined or refused as any other.
+   * it still cannot, or when other ids are named: the note stays, and is joined or refused as any other. A note whose own
+   * package the user has declined since is refused. The replacement is saved before the note is removed, so a failed save
+   * loses nothing; a note that cannot be removed from the file is forgotten here and comes back only with a restart.
    */
   private async renew(
     note: ToolProposal,
@@ -506,6 +516,8 @@ export class ToolProposalsService {
     known: CatalogueTool | undefined,
     ids: Readonly<Partial<Record<PackageManager, string>>>,
   ): Promise<Result<ToolProposal | undefined, ProposalFailure>> {
+    const declined = this.refusedAsDeclined(note.floorId, note.tool, known, note.ids);
+    if (declined) return Fail(declined);
     if (this.differs(note, ids)) return Ok(undefined);
     const [resolved, unresolved] = await this.installer.resolve({
       tool: note.tool,
@@ -521,10 +533,7 @@ export class ToolProposalsService {
     if (unbuilt) return Ok(undefined);
     const now = this.clock.now();
     const { cannotInstall: _gone, ...kept } = note;
-    const [, removal] = await this.repository.remove(note.id);
-    if (removal) return Fail(removal);
-    this.proposals.delete(note.id);
-    return this.save({
+    const [saved, failure] = await this.save({
       ...kept,
       id: this.ids.newId('tool-proposal'),
       taskIds: note.taskIds.includes(taskId) ? note.taskIds : [...note.taskIds, taskId],
@@ -533,6 +542,11 @@ export class ToolProposalsService {
       createdAt: now,
       updatedAt: now,
     });
+    if (failure) return Fail(failure);
+    await this.repository.remove(note.id);
+    this.proposals.delete(note.id);
+    this.events.publish({ type: 'office.changed' });
+    return Ok(saved);
   }
 
   /** Another task asks for the tool a proposal already waits on: with the same ids it joins, and the plan is untouched. */

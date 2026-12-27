@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -24,6 +24,29 @@ class RacedTokenFile extends AccessTokenFile {
     await mkdir(dirname(this.path), { recursive: true });
     await writeFile(this.path, this.theirs);
     return undefined;
+  }
+}
+
+/** A file system whose hard links fail with the code given, noting what stood at both ends when one was asked for. */
+class LinklessTokenFile extends AccessTokenFile {
+  readonly seen: { from: string; to: boolean }[] = [];
+
+  constructor(
+    folder: OfficeDataFolder,
+    private readonly code: string,
+  ) {
+    super(folder);
+  }
+
+  protected override async link(from: string, to: string): Promise<void> {
+    this.seen.push({
+      from: await readFile(from, 'utf8'),
+      to: await stat(to).then(
+        () => true,
+        () => false,
+      ),
+    });
+    throw Object.assign(new Error(this.code), { code: this.code });
   }
 }
 
@@ -125,6 +148,46 @@ describe('AccessTokenFile', () => {
         stored: await readFile(join(folder, 'global', 'token'), 'utf8'),
       }).toEqual({ strong: true, stored: token });
     });
+  });
+
+  describe('creating the file', () => {
+    it('writes the whole token aside before the file appears, and leaves nothing aside', async () => {
+      // Arrange
+      const file = new LinklessTokenFile(folderIn(folder), 'ENOTSUP');
+
+      // Act
+      const token = await file.token();
+
+      // Assert
+      expect(file.seen).toEqual([{ from: token, to: false }]);
+      expect(await readdir(join(folder, 'global'))).toEqual(['token']);
+    });
+
+    it('leaves only the token where links work', async () => {
+      // Act
+      await tokenFileIn(folder).token();
+
+      // Assert
+      expect(await readdir(join(folder, 'global'))).toEqual(['token']);
+    });
+
+    it.each(['ENOTSUP', 'EPERM', 'EXDEV'])(
+      'creates the file in place where linking fails with %s',
+      async (code) => {
+        // Arrange
+        const file = new LinklessTokenFile(folderIn(folder), code);
+
+        // Act
+        const token = await file.token();
+
+        // Assert
+        const path = join(folder, 'global', 'token');
+        expect({
+          stored: await readFile(path, 'utf8'),
+          mode: ((await stat(path)).mode & 0o077) === 0 || process.platform === 'win32',
+        }).toEqual({ stored: token, mode: true });
+      },
+    );
   });
 
   describe('unhappy path', () => {

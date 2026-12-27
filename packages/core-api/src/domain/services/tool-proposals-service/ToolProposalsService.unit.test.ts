@@ -737,21 +737,63 @@ describe('ToolProposalsService', () => {
       expect(built.installer.requests).toHaveLength(1);
     });
 
-    it.each(['remove', 'save'] as const)(
-      'fails with the storage failure when the note cannot be replaced: %s',
-      async (operation) => {
-        // Arrange
-        const built = await noted();
-        built.installer.answers.clear();
-        built.repository.failOn(operation, new StorageFailure('disk'));
+    it('keeps the note when its replacement cannot be saved', async () => {
+      // Arrange
+      const built = await noted();
+      built.installer.answers.clear();
+      built.repository.failOn('save', new StorageFailure('disk'));
 
-        // Act
-        const [, failure] = await built.service.propose('task-2', JQ);
+      // Act
+      const [, failure] = await built.service.propose('task-2', JQ);
 
-        // Assert
-        expect(failure).toBeInstanceOf(StorageFailure);
-      },
-    );
+      // Assert
+      expect(failure).toBeInstanceOf(StorageFailure);
+      expect(built.service.list()).toEqual([built.note]);
+      expect((await built.repository.list())[0]).toEqual([built.note]);
+    });
+
+    it('gives the saved replacement even when the note cannot be removed from the file', async () => {
+      // Arrange
+      const built = await noted();
+      built.installer.answers.clear();
+      built.repository.failOn('remove', new StorageFailure('disk'));
+
+      // Act
+      const [renewed, failure] = await built.service.propose('task-2', JQ);
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(renewed?.proposal.state).toBe('pending');
+      expect(built.service.list()).toEqual([renewed?.proposal]);
+      expect((await built.repository.list())[0]).toEqual([built.note, renewed?.proposal]);
+    });
+
+    it('does not renew a note for a package the user has since declined under another name', async () => {
+      // Arrange
+      const built = await office();
+      built.installer.answers.set('tool-x', missing());
+      const [first] = await built.service.propose('task-1', {
+        tool: 'tool-x',
+        why: 'x',
+        packages: { brew: 'shared' },
+      });
+      built.service['proposals'].set(
+        'declined-y',
+        aProposal({ id: 'declined-y', tool: 'tool-y', ids: { brew: 'shared' }, state: 'declined' }),
+      );
+      built.installer.answers.clear();
+
+      // Act
+      const [, failure] = await built.service.propose('task-2', { tool: 'tool-x', why: 'x' });
+
+      // Assert
+      expect(failure).toMatchObject({
+        why: 'declined',
+        message: 'The user declined tool-y on this floor, and tool-x is the same package.',
+      });
+      expect(built.service.list().find((one) => one.tool === 'tool-x')).toEqual(first?.proposal);
+      expect(built.installer.requests).toHaveLength(1);
+    });
   });
 
   describe('with no key for the plans', () => {
@@ -1246,6 +1288,20 @@ describe('ToolProposalsService', () => {
       expect(failure).toMatchObject({ why: 'digest' });
       expect(built.service.list()[0]?.state).toBe('pending');
       expect(built.events.events).toEqual([]);
+    });
+
+    it('refuses a pending proposal that has lost its plan', async () => {
+      // Arrange
+      const { plan: _plan, ...bare } = aProposal();
+      const built = await office({ proposals: [aProposal()] });
+      built.service['proposals'].set(bare.id, bare);
+
+      // Act
+      const [, failure] = await built.service.approve(bare.id, 'f'.repeat(64));
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'digest' });
+      expect(built.service.list()[0]?.state).toBe('pending');
     });
 
     it('refuses a note that has no plan', async () => {

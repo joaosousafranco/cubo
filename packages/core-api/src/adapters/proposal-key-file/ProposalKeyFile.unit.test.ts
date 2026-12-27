@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -27,6 +27,23 @@ class RacedKeyFile extends ProposalKeyFile {
     mkdirSync(dirname(this.path), { recursive: true });
     writeFileSync(this.path, this.theirs);
     return undefined;
+  }
+}
+
+/** A file system whose hard links fail with the code given, noting what stood at both ends when one was asked for. */
+class LinklessKeyFile extends ProposalKeyFile {
+  readonly seen: { from: string; to: boolean }[] = [];
+
+  constructor(
+    folder: OfficeDataFolder,
+    private readonly code: string,
+  ) {
+    super(folder);
+  }
+
+  protected override link(from: string, to: string): void {
+    this.seen.push({ from: readFileSync(from, 'utf8'), to: existsSync(to) });
+    throw Object.assign(new Error(this.code), { code: this.code });
   }
 }
 
@@ -99,6 +116,40 @@ describe('ProposalKeyFile', () => {
     // Assert
     expect(key).toBe(theirs);
   });
+
+  it('writes the whole key aside before the file appears, and leaves nothing aside', async () => {
+    // Arrange
+    const file = new LinklessKeyFile(folderIn(folder), 'ENOTSUP');
+
+    // Act
+    const [key] = file.key();
+
+    // Assert
+    expect(file.seen).toEqual([{ from: key, to: false }]);
+    expect(await readdir(join(folder, 'global'))).toEqual(['proposal-key']);
+  });
+
+  it('leaves only the key where links work', async () => {
+    // Act
+    keyFileIn(folder).key();
+
+    // Assert
+    expect(await readdir(join(folder, 'global'))).toEqual(['proposal-key']);
+  });
+
+  it.each(['ENOTSUP', 'EPERM', 'EXDEV'])(
+    'creates the file in place where linking fails with %s',
+    async (code) => {
+      // Arrange
+      const file = new LinklessKeyFile(folderIn(folder), code);
+
+      // Act
+      const [key] = file.key();
+
+      // Assert
+      expect(await stored()).toBe(key);
+    },
+  );
 
   describe('a file that holds no key', () => {
     let warn: MockInstance<CustomLogger['warn']>;
