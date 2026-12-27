@@ -1,5 +1,5 @@
 import type { EventSourceView, EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
-import { screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anApp, aPerson, aRule, aSnapshot, aTask } from '../../../../test/fixtures';
@@ -7,7 +7,7 @@ import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { TaskRoomPage } from '../../pages/room/TaskRoomPage';
 import { AutomationsView } from '../../pages/work/AutomationsView';
 import { DecideList } from '../attention/DecideList';
-import { EventProposalCard } from './EventProposalCard';
+import { EventProposalCard, UPDATED_APPROVE_DELAY_MS } from './EventProposalCard';
 
 const SOURCE: EventSourceView = {
   id: 'abc123abc123abc123abc123',
@@ -89,7 +89,7 @@ describe('EventProposalCard', () => {
     }).toEqual({
       blocked: true,
       text: expect.stringMatching(
-        /What each round does.*Triage what arrives.*No check command.*Every hour.*Events from: Deploys.*Fields it reads: none.*careful mode/,
+        /No check command.*What each round does, in the agent’s words.*Triage what arrives.*Every hour.*Events from: Deploys.*Fields it reads: none.*careful mode/,
       ),
       decisions: [{ id: 'p-1', types: ['issue.opened', 'issue.closed'] }],
     });
@@ -119,7 +119,7 @@ describe('EventProposalCard', () => {
     });
     expect({ text: card.textContent, decisions: client.proposalDecisions }).toEqual({
       text: expect.stringMatching(
-        /The agent asks for.*Close them all.*gh issue list.*Every 10 minutes.*Events from: Deploys.*Event types: issue\.opened, issue\.closed.*No conditions.*Fields it reads: none.*At most 12 event rounds an hour/,
+        /run before each scheduled run.*gh issue list.*The agent asks for, in its words.*Close them all.*Every 10 minutes.*Events from: Deploys.*Event types: issue\.opened, issue\.closed.*No conditions.*Fields it reads: none.*At most 12 event rounds an hour/,
       ),
       decisions: [{ id: 'p-2', types: [] }],
     });
@@ -148,7 +148,7 @@ describe('EventProposalCard', () => {
 
     // Assert
     expect(screen.getByRole('region').textContent).toMatch(
-      /gh issue list.*When docs change · looks every 10 minutes.*Only in office hours: Mon, Tue, 09:00–18:00.*label equals “bug”; title contains “crash”.*Fields it reads: title, url.*At most 3 event rounds an hour/,
+      /gh issue list.*Close them all.*When docs change · looks every 10 minutes.*Only in office hours: Mon, Tue, 09:00–18:00.*label equals “bug”; title contains “crash”.*Fields it reads: title, url.*At most 3 event rounds an hour/,
     );
   });
 
@@ -205,6 +205,119 @@ describe('EventProposalCard', () => {
     );
   });
 
+  it('shows the whole command with no height cap, naming what would not show, and the instruction as plain text', () => {
+    // Act
+    renderCard({
+      ...CHANGE,
+      runs: {
+        ...CHANGE.runs,
+        instruction: 'Close\u202e them\n\n\n\n\nall',
+        check: `echo ok\u200b\n\n\n\nrm x${' '.repeat(30)}y`,
+      },
+    });
+
+    // Assert
+    const command = screen.getByRole('region').querySelector('pre')!;
+    const quote = screen.getByRole('group', { name: 'The agent asks for, in its words' });
+    expect({
+      command: command.textContent,
+      capped: /max-h|overflow-(auto|hidden|y)/.test(command.className),
+      order: command.dir,
+      forced: command.className.includes('bidi-override'),
+      quote: quote.querySelector('p')!.textContent,
+    }).toEqual({
+      command: 'echo ok⟨U+200B⟩\n⟨3 empty lines⟩\nrm x⟨30 spaces⟩y',
+      capped: false,
+      order: 'ltr',
+      forced: true,
+      quote: 'Close them\n\nall',
+    });
+  });
+
+  it('says a move replaces the current source, what it drops and the rounds an hour it keeps', () => {
+    // Arrange
+    const task = {
+      ...TASK,
+      repeat: {
+        ...TASK.repeat!,
+        onEvent: {
+          sourceId: SOURCE.id,
+          types: ['issue.opened'],
+          conditions: [{ field: 'label', op: 'equals' as const, value: 'bug' }],
+          fields: ['title', 'url'],
+          roundsPerHour: 3,
+        },
+      },
+    };
+    const proposal = {
+      ...TRIGGER,
+      runs: { ...TRIGGER.runs, onEvent: { sourceId: 'other', types: [], roundsPerHour: 3 } },
+    };
+
+    // Act
+    renderWithOffice(<EventProposalCard proposal={proposal} />, {
+      snapshot: {
+        ...snapshotWith(proposal),
+        tasks: [task],
+        eventSources: [SOURCE, { ...SOURCE, id: 'other', name: 'Alerts' }],
+      },
+    });
+
+    // Assert
+    expect(screen.getByRole('region').textContent).toMatch(
+      /Events from: Alerts.*At most 3 event rounds an hour.*This replaces the current source, Deploys\..*Conditions dropped: label equals “bug”.*Fields it no longer reads: title, url/,
+    );
+  });
+
+  it('says a move replaces a source that had no conditions or fields, and lists none', () => {
+    // Arrange
+    const task = {
+      ...TASK,
+      repeat: { ...TASK.repeat!, onEvent: { sourceId: 'gone', types: ['issue.opened'] } },
+    };
+
+    // Act
+    renderWithOffice(<EventProposalCard proposal={TRIGGER} />, {
+      snapshot: { ...snapshotWith(TRIGGER), tasks: [task] },
+    });
+
+    // Assert
+    const text = screen.getByRole('region').textContent;
+    expect(text).toContain('This replaces the current source, a source that was removed.');
+    expect(text).not.toMatch(/dropped|no longer reads/);
+  });
+
+  it('marks a proposal that replaced one as updated, and holds Approve for a moment', () => {
+    // Arrange
+    vi.useFakeTimers();
+    renderCard({ ...CHANGE, updated: true });
+    const approve = screen.getByRole<HTMLButtonElement>('button', { name: 'Approve' });
+    act(() => vi.advanceTimersByTime(UPDATED_APPROVE_DELAY_MS - 1));
+    const held = approve.disabled;
+
+    // Act
+    act(() => vi.advanceTimersByTime(1));
+
+    // Assert
+    expect([screen.getByText('Updated') !== null, held, approve.disabled]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    vi.useRealTimers();
+  });
+
+  it('neither marks nor holds a proposal that replaced none', () => {
+    // Act
+    renderCard(CHANGE);
+
+    // Assert
+    expect([
+      screen.queryByText('Updated'),
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Approve' }).disabled,
+    ]).toEqual([null, false]);
+  });
+
   it('says a removed source was removed, and leaves out the title of a task that is gone', () => {
     // Act
     renderCard({
@@ -249,6 +362,36 @@ describe('where a proposal waits', () => {
 
     // Assert
     expect(await screen.findAllByRole('region', { name: heading })).toHaveLength(1);
+  });
+
+  it('is not approved by the A key of the decisions, only by the card’s button', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderWithOffice(
+      <DecideList
+        decisions={[
+          {
+            kind: 'proposal',
+            key: 'proposal:p-2',
+            task: TASK,
+            proposal: CHANGE,
+            since: CHANGE.requestedAt,
+          },
+        ]}
+        ready={[]}
+        onOpened={() => {}}
+      />,
+      { client, snapshot: snapshotWith(CHANGE) },
+    );
+    const card = await screen.findByRole('region');
+
+    // Act
+    fireEvent.keyDown(card, { key: 'a' });
+    const byKey = [...client.proposalDecisions];
+    fireEvent.click(within(card).getByRole('button', { name: 'Approve' }));
+
+    // Assert
+    expect([byKey, client.proposalDecisions]).toEqual([[], [{ id: 'p-2', types: [] }]]);
   });
 
   it('is a row of the decisions, waiting for the user’s OK', async () => {

@@ -34,6 +34,7 @@ import { Apps } from '../../domain/models/Apps';
 import { Attention } from '../../domain/models/Attention';
 import { CatchUpReport } from '../../domain/models/CatchUpReport';
 import { ColleagueMessages } from '../../domain/models/ColleagueMessages';
+import { CommandTexts } from '../../domain/models/CommandTexts';
 import { Designs } from '../../domain/models/Designs';
 import { DiffHunks } from '../../domain/models/DiffHunks';
 import { FileKinds } from '../../domain/models/FileKinds';
@@ -179,6 +180,7 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   { type: Answers, dynamicValue: once(() => new Answers()) },
   { type: PlainTexts, dynamicValue: once(() => new PlainTexts()) },
+  { type: CommandTexts, dynamicValue: once(() => new CommandTexts()) },
   { type: AppInput, dynamicValue: once(() => new AppInput()) },
   { type: Apps, dynamicValue: once((context) => new Apps(context.get(AppInput))) },
   { type: ColleagueMessages, dynamicValue: once(() => new ColleagueMessages()) },

@@ -321,6 +321,30 @@ describe('the event sources of a connection', () => {
       });
     });
 
+    it('hands the secret’s header over on the input, not as an argument, and says to export both variables', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.create'] = Ok({
+        id: DEPLOYS.id,
+        secret: SECRET,
+        signingKey: SIGNING_KEY,
+      });
+      const { user } = await renderTab([], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Add an event source' }));
+      await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Deploys');
+      await user.click(screen.getByRole('checkbox', { name: 'Sign events' }));
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+
+      // Assert
+      const bash = screen.getByText(/python3/, { selector: 'pre' }).textContent;
+      expect(bash).toMatch(/^# Export CUBO_EVENT_SECRET and CUBO_EVENT_SIGNING_KEY first/);
+      expect(bash).toContain(`printf 'Authorization: Bearer %s\\n' "$CUBO_EVENT_SECRET" |`);
+      expect(bash).toContain('-H @- ');
+      expect(bash).not.toContain('-H "Authorization');
+    });
+
     it('says a source signs, and offers to renew its key or turn signing off, not to turn it on', async () => {
       // Act
       await renderTab([SIGNED]);

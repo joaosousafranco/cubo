@@ -93,18 +93,21 @@ function Examples({ sourceId }: { sourceId: string }) {
 
 /**
  * Examples that sign each event: the signature is the HMAC of `timestamp.id.body`. Both the secret and the signing key are
- * read from environment variables and never written in the example.
+ * read from environment variables and never written in the example. In bash, neither becomes an argument of a program: an
+ * argument shows in the list of processes.
  */
 function SignedExamples({ sourceId }: { sourceId: string }) {
+  const { t } = useTranslation();
   const url = addressOf(sourceId);
   const bash = [
+    `# ${t('connections.events.exportFirst')}`,
     'ID=1',
     'TS=$(date +%s)',
     `BODY='${EXAMPLE_BODY}'`,
-    // Read from the environment inside the program: as an argument, the key would show in the list of processes.
+    // The program reads the key from its environment, and the secret's header comes in on the input (`printf` is the shell's own).
     `SIG=$(printf '%s.%s.%s' "$TS" "$ID" "$BODY" | python3 -c 'import hmac,os,sys; print(hmac.new(os.environ["CUBO_EVENT_SIGNING_KEY"].encode(), sys.stdin.buffer.read(), "sha256").hexdigest())')`,
-    `curl -X POST ${url} \\`,
-    '  -H "Authorization: Bearer $CUBO_EVENT_SECRET" \\',
+    `printf 'Authorization: Bearer %s\\n' "$CUBO_EVENT_SECRET" | curl -X POST ${url} \\`,
+    '  -H @- \\',
     '  -H "X-Event-Timestamp: $TS" -H "X-Event-Signature: sha256=$SIG" \\',
     '  -d "$BODY"',
   ].join('\n');
