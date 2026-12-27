@@ -280,6 +280,25 @@ describe('Transcript', () => {
       expect(transcript.appendEntry([], entry)).toEqual({ entries: [entry], changed: [entry] });
     });
 
+    it('keeps the rule reviewer’s check on a permission entry', () => {
+      // Arrange
+      const entry: TranscriptEntry = {
+        kind: 'permission',
+        id: 'p1',
+        title: 'git push',
+        outcome: 'allowed',
+        rule: 'Ask me before anything is pushed',
+        review: { verdict: 'ask', reason: 'It pushes.', ms: 900, tokens: { input: 10, output: 5 } },
+        at: NOW,
+      };
+
+      // Act
+      const change = transcript.appendEntry([], entry);
+
+      // Assert
+      expect(change.entries).toEqual([entry]);
+    });
+
     it('replaces entries with the same id and appends new ones', () => {
       const first: TranscriptEntry = { kind: 'agent', id: 'a', text: 'Hi', at: NOW };
       const second: TranscriptEntry = { kind: 'agent', id: 'b', text: 'There', at: NOW };

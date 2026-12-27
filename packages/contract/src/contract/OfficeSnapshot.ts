@@ -52,7 +52,8 @@ import type {
 import type { Preferences } from '../kernel/Preferences';
 import type { DeliveryReport, TaskOutcome } from '../kernel/Review';
 import type { TaskRace, TurnCheckpoint } from '../kernel/Rewind';
-import type { LimitTarget, RuleKind } from '../kernel/Rules';
+import type { PermissionReview } from '../kernel/RuleReview';
+import type { LimitTarget, RuleKind, SentenceOutcome } from '../kernel/Rules';
 import type { RunMode } from '../kernel/RunMode';
 import type { SourceSync } from '../kernel/SourceSync';
 import type { SpecCapabilityView, SpecChangeView } from '../kernel/Spec';
@@ -330,6 +331,8 @@ export type PermissionRequestView = {
   readonly access?: FolderAccessQuestion;
   /** A plan to approve: allowing it approves the task's intended change to the floor's spec. */
   readonly planApproval?: true;
+  /** The rule reviewer's check that made the request wait, with the sentence of the rule it named. */
+  readonly review?: PermissionReview & { readonly rule?: string };
 };
 
 export type TaskView = {
@@ -354,6 +357,8 @@ export type TaskView = {
   readonly closedAt?: string;
   readonly turns: number;
   readonly pendingPermission?: PermissionRequestView;
+  /** The rule reviewer is checking a request of the task's. */
+  readonly checkingRules?: true;
   readonly queuedMessages: readonly string[];
   readonly plan: readonly PlanItem[];
   readonly usage?: Usage;
@@ -542,6 +547,8 @@ export type RuleView = {
   readonly title: string;
   readonly text: string;
   readonly limitOn?: LimitTarget;
+  /** What a rule written as a sentence does. */
+  readonly outcome?: SentenceOutcome;
   /** Left out: every floor. */
   readonly floorId?: string;
   /** Left out: every agent type. */

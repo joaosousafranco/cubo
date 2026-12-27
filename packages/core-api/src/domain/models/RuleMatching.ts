@@ -12,6 +12,7 @@ const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
   check: 1000,
   instruction: 4000,
   allow: 400,
+  sentence: 400,
 };
 
 const EDIT_KINDS = ['edit', 'delete', 'move'];
