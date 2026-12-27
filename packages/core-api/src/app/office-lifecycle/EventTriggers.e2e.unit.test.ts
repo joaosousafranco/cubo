@@ -1,4 +1,6 @@
+import { createHmac } from 'node:crypto';
 import { request } from 'node:http';
+import { basename } from 'node:path';
 import { z } from 'zod';
 import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
 import type { Connector } from '../../domain/models/Connector';
@@ -132,6 +134,49 @@ describe('Event triggers (end to end with a real ACP agent process)', () => {
         round: true,
         files: [],
         snapshot: [[source.id, 'Tracker']],
+      });
+    });
+  });
+
+  describe('signing', () => {
+    it('refuses an unsigned event of a source that signs with 401, takes a signed one, and shows the signing key nowhere but the file that needs it', async () => {
+      // Arrange
+      const { source, taskId } = await anAutomationOnEvents();
+      const { signingKey } = valueIn(
+        await office.run('eventSources.setSigning', { sourceId: source.id, signing: true }),
+        z.object({ id: z.string(), signingKey: z.string() }),
+      );
+      const body = JSON.stringify({ type: 'issue.opened', id: 'evt-1' });
+      const timestamp = String(Date.now() / 1000);
+      const signature = createHmac('sha256', signingKey)
+        .update(`${timestamp}.evt-1.${body}`)
+        .digest('hex');
+
+      // Act
+      const unsigned = await post(source.id, source.secret, body);
+      const signed = await send(`/events/${source.id}`, {
+        headers: {
+          authorization: `Bearer ${source.secret}`,
+          'x-event-timestamp': timestamp,
+          'x-event-signature': `sha256=${signature}`,
+        },
+        body,
+      });
+      await office.untilEvent(() => office.task(taskId)?.repeat?.eventRuns === 1);
+
+      // Assert
+      expect({
+        unsigned: [unsigned.status, unsigned.json],
+        signed: [signed.status, signed.json],
+        snapshotHoldsKey: JSON.stringify(await office.snapshot()).includes(signingKey),
+        snapshotSigns: (await office.snapshot()).eventSources.map(({ signing }) => signing),
+        files: (await office.filesHolding(signingKey)).map((file) => basename(file)),
+      }).toEqual({
+        unsigned: [401, { result: 'signature' }],
+        signed: [202, { result: 'accepted' }],
+        snapshotHoldsKey: false,
+        snapshotSigns: [true],
+        files: ['event-source-secrets.json'],
       });
     });
   });

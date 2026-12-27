@@ -175,6 +175,16 @@ describe('ConnectionsTab', () => {
     });
   });
 
+  it('shows the event sources of each connection once they load', async () => {
+    // Act
+    renderTab([TRACKER]);
+
+    // Assert
+    expect(
+      await screen.findByRole('region', { name: 'Event sources of Tracker' }),
+    ).toBeInTheDocument();
+  });
+
   it('says how to start when there are none', () => {
     // Act
     renderTab([]);

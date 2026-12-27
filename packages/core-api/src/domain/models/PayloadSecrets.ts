@@ -13,7 +13,7 @@ const SHAPES: readonly RegExp[] = [
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /\bevs_[A-Za-z0-9_-]+/g,
+  /\bev[sk]_[A-Za-z0-9_-]+/g,
 ];
 
 const PEM_BEGIN = '-----BEGIN ';

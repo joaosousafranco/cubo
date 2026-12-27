@@ -7,6 +7,7 @@ const SETTINGS: StartupSettings = {
   open: true,
   dev: false,
   help: false,
+  remoteEvents: false,
   dataDir: '/home/rita/.cubo',
 };
 
@@ -27,6 +28,7 @@ describe('StartupEnvironment', () => {
           CUBO_HOST: '127.0.0.1',
           CUBO_DEV: 'false',
           CUBO_OPEN: 'true',
+          CUBO_REMOTE_EVENTS: 'false',
         });
       });
 
@@ -40,6 +42,18 @@ describe('StartupEnvironment', () => {
           dev: 'true',
           open: 'false',
         });
+      });
+
+      it('writes the switch for remote event senders', () => {
+        // Act
+        const env = new StartupEnvironment().of({
+          ...SETTINGS,
+          host: '0.0.0.0',
+          remoteEvents: true,
+        });
+
+        // Assert
+        expect(env.CUBO_REMOTE_EVENTS).toBe('true');
       });
 
       it('writes an IPv6 host in brackets in the origin', () => {

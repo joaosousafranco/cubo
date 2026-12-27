@@ -31,7 +31,8 @@ const OriginList = z
  * checks both. CUBO_DATA_DIR holds every JSON file, transcript, copy and checkpoint; CUBO_HOST other than a
  * loopback address allows remote access; CUBO_DEV serves the console from Vite instead of the built files;
  * CUBO_OPEN opens the browser once the office listens; CUBO_ORIGINS lists, comma-separated and exact, the extra
- * origins the console may be served from when the office listens for remote access (a proxy, another name, `https://`).
+ * origins the console may be served from when the office listens for remote access (a proxy, another name, `https://`);
+ * CUBO_REMOTE_EVENTS, with remote access on, lets event senders on other computers in (only for sources that sign).
  */
 export const OfficeConfigSchema = z.object({
   CUBO_DATA_DIR: z.string().min(1),
@@ -39,6 +40,10 @@ export const OfficeConfigSchema = z.object({
   CUBO_DEV: Flag,
   CUBO_OPEN: Flag,
   CUBO_ORIGINS: OriginList,
+  CUBO_REMOTE_EVENTS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 export type OfficeConfig = z.infer<typeof OfficeConfigSchema>;

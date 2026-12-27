@@ -1816,7 +1816,21 @@ export const en = {
       secretOnce: 'Copy it now. It is shown only once and cannot be read again.',
       secretUse:
         'Send it as a Bearer token. Keep it in an environment variable, never in a script:',
-      senders: 'Only programs on this computer can post: requests from a browser are refused.',
+      senders:
+        'Only programs on this computer can post, unless you started the office with --remote-events: a source that signs then takes programs on other computers too. Requests from a browser are refused.',
+      sign: 'Sign events',
+      signed: 'Signed',
+      signingOn: 'Turn on signing for {{name}}',
+      signingOff: 'Turn off signing for {{name}}',
+      signingOffShort: 'Turn off',
+      confirmSigningOff:
+        'Turn off signing for {{name}}? Its signing key is forgotten, and a source that does not sign takes no sender from another computer.',
+      newSigningKey: 'New signing key for {{name}}',
+      makeNewKey: 'New key',
+      confirmNewSigningKey: 'Make a new signing key for {{name}}? The old one stops working now.',
+      signingKeyTitle: 'Signing key for {{name}}',
+      signingUse:
+        'It is not the secret: a request needs both. Sign each event with it, and keep it in an environment variable too:',
       copy: 'Copy',
       today: 'Today: {{accepted}} accepted, {{refused}} refused',
       history: 'Show the history of {{name}}',

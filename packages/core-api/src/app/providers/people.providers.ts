@@ -7,6 +7,7 @@ import { Automations } from '../../domain/services/automations/Automations';
 import { EventHistory } from '../../domain/services/event-history/EventHistory';
 import { EventIntake } from '../../domain/services/event-intake/EventIntake';
 import { EventRounds } from '../../domain/services/event-rounds/EventRounds';
+import { EventSignature } from '../../domain/services/event-signature/EventSignature';
 import { EventSourcesService } from '../../domain/services/event-sources-service/EventSourcesService';
 import { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
 import { FloorInterview } from '../../domain/services/floor-interview/FloorInterview';
@@ -42,6 +43,7 @@ export const peopleProviders: Provider[] = [
   EventIntake,
   EventRateLimits,
   EventRounds,
+  EventSignature,
   EventSourcesService,
   FloorDirector,
   FloorInterview,
