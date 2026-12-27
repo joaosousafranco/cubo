@@ -134,4 +134,21 @@ describe('TaskTerminalAccess', () => {
     // Assert
     expect(decided).toEqual({ allowed: false, limit: 'Never force-push (short flag)' });
   });
+
+  it('gives the reviewer what a live tool would do, each part apart, as a one-off', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const action = { tool: 'web_press', input: { address: 'http://shop', key: 'Enter' } };
+
+    // Act
+    await access.approve('task-1', 'Press a key in browser tab 1', 'Enter', action);
+
+    // Assert
+    expect(ask.mock.calls[0]?.[2]).toEqual({
+      title: 'Press a key in browser tab 1',
+      ...action,
+      onceOnly: true,
+    });
+  });
 });

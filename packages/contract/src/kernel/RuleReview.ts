@@ -13,6 +13,10 @@ export const REVIEW_FAILURE_CAUSES = [
   'budget',
   // The request is longer than the reviewer is sent: no part of it is judged.
   'too-long',
+  // What would run did not reach the office, so no model is asked.
+  'missing',
+  // No rule applied to what was sent, and something was hidden from it.
+  'hidden',
 ] as const;
 
 export type ReviewFailureCause = (typeof REVIEW_FAILURE_CAUSES)[number];
@@ -35,6 +39,6 @@ export type PermissionReview = {
   readonly cached?: true;
   /** The checks a task and its sub-tasks have used of those they share, this one included. */
   readonly checks?: { readonly used: number; readonly limit: number };
-  /** With the cause `budget`: the sentences of the rules that block, which nothing checked this request against. */
+  /** A failed check: the sentences of the rules that block, which this request was not held against in full. */
   readonly unchecked?: readonly string[];
 };

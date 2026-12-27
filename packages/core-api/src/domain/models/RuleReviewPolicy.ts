@@ -20,6 +20,8 @@ export const UNREVIEWED_ROWS: readonly ActionKind[] = ['read'];
 export const REVIEW_ONLY_GOING = false;
 /** Checks a task has before every further request just asks. */
 export const TASK_REVIEW_BUDGET = 200;
+/** Keys of a tool's input that only describe the call: they do not say what it does. */
+export const DESCRIPTION_KEYS: readonly string[] = ['description', 'command_description'];
 /** The same request of a task, under the same rules, is decided as it was. */
 export const REUSE_DECISIONS = true;
 /**

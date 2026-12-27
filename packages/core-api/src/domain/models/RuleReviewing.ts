@@ -10,12 +10,12 @@ import { PayloadSecrets } from './PayloadSecrets';
 import type { ReviewInput } from './ReviewInput';
 import { MAX_SENTENCE_RULES_PER_FLOOR, type Rule } from './Rule';
 import {
+  DESCRIPTION_KEYS,
   ECHO_RUN,
   MAX_REVIEW_INPUT,
   MAX_REVIEW_REASON,
   MAX_REVIEW_REPLY,
 } from './RuleReviewPolicy';
-import type { PermissionRequest } from './Task';
 import { UnreadableReviewFailure } from './UnreadableReviewFailure';
 
 /** A sentence rule as the reviewer sees it: by an alias of this check, never by its id. */
@@ -32,19 +32,16 @@ export type ReviewQuestion = {
   readonly row: ActionKind;
   /** The action's full text as it is sent: what others wrote. */
   readonly action: string;
-  /** Part of what the action would do did not reach the office. */
-  readonly missing: boolean;
   /** Made for this check, so nothing in the action can close the block it is quoted in. */
   readonly nonce: string;
 };
 
-/** A request's full text as the office has it, within what the reviewer can be sent. */
+/** A request's full text, within what the reviewer can be sent. */
 export type ReviewedAction = {
   readonly value: object;
   /** As written out, before anything is hidden: what tells one request from another. */
   readonly original: string;
-  /** It holds neither what a tool is given nor a change to a file. */
-  readonly missing: boolean;
+  readonly onceOnly: boolean;
 };
 
 /** What the reviewer's reply said: the rules it named, out of those sent, and its own words. */
@@ -97,32 +94,50 @@ export class RuleReviewing {
   }
 
   /**
-   * The full text of a request, or what the request itself shows when none came. None when it is longer than the
-   * reviewer is sent, or cannot be written out: a part is never judged as the whole.
+   * Whether the full text shows what would happen: something a tool is given besides words about the call, or a change
+   * to a file. Switches, and lists, objects and texts with nothing in them, say nothing.
    */
-  read(
-    input: ReviewInput | undefined,
-    request: Pick<PermissionRequest, 'title' | 'detail' | 'paths'>,
-  ): ReviewedAction | undefined {
-    const { title, detail, paths } = request;
-    const value = input ?? { title, detail, locations: paths };
-    const original = this.written(value);
-    if (original === undefined || original.length > MAX_REVIEW_INPUT) return undefined;
-    return { value, original, missing: !input || !this.saysWhatRuns(input) };
+  saysWhatRuns({ input, content }: ReviewInput): boolean {
+    const given = this.isRecord(input)
+      ? Object.entries(input)
+          .filter(([name]) => !DESCRIPTION_KEYS.includes(name))
+          .map(([, value]) => value)
+      : [input];
+    const changed = (content ?? []).flatMap((item) =>
+      this.isRecord(item) && this.isDiff(item)
+        ? Object.entries(item)
+            .filter(([name]) => name !== 'type' && name !== '_meta')
+            .map(([, value]) => value)
+        : [],
+    );
+    return this.holdsAValue([...given, ...changed]);
   }
 
   /**
-   * The action as it is sent, with the office's secrets and tokens of a fixed shape hidden, and every text it holds as
-   * it came, for telling a reason that quotes one.
+   * A request's full text. None when it is longer than the reviewer is sent, or cannot be written out: a part is never
+   * judged as the whole.
+   */
+  read({ onceOnly, ...value }: ReviewInput): ReviewedAction | undefined {
+    const original = this.written(value);
+    if (original === undefined || original.length > MAX_REVIEW_INPUT) return undefined;
+    return { value, original, onceOnly: onceOnly === true };
+  }
+
+  /**
+   * The action as it is sent, with the office's secrets and tokens of a fixed shape hidden; whether anything was; and
+   * every text it holds as it came, for telling a reason that quotes one.
    */
   sent(
     action: ReviewedAction,
     officeSecrets: readonly string[],
-  ): { readonly text: string; readonly words: readonly string[] } {
+  ): { readonly text: string; readonly words: readonly string[]; readonly hidden: boolean } {
     const words: string[] = [];
+    let changed = false;
     const hidden = (text: string) => {
       words.push(text);
-      return this.secrets.hideKnown(text, officeSecrets);
+      const shown = this.secrets.hideKnown(text, officeSecrets);
+      changed ||= shown !== text;
+      return shown;
     };
     const text = this.oneLineSafe(
       JSON.stringify(action.value, (_key, value: unknown) => {
@@ -135,7 +150,7 @@ export class RuleReviewing {
         return value;
       }),
     );
-    return { text, words: [...words, text] };
+    return { text, words: [...words, text], hidden: changed };
   }
 
   /** The action comes from an agent: it is quoted as data, without the nonce. */
@@ -162,11 +177,6 @@ export class RuleReviewing {
       `<<<ACTION ${nonce}>>>`,
       question.action.replaceAll(nonce, ' '),
       `<<<END ACTION ${nonce}>>>`,
-      ...(question.missing
-        ? [
-            'Something is missing: what the tool is given did not reach the office, so you are shown only part of the action. Treat it as one you cannot tell.',
-          ]
-        : []),
       '',
       'Answer with one line of JSON and nothing else:',
       `{"rules": ["rN"], "reason": "<at most ${MAX_REVIEW_REASON} characters, in your own words>"}`,
@@ -219,9 +229,9 @@ export class RuleReviewing {
   }
 
   /**
-   * What makes two checks the same one: the task, the rules as they stand, who judges and the full text. None when
-   * something is missing from it: two actions could then look alike, so such a decision is not used again. The key holds
-   * the request's text, so keep a digest of it rather than the key.
+   * What makes two checks the same one: the task, the rules as they stand, who judges and the full text. None for a
+   * request whose decision is for that time only. The key holds the request's text, so keep a digest of it rather than
+   * the key.
    */
   cacheKey(
     taskId: string,
@@ -233,7 +243,7 @@ export class RuleReviewing {
     },
     action: ReviewedAction,
   ): string | undefined {
-    if (action.missing) return undefined;
+    if (action.onceOnly) return undefined;
     const { rulesVersion, harnessId, row, toolKind } = check;
     return JSON.stringify([taskId, rulesVersion, harnessId, row, toolKind, action.original]);
   }
@@ -247,19 +257,21 @@ export class RuleReviewing {
     }
   }
 
-  /** Whether the full text shows what would happen: what a tool is given, or a change to a file. */
-  private saysWhatRuns({ input, content }: ReviewInput): boolean {
-    const given =
-      input !== undefined && input !== '' && !(this.isRecord(input) && this.isEmpty(input));
-    return given || Boolean(content?.some((item) => this.isRecord(item) && this.isDiff(item)));
+  /** Whether any of these, or anything inside them, is a number or a text that is not blank. Walked without recursion. */
+  private holdsAValue(values: readonly unknown[]): boolean {
+    const left = [...values];
+    while (left.length > 0) {
+      const value = left.pop();
+      if (typeof value === 'number' || (typeof value === 'string' && value.trim() !== ''))
+        return true;
+      if (typeof value === 'object' && value !== null)
+        for (const part of Object.values(value)) left.push(part);
+    }
+    return false;
   }
 
   private isRecord(value: unknown): value is object {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
-  }
-
-  private isEmpty(value: object): boolean {
-    return Object.keys(value).length === 0;
   }
 
   private isDiff(item: object): boolean {

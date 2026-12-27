@@ -25,6 +25,7 @@
  *   fake: fail                            the turn fails with "The fake agent failed"
  *   fake: slow                            the turn runs until it is cancelled
  *   fake: permission                      asks permission to run tests; answers "Tests pass." or "Skipped."
+ *   fake: bare-permission                 shows a change as a call starts, then asks permission by its id alone
  *   fake: refuse                          echoes, and ends the turn as a refusal
  * Any other `fake:` command fails the turn, so a typo is never mistaken for plain text.
  *
@@ -685,6 +686,23 @@ acp
       await say({
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: allowed ? 'Tests pass.' : 'Skipped.' },
+      });
+      return { stopReason: 'end_turn' };
+    }
+    // As a harness does that shows a change as the call starts and then asks by its id alone.
+    if (command?.name === 'bare-permission') {
+      await say({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool-2',
+        title: 'Edit files',
+        kind: 'edit',
+        status: 'pending',
+        content: [{ type: 'diff', path: '/work/a.ts', oldText: 'a', newText: 'b' }],
+      });
+      await client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: { toolCallId: 'tool-2', kind: 'edit' },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
       });
       return { stopReason: 'end_turn' };
     }

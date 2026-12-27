@@ -4,11 +4,17 @@ const HIDDEN = '[hidden]';
 /** An office secret shorter than this would hide ordinary words; real ones are far longer. */
 const MIN_SECRET = 8;
 
+/**
+ * A JSON web token. Its first part is capped: unbounded, a long run of `-eyJ` with no dot is read again from every one
+ * of them. Real headers are far shorter.
+ */
+const JSON_WEB_TOKEN = /\beyJ[A-Za-z0-9_-]{5,1024}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g;
+
 const SHAPES: readonly RegExp[] = [
   /\bBearer(?:\s|\\[tnr])+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bAuthorization\s*:\s*Basic(?:\s|\\[tnr])+[A-Za-z0-9+/=._~-]{4,}/gi,
   /\b(?:Set-)?Cookie\s*:\s*[^\s"\\][^\r\n"\\]*/gi,
-  /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
+  JSON_WEB_TOKEN,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
@@ -25,7 +31,7 @@ const FIXED_SHAPES: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s+[A-Za-z0-9+/=]{40,})+(?:\s+[A-Za-z0-9+/=]{1,39})?\s+-----END [A-Z ]*PRIVATE KEY-----/g,
   /\bBearer\s+(?=[A-Za-z._+=-]*\d)[A-Za-z0-9][A-Za-z0-9._+=-]{19,}/gi,
   /\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}/gi,
-  /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
+  JSON_WEB_TOKEN,
   /\bsk-(?=[A-Za-z_-]*\d)(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{32,}/g,
   // Keys written in hex after their prefixes: no name of a thing holds so long a run of it.
   /\bsk-(?:[a-z0-9]{1,16}-){0,4}[a-f0-9]{32,}\b/g,

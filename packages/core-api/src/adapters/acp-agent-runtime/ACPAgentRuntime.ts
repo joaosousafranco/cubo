@@ -23,6 +23,7 @@ import { ACPConnector } from '../acp-connector/ACPConnector';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ACPErrors } from '../acp-errors/ACPErrors';
 import type { ACPRequestFailure } from '../acp-request-failure/ACPRequestFailure';
+import { ACPToolCalls } from '../acp-tool-calls/ACPToolCalls';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ACPToolServers } from '../acp-tool-servers/ACPToolServers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -102,8 +103,10 @@ export class ACPAgentRuntime implements AgentRuntime {
       this.releaseIfIdle(connection);
       return Fail(this.connectionFailure(harness, failure));
     }
+    const toolCalls = new ACPToolCalls();
     connection.attach(opened.sessionId, {
       onUpdate: (update) => {
+        toolCalls.note(update);
         // A subagent's work comes under its own session id: the announcement is what ties it to this one.
         if (update.sessionUpdate === 'subagent_update') listener.onReach();
         for (const activity of this.translation.activitiesFromUpdate(update))
@@ -113,7 +116,10 @@ export class ACPAgentRuntime implements AgentRuntime {
         this.translation.permissionResponseFrom(
           await listener.onPermission(
             this.translation.permissionRequestFrom(params),
-            this.translation.reviewInputFrom(params),
+            this.translation.reviewInputFrom({
+              ...params,
+              toolCall: toolCalls.completed(params.toolCall),
+            }),
           ),
         ),
       onElicitation: async (params) => {

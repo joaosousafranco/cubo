@@ -16,6 +16,7 @@ import {
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
+  type LiveAction,
   TaskTerminalAccess,
   type TerminalSeat,
 } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
@@ -134,6 +135,7 @@ export class WebTools extends ToolFamily {
             taskId,
             'Open a browser tab',
             url || 'A blank page',
+            { tool: 'web_open', input: { address: url || 'A blank page' } },
           );
           if (denied) return Fail(denied);
           const [opened, failure] = await this.browsers.start(
@@ -166,6 +168,7 @@ export class WebTools extends ToolFamily {
             taskId,
             `Go to an address in browser tab ${open.number}`,
             url,
+            { tool: 'web_go', input: { address: open.url, to: url } },
           );
           if (denied) return Fail(denied);
           const step = url.trim().toLowerCase();
@@ -252,6 +255,10 @@ export class WebTools extends ToolFamily {
             taskId,
             `Click in browser tab ${open.number}`,
             point.label,
+            {
+              tool: 'web_click',
+              input: { address: open.url, label: point.label, double: double === true },
+            },
           );
           if (denied) return Fail(denied);
           const [, failure] = await this.inputs(open, this.clicks(point, double ? 2 : 1));
@@ -295,6 +302,16 @@ export class WebTools extends ToolFamily {
             taskId,
             `Type in browser tab ${open.number}`,
             `${point.label}: ${text}`,
+            {
+              tool: 'web_type',
+              input: {
+                address: open.url,
+                label: point.label,
+                text,
+                append: append === true,
+                submit: submit === true,
+              },
+            },
           );
           if (denied) return Fail(denied);
           const [focus, unfocused] = await this.ask(
@@ -337,6 +354,7 @@ export class WebTools extends ToolFamily {
             taskId,
             `Press a key in browser tab ${open.number}`,
             key,
+            { tool: 'web_press', input: { address: open.url, key } },
           );
           if (denied) return Fail(denied);
           const [, failure] = await this.inputs(open, strokes);
@@ -361,6 +379,7 @@ export class WebTools extends ToolFamily {
             taskId,
             `Choose in browser tab ${open.number}`,
             `${point.label}: ${values.join(', ')}`,
+            { tool: 'web_select', input: { address: open.url, label: point.label, values } },
           );
           if (denied) return Fail(denied);
           const [chosen, failure] = await this.ask(
@@ -436,6 +455,7 @@ export class WebTools extends ToolFamily {
             taskId,
             `Run a script in browser tab ${open.number}`,
             expression,
+            { tool: 'web_eval', input: { address: open.url, expression } },
           );
           if (denied) return Fail(denied);
           const [value, failure] = await this.browsers.evaluate(open.id, expression);
@@ -466,6 +486,7 @@ export class WebTools extends ToolFamily {
             taskId,
             `Close browser tab ${open.number}`,
             `${open.title} — ${open.url}`,
+            { tool: 'web_close', input: { address: open.url, pageTitle: open.title } },
           );
           if (denied) return Fail(denied);
           this.current.delete(taskId);
@@ -568,8 +589,9 @@ export class WebTools extends ToolFamily {
     taskId: string,
     title: string,
     detail: string,
+    live: LiveAction,
   ): Promise<Result<void, ToolRefusal>> {
-    return (await this.access.approve(taskId, title, detail))
+    return (await this.access.approve(taskId, title, detail, live))
       ? Ok(undefined)
       : Fail(new ToolRefusal('The user did not allow it. Do not try again unless they ask.'));
   }

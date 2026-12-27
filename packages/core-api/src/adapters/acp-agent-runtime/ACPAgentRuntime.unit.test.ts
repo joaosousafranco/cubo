@@ -366,6 +366,33 @@ describe('ACPAgentRuntime', () => {
       expect(requests).not.toContainEqual(expect.objectContaining({ input: expect.anything() }));
     });
 
+    it('reads the change from the call’s earlier report when the request leaves it out', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (_permission, reviewInput) => {
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: bare-permission' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([
+        {
+          title: 'Edit files',
+          content: [{ type: 'diff', path: '/work/a.ts', oldText: 'a', newText: 'b' }],
+        },
+      ]);
+    });
+
     it('asks the office an agent’s question with options and sends the pick back as the answer', async () => {
       const { session, recorder } = await opened(
         newRuntime(),

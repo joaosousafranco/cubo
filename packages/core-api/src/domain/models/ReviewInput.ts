@@ -14,4 +14,9 @@ export type ReviewInput = {
   readonly content?: readonly unknown[];
   /** The files it names. */
   readonly locations?: readonly unknown[];
+  /**
+   * What it would do depends on what stood there when it was asked (a page, a shell), which the same words do not say
+   * again: a decision on it is never used for another request.
+   */
+  readonly onceOnly?: true;
 };

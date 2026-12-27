@@ -20,6 +20,15 @@ export type TerminalSeat = {
 };
 
 /**
+ * What a tool would do on a page or in a shell, each thing under its own name, for the rule reviewer. The same words
+ * do something else when the page or the shell has moved on.
+ */
+export type LiveAction = {
+  readonly tool: string;
+  readonly input: Readonly<Record<string, unknown>>;
+};
+
+/**
  * A task's place at its floor terminal and browser: the floor, its person's name, its worktree or copy, or else the floor
  * folder; and how the tools ask the user before they act.
  */
@@ -48,8 +57,13 @@ export class TaskTerminalAccess {
   }
 
   /** Asks the user, unless the task's run mode allows it; true when they allowed it. */
-  async approve(taskId: string, title: string, detail: string): Promise<boolean> {
-    return (await this.decide(taskId, title, detail)).allowed;
+  async approve(
+    taskId: string,
+    title: string,
+    detail: string,
+    live?: LiveAction,
+  ): Promise<boolean> {
+    return (await this.decide(taskId, title, detail, live)).allowed;
   }
 
   /** As approve, and names the limit when the office refused without asking the user. */
@@ -57,6 +71,7 @@ export class TaskTerminalAccess {
     taskId: string,
     title: string,
     detail: string,
+    live?: LiveAction,
   ): Promise<{ readonly allowed: boolean; readonly limit?: string }> {
     const decision = await this.permissions.ask(
       taskId,
@@ -71,7 +86,7 @@ export class TaskTerminalAccess {
         ],
       },
       // The title says what the office would do with the detail, so it is part of what the tool is given.
-      { title, input: { action: title, detail } },
+      live ? { title, ...live, onceOnly: true } : { title, input: { action: title, detail } },
     );
     return {
       allowed: decision.outcome === 'selected' && decision.optionId === 'allow',
