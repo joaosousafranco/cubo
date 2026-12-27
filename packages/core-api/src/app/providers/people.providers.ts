@@ -1,5 +1,6 @@
 import type { Provider } from '@nestjs/common';
 import { EventRateLimits } from '../../domain/models/EventRateLimits';
+import { ProposedPlans } from '../../domain/models/ProposedPlans';
 import { AgentTypeNamer } from '../../domain/services/agent-type-namer/AgentTypeNamer';
 import { AgentTypesService } from '../../domain/services/agent-types-service/AgentTypesService';
 import { Automations } from '../../domain/services/automations/Automations';
@@ -63,6 +64,8 @@ export const peopleProviders: Provider[] = [
   TaskRepeats,
   TeamworkService,
   TemporaryStaff,
+  // A model that holds the office's key for the digest of a plan, so it is built where its port is given.
+  ProposedPlans,
   ToolProposalsService,
   ToolsService,
   VisitorsService,

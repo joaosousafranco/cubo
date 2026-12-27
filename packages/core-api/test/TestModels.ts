@@ -81,6 +81,7 @@ import { Staffing } from '../src/domain/models/Staffing';
 import { StaffingPolicies } from '../src/domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../src/domain/models/StaffMemberRules';
 import { StillScreens } from '../src/domain/models/StillScreens';
+import { StoredToolProposals } from '../src/domain/models/StoredToolProposals';
 import { TaskCards } from '../src/domain/models/TaskCard';
 import { TaskCopyMerge } from '../src/domain/models/TaskCopyMerge';
 import { TaskLifecycle } from '../src/domain/models/TaskLifecycle';
@@ -105,6 +106,7 @@ import { Wav } from '../src/domain/models/Wav';
 import { WorkshopRules } from '../src/domain/models/WorkshopRules';
 import { WorktreeNames } from '../src/domain/models/WorktreeNames';
 import { FakeHostPlatform } from './FakeHostPlatform';
+import { FixedProposalKey } from './FixedProposalKey';
 
 /** The domain's model classes, composed by hand as the office module composes them, for tests that need real ones. */
 export class TestModels {
@@ -174,7 +176,16 @@ export class TestModels {
   readonly toolProposalStates = new ToolProposalStates();
   readonly toolDecisionMessages = new ToolDecisionMessages();
   readonly toolProposalViews = new ToolProposalViews();
-  readonly proposedPlans = new ProposedPlans(this.installPlans);
+  readonly proposedPlans = new ProposedPlans(
+    this.installPlans,
+    this.toolCatalogue,
+    new FixedProposalKey(),
+  );
+  readonly storedToolProposals = new StoredToolProposals(
+    this.toolCatalogue,
+    this.toolNames,
+    this.packageIds,
+  );
   readonly libraryProposals = new LibraryProposals(this.officeTools);
   readonly eventPin = new EventPin();
   readonly outsideText = new OutsideText();

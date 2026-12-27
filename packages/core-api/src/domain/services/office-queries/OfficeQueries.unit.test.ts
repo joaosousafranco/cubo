@@ -760,6 +760,7 @@ describe('OfficeQueries', () => {
         managerSays: {},
       },
       [],
+      { floorId: 'floor-1', tool: 'jq', ids: {} },
     );
     const stored: ToolProposal = {
       id: 'tool-proposal-1',

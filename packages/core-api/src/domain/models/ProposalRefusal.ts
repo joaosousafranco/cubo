@@ -15,6 +15,7 @@ import type { PackageManager } from './ToolCatalogue';
  * - `plan`: what the manager found cannot be turned into a plan the office builds itself;
  * - `state`: the proposal is not where the move needs it to be;
  * - `digest`: the plan the user approved is not the one stored;
+ * - `key`: the office's proposal key cannot be read, so no digest can be checked;
  * or why the manager's own answer refused it.
  */
 export type RefusalWhy =
@@ -30,6 +31,7 @@ export type RefusalWhy =
   | 'plan'
   | 'state'
   | 'digest'
+  | 'key'
   | ResolveWhy;
 
 /** A proposal or a decision the office refuses, with a reason an agent and a person can read. */

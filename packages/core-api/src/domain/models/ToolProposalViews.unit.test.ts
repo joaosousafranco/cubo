@@ -18,6 +18,7 @@ function proposal(overrides: Partial<ToolProposal> = {}): ToolProposal {
       managerSays: { description: 'JSON processor' },
     },
     ['jq2'],
+    { floorId: 'floor-1', tool: 'jq', ids: {} },
   );
   return {
     id: 'p1',

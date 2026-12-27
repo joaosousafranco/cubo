@@ -57,6 +57,11 @@ export class ToolProposalTools extends ToolFamily {
           const [proposed, failure] = await this.proposals.propose(taskId, input, person?.name);
           if (failure) return Fail(new ToolRefusal(this.refusalText(failure)));
           const { proposal, joined } = proposed;
+          if (joined && proposal.cannotInstall) {
+            return Ok(
+              `Joined the proposal for ${proposal.tool}, which the office cannot install on this system. The user sees the package ids.`,
+            );
+          }
           if (joined) {
             return Ok(`Joined the pending proposal for ${proposal.tool}. It waits for the user.`);
           }
