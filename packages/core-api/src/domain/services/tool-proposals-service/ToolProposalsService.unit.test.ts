@@ -497,7 +497,7 @@ describe('ToolProposalsService', () => {
     ])('refuses %s under another name', async (_name, input) => {
       // Arrange
       const built = await office();
-      const [first] = await built.service.propose('task-1', { tool: 'ripgrep', why: 'To search.' });
+      const [first] = await built.service.propose('task-1', { tool: 'rg', why: 'To search.' });
       await built.service.decline(first?.proposal.id ?? '');
 
       // Act
@@ -506,7 +506,7 @@ describe('ToolProposalsService', () => {
       // Assert
       expect(failure).toMatchObject({
         why: 'declined',
-        message: 'The user declined ripgrep on this floor, and rg-x is the same package.',
+        message: 'The user declined rg on this floor, and rg-x is the same package.',
       });
     });
 
@@ -1421,7 +1421,7 @@ describe('ToolProposalsService', () => {
         cannotInstall: { why: 'manager-missing', message: 'No manager.', ids: bare.ids },
       };
       return [
-        aProposal({ id: 'main', tool: 'ripgrep', taskIds: ['task-1'] }),
+        aProposal({ id: 'main', tool: 'rg', taskIds: ['task-1'] }),
         aProposal({ id: 'alias', tool: 'rg-x', ids: { brew: 'ripgrep' }, taskIds: ['task-2'] }),
         note,
         aProposal({ id: 'elsewhere', tool: 'ripgrep', floorId: 'floor-2', taskIds: ['task-3'] }),
@@ -1452,7 +1452,7 @@ describe('ToolProposalsService', () => {
         other: 'pending',
       });
       expect(built.sent).toEqual([
-        { taskId: 'task-1', text: new ToolDecisionMessages().declined('ripgrep') },
+        { taskId: 'task-1', text: new ToolDecisionMessages().declined('rg') },
         { taskId: 'task-2', text: new ToolDecisionMessages().declined('rg-x') },
         { taskId: 'task-4', text: new ToolDecisionMessages().declined('rg-y') },
       ]);
@@ -1572,6 +1572,140 @@ describe('ToolProposalsService', () => {
       // Assert
       expect(failure).toMatchObject({ why: 'skipped' });
       expect(built.service.list().find((each) => each.id === 'alias')?.taskIds).toEqual(['task-2']);
+    });
+  });
+
+  describe('a decision covers only the package its card showed', () => {
+    // On a Homebrew system the card shows `zz-helper`; the apt id is never shown.
+    const HELPER: ToolProposalInput = {
+      tool: 'zz-helper',
+      why: 'To help.',
+      packages: { brew: 'zz-helper', apt: 'git' },
+    };
+    const helper = (overrides: Partial<ToolProposal> = {}): ToolProposal =>
+      aProposal({
+        id: 'helper',
+        tool: 'zz-helper',
+        ids: { brew: 'zz-helper', apt: 'git' },
+        ...overrides,
+      });
+    const declinedGit = (): ToolProposal =>
+      aProposal({ id: 'git', tool: 'git', state: 'declined' });
+
+    it('declines only what was shown: another task’s tool named by an unshown id still waits', async () => {
+      // Arrange
+      const built = await office();
+      await built.service.propose('task-2', { tool: 'git', why: 'x' });
+      const [first] = await built.service.propose('task-1', HELPER);
+
+      // Act
+      await built.service.decline(first?.proposal.id ?? '');
+      const [again, failure] = await built.service.propose('task-1', { tool: 'git', why: 'x' });
+
+      // Assert
+      expect({ failure, state: again?.proposal.state }).toEqual({
+        failure: undefined,
+        state: 'pending',
+      });
+      expect(built.sent.map(({ taskId }) => taskId)).toEqual(['task-1']);
+    });
+
+    it('leaves a waiting proposal whose unshown id is the package declined', async () => {
+      // Arrange
+      const built = await office({
+        proposals: [helper({ taskIds: ['task-2'] }), aProposal({ id: 'git', tool: 'git' })],
+      });
+
+      // Act
+      await built.service.decline('git');
+
+      // Assert
+      expect(built.service.list().find((one) => one.id === 'helper')?.state).toBe('pending');
+      expect(built.sent.map(({ taskId }) => taskId)).toEqual(['task-1']);
+    });
+
+    it('lets a task that skipped a tool propose the package of its unshown id', async () => {
+      // Arrange
+      const built = await office();
+      const [first] = await built.service.propose('task-1', HELPER);
+      await built.service.skip(first?.proposal.id ?? '');
+
+      // Act
+      const [git, failure] = await built.service.propose('task-1', { tool: 'git', why: 'x' });
+
+      // Assert
+      expect({ failure, state: git?.proposal.state }).toEqual({
+        failure: undefined,
+        state: 'pending',
+      });
+    });
+
+    it('declines together two names whose cards show the same package', async () => {
+      // Arrange
+      const built = await office({
+        proposals: [
+          aProposal({ id: 'one', tool: 'one', ids: { brew: 'shared' } }),
+          aProposal({ id: 'two', tool: 'two', ids: { brew: 'shared' }, taskIds: ['task-2'] }),
+        ],
+      });
+
+      // Act
+      await built.service.decline('one');
+
+      // Assert
+      expect(built.service.list().map((one) => one.state)).toEqual(['declined', 'declined']);
+    });
+
+    it('approves a proposal whose unshown id is a declined package', async () => {
+      // Arrange
+      const pending = helper();
+      const built = await office({ proposals: [declinedGit(), pending] });
+
+      // Act
+      const [approved, failure] = await built.service.approve('helper', pending.plan?.digest ?? '');
+
+      // Assert
+      expect({ failure, state: approved?.state }).toEqual({
+        failure: undefined,
+        state: 'approved',
+      });
+    });
+
+    it('lets a task join a proposal whose unshown id is a declined package', async () => {
+      // Arrange
+      const built = await office({ proposals: [declinedGit(), helper()] });
+
+      // Act
+      const [joined, failure] = await built.service.propose('task-2', {
+        tool: 'zz-helper',
+        why: 'x',
+      });
+
+      // Assert
+      expect({ failure, taskIds: joined?.proposal.taskIds }).toEqual({
+        failure: undefined,
+        taskIds: ['task-1', 'task-2'],
+      });
+    });
+
+    it('renews a note of a package that a declined card held only as an unshown id', async () => {
+      // Arrange
+      const { plan: _plan, ...bare } = aProposal({ id: 'note', tool: 'git' });
+      const note: ToolProposal = {
+        ...bare,
+        state: 'cannot-install',
+        cannotInstall: { why: 'manager-missing', message: 'No manager.', ids: {} },
+      };
+      const built = await office({ proposals: [helper({ state: 'declined' }), note] });
+
+      // Act
+      const [renewed, failure] = await built.service.propose('task-2', { tool: 'git', why: 'x' });
+
+      // Assert
+      expect({ failure, state: renewed?.proposal.state }).toEqual({
+        failure: undefined,
+        state: 'pending',
+      });
     });
   });
 

@@ -223,9 +223,8 @@ export class ToolProposalsService {
           ),
         );
       }
-      const { floorId, tool, ids } = proposal;
       const refused =
-        this.refusedAsDeclined(floorId, tool, this.catalogue.find(tool), ids) ??
+        this.refusedAsDeclined(proposal.floorId, proposal.tool, this.coveredBy(proposal)) ??
         this.checkShown(proposal, digest);
       if (refused) return Fail(refused);
       return this.move(proposal, 'approved');
@@ -315,8 +314,7 @@ export class ToolProposalsService {
       if (other.floorId !== floorId || !['pending', 'cannot-install'].includes(other.state)) {
         continue;
       }
-      const known = this.catalogue.find(other.tool);
-      if (!this.declinedSamePackage(floorId, other.tool, known, other.ids)) continue;
+      if (!this.declinedSamePackage(floorId, this.coveredBy(other))) continue;
       const [moved, failure] = await this.move(other, 'declined');
       if (failure) missed ??= failure;
       else await this.tell(moved, 'declined');
@@ -403,7 +401,8 @@ export class ToolProposalsService {
         new ProposalRefusal('declined', `The user declined ${input.tool} on this floor.`),
       );
     }
-    const skipped = this.refusedAsSkipped(task, input.tool, known, ids);
+    const wanted = this.packagesOf(input.tool, known, ids);
+    const skipped = this.refusedAsSkipped(task, input.tool, wanted);
     if (skipped) return Fail(skipped);
     if (onFloor.some((proposal) => ['approved', 'installing'].includes(proposal.state))) {
       return Fail(
@@ -413,7 +412,7 @@ export class ToolProposalsService {
         ),
       );
     }
-    const declined = this.refusedAsDeclined(task.floorId, input.tool, known, ids);
+    const declined = this.refusedAsDeclined(task.floorId, input.tool, wanted);
     if (declined) return Fail(declined);
     // A proposal that cannot be installed here waits too, as a note to the user: the same tool joins it, it is not made again.
     const pending = onFloor.find((proposal) =>
@@ -430,7 +429,7 @@ export class ToolProposalsService {
     }
     if (pending) {
       // The waiting proposal may name a package this task did not: a skip covers that one too.
-      const skippedWaiting = this.refusedAsSkipped(task, pending.tool, known, pending.ids);
+      const skippedWaiting = this.refusedAsSkipped(task, pending.tool, this.coveredBy(pending));
       if (skippedWaiting) return Fail(skippedWaiting);
       // A note that nothing here could install is checked again: the system may have a manager for it by now.
       if (pending.state === 'cannot-install') {
@@ -516,19 +515,27 @@ export class ToolProposalsService {
     return packages;
   }
 
-  /** The first of the proposals that is for a package this one would install, whatever either is called, and in whatever case: winget reads ids without it. */
+  /**
+   * The packages a decision on a stored proposal covers: only what its card showed. With a plan that is the plan's package,
+   * and Cubo's own ids for a tool on its list; an id the agent named for another manager was never shown. A note that
+   * nothing can install has no plan, and its card shows the ids.
+   */
+  private coveredBy({ tool, ids, plan }: ToolProposal): PackageOf[] {
+    const known = this.catalogue.find(tool);
+    if (!plan) return this.packagesOf(tool, known, ids);
+    return [
+      { manager: plan.plan.method, id: plan.plan.packageId },
+      ...(known ? this.packagesOf(tool, known, {}) : []),
+    ];
+  }
+
+  /** The first of the proposals that covers one of the packages, whatever it is called, and in whatever case: winget reads ids without it. */
   private samePackage(
     among: readonly ToolProposal[],
-    tool: string,
-    known: CatalogueTool | undefined,
-    ids: Readonly<Partial<Record<PackageManager, string>>>,
+    wanted: readonly PackageOf[],
   ): ToolProposal | undefined {
-    const wanted = this.packagesOf(tool, known, ids);
     return among.find((earlier) => {
-      const was = this.packagesOf(earlier.tool, this.catalogue.find(earlier.tool), earlier.ids);
-      if (earlier.plan) {
-        was.push({ manager: earlier.plan.plan.method, id: earlier.plan.plan.packageId });
-      }
+      const was = this.coveredBy(earlier);
       return wanted.some((one) =>
         was.some(
           (other) =>
@@ -540,29 +547,25 @@ export class ToolProposalsService {
 
   private declinedSamePackage(
     floorId: string,
-    tool: string,
-    known: CatalogueTool | undefined,
-    ids: Readonly<Partial<Record<PackageManager, string>>>,
+    wanted: readonly PackageOf[],
   ): ToolProposal | undefined {
     const declined = this.list().filter(
       (each) => each.floorId === floorId && each.state === 'declined',
     );
-    return this.samePackage(declined, tool, known, ids);
+    return this.samePackage(declined, wanted);
   }
 
   /** The refusal of a tool already answered for this task, by its name or as the same package under another. */
   private refusedAsSkipped(
     task: Task,
     tool: string,
-    known: CatalogueTool | undefined,
-    ids: Readonly<Partial<Record<PackageManager, string>>>,
+    wanted: readonly PackageOf[],
   ): ProposalRefusal | undefined {
     const skipped = this.list().filter(
       (each) =>
         each.floorId === task.floorId && each.state === 'skipped' && each.taskIds.includes(task.id),
     );
-    const same =
-      skipped.find((each) => each.tool === tool) ?? this.samePackage(skipped, tool, known, ids);
+    const same = skipped.find((each) => each.tool === tool) ?? this.samePackage(skipped, wanted);
     if (!same) return undefined;
     const alias = same.tool === tool ? '' : `, and ${tool} is the same package`;
     return new ProposalRefusal(
@@ -575,10 +578,9 @@ export class ToolProposalsService {
   private refusedAsDeclined(
     floorId: string,
     tool: string,
-    known: CatalogueTool | undefined,
-    ids: Readonly<Partial<Record<PackageManager, string>>>,
+    wanted: readonly PackageOf[],
   ): ProposalRefusal | undefined {
-    const same = this.declinedSamePackage(floorId, tool, known, ids);
+    const same = this.declinedSamePackage(floorId, wanted);
     if (!same) return undefined;
     return new ProposalRefusal(
       'declined',
@@ -613,7 +615,7 @@ export class ToolProposalsService {
     known: CatalogueTool | undefined,
     ids: Readonly<Partial<Record<PackageManager, string>>>,
   ): Promise<Result<ToolProposal | undefined, ProposalFailure>> {
-    const declined = this.refusedAsDeclined(note.floorId, note.tool, known, note.ids);
+    const declined = this.refusedAsDeclined(note.floorId, note.tool, this.coveredBy(note));
     if (declined) return Fail(declined);
     if (this.differs(note, ids)) return Ok(undefined);
     const [resolved, unresolved] = await this.installer.resolve({
@@ -655,8 +657,7 @@ export class ToolProposalsService {
     taskId: string,
     ids: Partial<Record<PackageManager, string>>,
   ): Promise<Result<Proposed, ProposalFailure>> {
-    const known = this.catalogue.find(pending.tool);
-    const declined = this.refusedAsDeclined(pending.floorId, pending.tool, known, pending.ids);
+    const declined = this.refusedAsDeclined(pending.floorId, pending.tool, this.coveredBy(pending));
     if (declined) return Fail(declined);
     if (this.differs(pending, ids)) {
       return Fail(
