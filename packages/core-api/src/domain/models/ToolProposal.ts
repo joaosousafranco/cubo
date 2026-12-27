@@ -19,6 +19,8 @@ export type ToolProposalState = (typeof TOOL_PROPOSAL_STATES)[number];
 
 /** At most this many tool proposals come from one task, joins included. */
 export const MAX_TOOL_PROPOSALS = 2;
+/** At most this many proposals wait for the user on one floor: a floor's list is read by a person. */
+export const MAX_PENDING_PER_FLOOR = 10;
 /** The longest the agent's own words may be. */
 export const MAX_WHY = 300;
 export const MAX_INSTEAD = 200;

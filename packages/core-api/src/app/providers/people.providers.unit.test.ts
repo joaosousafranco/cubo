@@ -11,6 +11,8 @@ import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
+import { ProposalKey } from '../../domain/ports/ProposalKey';
+import { ProposalLog } from '../../domain/ports/ProposalLog';
 import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../domain/ports/System';
 import { ToolFinder } from '../../domain/ports/ToolFinder';
 import { ToolVersions } from '../../domain/ports/ToolVersions';
@@ -89,6 +91,8 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   OfficeEvents,
   OfficeOracle,
   PlaybooksRepository,
+  ProposalKey,
+  ProposalLog,
   ReviewDesk,
   RulesRepository,
   SettingsService,
