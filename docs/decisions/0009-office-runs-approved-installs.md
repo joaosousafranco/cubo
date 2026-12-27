@@ -41,11 +41,18 @@ nothing runs without a person's click.
   only when `apt-get` has no action of its own; its terminal prompt is switched off. Windows: the installer raises UAC
   itself. The office never runs `sudo`, and never asks for, receives or keeps a password. Anything else is for the
   person to run.
-- **The run.** stdin is closed, only the end of the output is kept, and it has a time limit. At the limit an elevated
-  run cannot be ended by the office and goes on. One with no extra rights is asked to end with everything it started:
-  SIGTERM to its process group, or `taskkill /T /F` on Windows. It is reported as timed out only when it ends (on
-  Windows, when `taskkill` exits 0), and as still running otherwise. A run still going carries its real end, so
-  whatever queues installs can wait for it.
+- **The run.** stdin is closed, only the end of the output is kept, and it has a time limit. At the limit a run with no
+  extra rights is asked to end with everything it started: SIGTERM to its process group, or `taskkill /T /F` on Windows.
+  It is reported as timed out only when it ends (on Windows, when `taskkill` exits 0), and as still running otherwise. A
+  run still going carries its real end, so whatever queues installs can wait for it.
+- **An elevated run at the time limit.** On Linux the office sends one SIGTERM to the `pkexec` process it started, and
+  to nothing else: never to the process group, never SIGKILL. The aim is to end a password dialog that nobody answered,
+  and the run is then reported as timed out. It is safe for a running apt because the system decides: until the password
+  is given the process is still the user's to signal, and once it runs as root the system refuses the signal (EPERM), apt
+  carries on untouched and the run is reported as still running; so is one that stays after the signal. An office that
+  itself runs as root would not be refused, so it sends nothing. On Windows nothing is sent, because a UAC prompt cannot
+  be ended this way: the run goes on and is reported as still running. **The behaviour of the real `pkexec` and its
+  dialog has not been checked on a Linux desktop**, and needs to be.
 - **No `.deb` files** in this version: no system step checks who made one.
 - The built-in limit on agents installing by hand is a nudge, not a guarantee.
 
@@ -62,6 +69,8 @@ nothing runs without a person's click.
 - A polkit rule added by the machine's administrator can change what `pkexec` asks, and the default the office reads
   does not show it.
 - An elevated install still running when the office stops loses the pipes it writes to.
+- winget's `0x8A150109` (restart required to finish) and `0x8A15010B` (restart initiated) count as installed, and
+  whoever asked for the install is not told that a restart is pending. Whatever calls the installers has to add that.
 - On Windows `winget` is started through its app execution alias, under the user's own `%LOCALAPPDATA%`. Whether a
   same-user program can replace that alias has **not been checked on Windows**, and needs to be.
 - Ending a run may miss part of it: a process that left the group, or a member of it that ignores SIGTERM after the

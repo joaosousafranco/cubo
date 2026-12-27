@@ -16,7 +16,10 @@ export type ProgramOutput = {
 
 /** The limits of a run that changes the system. `maxBytes` is how much of the end of each output is kept. */
 export type InstallLimits = ProgramLimits & {
-  /** False for a run with more rights than the office has, which it cannot end: at the time limit it is left alone. */
+  /**
+   * False for a run with more rights than the office has, which it cannot end. At the time limit it is left alone,
+   * except that on Linux its own process is asked once to end, which works only while it still waits for the password.
+   */
   readonly canStop: boolean;
 };
 
@@ -45,7 +48,7 @@ export abstract class ProgramRunner {
   /**
    * As `runSystem`, for the one run that changes the system: stdin is closed, so it cannot wait for an answer, and only
    * the end of what it prints is kept, however much that is. At the time limit a run with `canStop` is killed
-   * (`timeout`); any other one goes on by itself (`still-running`).
+   * (`timeout`); any other one goes on by itself (`still-running`), unless asking it to end, as above, did end it.
    */
   abstract runInstall(
     program: string,

@@ -157,9 +157,11 @@ export class NodeProgramRunner implements ProgramRunner {
       let stopping = false;
       const limit = setTimeout(() => {
         // A run that is not ended keeps its pipes, and they are still read: closing them could break it half way.
-        if (!limits.canStop) return failed('still-running');
+        if (!limits.canStop && !this.mayDismiss()) return failed('still-running');
         stopping = true;
-        void this.stop(child).then((ended) => failed(ended ? 'timeout' : 'still-running'));
+        void this.stop(child, limits.canStop).then((ended) =>
+          failed(ended ? 'timeout' : 'still-running'),
+        );
       }, limits.timeoutMs);
       const settle = () => {
         clearTimeout(limit);
@@ -196,18 +198,29 @@ export class NodeProgramRunner implements ProgramRunner {
   }
 
   /**
-   * Ends an install and all it started, and says whether it has ended. Off Windows its group is sent SIGTERM, which lets
-   * a package manager tidy up, and nothing stronger: one that goes on is still running. Windows has no such signal, so
+   * Whether a run with more rights than the office's may be signalled: on Linux, where `pkexec` is the user's to signal
+   * only until the password is given. After that it is root's and the system refuses. An office that is itself root would
+   * not be refused, so it signals nothing; a UAC prompt on Windows cannot be ended this way.
+   */
+  private mayDismiss(): boolean {
+    return this.platform === 'linux' && this.user !== 0;
+  }
+
+  /**
+   * Ends an install and says whether it has ended. Off Windows the signal is SIGTERM, which lets a package manager tidy
+   * up, and nothing stronger: one that goes on is still running. A run the office may stop is signalled with its whole
+   * group; an elevated one (`withAll` false) only as the one process the office started. Windows has no such signal, so
    * `taskkill` ends the tree, and only its success counts.
    */
-  private async stop(child: InstallChild): Promise<boolean> {
+  private async stop(child: InstallChild, withAll: boolean): Promise<boolean> {
     if (this.platform === 'win32') {
       return child.pid !== undefined && this.killTree(child.pid);
     }
     const exited = new Promise<void>((done) => {
       child.on('exit', () => done());
     });
-    const sent = child.pid === undefined ? child.kill('SIGTERM') : this.signalGroup(child.pid);
+    const sent =
+      !withAll || child.pid === undefined ? child.kill('SIGTERM') : this.signalGroup(child.pid);
     if (!sent) return false;
     return new Promise((resolve) => {
       const grace = setTimeout(() => resolve(false), INSTALL_STOP_MS);

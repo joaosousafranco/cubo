@@ -92,7 +92,7 @@ export class DebianInstaller implements Installer {
   /**
    * The stored plan must be the one the office builds. The approved version is pinned in the arguments, so it must still
    * be offered, and only by the system's own archive, as must every package it would bring; nothing may be removed.
-   * apt runs as root through `pkexec`, whose dialog is the person's last word; the office cannot end it once started.
+   * apt runs as root through `pkexec`, whose dialog is the person's last word; the office cannot end it once it is root.
    * `pkexec` never asks on a terminal here: with no dialog to show, it fails.
    */
   async install(approved: ResolvedInstall): Promise<Result<true, InstallFailure>> {
