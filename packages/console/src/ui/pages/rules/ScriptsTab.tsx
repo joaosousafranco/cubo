@@ -28,7 +28,8 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
     (script) => !script.kept && script.floorId === floor.id,
   );
   const toolsWaiting = snapshot.toolProposals.filter(
-    (proposal) => proposal.floorId === floor.id && proposal.state === 'pending',
+    (proposal) =>
+      proposal.floorId === floor.id && ['pending', 'cannot-install'].includes(proposal.state),
   );
   const declinedTools = snapshot.toolProposals.filter(
     (proposal) => proposal.floorId === floor.id && proposal.state === 'declined',

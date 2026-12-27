@@ -230,6 +230,19 @@ describe('ScriptsTab', () => {
     ]);
   });
 
+  it('counts a note that cannot be installed among the proposals waiting, with its card', () => {
+    // Arrange & Act
+    renderScripts({
+      scripts: [],
+      toolProposals: [aToolProposal({ state: 'cannot-install', plan: undefined })],
+    });
+
+    // Assert
+    expect(screen.getByRole('radio', { name: 'Proposals1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument();
+    expect(screen.queryByText('No script is waiting for you.')).toBeNull();
+  });
+
   it('shows the tools waiting for you on this floor with the scripts, and the tools declined on it', () => {
     // Arrange & Act
     renderScripts({

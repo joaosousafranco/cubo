@@ -2980,6 +2980,11 @@ export const pt: Dictionary = {
     new: 'Por ler',
   },
   failures: {
+    ProposalRefusal: '{{message}}',
+    ProposalRefusal_digest:
+      'Não foi aprovado: o plano guardado já não corresponde a este cartão, por isso nada mudou. Recarregue a página e reveja-o.',
+    ProposalRefusal_key:
+      'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
     SpecPicksNeededFailure:
       'Há alterações à especificação do piso desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     SpecPicksNeededFailure_one:

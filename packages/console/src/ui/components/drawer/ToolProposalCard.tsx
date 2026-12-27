@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import type { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { PlainTexts } from '../../../domain/models/PlainTexts';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
+import { failureMessage } from '../failures/failureMessage';
 import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
 
@@ -101,12 +102,19 @@ export function ToolProposalCard({ proposal }: { proposal: ToolProposalView }) {
   const { run } = useInjection(OfficeStore);
   const texts = useInjection(PlainTexts);
   const [deciding, setDeciding] = useState(false);
+  const [refusal, setRefusal] = useState<OfficeFailure | undefined>(undefined);
   const { plan } = proposal;
+  // A note that nothing here can install has no plan to approve, and waits to be cleared.
+  const pending = proposal.state === 'pending' && plan !== undefined;
+  const waiting = pending || proposal.state === 'cannot-install';
 
   const decide = async (send: () => Promise<Result<unknown, OfficeFailure>>) => {
     setDeciding(true);
+    setRefusal(undefined);
     const [, refused] = await send();
-    if (refused) setDeciding(false);
+    if (!refused) return;
+    setDeciding(false);
+    if (refused.view.name === 'ProposalRefusal') setRefusal(refused);
   };
 
   const agentRows = [
@@ -167,24 +175,30 @@ export function ToolProposalCard({ proposal }: { proposal: ToolProposalView }) {
       <SaidBox label={t('toolProposals.agentSays')} rows={agentRows} />
       <SaidBox label={t('toolProposals.managerSays')} rows={managerRows} />
       <Outcome proposal={proposal} />
-      {proposal.state === 'pending' && plan && (
+      {refusal && (
+        <p role="alert" className="text-sm text-destructive">
+          {failureMessage(refusal.view, t)}
+        </p>
+      )}
+      {waiting && (
         <div className="flex flex-wrap items-center gap-2">
-          {plan.elevation === 'you-run-it' ? (
-            <CopyCommand command={plan.command} />
-          ) : (
-            <Button
-              size="sm"
-              disabled={deciding}
-              onClick={() =>
-                void decide(() =>
-                  run('toolProposals.approve', { proposalId: proposal.id, digest: plan.digest }),
-                )
-              }
-            >
-              <Check aria-hidden />
-              {t('toolProposals.approve')}
-            </Button>
-          )}
+          {pending &&
+            (plan.elevation === 'you-run-it' ? (
+              <CopyCommand command={plan.command} />
+            ) : (
+              <Button
+                size="sm"
+                disabled={deciding}
+                onClick={() =>
+                  void decide(() =>
+                    run('toolProposals.approve', { proposalId: proposal.id, digest: plan.digest }),
+                  )
+                }
+              >
+                <Check aria-hidden />
+                {t('toolProposals.approve')}
+              </Button>
+            ))}
           <Button
             size="sm"
             variant="outline"
@@ -211,7 +225,7 @@ export function ToolProposalCard({ proposal }: { proposal: ToolProposalView }) {
   );
 }
 
-/** Where a decided proposal stands, in words. A pending one says nothing: it shows its choices. */
+/** Where a proposal that is not pending stands, in words. A pending one says nothing: it shows its choices. */
 function Outcome({ proposal }: { proposal: ToolProposalView }) {
   const { t } = useTranslation();
   const texts = useInjection(PlainTexts);

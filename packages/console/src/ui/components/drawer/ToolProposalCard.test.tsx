@@ -1,10 +1,11 @@
 import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aSnapshot, aToolProposal } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { ToolProposalCard } from './ToolProposalCard';
 
 const plan = aToolProposal().plan!;
@@ -26,6 +27,8 @@ const sent = (client: FakeOfficeClient) =>
   client.commands.map((command) => [command.name, command.input]);
 
 describe('ToolProposalCard', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
   describe('happy path', () => {
     it('shows the command, the version, the source, the scope and that Cubo knows the tool', () => {
       // Act
@@ -113,6 +116,61 @@ describe('ToolProposalCard', () => {
 
       // Assert
       expect(screen.getByRole('button', { name: 'Decline' })).toBeEnabled();
+    });
+  });
+
+  describe('an approval the office refuses', () => {
+    const refusal = (why: string) =>
+      Fail(new OfficeFailure({ name: 'ProposalRefusal', why, message: 'From the server.' }));
+
+    it.each([
+      [
+        'digest',
+        'en',
+        'Not approved: the stored plan no longer matches this card, so nothing changed. Reload the page and review it again.',
+      ],
+      [
+        'key',
+        'en',
+        'Not approved: the office cannot read its proposal key, so it cannot check this plan. Nothing changed. Restart Cubo; if this goes on, check the file global/proposal-key in its data folder.',
+      ],
+      [
+        'digest',
+        'pt-PT',
+        'Não foi aprovado: o plano guardado já não corresponde a este cartão, por isso nada mudou. Recarregue a página e reveja-o.',
+      ],
+      [
+        'key',
+        'pt-PT',
+        'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
+      ],
+    ])('says on the card why, for %s in %s', async (why, language, text) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+      const client = new FakeOfficeClient();
+      client.commandResults['toolProposals.approve'] = refusal(why);
+      const { user } = render(aToolProposal(), client);
+
+      // Act
+      await user.click(
+        screen.getByRole('button', { name: /^(Approve install|Aprovar instalação)$/ }),
+      );
+
+      // Assert
+      expect(screen.getByRole('alert').textContent).toBe(text);
+    });
+
+    it('shows the office’s own words for another refusal of a proposal', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['toolProposals.approve'] = refusal('state');
+      const { user } = render(aToolProposal(), client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Approve install' }));
+
+      // Assert
+      expect(screen.getByRole('alert').textContent).toBe('From the server.');
     });
   });
 
@@ -318,7 +376,31 @@ describe('ToolProposalCard', () => {
       expect(
         screen.getByText('Package ids you can install in your own way: brew: jq'),
       ).toBeInTheDocument();
-      expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it.each([
+      ['Use what’s installed', 'toolProposals.skip'],
+      ['Decline', 'toolProposals.decline'],
+    ])('clears a note that cannot be installed with %s', async (button, command) => {
+      // Arrange
+      const { user, client } = render(aToolProposal({ state: 'cannot-install', plan: undefined }));
+
+      // Act
+      await user.click(screen.getByRole('button', { name: button }));
+
+      // Assert
+      expect(sent(client)).toEqual([[command, { proposalId: 'tool-proposal-1' }]]);
+    });
+
+    it('never offers to approve a note that cannot be installed', () => {
+      // Act
+      render(aToolProposal({ state: 'cannot-install' }));
+
+      // Assert
+      expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+        'Use what’s installed',
+        'Decline',
+      ]);
     });
   });
 });

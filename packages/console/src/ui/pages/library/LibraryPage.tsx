@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
@@ -8,10 +8,14 @@ import { Segmented, SegmentedItem } from '../../components/primitives/segmented'
 import { AgentTypesActions, AgentTypesTab } from '../catalog/AgentTypesTab';
 import { SkillsActions, SkillsTab } from '../catalog/SkillsTab';
 import { PageHeader } from '../PageHeader';
-import { RulesSection } from '../rules/RulesSection';
 import { type AppAdding, AppsActions, AppsTab } from './AppsTab';
 import { ConnectionsActions, ConnectionsTab } from './ConnectionsTab';
 import { PlaybooksActions, PlaybooksTab } from './PlaybooksTab';
+
+// The rules of a floor, with its spec, notebook, scripts and tool proposals, load when the section is opened.
+const RulesSection = lazy(() =>
+  import('../rules/RulesSection').then((each) => ({ default: each.RulesSection })),
+);
 
 const TABS = ['playbooks', 'connections', 'apps', 'agentTypes', 'skills', 'rules'] as const;
 
@@ -118,7 +122,9 @@ export function LibraryPage() {
         )}
         {tab === 'rules' &&
           (floor ? (
-            <RulesSection floor={floor} />
+            <Suspense fallback={null}>
+              <RulesSection floor={floor} />
+            </Suspense>
           ) : (
             <p className="text-sm text-muted-foreground">{t('rules.noFloor')}</p>
           ))}

@@ -2922,6 +2922,11 @@ export const en = {
     new: 'Unread',
   },
   failures: {
+    ProposalRefusal: '{{message}}',
+    ProposalRefusal_digest:
+      'Not approved: the stored plan no longer matches this card, so nothing changed. Reload the page and review it again.',
+    ProposalRefusal_key:
+      'Not approved: the office cannot read its proposal key, so it cannot check this plan. Nothing changed. Restart Cubo; if this goes on, check the file global/proposal-key in its data folder.',
     SpecPicksNeededFailure:
       'Changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
     SpecPicksNeededFailure_one:

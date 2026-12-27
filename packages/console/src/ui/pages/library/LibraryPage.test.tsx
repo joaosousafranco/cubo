@@ -83,13 +83,15 @@ describe('LibraryPage', () => {
     },
   );
 
-  it('highlights writing a guard rail with an agent on the rules section', () => {
+  it('highlights writing a guard rail with an agent on the rules section', async () => {
     // Act
     renderPage({}, '/library?tab=rules');
 
     // Assert
     expect(
-      screen.getByRole('button', { name: 'Write with an agent' }).className.includes('bg-primary'),
+      (await screen.findByRole('button', { name: 'Write with an agent' })).className.includes(
+        'bg-primary',
+      ),
     ).toBe(true);
   });
 
@@ -144,7 +146,7 @@ describe('LibraryPage', () => {
     // Assert
     expect({
       tab: sections().getByRole('radio', { name: /Rules/ }).textContent,
-      inner: screen.getByRole('radiogroup', { name: 'Rules sections' }).isConnected,
+      inner: (await screen.findByRole('radiogroup', { name: 'Rules sections' })).isConnected,
       location: locationSpy.current,
     }).toEqual({ tab: 'Rules2', inner: true, location: '/library?tab=rules' });
   });
