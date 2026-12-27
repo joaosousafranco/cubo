@@ -23,6 +23,12 @@ npm run setup:clean
   exactly.
 - `setup:clean` deletes `node_modules` and `package-lock.json` and installs again, so the lockfile is regenerated.
 
+**Overrides.** The root `package.json` lists `overrides` for packages whose parent has not released a version with the
+fixed one. `update:deps` does not touch them. For each entry, look at what the parent now asks for
+(`npm view <parent> dependencies`), and remove the entry once that is the fixed version or newer. Each key names the
+range it replaces, so other versions of the same package in the tree stay as they are. After a change, `npm ls <pkg> --all`
+must show no `invalid` or missing entry: an audit that finds nothing does not prove that the package is installed.
+
 ## 3. Move to the latest Node and npm
 
 Find the newest stable Node (ignore alpha, beta, rc and nightly releases):
