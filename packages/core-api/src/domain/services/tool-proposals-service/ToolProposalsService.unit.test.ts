@@ -1335,6 +1335,31 @@ describe('ToolProposalsService', () => {
       expect(over).toMatchObject({ why: 'limit' });
     });
 
+    it.each(['skip', 'decline'] as const)(
+      'makes room again once the user clears a note that cannot be installed: %s',
+      async (decision) => {
+        // Arrange
+        const built = await office({ tasks });
+        for (const [index, name] of names(MAX_PENDING_PER_FLOOR).entries()) {
+          built.installer.answers.set(
+            name,
+            new ResolveFailure('manager-missing', 'No brew.', [], {}),
+          );
+          await built.service.propose(`cap-${Math.floor(index / 2)}`, { tool: name, why: 'x' });
+        }
+
+        // Act
+        const [, undecided] = await built.service[decision](built.service.list()[0]?.id ?? '');
+        const [proposed] = await built.service.propose('cap-5', { tool: 'tool-10', why: 'x' });
+
+        // Assert
+        expect({ undecided, tool: proposed?.proposal.tool }).toEqual({
+          undecided: undefined,
+          tool: 'tool-10',
+        });
+      },
+    );
+
     it('proposes again once the user decides one', async () => {
       // Arrange
       const built = await office({ tasks });
