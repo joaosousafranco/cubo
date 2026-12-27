@@ -67,6 +67,26 @@
   },
   "overrides": [
     {
+      "includes": ["packages/console/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@jsfsi-core/ts-react": {
+                    "importNames": ["FirebaseClient"],
+                    "message": "The build leaves firebase out (packages/console/vite.config.ts): FirebaseClient would not work."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "packages/contract/src/contract/Commands.ts",
         "packages/core-api/src/domain/models/FloorSpec.unit.test.ts",
