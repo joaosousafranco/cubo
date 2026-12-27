@@ -314,6 +314,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     scratch,
     floors,
     folderInspector,
+    new FixedClock(),
   );
   const leadRecords = new InMemoryRepository<LeadEntry>();
   const grants = new CountingToolGrants();
