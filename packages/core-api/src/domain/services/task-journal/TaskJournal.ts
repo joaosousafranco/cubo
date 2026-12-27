@@ -29,6 +29,7 @@ export class TaskJournal {
   private readonly tasks = new Map<string, Task>();
   private readonly book: TranscriptBook;
   private readonly writes = new Set<Promise<unknown>>();
+  private readonly closedListeners: ((task: Task) => void)[] = [];
 
   constructor(
     private readonly repository: TasksRepository,
@@ -83,6 +84,11 @@ export class TaskJournal {
     };
   }
 
+  /** Calls `listener` each time a task that was open is saved closed. */
+  onClosed(listener: (task: Task) => void): void {
+    this.closedListeners.push(listener);
+  }
+
   save(task: Task): Task {
     const previous = this.tasks.get(task.id);
     this.tasks.set(task.id, task);
@@ -95,6 +101,9 @@ export class TaskJournal {
         (previous && this.taskLifecycle.isOpen(previous) !== this.taskLifecycle.isOpen(task)))
     ) {
       this.events.publish({ type: 'office.changed' });
+    }
+    if (task.status === 'closed' && previous && previous.status !== 'closed') {
+      for (const listener of this.closedListeners) listener(task);
     }
     return task;
   }

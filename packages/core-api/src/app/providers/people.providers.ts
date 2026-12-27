@@ -30,6 +30,7 @@ import { StaffService } from '../../domain/services/staff-service/StaffService';
 import { TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
+import { ToolInstalls } from '../../domain/services/tool-installs/ToolInstalls';
 import { ToolProposalsService } from '../../domain/services/tool-proposals-service/ToolProposalsService';
 import { ToolsService } from '../../domain/services/tools-service/ToolsService';
 import { OfficeSessions } from '../../domain/services/visitors-service/OfficeSessions';
@@ -70,6 +71,7 @@ export const peopleProviders: Provider[] = [
   TemporaryStaff,
   // A model that holds the office's key for the digest of a plan, so it is built where its port is given.
   ProposedPlans,
+  ToolInstalls,
   ToolProposalsService,
   ToolsService,
   VisitorsService,

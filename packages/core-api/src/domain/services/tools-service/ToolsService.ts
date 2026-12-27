@@ -56,6 +56,16 @@ export class ToolsService {
     return this.running;
   }
 
+  /**
+   * Looks again once an install has ended: a look already running may have been made before it, and on Windows where
+   * commands are has to be read again. It never fails.
+   */
+  async checkAfterInstall(): Promise<void> {
+    await this.running;
+    await this.finder.refresh().catch(() => undefined);
+    await this.check();
+  }
+
   private async checkNow(): Promise<void> {
     const tools = await this.look().catch(() =>
       this.catalogue.all().map((tool): ToolStatus => ({ name: tool.name, state: 'unreadable' })),

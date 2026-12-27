@@ -18,14 +18,20 @@ type Options = {
   readonly finderThrows?: boolean;
   readonly publishThrows?: boolean;
   readonly mayRun?: boolean;
+  readonly refreshThrows?: boolean;
 };
 
 function setup(options: Options = {}) {
   const platform = options.platform ?? 'linux';
   const asked: string[][] = [];
   const probed: string[] = [];
+  const refreshed: number[] = [];
   const finder = mock<ToolFinder>({
     platform,
+    refresh: async () => {
+      refreshed.push(asked.length);
+      if (options.refreshThrows) throw new Error('boom');
+    },
     find: async (commands: readonly string[]) => {
       if (options.finderThrows) throw new Error('boom');
       asked.push([...commands]);
@@ -61,7 +67,7 @@ function setup(options: Options = {}) {
     clock,
     events,
   );
-  return { service, asked, probed, events, clock };
+  return { service, asked, probed, events, clock, refreshed };
 }
 
 describe('ToolsService', () => {
@@ -220,6 +226,37 @@ describe('ToolsService', () => {
       expect(service.snapshot().tools.find((tool) => tool.name === 'pandoc')?.state).toBe(
         'installed',
       );
+    });
+  });
+
+  describe('checkAfterInstall', () => {
+    it('reads again where commands are, after any running check, and looks again', async () => {
+      // Arrange
+      const presence: Record<string, ToolPresence> = {};
+      const { service, asked, refreshed } = setup({ presence });
+      const running = service.check();
+
+      // Act
+      presence.pandoc = 'found';
+      await service.checkAfterInstall();
+      await running;
+
+      // Assert
+      expect([asked.length, refreshed]).toEqual([2, [1]]);
+      expect(service.snapshot().tools.find((tool) => tool.name === 'pandoc')?.state).toBe(
+        'installed',
+      );
+    });
+
+    it('still looks when where commands are cannot be read again', async () => {
+      // Arrange
+      const { service, asked } = setup({ refreshThrows: true });
+
+      // Act
+      await service.checkAfterInstall();
+
+      // Assert
+      expect(asked).toHaveLength(1);
     });
   });
 

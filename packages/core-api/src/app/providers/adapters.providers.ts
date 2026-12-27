@@ -43,6 +43,7 @@ import { MacInstaller } from '../../adapters/mac-installer/MacInstaller';
 import { McpConnections } from '../../adapters/mcp-connections/McpConnections';
 import { McpShimLocator } from '../../adapters/mcp-shim-locator/McpShimLocator';
 import { NoInstaller } from '../../adapters/no-installer/NoInstaller';
+import { NodeAccountDetails } from '../../adapters/node-account-details/NodeAccountDetails';
 import { NodeAppFolders } from '../../adapters/node-app-folders/NodeAppFolders';
 import { NodeEventSecrets } from '../../adapters/node-event-secrets/NodeEventSecrets';
 import { NodeFileStamps } from '../../adapters/node-file-stamps/NodeFileStamps';
@@ -87,6 +88,7 @@ import { WindowsInstaller } from '../../adapters/windows-installer/WindowsInstal
 import { ConsoleOrigins } from '../../domain/models/ConsoleOrigins';
 import { Files } from '../../domain/models/Files';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
+import { AccountDetails } from '../../domain/ports/AccountDetails';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { AppFolders } from '../../domain/ports/AppFolders';
 import { AttachmentStore } from '../../domain/ports/AttachmentStore';
@@ -341,6 +343,7 @@ export const adaptersProviders: Provider[] = [
   },
   { provide: ToolPathTrust, useClass: NodeToolPathTrust },
   { provide: ToolVersions, useClass: ProgramToolVersions },
+  { provide: AccountDetails, useClass: NodeAccountDetails },
   { provide: MachineAddresses, useClass: NodeMachine },
   // Not an adapter: the rules for a path, which depend on the system the office runs on.
   Files,

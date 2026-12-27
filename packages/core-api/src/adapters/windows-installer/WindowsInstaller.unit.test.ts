@@ -91,12 +91,71 @@ describe('WindowsInstaller install', () => {
     },
   );
 
+  const record = (version: string) => ({
+    stdout: `Name Id        Version Source\njq   jqlang.jq ${version}   winget\n`,
+  });
+
+  it.each([
+    ['a restart finishes it (0x8A150109)', 0x8a150109],
+    ['the PC restarts to finish it (0x8A15010B)', 0x8a15010b],
+  ])('says a restart is pending when %s', async (_case, code) => {
+    // Arrange
+    const { installer: subject } = installer({
+      [SHOW_APPROVED]: { stdout: shown() },
+      [INSTALL]: { code },
+    });
+
+    // Act
+    const [done, failure] = await subject.install(approved());
+
+    // Assert
+    expect({ done, failure }).toEqual({ done: 'restart-pending', failure: undefined });
+  });
+
+  describe.each([
+    ['there is nothing newer (0x8A15002B)', 0x8a15002b],
+    ['it is already installed (0x8A150061)', 0x8a150061],
+  ])('when winget says %s', (_case, code) => {
+    it.each([
+      ['the approved version is recorded', record('1.7.1'), undefined],
+      ['another version is recorded', record('1.6'), 'other-version'],
+      ['nothing is recorded', { code: 0x8a150014 }, 'other-version'],
+      ['the record cannot be read', { code: 1 }, 'unchecked'],
+    ] as const)('reports success only if %s', async (_name, answer, why) => {
+      // Arrange
+      const { installer: subject } = installer({
+        [SHOW_APPROVED]: { stdout: shown() },
+        [INSTALL]: { code },
+        [LIST]: answer,
+      });
+
+      // Act
+      const [done, failure] = await subject.install(approved());
+
+      // Assert
+      expect(done).toBe(why === undefined ? true : undefined);
+      expect(failure?.why).toBe(why);
+    });
+  });
+
+  it('checks the record also for a run that ends after the time limit', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [SHOW_APPROVED]: { stdout: shown() },
+      [INSTALL]: { laterEnds: { code: 0x8a15002b } },
+      [LIST]: record('1.6'),
+    });
+    const [, failure] = await subject.install(approved({ elevation: 'os-prompt' }));
+
+    // Act
+    const [, ended] = (await failure?.ended) ?? [];
+
+    // Assert
+    expect([failure?.why, ended?.why]).toEqual(['still-running', 'other-version']);
+  });
+
   // The numbers are Microsoft's own (`returnCodes.md`), written out so a wrong constant fails here.
   it.each([
-    ['there is no newer version to install (0x8A15002B)', 0x8a15002b, undefined],
-    ['the package is already installed (0x8A150061)', 0x8a150061, undefined],
-    ['a restart finishes the install (0x8A150109)', 0x8a150109, undefined],
-    ['the PC restarts to finish it (0x8A15010B)', 0x8a15010b, undefined],
     ['a restart is needed before it can install (0x8A15010A)', 0x8a15010a, 'restart-needed'],
     ['there is no such package (0x8A150014)', 0x8a150014, 'source-changed'],
     ['there is no such version (0x8A150017)', 0x8a150017, 'source-changed'],

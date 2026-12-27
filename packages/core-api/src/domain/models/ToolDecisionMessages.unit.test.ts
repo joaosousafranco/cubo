@@ -25,6 +25,20 @@ describe('ToolDecisionMessages', () => {
     });
   });
 
+  describe('after an approved install', () => {
+    it.each([
+      ['1.7', undefined, 'jq 1.7 is installed; use it.'],
+      [undefined, undefined, 'jq is installed; use it.'],
+      ['1.7', true, 'jq 1.7 is installed; use it. It may work only after the computer restarts.'],
+    ])('names version %s and a pending restart %s only when known', (version, restart, said) => {
+      // Act
+      const text = messages.installed('jq', version, restart);
+
+      // Assert
+      expect(text.startsWith(`[From the office] ${said} Do not install`)).toBe(true);
+    });
+  });
+
   describe('what the message holds', () => {
     it('never repeats the agent’s own words, which another task may read', () => {
       // Act

@@ -172,6 +172,7 @@ describe('MacInstaller install', () => {
   it.each([
     ['brew cannot be asked', 'missing'],
     ['brew fails', { code: 2 }],
+    ['brew answers 1 with something on its error output', { code: 1, stderr: 'Error: broken' }],
     ['the line names no version', { stdout: 'jq\n' }],
     ['the text is no version', { stdout: 'jq $(x)\n' }],
     ['the version is too long to show', { stdout: `jq ${'1'.repeat(41)}\n` }],

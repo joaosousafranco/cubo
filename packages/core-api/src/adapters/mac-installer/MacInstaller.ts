@@ -11,7 +11,10 @@ import type { ResolvedInstall } from '../../domain/models/ResolvedInstall';
 import { ResolveFailure } from '../../domain/models/ResolveFailure';
 import type { Installer } from '../../domain/ports/Installer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
+import {
+  type InstallDone,
+  PackageInstalls,
+} from '../../domain/services/package-installs/PackageInstalls';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 
@@ -40,7 +43,7 @@ export class MacInstaller implements Installer {
   ) {}
 
   /** Homebrew installs whatever is current, so the version may move on since the plan; the tap and the name may not. */
-  async install(approved: ResolvedInstall): Promise<Result<true, InstallFailure>> {
+  async install(approved: ResolvedInstall): Promise<Result<InstallDone, InstallFailure>> {
     const { plan, elevation } = approved;
     if (plan.method !== 'brew' || elevation === 'you-run-it') {
       return Fail(new InstallFailure('you-run-it'));
@@ -63,8 +66,8 @@ export class MacInstaller implements Installer {
 
   async installedVersion(plan: InstallPlan): Promise<Result<string | undefined, InstallFailure>> {
     const [output] = await this.probes.ask('brew', ['list', '--versions', plan.packageId]);
-    // 1 is brew's answer for a formula that is not installed.
-    if (output?.code === 1) return Ok(undefined);
+    // 1 with nothing to say is brew's answer for a formula that is not installed; a broken brew also exits 1, and says why.
+    if (output?.code === 1 && output.stderr.trim() === '') return Ok(undefined);
     // `jq 1.6 1.7.1`: the name, then every version that is installed, in the order of their names, not of their numbers.
     const words = output?.code === 0 ? output.stdout.trim().split(/\s+/).slice(1) : [];
     const installed = words.flatMap((word) => this.probes.version(word) ?? []);

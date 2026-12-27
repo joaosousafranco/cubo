@@ -22,8 +22,8 @@ export class ToolsController {
   }
 
   /**
-   * Approves the install a proposal's card showed, by the digest of that plan. It only moves the proposal to `approved`:
-   * nothing is installed, and the office tells no task.
+   * Approves the install a proposal's card showed, by the digest of that plan, where installing has been tried. It answers
+   * once the approval is saved; the install is queued, and its tasks are told how it ended.
    */
   @Command('toolProposals.approve')
   async approve(

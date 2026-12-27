@@ -15,8 +15,11 @@ const REGISTRY_KEYS = [
   { short: 'HKCU\\Environment', full: 'HKEY_CURRENT_USER\\Environment' },
 ] as const;
 
-/** What `reg`'s bytes outside ASCII become when its console code page is read as UTF-8. */
-const UNREADABLE = '\uFFFD';
+/**
+ * What `reg` prints in place of letters it cannot give: bytes of its console code page that are no UTF-8, or a `?` for a
+ * letter that code page lacks. No folder's name holds either.
+ */
+const UNREADABLE = /[\uFFFD?]/;
 
 const REGISTRY_LIMITS = { timeoutMs: 5000, maxBytes: 64 * 1024 };
 
@@ -46,8 +49,12 @@ export class WindowsToolFinder extends PathToolFinder {
    */
   override async refresh(): Promise<void> {
     for (const key of REGISTRY_KEYS) {
-      const value = await this.registryPath(key);
-      if (value !== undefined) this.registered.set(key.short, this.expand(value.trim()).split(';'));
+      const [value, garbled] = await this.registryPath(key);
+      if (value === undefined) continue;
+      const folders = this.expand(value.trim()).split(';');
+      // A garbled value adds what it can, and takes nothing away that was read well before.
+      const before = garbled ? (this.registered.get(key.short) ?? []) : [];
+      this.registered.set(key.short, [...new Set([...before, ...folders])]);
     }
   }
 
@@ -59,7 +66,9 @@ export class WindowsToolFinder extends PathToolFinder {
    * A key's `Path`, as written. `reg` prints in the console's code page, so a value with letters that are no UTF-8 is
    * asked again of PowerShell, which can give it; when that fails, the folders `reg` could print are still used.
    */
-  private async registryPath(key: (typeof REGISTRY_KEYS)[number]): Promise<string | undefined> {
+  private async registryPath(
+    key: (typeof REGISTRY_KEYS)[number],
+  ): Promise<readonly [value: string | undefined, garbled: boolean]> {
     const [output] = await this.runner.runSystem(
       'reg',
       ['query', key.short, '/v', 'Path'],
@@ -68,7 +77,7 @@ export class WindowsToolFinder extends PathToolFinder {
     const value = /^\s+Path\s+REG(?:_EXPAND)?_SZ\s+(.*)$/im.exec(
       output?.code === 0 ? output.stdout : '',
     )?.[1];
-    if (!value?.includes(UNREADABLE)) return value;
+    if (value === undefined || !UNREADABLE.test(value)) return [value, false];
     const [again] = await this.runner.runSystem(
       'powershell',
       [
@@ -79,7 +88,7 @@ export class WindowsToolFinder extends PathToolFinder {
       ],
       REGISTRY_LIMITS,
     );
-    return again?.code === 0 && again.stdout.trim() ? again.stdout : value;
+    return again?.code === 0 && again.stdout.trim() ? [again.stdout, false] : [value, true];
   }
 
   /** `%NAME%` as Windows expands it; a name that is not set stays, and its folder is then not an absolute one. */

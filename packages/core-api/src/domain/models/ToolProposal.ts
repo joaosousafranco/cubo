@@ -1,5 +1,6 @@
 import {
   TOOL_PROPOSAL_STATES,
+  type ToolInstallView,
   type ToolProposalViewState,
 } from '@cubo/contract/kernel/ToolsForScripts';
 
@@ -40,6 +41,12 @@ export type CannotInstall = {
   readonly ids: Readonly<Partial<Record<PackageManager, string>>>;
 };
 
+/** The package one manager would install. */
+export type ShownPackage = { readonly manager: PackageManager; readonly id: string };
+
+/** What is kept of an approval and of the install it led to. */
+export type InstallRecord = ToolInstallView & { readonly approvedAt: string };
+
 /** A tool an agent asks the user to let the office install. */
 export type ToolProposal = {
   readonly id: string;
@@ -57,6 +64,10 @@ export type ToolProposal = {
   /** The install the user decides on. Present from the proposal's first save, unless the office cannot install here. */
   readonly plan?: ProposedInstall;
   readonly cannotInstall?: CannotInstall;
+  /** The approval and what became of it; absent until the person approves. */
+  readonly install?: InstallRecord;
+  /** Of a declined or skipped proposal whose plan no longer verifies: the package its card showed. */
+  readonly shown?: ShownPackage;
   readonly state: ToolProposalState;
   readonly createdAt: string;
   readonly updatedAt: string;

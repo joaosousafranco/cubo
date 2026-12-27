@@ -12,7 +12,10 @@ import type { Installer } from '../../domain/ports/Installer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { InstallHost } from '../../domain/ports/InstallHost';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
+import {
+  type InstallDone,
+  PackageInstalls,
+} from '../../domain/services/package-installs/PackageInstalls';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -105,7 +108,7 @@ export class DebianInstaller implements Installer {
    * apt runs as root through `pkexec`, whose dialog is the person's last word; the office cannot end it once it is root.
    * `pkexec` never asks on a terminal here: with no dialog to show, it fails.
    */
-  async install(approved: ResolvedInstall): Promise<Result<true, InstallFailure>> {
+  async install(approved: ResolvedInstall): Promise<Result<InstallDone, InstallFailure>> {
     const { plan, elevation } = approved;
     if (plan.method !== 'apt' || elevation !== 'os-prompt') {
       return Fail(new InstallFailure('you-run-it'));

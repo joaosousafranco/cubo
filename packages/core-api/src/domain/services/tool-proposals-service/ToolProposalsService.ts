@@ -17,6 +17,8 @@ import { StorageFailure } from '../../models/StorageFailure';
 import { StoredToolProposals } from '../../models/StoredToolProposals';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TestedInstalls } from '../../models/TestedInstalls';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type CatalogueTool,
   PACKAGE_MANAGERS,
@@ -28,11 +30,13 @@ import { ToolDecisionMessages } from '../../models/ToolDecisionMessages';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolNames } from '../../models/ToolNames';
 import {
+  type InstallRecord,
   MAX_EVIDENCE,
   MAX_INSTEAD,
   MAX_PENDING_PER_FLOOR,
   MAX_TOOL_PROPOSALS,
   MAX_WHY,
+  type ShownPackage,
   type ToolProposal,
   type ToolProposalState,
 } from '../../models/ToolProposal';
@@ -47,8 +51,12 @@ import { type DroppedProposal, ProposalLog } from '../../ports/ProposalLog';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolFinder } from '../../ports/ToolFinder';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { TasksService } from '../tasks-service/TasksService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { type InstallOutcome, ToolInstalls } from '../tool-installs/ToolInstalls';
 
 /** What an agent names when it proposes a tool. Nothing here is a command: the office builds that itself. */
 export type ToolProposalInput = {
@@ -66,7 +74,11 @@ export type ProposalFailure = ProposalRefusal | StorageFailure;
 /** What a proposal came to: the proposal, and whether it joined one a task already made. */
 export type Proposed = { readonly proposal: ToolProposal; readonly joined: boolean };
 
-type PackageOf = { readonly manager: PackageManager; readonly id: string };
+/** An approval the office has not begun to install this long after it was given is no longer one. */
+export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** The states *Approve install* starts from: the first decision, or an approval that did not end installed. */
+const APPROVABLE: readonly ToolProposalState[] = ['pending', 'failed', 'expired', 'cancelled'];
 
 /** What a name shown in the log line loses: control and format characters (a new line, a bidi mark), line separators, and the `·` that parts the line. */
 const PERSON_STRIPPED = /[\p{Cc}\p{Cf}\u2028\u2029·]/gu;
@@ -79,9 +91,9 @@ const INVALID = '(invalid)';
 
 /**
  * The tools agents propose, and what the user decides on each. A proposal is checked, resolved by the system's installer
- * into a plan the office builds itself, and stored `pending`: nothing here installs or approves. The state moves only as
- * `ToolProposalStates` allows. Each proposal and each refusal is written to the task's record, without the agent's own
- * words, which may hold anything.
+ * into a plan the office builds itself, and stored `pending`: only the user approves, and only an approved plan is run.
+ * The state moves only as `ToolProposalStates` allows. Each proposal and each refusal is written to the task's record,
+ * without the agent's own words, which may hold anything.
  */
 @Injectable()
 export class ToolProposalsService {
@@ -105,15 +117,19 @@ export class ToolProposalsService {
     private readonly dropped: ProposalLog,
     private readonly decisionMessages: ToolDecisionMessages,
     @Inject(forwardRef(() => TasksService)) private readonly tasks: TasksService,
+    private readonly installs: ToolInstalls,
+    private readonly tested: TestedInstalls,
+    private readonly finder: ToolFinder,
   ) {}
 
   /**
    * Reads the stored proposals. A file is data anyone can edit, so each proposal is parsed again, and what is not one (a
    * `null`, an unknown state, a tool or ids that are not shaped as the office's, texts too long) is left out. Its plan must
    * be one `InstallPlans` builds, for its own package, with the office's digest: a proposal that waits for a decision
-   * without one is left out, and a decided one loses its plan. One approved or installing when the office stopped is no
-   * longer so: nothing here knows what became of the install, so it is expired, and the user proposes it again. A note
-   * that a tool cannot be installed, with a newer proposal of the tool on its floor, is dropped: that one replaced it.
+   * without one is left out, and a decided one loses its plan, keeping only which package its card showed. One approved
+   * when the office stopped is expired, and one installing is failed: nothing here knows what became of the install. Both
+   * keep their plan, so the user can approve again. A note that a tool cannot be installed, with a newer proposal of the
+   * tool on its floor, is dropped: that one replaced it.
    */
   async load(): Promise<Result<void, StorageFailure>> {
     const [stored, failure] = await this.repository.list();
@@ -139,12 +155,17 @@ export class ToolProposalsService {
         left.push('unverified-plan');
         continue;
       }
-      if (proposal.state === 'approved' || proposal.state === 'installing') {
-        await this.expire({ ...rest, state: 'expired', updatedAt: this.clock.now() });
-        continue;
+      const decided = proposal.state === 'declined' || proposal.state === 'skipped';
+      const shown = decided && !plan ? this.checked.shownBy(unchecked) : undefined;
+      const read = { ...rest, ...(plan ? { plan } : {}), ...(shown ? { shown } : {}) };
+      this.proposals.set(read.id, read);
+      if (read.state === 'approved' || read.state === 'installing') {
+        const to = read.state === 'approved' ? 'expired' : 'failed';
+        // Not saving is no harm: the next load does the same.
+        await this.settle(read, to, { why: 'office-stopped' });
       }
-      this.proposals.set(proposal.id, plan ? { ...rest, plan } : rest);
     }
+    this.journal.onClosed((task) => void this.expireFor(task.id));
     await this.dropReplacedNotes();
     if (left.length > 0) this.dropped.dropped(left);
     return Ok(undefined);
@@ -169,15 +190,6 @@ export class ToolProposalsService {
     }
   }
 
-  /** An install the office cannot know the end of is expired, in memory and, when it can, in the file. */
-  private async expire(proposal: ToolProposal): Promise<void> {
-    // Set directly, not through `move`: `ToolProposalStates` has no move from `installing` to `expired`, and this is not a
-    // decision but the office forgetting an install it cannot follow.
-    this.proposals.set(proposal.id, proposal);
-    // Not saving is no harm: the next load expires it again.
-    await this.repository.save(proposal);
-  }
-
   /** Every proposal and decline, oldest first. */
   list(): ToolProposal[] {
     return [...this.proposals.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -197,38 +209,171 @@ export class ToolProposalsService {
   }
 
   /**
-   * The user approves the install the card showed. The digest is the one the card carried: it must be the stored plan's,
-   * computed again with the office's key, else it is refused, as it is when the key cannot be read. So is a proposal that
-   * is no longer pending, so one approval is ever queued, one whose command the person runs themselves, and one whose
-   * package was declined on the floor. Nothing is installed and no task is told: installing comes later, and only from an
-   * approved proposal.
+   * The user approves the install the card showed, and it is queued. The digest is the one the card carried: it must be
+   * the stored plan's, computed again with the office's key, else it is refused, as it is when the key cannot be read. So
+   * is a proposal that is already approved, installing or done, so one approval is ever queued; one whose command the
+   * person runs themselves; one on a system where installing has not been tried; and one whose package was declined on
+   * the floor. This answers once the approval is saved, not once it is installed.
    */
   approve(proposalId: string, digest: string): Promise<Result<ToolProposal, ProposalFailure>> {
     return this.serial(async () => {
       const proposal = this.proposals.get(proposalId);
       if (!proposal) return Fail(new ProposalRefusal('state', 'That proposal is gone.'));
-      if (proposal.state !== 'pending') {
-        return Fail(
-          new ProposalRefusal(
-            'state',
-            `This proposal is already ${proposal.state}: it cannot be approved.`,
-          ),
-        );
-      }
-      if (proposal.plan?.elevation === 'you-run-it') {
-        return Fail(
-          new ProposalRefusal(
-            'elevation',
-            'You run this command yourself: the office does not run it.',
-          ),
-        );
-      }
-      const refused =
-        this.refusedAsDeclined(proposal.floorId, proposal.tool, this.coveredBy(proposal)) ??
-        this.checkShown(proposal, digest);
+      const refused = this.refusedApproval(proposal) ?? this.checkShown(proposal, digest);
       if (refused) return Fail(refused);
-      return this.move(proposal, 'approved');
+      const [approved, failure] = await this.move(proposal, 'approved', {
+        install: {
+          approvedAt: this.clock.now(),
+          approvedVersion: String(proposal.plan?.plan.version),
+        },
+      });
+      if (failure) return Fail(failure);
+      this.installs.queue(() => this.installApproved(approved.id));
+      return Ok(approved);
     });
+  }
+
+  /** Whether *Approve install* would be accepted now, for the card to offer it. */
+  approveOffered(proposal: ToolProposal): boolean {
+    return proposal.plan !== undefined && this.refusedApproval(proposal) === undefined;
+  }
+
+  /** Why a proposal cannot be approved, whatever digest is sent. */
+  private refusedApproval(proposal: ToolProposal): ProposalRefusal | undefined {
+    const { state, plan, floorId, tool } = proposal;
+    if (!APPROVABLE.includes(state)) {
+      return new ProposalRefusal(
+        'state',
+        `This proposal is already ${state}: it cannot be approved.`,
+      );
+    }
+    if (plan?.elevation === 'you-run-it') {
+      return new ProposalRefusal(
+        'elevation',
+        'You run this command yourself: the office does not run it.',
+      );
+    }
+    if (plan && !this.tested.offers(this.finder.platform, plan.plan.method)) {
+      return new ProposalRefusal(
+        'system',
+        'The office does not run installs on this system yet: copy the command and run it yourself.',
+      );
+    }
+    const newer = this.list().some(
+      (other) =>
+        other.id !== proposal.id &&
+        other.floorId === floorId &&
+        other.tool === tool &&
+        ['pending', 'approved', 'installing'].includes(other.state),
+    );
+    if (state !== 'pending' && newer) {
+      return new ProposalRefusal('state', `A newer proposal of ${tool} waits on this floor.`);
+    }
+    return this.refusedAsDeclined(floorId, tool, this.coveredBy(proposal));
+  }
+
+  /** Installs an approved proposal when its turn comes, and tells its tasks how it ended. */
+  private async installApproved(proposalId: string): Promise<void> {
+    const begun = await this.serial(() => this.begin(proposalId));
+    if (!begun) return;
+    let ended = begun.proposal;
+    if (begun.plan) {
+      const outcome = await this.installs.run(begun.plan);
+      const finished = await this.serial(() => this.finish(proposalId, outcome));
+      // Its floor closed while it installed.
+      if (!finished) return;
+      ended = finished;
+    }
+    await this.report(ended);
+  }
+
+  /**
+   * Just before the run, checks the approval again. It begins (with the plan to run) or ends here, without running.
+   * Nothing when there is no approval left to act on.
+   */
+  private async begin(
+    proposalId: string,
+  ): Promise<{ proposal: ToolProposal; plan?: ToolProposal['plan'] } | undefined> {
+    const proposal = this.proposals.get(proposalId);
+    if (proposal?.state !== 'approved') return undefined;
+    const why = this.blockedNow(proposal);
+    if (why === undefined) {
+      return { proposal: await this.settle(proposal, 'installing', {}), plan: proposal.plan };
+    }
+    const to = why === 'approval-expired' ? 'expired' : 'failed';
+    return { proposal: await this.settle(proposal, to, { why }) };
+  }
+
+  /** Why an approval may no longer be run, or nothing when it may. */
+  private blockedNow(proposal: ToolProposal): InstallRecord['why'] {
+    const { install, plan, floorId } = proposal;
+    const age = Date.parse(this.clock.now()) - Date.parse(String(install?.approvedAt));
+    // A time that cannot be read is no approval either.
+    if (!(age < APPROVAL_TTL_MS)) return 'approval-expired';
+    if (this.declinedSamePackage(floorId, this.coveredBy(proposal))) return 'declined';
+    if (
+      plan?.elevation === 'you-run-it' ||
+      (plan && !this.tested.offers(this.finder.platform, plan.plan.method))
+    ) {
+      return 'not-offered';
+    }
+    const changed = this.checkShown(proposal, String(plan?.digest));
+    if (changed) return changed.why === 'key' ? 'unchecked' : 'plan-changed';
+    return undefined;
+  }
+
+  private async finish(
+    proposalId: string,
+    { state, ...record }: InstallOutcome,
+  ): Promise<ToolProposal | undefined> {
+    const proposal = this.proposals.get(proposalId);
+    return proposal ? this.settle(proposal, state, record) : undefined;
+  }
+
+  /** Tells each task that asked for the tool how the approval ended, in the office's own words. A closed one is not told. */
+  private async report({ tool, state, install, taskIds }: ToolProposal): Promise<void> {
+    const text =
+      state === 'installed'
+        ? this.decisionMessages.installed(tool, install?.installedVersion, install?.restartPending)
+        : this.decisionMessages.notInstalled(tool);
+    for (const taskId of taskIds) await this.tasks.send(taskId, text);
+  }
+
+  /** A task closed: an approval still waiting, whose every task is over, expires. One already installing goes on. */
+  private expireFor(taskId: string): Promise<void> {
+    return this.serial(async () => {
+      for (const proposal of this.list()) {
+        const over = proposal.taskIds.every((id) => {
+          const task = this.journal.get(id);
+          return !task || task.status === 'closed';
+        });
+        if (proposal.state === 'approved' && proposal.taskIds.includes(taskId) && over) {
+          await this.settle(proposal, 'expired', { why: 'task-closed' });
+        }
+      }
+    });
+  }
+
+  /**
+   * A move of the install itself. It holds in memory even when the file cannot be written, because what happened to the
+   * computer happened: the next load then ends it again.
+   */
+  private async settle(
+    proposal: ToolProposal,
+    to: ToolProposalState,
+    record: Partial<InstallRecord>,
+  ): Promise<ToolProposal> {
+    const install = proposal.install && { ...proposal.install, ...record };
+    const next = {
+      ...proposal,
+      ...(install ? { install } : {}),
+      state: to,
+      updatedAt: this.clock.now(),
+    };
+    this.proposals.set(next.id, next);
+    this.events.publish({ type: 'office.changed' });
+    await this.repository.save(next);
+    return next;
   }
 
   /** Why the digest the card showed does not approve the stored plan, or nothing when it does. */
@@ -506,8 +651,8 @@ export class ToolProposalsService {
     tool: string,
     known: CatalogueTool | undefined,
     ids: Readonly<Partial<Record<PackageManager, string>>>,
-  ): PackageOf[] {
-    const packages: PackageOf[] = [];
+  ): ShownPackage[] {
+    const packages: ShownPackage[] = [];
     for (const manager of PACKAGE_MANAGERS) {
       const id = known ? known.packages[manager] : (ids[manager] ?? tool);
       if (id !== undefined) packages.push({ manager, id });
@@ -516,23 +661,21 @@ export class ToolProposalsService {
   }
 
   /**
-   * The packages a decision on a stored proposal covers: only what its card showed. With a plan that is the plan's package,
-   * and Cubo's own ids for a tool on its list; an id the agent named for another manager was never shown. A note that
-   * nothing can install has no plan, and its card shows the ids.
+   * The packages a decision on a stored proposal covers: only what its card showed. With a plan, verified or not any more,
+   * that is the plan's package, and Cubo's own ids for a tool on its list; an id the agent named for another manager was
+   * never shown. A note that nothing can install has no plan, and its card shows the ids.
    */
-  private coveredBy({ tool, ids, plan }: ToolProposal): PackageOf[] {
+  private coveredBy({ tool, ids, plan, shown }: ToolProposal): ShownPackage[] {
     const known = this.catalogue.find(tool);
-    if (!plan) return this.packagesOf(tool, known, ids);
-    return [
-      { manager: plan.plan.method, id: plan.plan.packageId },
-      ...(known ? this.packagesOf(tool, known, {}) : []),
-    ];
+    const card = plan ? { manager: plan.plan.method, id: plan.plan.packageId } : shown;
+    if (!card) return this.packagesOf(tool, known, ids);
+    return [card, ...(known ? this.packagesOf(tool, known, {}) : [])];
   }
 
   /** The first of the proposals that covers one of the packages, whatever it is called, and in whatever case: winget reads ids without it. */
   private samePackage(
     among: readonly ToolProposal[],
-    wanted: readonly PackageOf[],
+    wanted: readonly ShownPackage[],
   ): ToolProposal | undefined {
     return among.find((earlier) => {
       const was = this.coveredBy(earlier);
@@ -547,7 +690,7 @@ export class ToolProposalsService {
 
   private declinedSamePackage(
     floorId: string,
-    wanted: readonly PackageOf[],
+    wanted: readonly ShownPackage[],
   ): ToolProposal | undefined {
     const declined = this.list().filter(
       (each) => each.floorId === floorId && each.state === 'declined',
@@ -559,7 +702,7 @@ export class ToolProposalsService {
   private refusedAsSkipped(
     task: Task,
     tool: string,
-    wanted: readonly PackageOf[],
+    wanted: readonly ShownPackage[],
   ): ProposalRefusal | undefined {
     const skipped = this.list().filter(
       (each) =>
@@ -578,7 +721,7 @@ export class ToolProposalsService {
   private refusedAsDeclined(
     floorId: string,
     tool: string,
-    wanted: readonly PackageOf[],
+    wanted: readonly ShownPackage[],
   ): ProposalRefusal | undefined {
     const same = this.declinedSamePackage(floorId, wanted);
     if (!same) return undefined;
