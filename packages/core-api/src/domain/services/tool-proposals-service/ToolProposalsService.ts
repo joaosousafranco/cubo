@@ -1,5 +1,5 @@
 import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolProposalsRepository } from '../../../repositories/tool-proposals-repository/ToolProposalsRepository';
@@ -24,6 +24,8 @@ import {
   ToolCatalogue,
 } from '../../models/ToolCatalogue';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolDecisionMessages } from '../../models/ToolDecisionMessages';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolNames } from '../../models/ToolNames';
 import {
   MAX_EVIDENCE,
@@ -46,6 +48,7 @@ import { type DroppedProposal, ProposalLog } from '../../ports/ProposalLog';
 import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
+import { TasksService } from '../tasks-service/TasksService';
 
 /** What an agent names when it proposes a tool. Nothing here is a command: the office builds that itself. */
 export type ToolProposalInput = {
@@ -100,6 +103,8 @@ export class ToolProposalsService {
     private readonly events: OfficeEvents,
     private readonly clock: Clock,
     private readonly dropped: ProposalLog,
+    private readonly decisionMessages: ToolDecisionMessages,
+    @Inject(forwardRef(() => TasksService)) private readonly tasks: TasksService,
   ) {}
 
   /**
@@ -107,7 +112,8 @@ export class ToolProposalsService {
    * `null`, an unknown state, a tool or ids that are not shaped as the office's, texts too long) is left out. Its plan must
    * be one `InstallPlans` builds, for its own package, with the office's digest: a proposal that waits for a decision
    * without one is left out, and a decided one loses its plan. One approved or installing when the office stopped is no
-   * longer so: nothing here knows what became of the install, so it is expired, and the user proposes it again.
+   * longer so: nothing here knows what became of the install, so it is expired, and the user proposes it again. A note
+   * that a tool cannot be installed, with a newer proposal of the tool on its floor, is dropped: that one replaced it.
    */
   async load(): Promise<Result<void, StorageFailure>> {
     const [stored, failure] = await this.repository.list();
@@ -139,8 +145,28 @@ export class ToolProposalsService {
       }
       this.proposals.set(proposal.id, plan ? { ...rest, plan } : rest);
     }
+    await this.dropReplacedNotes();
     if (left.length > 0) this.dropped.dropped(left);
     return Ok(undefined);
+  }
+
+  /** A note whose removal from the file failed when it was replaced comes back with a restart: it is dropped again. */
+  private async dropReplacedNotes(): Promise<void> {
+    const all = this.list();
+    for (const note of all) {
+      const replaced =
+        note.state === 'cannot-install' &&
+        all.some(
+          (other) =>
+            other.floorId === note.floorId &&
+            other.tool === note.tool &&
+            other.createdAt > note.createdAt,
+        );
+      if (!replaced) continue;
+      this.proposals.delete(note.id);
+      // Not removing it is no harm: the next load drops it again.
+      await this.repository.remove(note.id);
+    }
   }
 
   /** An install the office cannot know the end of is expired, in memory and, when it can, in the file. */
@@ -170,12 +196,65 @@ export class ToolProposalsService {
     return this.serial(() => this.proposeNow(taskId, input, personName));
   }
 
-  /** The user keeps the tool from this task only: the agent goes on without it, and may propose it in a later task. */
+  /**
+   * The user approves the install the card showed. The digest is the one the card carried: it must be the stored plan's,
+   * computed again with the office's key, else it is refused, as it is when the key cannot be read. So is a proposal that
+   * is no longer pending, so one approval is ever queued, one whose command the person runs themselves, and one whose
+   * package was declined on the floor. Nothing is installed and no task is told: installing comes later, and only from an
+   * approved proposal.
+   */
+  approve(proposalId: string, digest: string): Promise<Result<ToolProposal, ProposalFailure>> {
+    return this.serial(async () => {
+      const proposal = this.proposals.get(proposalId);
+      if (!proposal) return Fail(new ProposalRefusal('state', 'That proposal is gone.'));
+      if (proposal.state !== 'pending') {
+        return Fail(
+          new ProposalRefusal(
+            'state',
+            `This proposal is already ${proposal.state}: it cannot be approved.`,
+          ),
+        );
+      }
+      if (proposal.plan?.elevation === 'you-run-it') {
+        return Fail(
+          new ProposalRefusal(
+            'elevation',
+            'You run this command yourself: the office does not run it.',
+          ),
+        );
+      }
+      const refused =
+        this.refusedAsDeclined(proposal.floorId, proposal.tool, this.coveredBy(proposal)) ??
+        this.checkShown(proposal, digest);
+      if (refused) return Fail(refused);
+      return this.move(proposal, 'approved');
+    });
+  }
+
+  /** Why the digest the card showed does not approve the stored plan, or nothing when it does. */
+  private checkShown(proposal: ToolProposal, digest: string): ProposalRefusal | undefined {
+    const changed = new ProposalRefusal('digest', 'The plan changed: review it again.');
+    if (!proposal.plan) return changed;
+    const { floorId, tool, ids } = proposal;
+    const [, failure] = this.plans.check(proposal.plan, { floorId, tool, ids }, digest);
+    if (isFailure(StorageFailure)(failure)) {
+      return new ProposalRefusal(
+        'key',
+        'The office cannot read its proposal key, so it cannot check the plan.',
+      );
+    }
+    return failure ? changed : undefined;
+  }
+
+  /** The task goes on with what the computer has: the agent checks for the tool, and may propose it in a later task. */
   skip(proposalId: string): Promise<Result<ToolProposal, ProposalFailure>> {
     return this.serial(() => this.decide(proposalId, 'skipped'));
   }
 
-  /** The user declines the tool for this floor: no one proposes it here again until it is allowed again. */
+  /**
+   * The user declines the tool for this floor: no one proposes it here again until it is allowed again. Every other
+   * proposal of the same package that waits on the floor is declined with it, and its tasks are told.
+   */
   decline(proposalId: string): Promise<Result<ToolProposal, ProposalFailure>> {
     return this.serial(() => this.decide(proposalId, 'declined'));
   }
@@ -218,7 +297,38 @@ export class ToolProposalsService {
   ): Promise<Result<ToolProposal, ProposalFailure>> {
     const proposal = this.proposals.get(proposalId);
     if (!proposal) return Fail(new ProposalRefusal('state', 'That proposal is gone.'));
-    return this.move(proposal, to);
+    const [moved, failure] = await this.move(proposal, to);
+    if (failure) return Fail(failure);
+    await this.tell(moved, to);
+    if (to === 'declined') {
+      const [, missed] = await this.declineSamePackage(moved.floorId);
+      if (missed) return Fail(missed);
+    }
+    return Ok(moved);
+  }
+
+  /** Declines what still waits on the floor for a declined package. One that cannot be saved does not stop the others. */
+  private async declineSamePackage(floorId: string): Promise<Result<void, ProposalFailure>> {
+    let missed: ProposalFailure | undefined;
+    for (const other of this.list()) {
+      if (other.floorId !== floorId || !['pending', 'cannot-install'].includes(other.state)) {
+        continue;
+      }
+      if (!this.declinedSamePackage(floorId, this.coveredBy(other))) continue;
+      const [moved, failure] = await this.move(other, 'declined');
+      if (failure) missed ??= failure;
+      else await this.tell(moved, 'declined');
+    }
+    return missed ? Fail(missed) : Ok(undefined);
+  }
+
+  /** Tells each task that asked for the tool the user said no, in the office's own words. A task that is over is not told. */
+  private async tell(proposal: ToolProposal, to: 'skipped' | 'declined'): Promise<void> {
+    const text =
+      to === 'skipped'
+        ? this.decisionMessages.skipped(proposal.tool)
+        : this.decisionMessages.declined(proposal.tool);
+    for (const taskId of proposal.taskIds) await this.tasks.send(taskId, text);
   }
 
   /** Changes a proposal's state, only by a move `ToolProposalStates` allows. */
@@ -229,7 +339,7 @@ export class ToolProposalsService {
   ): Promise<Result<ToolProposal, ProposalFailure>> {
     if (!this.states.canMove(proposal.state, to)) {
       return Fail(
-        new ProposalRefusal('state', `A ${proposal.state} proposal cannot become ${to}.`),
+        new ProposalRefusal('state', `This proposal is ${proposal.state}: it cannot become ${to}.`),
       );
     }
     return this.save({ ...proposal, ...patch, state: to, updatedAt: this.clock.now() });
@@ -291,23 +401,19 @@ export class ToolProposalsService {
         new ProposalRefusal('declined', `The user declined ${input.tool} on this floor.`),
       );
     }
+    const wanted = this.packagesOf(input.tool, known, ids);
+    const skipped = this.refusedAsSkipped(task, input.tool, wanted);
+    if (skipped) return Fail(skipped);
     if (onFloor.some((proposal) => ['approved', 'installing'].includes(proposal.state))) {
       return Fail(
         new ProposalRefusal(
           'in-progress',
-          `${input.tool} is approved and being installed: wait for it.`,
+          `${input.tool} is already approved on this floor and not installed yet. Carry on without it.`,
         ),
       );
     }
-    const same = this.declinedSamePackage(task.floorId, input.tool, known, ids);
-    if (same) {
-      return Fail(
-        new ProposalRefusal(
-          'declined',
-          `The user declined ${same.tool} on this floor, and ${input.tool} is the same package.`,
-        ),
-      );
-    }
+    const declined = this.refusedAsDeclined(task.floorId, input.tool, wanted);
+    if (declined) return Fail(declined);
     // A proposal that cannot be installed here waits too, as a note to the user: the same tool joins it, it is not made again.
     const pending = onFloor.find((proposal) =>
       ['pending', 'cannot-install'].includes(proposal.state),
@@ -322,6 +428,9 @@ export class ToolProposalsService {
       );
     }
     if (pending) {
+      // The waiting proposal may name a package this task did not: a skip covers that one too.
+      const skippedWaiting = this.refusedAsSkipped(task, pending.tool, this.coveredBy(pending));
+      if (skippedWaiting) return Fail(skippedWaiting);
       // A note that nothing here could install is checked again: the system may have a manager for it by now.
       if (pending.state === 'cannot-install') {
         const [renewed, failure] = await this.renew(pending, task.id, known, ids);
@@ -406,20 +515,27 @@ export class ToolProposalsService {
     return packages;
   }
 
-  /** A declined proposal on the floor for a package this one would install, whatever either is called, and in whatever case: winget reads ids without it. */
-  private declinedSamePackage(
-    floorId: string,
-    tool: string,
-    known: CatalogueTool | undefined,
-    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  /**
+   * The packages a decision on a stored proposal covers: only what its card showed. With a plan that is the plan's package,
+   * and Cubo's own ids for a tool on its list; an id the agent named for another manager was never shown. A note that
+   * nothing can install has no plan, and its card shows the ids.
+   */
+  private coveredBy({ tool, ids, plan }: ToolProposal): PackageOf[] {
+    const known = this.catalogue.find(tool);
+    if (!plan) return this.packagesOf(tool, known, ids);
+    return [
+      { manager: plan.plan.method, id: plan.plan.packageId },
+      ...(known ? this.packagesOf(tool, known, {}) : []),
+    ];
+  }
+
+  /** The first of the proposals that covers one of the packages, whatever it is called, and in whatever case: winget reads ids without it. */
+  private samePackage(
+    among: readonly ToolProposal[],
+    wanted: readonly PackageOf[],
   ): ToolProposal | undefined {
-    const wanted = this.packagesOf(tool, known, ids);
-    return this.list().find((declined) => {
-      if (declined.floorId !== floorId || declined.state !== 'declined') return false;
-      const was = this.packagesOf(declined.tool, this.catalogue.find(declined.tool), declined.ids);
-      if (declined.plan) {
-        was.push({ manager: declined.plan.plan.method, id: declined.plan.plan.packageId });
-      }
+    return among.find((earlier) => {
+      const was = this.coveredBy(earlier);
       return wanted.some((one) =>
         was.some(
           (other) =>
@@ -427,6 +543,49 @@ export class ToolProposalsService {
         ),
       );
     });
+  }
+
+  private declinedSamePackage(
+    floorId: string,
+    wanted: readonly PackageOf[],
+  ): ToolProposal | undefined {
+    const declined = this.list().filter(
+      (each) => each.floorId === floorId && each.state === 'declined',
+    );
+    return this.samePackage(declined, wanted);
+  }
+
+  /** The refusal of a tool already answered for this task, by its name or as the same package under another. */
+  private refusedAsSkipped(
+    task: Task,
+    tool: string,
+    wanted: readonly PackageOf[],
+  ): ProposalRefusal | undefined {
+    const skipped = this.list().filter(
+      (each) =>
+        each.floorId === task.floorId && each.state === 'skipped' && each.taskIds.includes(task.id),
+    );
+    const same = skipped.find((each) => each.tool === tool) ?? this.samePackage(skipped, wanted);
+    if (!same) return undefined;
+    const alias = same.tool === tool ? '' : `, and ${tool} is the same package`;
+    return new ProposalRefusal(
+      'skipped',
+      `The user answered "use what’s installed" for ${same.tool} in this task${alias}. Check whether it is on this computer, and carry on without it if it is not.`,
+    );
+  }
+
+  /** The refusal of a tool that is, by another name, a package the user declined on the floor. */
+  private refusedAsDeclined(
+    floorId: string,
+    tool: string,
+    wanted: readonly PackageOf[],
+  ): ProposalRefusal | undefined {
+    const same = this.declinedSamePackage(floorId, wanted);
+    if (!same) return undefined;
+    return new ProposalRefusal(
+      'declined',
+      `The user declined ${same.tool} on this floor, and ${tool} is the same package.`,
+    );
   }
 
   private proposedBy(taskId: string): number {
@@ -446,7 +605,9 @@ export class ToolProposalsService {
 
   /**
    * Replaces a note that the tool cannot be installed by a pending proposal, when the system resolves it now. Nothing when
-   * it still cannot, or when other ids are named: the note stays, and is joined or refused as any other.
+   * it still cannot, or when other ids are named: the note stays, and is joined or refused as any other. A note whose own
+   * package the user has declined since is refused. The replacement is saved before the note is removed, so a failed save
+   * loses nothing; a note that cannot be removed from the file is forgotten here and comes back only with a restart.
    */
   private async renew(
     note: ToolProposal,
@@ -454,6 +615,8 @@ export class ToolProposalsService {
     known: CatalogueTool | undefined,
     ids: Readonly<Partial<Record<PackageManager, string>>>,
   ): Promise<Result<ToolProposal | undefined, ProposalFailure>> {
+    const declined = this.refusedAsDeclined(note.floorId, note.tool, this.coveredBy(note));
+    if (declined) return Fail(declined);
     if (this.differs(note, ids)) return Ok(undefined);
     const [resolved, unresolved] = await this.installer.resolve({
       tool: note.tool,
@@ -469,10 +632,7 @@ export class ToolProposalsService {
     if (unbuilt) return Ok(undefined);
     const now = this.clock.now();
     const { cannotInstall: _gone, ...kept } = note;
-    const [, removal] = await this.repository.remove(note.id);
-    if (removal) return Fail(removal);
-    this.proposals.delete(note.id);
-    return this.save({
+    const [saved, failure] = await this.save({
       ...kept,
       id: this.ids.newId('tool-proposal'),
       taskIds: note.taskIds.includes(taskId) ? note.taskIds : [...note.taskIds, taskId],
@@ -481,14 +641,24 @@ export class ToolProposalsService {
       createdAt: now,
       updatedAt: now,
     });
+    if (failure) return Fail(failure);
+    await this.repository.remove(note.id);
+    this.proposals.delete(note.id);
+    this.events.publish({ type: 'office.changed' });
+    return Ok(saved);
   }
 
-  /** Another task asks for the tool a proposal already waits on: with the same ids it joins, and the plan is untouched. */
+  /**
+   * Another task asks for the tool a proposal already waits on: with the same ids it joins, and the plan is untouched.
+   * One whose own package was declined on the floor is not joined.
+   */
   private async join(
     pending: ToolProposal,
     taskId: string,
     ids: Partial<Record<PackageManager, string>>,
   ): Promise<Result<Proposed, ProposalFailure>> {
+    const declined = this.refusedAsDeclined(pending.floorId, pending.tool, this.coveredBy(pending));
+    if (declined) return Fail(declined);
     if (this.differs(pending, ids)) {
       return Fail(
         new ProposalRefusal(

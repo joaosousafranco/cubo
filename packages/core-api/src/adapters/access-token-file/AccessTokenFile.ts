@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
@@ -11,7 +11,8 @@ const TOKEN = /^[A-Za-z0-9_-]{32,}$/;
 
 /**
  * The office's access token in `<data>/global/token`: the stored one when it is strong enough, else a new one, stored.
- * With no file there it is created exclusively, so two offices starting at once agree on one token.
+ * With no file there it is created exclusively and whole, so two offices starting at once agree on one token and neither
+ * reads a half-written one.
  */
 @Injectable()
 export class AccessTokenFile {
@@ -38,13 +39,36 @@ export class AccessTokenFile {
 
   private async create(token: string): Promise<string> {
     try {
-      await writeFile(this.path, token, { flag: 'wx', mode: 0o600 });
+      await this.createExclusively(token);
       return token;
     } catch {
       // Another process made it first: its token is the one to use, unless it is too weak to be one.
       const raced = await this.read();
       return raced !== undefined && TOKEN.test(raced) ? raced : this.replace(token);
     }
+  }
+
+  /**
+   * Writes the content aside and links it into place, so the file is never there half-written; a file system that cannot
+   * link gets it created in place. Fails when the file is already there.
+   */
+  private async createExclusively(content: string): Promise<void> {
+    const aside = `${this.path}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await writeFile(aside, content, { flag: 'wx', mode: 0o600 });
+      try {
+        await this.link(aside, this.path);
+      } catch {
+        // Also when the file is there already: `wx` then refuses, as the link did.
+        await writeFile(this.path, content, { flag: 'wx', mode: 0o600 });
+      }
+    } finally {
+      await rm(aside, { force: true });
+    }
+  }
+
+  protected link(from: string, to: string): Promise<void> {
+    return link(from, to);
   }
 
   private async replace(token: string): Promise<string> {

@@ -1206,6 +1206,64 @@ export const pt: Dictionary = {
     viewKept: 'Guardados',
     viewTools: 'Ferramentas para scripts',
   },
+  toolProposals: {
+    card: 'Proposta de ferramenta: {{tool}}',
+    wantsToInstall: 'Quer instalar',
+    version: 'Versão',
+    versionCurrent: 'a versão atual da fórmula: o comando não indica nenhuma',
+    source: 'Origem',
+    publisher: 'Editor',
+    publisherVerified: 'Editor confirmado com a lista do Cubo',
+    publisherUnchecked: 'Indicado pelo gestor de pacotes, não verificado',
+    notInstalling: 'O escritório ainda não instala ferramentas: é você que corre este comando.',
+    decided: {
+      skipped: '{{tool}}: o agente procura-a e, se não estiver lá, segue sem ela.',
+      declined: '{{tool}} recusada neste piso.',
+    },
+    scopeLabel: 'Âmbito',
+    scopeUser: 'Instala só para si',
+    scopeMachine: 'Instala para todos os utilizadores',
+    elevationOsPrompt: 'O sistema vai pedir-lhe permissão de administrador.',
+    elevationYouRunIt: 'É você que corre este comando: o escritório não o corre.',
+    known: 'Conhecida do Cubo',
+    unknown: 'Não está na lista do Cubo: verifique-a você mesmo',
+    looksLike: 'Parece-se com {{names}}',
+    agentSays: 'O agente diz',
+    managerSays: 'O gestor de pacotes diz',
+    why: 'Porquê',
+    instead: 'Em alternativa',
+    evidence: 'Verificado',
+    homepage: 'Página',
+    description: 'Descrição',
+    origin: 'Origem',
+    tap: 'Repositório',
+    youRunIt:
+      'Corra este comando no seu próprio terminal, não num separador de terminal do escritório. Antes de carregar em Enter, confirme que a linha que colou é a que aparece aqui.',
+    skip: 'Usar o que está instalado',
+    ranCommand:
+      'Já correu o comando? Escolha Usar o que está instalado e o agente procura a ferramenta.',
+    decline: 'Recusar',
+    copy: 'Copiar comando',
+    copied: 'Copiado',
+    approved:
+      'Aprovada. O escritório ainda não instala, por isso nada foi instalado: isso chega numa versão futura do Cubo.',
+    cannotInstall: 'O escritório não consegue instalar isto aqui: {{message}}',
+    cannotInstallIds: 'Ids de pacote que pode instalar à sua maneira: {{ids}}',
+    state: {
+      skipped:
+        'Escolheu o que está instalado: o agente procura a ferramenta e, se não estiver lá, segue sem ela.',
+      declined: 'Recusada neste piso: os agentes não voltam a propô-la.',
+      'cannot-install': 'O escritório não consegue instalar isto aqui.',
+      installing: 'A instalar…',
+      installed: 'Instalada.',
+      failed: 'A instalação falhou.',
+      cancelled: 'A instalação foi cancelada.',
+      expired: 'A aprovação expirou.',
+    },
+    declinedTitle: 'Ferramentas recusadas',
+    allowAgain: 'Permitir propostas outra vez',
+    allowAgainOf: 'Permitir outra vez propostas de {{tool}}',
+  },
   scripts: {
     hint: 'Scripts que este piso guarda, para que as tarefas os corram em vez de refazer o seu trabalho. Cada nova tarefa aqui começa com a lista; as pessoas propõem novos quando terminam o trabalho.',
     proposals: 'Propostos',
@@ -1281,6 +1339,11 @@ export const pt: Dictionary = {
     blocked: '{{title}} mudou {{file}} entretanto: rebobinar desfaria esse trabalho.',
     rewind: 'Rebobinar',
   },
+  part: {
+    loading: 'A carregar…',
+    failed: 'Esta parte não carregou. Se voltar a falhar, recarregue a página.',
+    retry: 'Tentar de novo',
+  },
   catchUp: {
     title: {
       left: 'O que aconteceu desde que saiu',
@@ -1304,6 +1367,7 @@ export const pt: Dictionary = {
     question: '{{title}} faz-lhe uma pergunta',
     rule: 'Regra proposta: {{title}}',
     proposal: '{{title}} propõe uma alteração a uma automação',
+    tool: 'Um agente pede para instalar {{tool}}',
     packet: '{{title}} está pronta para rever',
     yourStep: '{{title}} está no seu passo de {{playbook}}',
     blocked: '{{title}} está parada num portão de {{playbook}}',
@@ -2965,6 +3029,7 @@ export const pt: Dictionary = {
     message: '{{name}} espera a sua mensagem em “{{task}}”',
     openReview: 'Abrir em Revisão',
     rule: '{{name}} propõe uma regra',
+    tool: 'Um agente pede para instalar {{tool}}',
     standing: 'Isso parece valer sempre. Torná-lo uma regra deste piso?',
     makeRule: 'Tornar regra',
     notNow: 'Agora não',
@@ -2980,6 +3045,12 @@ export const pt: Dictionary = {
       'Essa proposta já não está à espera: foi decidida, ou uma mais recente substituiu-a. Nada foi alterado.',
     EventProposalOutdatedFailure:
       'A automação ou a sua fonte de eventos mudou depois de o agente pedir, por isso isto não correria o que o cartão mostra. Nada foi alterado. Recuse a proposta e volte a pedir ao agente.',
+    ProposalRefusal: '{{message}}',
+    ProposalRefusal_state: 'Nada mudou: esta proposta já não está à espera da sua decisão.',
+    ProposalRefusal_digest:
+      'Não foi aprovado: o plano guardado já não corresponde a este cartão, por isso nada mudou. Recarregue a página e reveja-o.',
+    ProposalRefusal_key:
+      'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
     SpecPicksNeededFailure:
       'Há alterações à especificação do piso desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     SpecPicksNeededFailure_one:

@@ -72,6 +72,12 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'scripts.remove': 'plain',
   // Runs the catalogue's programs to read their versions.
   'tools.check': 'key',
+  // Each is the person's answer to what an agent asked for, so only the paired console gives it: an agent can read the
+  // office's token, and must not approve, turn down or allow again a proposal, its own included.
+  'toolProposals.approve': 'key',
+  'toolProposals.skip': 'key',
+  'toolProposals.decline': 'key',
+  'tools.allowAgain': 'key',
   // Starts a workshop where an agent writes the app: no command list is set here.
   'apps.create': 'plain',
   'apps.change': 'plain',

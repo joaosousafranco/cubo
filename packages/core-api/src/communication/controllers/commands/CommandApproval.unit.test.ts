@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { COMMAND_APPROVAL, KEY_WHEN_SENSITIVE } from '@cubo/contract/contract/CommandApproval';
 import { COMMANDS } from '@cubo/contract/contract/Commands';
 import type { Type } from '@nestjs/common';
@@ -58,6 +61,59 @@ describe('COMMAND_APPROVAL', () => {
 
     // Assert
     expect(Object.keys(KEY_WHEN_SENSITIVE).sort()).toEqual(sometimes.sort());
+  });
+
+  it('takes a person in the console for every decision on a tool proposal', () => {
+    // Act
+    const decisions = commandHandlers()
+      .filter(({ name }) => name.startsWith('toolProposals.') || name === 'tools.allowAgain')
+      .map(({ name, need }) => [name, need?.when])
+      .sort();
+
+    // Assert
+    expect(decisions).toEqual([
+      ['toolProposals.approve', 'always'],
+      ['toolProposals.decline', 'always'],
+      ['toolProposals.skip', 'always'],
+      ['tools.allowAgain', 'always'],
+    ]);
+  });
+
+  it('leaves the decisions on tool proposals to those commands: no MCP tool or other path calls them', () => {
+    // Arrange
+    const source = join(__dirname, '../../..');
+    const sources = readdirSync(source, { recursive: true, encoding: 'utf8' })
+      .filter((path) => path.endsWith('.ts') && !path.endsWith('.test.ts'))
+      .map((path) => ({
+        path: path.replaceAll('\\', '/'),
+        text: readFileSync(join(source, path), 'utf8'),
+      }));
+
+    // Act
+    const holders = sources
+      .filter(({ text }) => /\bToolProposalsService\b/.test(text))
+      .map(({ path }) => path)
+      .sort();
+    // Whatever a holder calls the service, and however it reaches the method.
+    const deciders = sources
+      .filter(({ path }) => holders.includes(path))
+      .filter(({ text }) => /\.(approve|skip|decline|allowAgain)\b/.test(text))
+      .map(({ path }) => path);
+
+    // Assert
+    expect({ holders, deciders }).toEqual({
+      // A new holder of the service is checked here: only the controller may decide.
+      holders: [
+        'app/office-loading/OfficeLoading.ts',
+        'app/providers/people.providers.ts',
+        'communication/controllers/tools/tools.controller.ts',
+        'communication/tools/tool-proposal-tools/ToolProposalTools.ts',
+        'domain/services/floors-service/FloorsService.ts',
+        'domain/services/office-queries/OfficeQueries.ts',
+        'domain/services/tool-proposals-service/ToolProposalsService.ts',
+      ],
+      deciders: ['communication/controllers/tools/tools.controller.ts'],
+    });
   });
 
   it('has exactly one handler for each command', () => {

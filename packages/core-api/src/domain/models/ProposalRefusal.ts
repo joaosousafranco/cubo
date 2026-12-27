@@ -9,11 +9,15 @@ import type { PackageManager } from './ToolCatalogue';
  * - `tool-name`, `package`: a name or id is not shaped like one;
  * - `id-differs`: an id is not the catalogue's for a tool the catalogue knows;
  * - `declined`: the user declined the tool on this floor;
- * - `in-progress`: the user approved it, and it is being installed;
+ * - `skipped`: the user answered *Use what's installed* for this task;
+ * - `in-progress`: the user approved it, and it is not installed yet;
+ * - `elevation`: the person runs the plan's command themselves, so the office has nothing to approve;
  * - `limit`: the task has proposed its share;
  * - `ids-differ`: a pending proposal for the tool names other ids;
  * - `plan`: what the manager found cannot be turned into a plan the office builds itself;
  * - `state`: the proposal is not where the move needs it to be;
+ * - `digest`: the plan the user approved is not the one stored;
+ * - `key`: the office's proposal key cannot be read, so no digest can be checked;
  * or why the manager's own answer refused it.
  */
 export type RefusalWhy =
@@ -23,11 +27,15 @@ export type RefusalWhy =
   | 'package'
   | 'id-differs'
   | 'declined'
+  | 'skipped'
   | 'in-progress'
+  | 'elevation'
   | 'limit'
   | 'ids-differ'
   | 'plan'
   | 'state'
+  | 'digest'
+  | 'key'
   | ResolveWhy;
 
 /** A proposal or a decision the office refuses, with a reason an agent and a person can read. */

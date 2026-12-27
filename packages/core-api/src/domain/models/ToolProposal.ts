@@ -1,21 +1,16 @@
+import {
+  TOOL_PROPOSAL_STATES,
+  type ToolProposalViewState,
+} from '@cubo/contract/kernel/ToolsForScripts';
+
 import type { ResolvedInstall } from './ResolvedInstall';
 import type { ResolveWhy } from './ResolveFailure';
 import type { PackageManager } from './ToolCatalogue';
 
+export { TOOL_PROPOSAL_STATES };
+
 /** Where a proposal is: `pending` waits for the user; the others follow from what the user and the install did. */
-export const TOOL_PROPOSAL_STATES = [
-  'pending',
-  'approved',
-  'installing',
-  'installed',
-  'failed',
-  'cancelled',
-  'skipped',
-  'declined',
-  'cannot-install',
-  'expired',
-] as const;
-export type ToolProposalState = (typeof TOOL_PROPOSAL_STATES)[number];
+export type ToolProposalState = ToolProposalViewState;
 
 /** At most this many tool proposals come from one task, joins included. */
 export const MAX_TOOL_PROPOSALS = 2;

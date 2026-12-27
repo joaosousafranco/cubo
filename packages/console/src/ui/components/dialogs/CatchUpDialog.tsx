@@ -179,6 +179,14 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
           ...(ruleFloor ? { to: '/library?tab=rules' } : {}),
         };
       }
+      case 'tool': {
+        const asked = snapshot.tasks.find((task) => decision.proposal.taskIds.includes(task.id));
+        return {
+          key: decision.key,
+          text: t('catchUp.tool', { tool: decision.proposal.tool }),
+          ...(asked ? { to: taskRoom(asked) } : {}),
+        };
+      }
     }
   };
 

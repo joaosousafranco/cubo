@@ -1,5 +1,5 @@
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
-import { aNotice, aRule, aSnapshot, aTask } from '../../../test/fixtures';
+import { aNotice, aRule, aSnapshot, aTask, aToolProposal } from '../../../test/fixtures';
 import { Attention } from './Attention';
 import { OfficeSelectors } from './OfficeSelectors';
 import { Review } from './Review';
@@ -187,6 +187,30 @@ describe('Attention', () => {
 
     // Assert
     expect(standing).toEqual([true, true, false, true]);
+  });
+
+  it('waits on a tool proposal that is pending or cannot be installed, and on no other', () => {
+    // Arrange
+    const waiting = aToolProposal({ id: 'a', createdAt: '2026-12-12T10:00:00.000Z' });
+    const note = aToolProposal({
+      id: 'b',
+      state: 'cannot-install',
+      createdAt: '2026-12-12T10:01:00.000Z',
+    });
+    const snapshot = aSnapshot({
+      toolProposals: [waiting, note, aToolProposal({ id: 'c', state: 'declined' })],
+    });
+
+    // Act
+    const decisions = attention.decisions(snapshot);
+
+    // Assert
+    expect(decisions).toEqual([
+      { kind: 'tool', key: 'tool:b', proposal: note, since: note.createdAt },
+      { kind: 'tool', key: 'tool:a', proposal: waiting, since: waiting.createdAt },
+    ]);
+    expect(attention.bellOf(decisions)).toEqual({ decisions: 2, tone: 'warning' });
+    expect(attention.floorDecisions(snapshot, 'floor-1')).toEqual([]);
   });
 
   it('rings the bell for requests and proposed rules, counting a request’s notice once', () => {

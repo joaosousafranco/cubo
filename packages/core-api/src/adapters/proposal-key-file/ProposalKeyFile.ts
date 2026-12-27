@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
@@ -15,7 +15,7 @@ const KEY = /^[A-Za-z0-9_-]{43,}$/;
 
 /**
  * The key in `<data>/global/proposal-key`, made on first use from 32 random bytes and readable by its owner only. It is
- * created exclusively, and a file that is there but holds no key is left as it is. It is read with synchronous calls, so
+ * created exclusively and whole, and a file that is there but holds no key is left as it is. It is read with synchronous calls, so
  * the digest of a plan stays a plain function.
  */
 @Injectable()
@@ -46,7 +46,7 @@ export class ProposalKeyFile extends ProposalKey {
     const created = randomBytes(32).toString('base64url');
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     try {
-      writeFileSync(this.path, created, { flag: 'wx', mode: 0o600 });
+      this.createExclusively(created);
       return created;
     } catch (error) {
       // Another process made it first: its key is the one to use.
@@ -54,6 +54,29 @@ export class ProposalKeyFile extends ProposalKey {
       if (raced === undefined) throw error;
       return this.checked(raced);
     }
+  }
+
+  /**
+   * Writes the content aside and links it into place, so the file is never there half-written; a file system that cannot
+   * link gets it created in place. Fails when the file is already there.
+   */
+  private createExclusively(content: string): void {
+    const aside = `${this.path}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      writeFileSync(aside, content, { flag: 'wx', mode: 0o600 });
+      try {
+        this.link(aside, this.path);
+      } catch {
+        // Also when the file is there already: `wx` then refuses, as the link did.
+        writeFileSync(this.path, content, { flag: 'wx', mode: 0o600 });
+      }
+    } finally {
+      rmSync(aside, { force: true });
+    }
+  }
+
+  protected link(from: string, to: string): void {
+    linkSync(from, to);
   }
 
   private checked(found: string): string {
