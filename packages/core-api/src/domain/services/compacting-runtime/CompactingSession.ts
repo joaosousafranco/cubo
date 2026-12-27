@@ -177,10 +177,11 @@ export class CompactingSession implements AgentSession {
       'between-turns',
       this.settings.current().compaction.betweenTurns,
     );
-    if (compacted?.stopped) return Ok(compacted.end);
+    if (compacted?.stopped) return Ok({ ...compacted.end, unsent: true });
     let tokens = compacted?.tokens;
-    // The user's stop may lose the race to a compaction that finished anyway: the prompt is still not sent.
-    if (compacted && this.userCancel) return Ok(this.withTokens('cancelled', tokens));
+    // Stopped since the prompt was asked for, perhaps while a compaction finished anyway: the prompt is not sent. An agent
+    // may drop one cancelled this early, so the caller is told it never had it.
+    if (this.userCancel) return Ok({ ...this.withTokens('cancelled', tokens), unsent: true });
     let next = content;
     let continuing = false;
     for (;;) {
@@ -262,10 +263,7 @@ export class CompactingSession implements AgentSession {
     this.watch.openTools.clear();
     this.working = true;
     if (continuing) this.watch.beginOwn('continue');
-    const turn = this.inner.prompt(content);
-    // Stopped since this prompt was asked for: the agent did not have it then, so the cancel follows it.
-    if (this.userCancel) await this.inner.cancel();
-    const result = await turn;
+    const result = await this.inner.prompt(content);
     if (continuing) this.watch.endOwn();
     this.working = false;
     return result;

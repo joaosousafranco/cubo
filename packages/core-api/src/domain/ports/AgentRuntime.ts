@@ -20,6 +20,8 @@ export type TurnEnd = {
   readonly stopReason: 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' | 'cancelled';
   /** What the turn cost, when its agent says. */
   readonly tokens?: TurnTokens;
+  /** Set when the turn was cancelled before the prompt reached the agent, which therefore knows nothing of it. */
+  readonly unsent?: true;
 };
 
 /** Why a turn did not end: the agent failed it, or its sign-in ran out and it asks for one again. */

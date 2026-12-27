@@ -41,7 +41,13 @@ import type { UsageRun, UsageSubject } from '../../models/UsageEntry';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WorktreeNames } from '../../models/WorktreeNames';
-import type { AgentSession, ConnectionFailure, PromptContent } from '../../ports/AgentRuntime';
+import type {
+  AgentSession,
+  ConnectionFailure,
+  PromptContent,
+  TurnEnd,
+  TurnFailure,
+} from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentRuntime } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -133,6 +139,11 @@ export class TaskRunner {
   private readonly turning = new Set<string>();
   /** Turns the user interrupted, with what they added when they steered. */
   private readonly interrupts = new Map<string, { readonly steer?: string }>();
+  /**
+   * What a turn cancelled before its prompt went out would have sent: it goes ahead of the task's next prompt. Held in
+   * memory, so an office restart loses it.
+   */
+  private readonly unsent = new Map<string, readonly PromptContent[]>();
   /** The folder each live session works in: where files sent to its agent go. */
   private readonly workspaces = new Map<string, string>();
   /** Checkpoints being taken, with their task: the office waits for them before it stops or drops a task's checkpoints. */
@@ -362,7 +373,9 @@ export class TaskRunner {
     if ((task.status !== 'working' && task.status !== 'waiting') || !session) {
       return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'interrupt'));
     }
-    this.interrupts.set(taskId, steer === undefined ? {} : { steer });
+    // A second interrupt before the turn ended adds to the first one's steer, which has not gone out either.
+    const steers = [this.interrupts.get(taskId)?.steer, steer].filter((each) => each !== undefined);
+    this.interrupts.set(taskId, steers.length === 0 ? {} : { steer: steers.join('\n\n') });
     this.permissions.cancel(taskId);
     await session.cancel();
     return Ok(undefined);
@@ -469,8 +482,12 @@ export class TaskRunner {
     return Ok(undefined);
   }
 
-  /** Closes the task's session, if it has one: its next message starts a new one. */
+  /**
+   * Closes the task's session, if it has one: its next message starts a new one. Asked as the conversation is rewritten, so
+   * what was not sent goes too.
+   */
   async forget(taskId: string): Promise<void> {
+    this.unsent.delete(taskId);
     await this.closeSession(taskId, this.sessions.get(taskId));
   }
 
@@ -481,6 +498,7 @@ export class TaskRunner {
   private async release(closed: Task): Promise<void> {
     const taskId = closed.id;
     this.journal.save(closed);
+    this.unsent.delete(taskId);
     await this.closeSession(taskId, this.sessions.get(taskId));
     this.tools.revoke(taskId);
     await this.testBrowsers.close(taskId);
@@ -994,13 +1012,7 @@ export class TaskRunner {
       `${notebook}${scripts}${toolsList}${spec}${this.ruleMatching.rulesBlock(rules)}${this.prompts.repeatNote(this.journal.get(taskId)!, text)}${prompt}`,
       attachments,
     );
-    this.turnWatch.started(taskId);
-    const turn = session.prompt(content);
-    // Interrupted or stopped while the prompt was put together: that cancel had no prompt to act on, so it is said again,
-    // behind the prompt. The agent gets the message all the same, so the next turn still knows of it.
-    if (this.interrupts.has(taskId) || this.stopRequests.has(taskId)) await session.cancel();
-    const [end, failure] = await turn;
-    this.turnWatch.ended(taskId);
+    const [end, failure] = await this.deliver(taskId, session, content);
     if (!failure && end.tokens) this.counted(taskId, session, end.tokens);
     const task = this.journal.get(taskId)!;
     const stopRequested = this.stopRequests.delete(taskId);
@@ -1051,6 +1063,36 @@ export class TaskRunner {
       await this.turns.turnEnded(this.journal.get(taskId)!);
     }
     return true;
+  }
+
+  /**
+   * Prompts the session with what was not sent before, then `content`. A turn interrupted, stopped or dismissed while its
+   * prompt was put together is not prompted: an agent may drop a prompt cancelled that early, so it is kept whole for the
+   * next one.
+   */
+  private async deliver(
+    taskId: string,
+    session: AgentSession,
+    content: readonly PromptContent[],
+  ): Promise<Result<TurnEnd, TurnFailure>> {
+    const kept = this.unsent.get(taskId);
+    const whole: readonly PromptContent[] = kept
+      ? [...kept, { type: 'text', text: '\n\n' }, ...content]
+      : content;
+    let result: Result<TurnEnd, TurnFailure>;
+    if (this.interrupts.has(taskId) || this.stopRequests.has(taskId)) {
+      result = Ok({ stopReason: 'cancelled', unsent: true });
+    } else {
+      this.turnWatch.started(taskId);
+      result = await session.prompt(whole);
+      this.turnWatch.ended(taskId);
+    }
+    const [end] = result;
+    // A closed task has no next prompt. A failed one leaves what was kept, to be sent again.
+    if (end?.unsent && this.journal.get(taskId)!.status !== 'closed')
+      this.unsent.set(taskId, whole);
+    else if (end) this.unsent.delete(taskId);
+    return result;
   }
 
   /**

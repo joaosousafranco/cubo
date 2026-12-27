@@ -30,6 +30,16 @@ export class FakeAgentSession implements AgentSession {
   closed = false;
   requestFailure: AgentRequestFailure | undefined;
   private pending: PendingTurn | undefined;
+  /**
+   * With `startsLate`, a turn starts only at `startTurn` or when it ends: a cancel before that drops the prompt, as a real
+   * adapter does with one it is still preparing or has queued.
+   */
+  startsLate = false;
+  private unstarted: string | undefined;
+  /** The prompts the agent took in, preamble included: what it knows of the conversation. */
+  readonly received: string[] = [];
+  /** Told ahead of the next prompt only, as on a harness that takes no system prompt. */
+  preamble: string | undefined;
 
   constructor(
     readonly id: string,
@@ -44,9 +54,13 @@ export class FakeAgentSession implements AgentSession {
 
   prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, TurnFailure>> {
     this.contents.push(content);
-    this.prompts.push(
-      content.map((block) => (block.type === 'text' ? block.text : `[${block.mimeType}]`)).join(''),
-    );
+    const text = content
+      .map((block) => (block.type === 'text' ? block.text : `[${block.mimeType}]`))
+      .join('');
+    this.prompts.push(text);
+    this.unstarted = `${this.preamble ?? ''}${text}`;
+    this.preamble = undefined;
+    if (!this.startsLate) this.startTurn();
     return new Promise((resolve) => {
       this.pending = { resolve };
     });
@@ -57,6 +71,7 @@ export class FakeAgentSession implements AgentSession {
 
   async cancel(): Promise<void> {
     this.cancelled += 1;
+    this.unstarted = undefined;
     if (!this.holdCancel) this.finishTurn('cancelled');
   }
 
@@ -91,7 +106,13 @@ export class FakeAgentSession implements AgentSession {
     return this.listener.onPermission(request);
   }
 
+  startTurn(): void {
+    if (this.unstarted !== undefined) this.received.push(this.unstarted);
+    this.unstarted = undefined;
+  }
+
   finishTurn(stopReason: TurnEnd['stopReason'] = 'end_turn', tokens?: TurnTokens): void {
+    this.startTurn();
     const pending = this.pending;
     this.pending = undefined;
     pending?.resolve(Ok({ stopReason, ...(tokens ? { tokens } : {}) }));
