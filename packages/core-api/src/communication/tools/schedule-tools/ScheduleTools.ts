@@ -13,6 +13,7 @@ import { EventTriggerProposals } from '../../../domain/services/event-trigger-pr
 import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
+import { LimitRefusal } from '../office-tool/LimitRefusal';
 import { type OfficeTool, ToolRefusal } from '../office-tool/OfficeTool';
 import { ToolFamily } from '../tool-family/ToolFamily';
 
@@ -70,14 +71,16 @@ export class ScheduleTools extends ToolFamily {
             command &&
             !this.proposals.waitsForUser(taskId, { instruction, everySeconds, check: command })
           ) {
-            const allowed = await this.access.approve(
+            const { allowed, limit } = await this.access.decide(
               taskId,
               'Run a check before each scheduled run',
               `${command}\n\nThe office runs this in the task’s folder before each run, and starts the run only when what it prints changed.`,
             );
             if (!allowed) {
               return this.refuse(
-                'Not scheduled: the user did not allow the check. Schedule it without one, or ask them.',
+                limit === undefined
+                  ? 'Not scheduled: the user did not allow the check. Schedule it without one, or ask them.'
+                  : `Not scheduled: ${new LimitRefusal(limit).message}`,
               );
             }
             checkApproved = true;

@@ -10,6 +10,7 @@ import {
   TaskTerminalAccess,
   type TerminalSeat,
 } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
+import { LimitRefusal } from '../office-tool/LimitRefusal';
 import { type OfficeTool, ToolRefusal } from '../office-tool/OfficeTool';
 import { ToolFamily } from '../tool-family/ToolFamily';
 
@@ -187,11 +188,9 @@ export class TerminalTools extends ToolFamily {
     const { allowed, limit } = await this.access.decide(taskId, title, detail);
     if (allowed) return Ok(undefined);
     return Fail(
-      new ToolRefusal(
-        limit === undefined
-          ? 'The user did not allow it. Do not try again unless they ask.'
-          : `The office refused this, not the user: the limit “${limit}” stops it. Do not try to get around it.`,
-      ),
+      limit === undefined
+        ? new ToolRefusal('The user did not allow it. Do not try again unless they ask.')
+        : new LimitRefusal(limit),
     );
   }
 

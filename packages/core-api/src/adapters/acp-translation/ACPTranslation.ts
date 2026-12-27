@@ -45,6 +45,24 @@ const DESCRIPTION_KEYS = ['description', 'command_description'];
 const inputRecord = z.record(z.string(), z.unknown());
 
 const commandText = z.string().min(1);
+/** A command as a harness sends it: a text, or a list of words. */
+const commandValue = z
+  .union([z.string(), z.array(z.string()).transform((words) => words.join(' '))])
+  .pipe(commandText);
+
+/** What an editor tool sends as its `command`, and where it carries the text of the file. */
+const EDITOR_VERBS: ReadonlySet<unknown> = new Set([
+  'view',
+  'create',
+  'write',
+  'str_replace',
+  'insert',
+  'undo_edit',
+]);
+const EDITOR_TEXT_KEYS = ['file_text', 'content', 'old_str', 'new_str', 'insert_text'];
+
+/** How codex-acp starts the title of a search or a read: it says what the command does, not what it runs. */
+const SEARCH_AND_READ_LABELS = ["Search for '", "Search in '", "Read file '", "List files in '"];
 
 const claudeMeta = z.object({ claudeCode: z.object({ toolName: z.string() }) });
 
@@ -234,8 +252,8 @@ export class ACPTranslation {
   }
 
   /**
-   * What the request would run, for the limits to read: the command in its input, and every other value there but the
-   * description, with the title when it says something else.
+   * What the request would run, for the limits to read: the command in its input, the command with its arguments, and
+   * every other value there but the description and an editor's file text, with the title when it says something else.
    */
   private commandWordsOf(toolCall: acp.ToolCallUpdate): CommandWords {
     const { rawInput, title, name, _meta } = toolCall;
@@ -243,24 +261,54 @@ export class ACPTranslation {
     const shell = claudeMeta.safeParse(_meta).data?.claudeCode.toolName ?? name;
     const record = inputRecord.safeParse(rawInput);
     const values = record.success ? record.data : { input: rawInput };
-    const key = ['command', 'cmd'].find((field) => commandText.safeParse(values[field]).success);
-    const command = key === undefined ? undefined : commandText.parse(values[key]);
+    const key = ['command', 'cmd'].find((field) => commandValue.safeParse(values[field]).success);
+    const command = key === undefined ? undefined : commandValue.parse(values[key]);
+    const listed = key !== undefined && Array.isArray(values[key]);
+    const skipped = this.editsAFile(values)
+      ? [...DESCRIPTION_KEYS, ...EDITOR_TEXT_KEYS]
+      : DESCRIPTION_KEYS;
     const described = DESCRIPTION_KEYS.map((field) => values[field]);
     const others = Object.entries(values)
-      .filter(([field]) => field !== key && !DESCRIPTION_KEYS.includes(field))
-      .map(([, value]) => (typeof value === 'string' ? value : JSON.stringify(value)));
-    const titled = title && title !== command && !described.includes(title) ? [title] : [];
-    const context = [...titled, ...others].filter(Boolean);
+      .filter(([field]) => field !== key && !skipped.includes(field))
+      .map(([, value]) => this.writtenAs(value));
+    const titled = title && title !== command && !described.includes(title) ? title : undefined;
+    const label =
+      titled !== undefined &&
+      command !== undefined &&
+      !listed &&
+      values.args === undefined &&
+      SEARCH_AND_READ_LABELS.some((start) => titled.startsWith(start))
+        ? titled
+        : undefined;
+    const whole =
+      command === undefined || values.args === undefined
+        ? undefined
+        : [command, ...[values.args].flat().map((value) => this.writtenAs(value))].join(' ');
+    const context = [label === undefined ? titled : undefined, whole, ...others].filter(
+      (text): text is string => Boolean(text),
+    );
     return {
       ...(command === undefined ? {} : { command }),
       ...(context.length > 0 ? { commandContext: context } : {}),
-      ...(command !== undefined && this.quotesOtherwise(shell) ? { otherShell: true } : {}),
+      ...(label === undefined ? {} : { commandLabel: label }),
+      ...(command !== undefined && (listed || this.quotesOtherwise(shell))
+        ? { otherShell: true }
+        : {}),
     };
+  }
+
+  /** Whether the input is an editor tool's: one of its verbs and the path of a file, with no arguments to run. */
+  private editsAFile({ command, path, args }: Readonly<Record<string, unknown>>): boolean {
+    return args === undefined && typeof path === 'string' && EDITOR_VERBS.has(command);
+  }
+
+  private writtenAs(value: unknown): string {
+    return typeof value === 'string' ? value : JSON.stringify(value);
   }
 
   /** Whether the shell that runs a command quotes otherwise than a POSIX one: PowerShell, and any on Windows. */
   private quotesOtherwise(tool: string | null | undefined): boolean {
-    return this.platform === 'win32' || tool === 'PowerShell';
+    return this.platform === 'win32' || /^(?:powershell|pwsh)$/i.test(tool ?? '');
   }
 
   permissionResponseFrom(decision: PermissionDecision): acp.RequestPermissionResponse {

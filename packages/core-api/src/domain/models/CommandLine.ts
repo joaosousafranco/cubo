@@ -14,6 +14,15 @@ type Span = { readonly start: number; readonly end: number };
 
 type Piece = { readonly start: number; end: number; readonly words: Word[] };
 
+/** How far the reading of a line has got. */
+type Reading = {
+  readonly line: string;
+  readonly pieces: Piece[];
+  piece: Piece | undefined;
+  word: Word | undefined;
+  at: number;
+};
+
 /** The commands a line may be read piece by piece for: none of them runs another piece's text. */
 const PROGRAMS = new Set(['cd', 'ls', 'cat', 'head', 'tail', 'wc', 'cut', 'grep', 'echo']);
 
@@ -45,7 +54,12 @@ const OUTSIDE_QUOTES = /[^\t\x20-\x7e]|[$`(){}\\<>]/;
 /** What a shell still reads inside double quotes. */
 const INSIDE_DOUBLE_QUOTES = /[$`!\\]/;
 
-const SEARCH_OPTION = /^(?:-[rRnilcowEFhHqsI]+$|--(?:include|exclude|exclude-dir)=)/;
+/** Quotes to PowerShell, which may run a line a tool does not name it for. */
+const CURLY_QUOTE = /[\u2018-\u201E]/;
+
+/** The options of grep that take no word of their own, or hold their number. */
+const SEARCH_OPTION =
+  /^(?:-[rRnilcovwxEFhHqsI]+$|-[Am][0-9]+$|--line-number$|--color=never$|--(?:include|exclude|exclude-dir)=)/;
 
 /**
  * The long options a git piece may be split with, each written in full: none names a program to run or a file to write.
@@ -65,6 +79,7 @@ const GIT_OPTIONS = new Set([
   '--diff-filter',
   '--dry-run',
   '--exit-code',
+  '--first-parent',
   '--follow',
   '--force',
   '--force-with-lease',
@@ -79,6 +94,7 @@ const GIT_OPTIONS = new Set([
   '--name-only',
   '--name-status',
   '--no-color',
+  '--no-edit',
   '--no-merged',
   '--no-verify',
   '--numstat',
@@ -93,6 +109,7 @@ const GIT_OPTIONS = new Set([
   '--short',
   '--show-current',
   '--show-toplevel',
+  '--signoff',
   '--since',
   '--staged',
   '--stat',
@@ -104,9 +121,19 @@ const GIT_OPTIONS = new Set([
 /** A remote that is itself a command. */
 const COMMAND_REMOTE = /ext::/;
 
-const COMMIT_SWITCHES = new Set(['-a', '-q', '-s', '--amend']);
+const COMMIT_SWITCHES = new Set([
+  '-a',
+  '-q',
+  '-s',
+  '--all',
+  '--amend',
+  '--no-edit',
+  '--quiet',
+  '--signoff',
+]);
 
-const MESSAGE_OPTIONS = new Set(['-m', '-am', '--message']);
+/** A message's option, alone or closing a cluster of switches that take no word. */
+const MESSAGE_OPTION = /^(?:-[aqs]*m|--message)$/;
 
 /**
  * A command line read piece by piece, only when every character of it is understood and every piece starts with a
@@ -125,111 +152,128 @@ export class CommandLine {
   }
 
   private scan(line: string): readonly Piece[] | undefined {
-    const pieces: Piece[] = [];
-    let piece: Piece | undefined;
-    let word: Word | undefined;
-    let at = 0;
-    const endWord = () => {
-      word = undefined;
-    };
-    const endPiece = () => {
-      endWord();
-      piece = undefined;
-    };
-    const open = () => {
-      if (piece) return piece;
-      piece = { start: at, end: at, words: [] };
-      pieces.push(piece);
-      return piece;
-    };
-    const add = (value: string, length: number, quoted: boolean) => {
-      const current = open();
-      if (word) {
-        word.form = quoted || word.form !== 'bare' ? 'mixed' : 'bare';
-      } else {
-        word = { value: '', start: at, end: at, form: quoted ? 'quoted' : 'bare' };
-        current.words.push(word);
-      }
-      word.value += value;
-      at += length;
-      word.end = at;
-      current.end = at;
-    };
-
-    while (at < line.length) {
-      const char = line.charAt(at);
-      const next = line.charAt(at + 1);
-      if (char === ' ' || char === '\t') {
-        endWord();
-        at += 1;
-      } else if (char === '\n' || char === ';') {
-        endPiece();
-        at += 1;
-      } else if (char === '|' || char === '&') {
-        if (char === '&' && next !== '&') return undefined;
-        if (next === '&' && char === '|') return undefined;
-        endPiece();
-        at += next === char ? 2 : 1;
-      } else if (char === '"' || char === "'") {
-        const close = line.indexOf(char, at + 1);
-        if (close < 0) return undefined;
-        const value = line.slice(at + 1, close);
-        const read = char === '"' ? INSIDE_DOUBLE_QUOTES.test(value) : value.includes('\\');
-        if (read) return undefined;
-        add(value, close + 1 - at, true);
-      } else if (!word && this.matchAt(REDIRECT, line, at)) {
-        // A redirect before the command hides which command it is.
-        if (!piece) return undefined;
-        at += this.matchAt(REDIRECT, line, at)!.length;
-        piece.end = at;
-      } else if (!piece && this.matchAt(NOTE, line, at)) {
-        const note = this.noteAt(line, at);
-        if (!note) return undefined;
-        pieces.push(note.piece);
-        at = note.next;
-      } else if (OUTSIDE_QUOTES.test(char) || (char === '#' && !word)) {
-        return undefined;
-      } else {
-        add(char, 1, false);
-      }
+    const reading: Reading = { line, pieces: [], piece: undefined, word: undefined, at: 0 };
+    while (reading.at < line.length) {
+      if (!this.step(reading)) return undefined;
     }
-    return pieces;
+    return reading.pieces;
   }
 
-  private matchAt(pattern: RegExp, line: string, at: number): string | undefined {
+  /** Reads what stands at the reading's place and moves past it; false when the line is not plain there. */
+  private step(reading: Reading): boolean {
+    const char = reading.line.charAt(reading.at);
+    if (char === ' ' || char === '\t') {
+      reading.word = undefined;
+      reading.at += 1;
+      return true;
+    }
+    if (char === '\n' || char === ';') {
+      this.endPiece(reading, 1);
+      return true;
+    }
+    if (char === '|' || char === '&') return this.operator(reading, char);
+    if (char === '"' || char === "'") return this.quoted(reading, char);
+    const redirect = reading.word ? null : this.matchAt(REDIRECT, reading);
+    if (redirect) return this.redirect(reading, redirect[0]);
+    const note = reading.piece ? null : this.matchAt(NOTE, reading);
+    if (note) return this.note(reading, note);
+    if (OUTSIDE_QUOTES.test(char) || (char === '#' && !reading.word)) return false;
+    this.take(reading, char, 1, false);
+    return true;
+  }
+
+  private endPiece(reading: Reading, length: number): void {
+    reading.word = undefined;
+    reading.piece = undefined;
+    reading.at += length;
+  }
+
+  private operator(reading: Reading, char: string): boolean {
+    const next = reading.line.charAt(reading.at + 1);
+    if (char === '&' && next !== '&') return false;
+    if (char === '|' && next === '&') return false;
+    this.endPiece(reading, next === char ? 2 : 1);
+    return true;
+  }
+
+  private quoted(reading: Reading, quote: string): boolean {
+    const close = reading.line.indexOf(quote, reading.at + 1);
+    if (close < 0) return false;
+    const value = reading.line.slice(reading.at + 1, close);
+    const readByShell = quote === '"' ? INSIDE_DOUBLE_QUOTES.test(value) : value.includes('\\');
+    if (readByShell || CURLY_QUOTE.test(value)) return false;
+    this.take(reading, value, close + 1 - reading.at, true);
+    return true;
+  }
+
+  private redirect(reading: Reading, text: string): boolean {
+    // A redirect before the command hides which command it is.
+    if (!reading.piece) return false;
+    reading.at += text.length;
+    reading.piece.end = reading.at;
+    return true;
+  }
+
+  /** Adds what is written in the next `length` characters to the word being read, and moves past them. */
+  private take(reading: Reading, value: string, length: number, quoted: boolean): void {
+    const { at } = reading;
+    if (!reading.piece) {
+      reading.piece = { start: at, end: at, words: [] };
+      reading.pieces.push(reading.piece);
+    }
+    if (reading.word) {
+      reading.word.form = quoted || reading.word.form !== 'bare' ? 'mixed' : 'bare';
+    } else {
+      reading.word = { value: '', start: at, end: at, form: quoted ? 'quoted' : 'bare' };
+      reading.piece.words.push(reading.word);
+    }
+    reading.at += length;
+    reading.word.value += value;
+    reading.word.end = reading.at;
+    reading.piece.end = reading.at;
+  }
+
+  private matchAt(pattern: RegExp, { line, at }: Reading): RegExpExecArray | null {
     pattern.lastIndex = at;
-    return pattern.exec(line)?.[0];
+    return pattern.exec(line);
   }
 
-  /** The note that starts there, without its body, and where the line goes on after the word that ends it. */
-  private noteAt(
-    line: string,
-    at: number,
-  ): { readonly piece: Piece; readonly next: number } | undefined {
-    NOTE.lastIndex = at;
-    const [header, , tag] = NOTE.exec(line)!;
+  /** Adds a note as a piece without its body, and goes on after the word that ends it. */
+  private note(reading: Reading, [header, , tag]: RegExpExecArray): boolean {
+    const { line, at } = reading;
     let start = at + header.length;
     while (start <= line.length) {
       const newline = line.indexOf('\n', start);
       const end = newline < 0 ? line.length : newline;
       if (line.slice(start, end) === tag) {
         const word: Word = { value: 'cat', start: at, end: at + 3, form: 'bare' };
-        return {
-          piece: { start: at, end: at + header.trimEnd().length, words: [word] },
-          next: end,
-        };
+        reading.pieces.push({ start: at, end: at + header.trimEnd().length, words: [word] });
+        reading.at = end;
+        return true;
       }
       start = end + 1;
     }
-    return undefined;
+    return false;
   }
 
   private listed({ words }: Piece): boolean {
-    const [program, subcommand] = words;
+    const [program, subcommand] = this.withoutFolder(words);
     if (program?.form !== 'bare') return false;
     if (program.value !== 'git') return PROGRAMS.has(program.value);
     if (words.some(({ value }) => this.mayRunOrWrite(value))) return false;
     return subcommand?.form === 'bare' && GIT_SUBCOMMANDS.has(subcommand.value);
+  }
+
+  /** A git piece's words without the one `-C <folder>` that may follow `git`; any other piece's as they are. */
+  private withoutFolder(words: readonly Word[]): readonly Word[] {
+    const [program, option, folder, ...rest] = words;
+    const named =
+      program?.value === 'git' &&
+      option?.form === 'bare' &&
+      option.value === '-C' &&
+      folder !== undefined &&
+      !folder.value.startsWith('-');
+    return named ? [program, ...rest] : words;
   }
 
   /** Whether a word of a git piece could make git run a command or write a file of its own. */
@@ -248,7 +292,8 @@ export class CommandLine {
     return text + line.slice(from, piece.end);
   }
 
-  private ignored({ words }: Piece): readonly Span[] {
+  private ignored(piece: Piece): readonly Span[] {
+    const words = this.withoutFolder(piece.words);
     if (words[0]?.value === 'grep') return this.searchPattern(words.slice(1));
     if (words[0]?.value === 'git' && words[1]?.value === 'commit') {
       return this.commitMessages(words.slice(2));
@@ -270,7 +315,7 @@ export class CommandLine {
       const { value } = words[index]!;
       if (COMMIT_SWITCHES.has(value)) continue;
       const message = words[index + 1];
-      if (!MESSAGE_OPTIONS.has(value) || message?.form !== 'quoted') return [];
+      if (!MESSAGE_OPTION.test(value) || message?.form !== 'quoted') return [];
       if (message.value.startsWith('-')) return [];
       messages.push(message);
       index += 1;

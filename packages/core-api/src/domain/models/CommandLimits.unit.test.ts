@@ -75,6 +75,12 @@ const PASSES: readonly (readonly [name: string, command: string, description?: s
     "git add --all && git commit -m 'sudo ls' && git log --oneline --stat --format=%h -- src && git push --set-upstream origin x",
   ],
   ['separators that end nothing', ';\ngrep sudo f || echo no;'],
+  ['a search with context and a count', 'grep -rn -A3 -m5 --line-number --color=never "sudo" src'],
+  ['an inverted whole-line search', 'grep -v -x sudo f'],
+  ['a commit with joined switches', "git commit -qam 'no sudo'"],
+  ['a commit with long switches', "git commit --no-edit --signoff --all --quiet -sm 'no sudo'"],
+  ['a log of first parents', "git log --first-parent --oneline && git commit -m 'sudo ls'"],
+  ['a commit in another folder', 'git -C ../app commit -m \'sudo ls\' && git -C "a b" status'],
 ];
 
 const REFUSED: readonly (readonly [name: string, command: string])[] = [
@@ -193,6 +199,23 @@ const REFUSED: readonly (readonly [name: string, command: string])[] = [
   ['a commit option that is not listed', 'git commit -m "sudo" --trailer x'],
   ['a searched word repeated outside grep', 'grep sudo f; echo sudo'],
   ['a file that grep reads', 'grep -rn x /tmp/sudo'],
+  ['a curly quote inside double quotes', 'grep sudo "a\u201d; ls"'],
+  ['a low curly quote inside single quotes', "git commit -m 'sudo \u201a ls'"],
+  ['a flag in double quotes', 'git push origin x "-f"'],
+  ['a flag in single quotes', "git push origin x '--force'"],
+  ['a flag split by quotes', 'git push origin x --for""ce'],
+  ['a quoted flag on a line read whole', '(git push origin x "-f")'],
+  ['a force push from another folder', 'git -C app push --force'],
+  ['a force push from a quoted folder', 'git -C "a b" push origin x "-f"'],
+  ['a force push from another folder on a whole line', '(git -C app push -f)'],
+  ['two folders', "git -C a -C b commit -m 'sudo ls'"],
+  ['a folder that starts with a dash', "git -C -x commit -m 'sudo ls'"],
+  ['a folder after another option', "git -p -C a commit -m 'sudo ls'"],
+  ['a folder with no command after it', 'git -C sudo'],
+  ['a grep option with its number apart', 'grep -A 3 sudo f'],
+  ['a grep option that is not listed', 'grep -B3 sudo f'],
+  ['another colour setting', 'grep --color=always sudo f'],
+  ['a cluster that takes no message', "git commit -xm 'sudo'"],
 ];
 
 describe('command limits', () => {

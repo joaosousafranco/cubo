@@ -99,7 +99,7 @@ export class PermissionDesk {
       return CANCELLED;
     }
     // What the limits match against goes no further than them: not to the console, the journal or the director.
-    const { command, commandContext, otherShell, ...asked } = request;
+    const { command, commandContext, commandLabel, otherShell, ...asked } = request;
     const full: PermissionRequest = {
       ...asked,
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
@@ -135,7 +135,7 @@ export class PermissionDesk {
       });
       return this.refusalOf(full);
     }
-    const words = { command, commandContext, otherShell };
+    const words = { command, commandContext, commandLabel, otherShell };
     const limit = await this.limits.broken(task, { ...full, ...words });
     if (limit) {
       this.journal.addEntry(taskId, {

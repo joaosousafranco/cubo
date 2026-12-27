@@ -19,6 +19,11 @@ const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
   sentence: 400,
 };
 
+/** The folder git is told to work in, which says nothing of what it does there. */
+const GIT_FOLDER = /(?<![A-Za-z0-9_])git -C (?!["']?-)(?:"[^"]*"|'[^']*'|[^\s"'])+ /g;
+/** The quotes a shell takes off a word, PowerShell's curly ones included. */
+const QUOTES = /["'\u2018-\u201E]/g;
+
 const EDIT_KINDS = ['edit', 'delete', 'move'];
 
 /** A pattern that names one of these speaks of how commands are joined, so it sees the whole line. */
@@ -26,7 +31,7 @@ const JOINING = /[|;&<>()$`]/;
 
 /** A harness may tell its agent that the user refused. */
 const OFFICE_REFUSED =
-  'If a command matching one of these is refused, the office refused it, not a person. Your harness may say the user did.';
+  'If one of these covers an edit or a command that is refused, the office may have refused it without asking anyone, even where your harness says the user did.';
 
 /** What a request says it would run. */
 type Running = Pick<PermissionRequest, 'title' | 'detail'> & CommandWords;
@@ -132,17 +137,27 @@ export class RuleMatching {
   /**
    * Whether a command limit stops a request. A built-in limit reads a plain command line piece by piece, without the
    * text that only says something; a limit you wrote, and any line that is not plain, is matched whole. Every other text
-   * of the request is matched whole, on its own. A request that does not name its command is matched by its title and
-   * detail together.
+   * of the request is matched whole, on its own; a title that only names a search or a read, by your own limits alone.
+   * A request that does not name its command is matched by its title and detail together.
    */
   private stops(rule: Rule, request: Running, pieces: readonly string[] | undefined): boolean {
     const pattern = this.commandPattern(rule.text);
-    const found = (text: string) => pattern.test(text.replace(/\s+/g, ' '));
+    const found = (text: string) => this.readings(text).some((read) => pattern.test(read));
     if ((request.commandContext ?? []).some(found)) return true;
-    const { command } = request;
+    const { command, commandLabel } = request;
+    if (!rule.builtIn && commandLabel !== undefined && found(commandLabel)) return true;
     if (command === undefined) return found(`${request.title}\n${request.detail ?? ''}`);
     const read = rule.builtIn && !JOINING.test(rule.text) ? pieces : undefined;
     return (read ?? [command]).some(found);
+  }
+
+  /** A text as written, and without its quotes and the folder git works in: each says the same command. */
+  private readings(text: string): readonly string[] {
+    const line = text.replace(/\s+/g, ' ');
+    return [line, line.replace(GIT_FOLDER, 'git ')].flatMap((read) => [
+      read,
+      read.replace(QUOTES, ''),
+    ]);
   }
 
   /** A request's words, the same whatever its case and spacing: what an allow rule holds. */
@@ -166,7 +181,7 @@ export class RuleMatching {
         (rule) =>
           `- ${rule.title}: ${rule.limitOn === 'path' ? 'no edits to' : 'no commands matching'} ${rule.text}`,
       );
-      if (limits.some((rule) => rule.limitOn === 'command')) lines.push(OFFICE_REFUSED);
+      lines.push(OFFICE_REFUSED);
       blocks.push(`[Limits: the office denies these]\n${lines.join('\n')}`);
     }
     if (instructions.length > 0) {

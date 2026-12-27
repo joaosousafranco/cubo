@@ -322,16 +322,23 @@ describe('RuleMatching', () => {
     expect(matches).toEqual([true, false, true, false, true, true, false, true]);
   });
 
-  it('says the office refused a command only where a limit stops commands', () => {
+  it('says who may have refused an edit or a command wherever there is a limit', () => {
     // Arrange
     const path = aRule({ kind: 'limit', limitOn: 'path', title: 'Secrets', text: '.env' });
     const command = aRule({ kind: 'limit', limitOn: 'command', title: 'Force', text: 'push -f' });
+    const instruction = aRule({ kind: 'instruction', title: 'Tests', text: 'Write them first.' });
 
     // Act
-    const blocks = [[path], [path, command]].map((rules) => models.ruleMatching.rulesBlock(rules));
+    const blocks = [[path], [command], [instruction]].map((rules) =>
+      models.ruleMatching.rulesBlock(rules),
+    );
 
     // Assert
-    expect(blocks.map((block) => block.includes('not a person'))).toEqual([false, true]);
+    expect(
+      blocks.map((block) =>
+        block.includes('an edit or a command that is refused, the office may have refused it'),
+      ),
+    ).toEqual([true, true, false]);
   });
 
   it('writes the block every prompt starts with, or nothing without rules', () => {
