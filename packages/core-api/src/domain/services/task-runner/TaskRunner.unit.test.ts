@@ -2836,6 +2836,29 @@ describe('TaskRunner', () => {
         });
       });
 
+      it('gives the next person nothing of a kept turn that held no word of the user’s', async () => {
+        // Arrange
+        const context = setup({ rules: { forPlace: () => [RULE] } });
+        const send = holdBeforeThePrompt(context.attachments);
+        await startedFrom(context);
+        const { runtime, runner, journal } = context;
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+
+        // Act
+        const { harnessId } = journal.get('task-1')!;
+        await runner.handOver('task-1', { id: 'qa', harnessId });
+        await flush();
+
+        // Assert
+        const prompt = runtime.lastSession.prompts.at(-1)!;
+        expect({
+          rules: prompt.split(RULE.text).length - 1,
+          marked: prompt.includes(KEPT_NOTE),
+        }).toEqual({ rules: 1, marked: false });
+      });
+
       it('refuses a task that is not working', async () => {
         // Arrange
         const { runner, journal } = setup({ tasks: [aTask({ status: 'idle' })] });
