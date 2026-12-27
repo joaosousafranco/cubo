@@ -59,11 +59,19 @@ const PKEXEC_ACTION = 'org.freedesktop.policykit.exec';
 /** How `pkexec` exits when the person closes its dialog. */
 const PKEXEC_DISMISSED = 126;
 
-/** A line of the version table that opens a version: `1.7.1-3 500`, or `*** 1.6-2 100` for the installed one. */
-const VERSION_LINE = /^\s*(?:\*\*\*\s+)?(\S+)\s+\d+\s*$/;
+const TABLE_HEADING = /^\s*Version table:\s*$/;
 
-/** A line of a version's places: a priority, then where the version is offered from, then (for a remote place) its suite. */
-const PLACE_LINE = /^\s*\d+\s+(\S+)(?:\s+(\S+))?/;
+/**
+ * A line of the version table that opens a version: `1.7.1-3 500`, or `*** 1.6-2 100` for the installed one, at apt's own
+ * indent of five columns. A priority can be below zero, and a phased update says how far it is.
+ */
+const VERSION_LINE = /^(?: {5}| \*\*\* )(\S+) -?\d+(?: \(phased \d+%\))?\s*$/;
+
+/**
+ * A line of a version's places, read in full: a priority, then where the version is offered from, then for a package list
+ * its suite, its architecture (a flat repository has none) and the word `Packages`.
+ */
+const PLACE_LINE = /^\s+-?\d+\s+(\S+)(?:\s+(\S+)(?:\s+\S+)?\s+Packages)?\s*$/;
 
 /** The place of the installed version: it is not a source the candidate comes from. */
 const DPKG_STATUS = '/var/lib/dpkg/status';
@@ -154,6 +162,12 @@ export class DebianInstaller implements Installer {
     if (failure) return Fail(failure);
     // With no name, `apt-cache policy` would list the package files instead.
     if (packages.length === 0) return Ok(true);
+    // The simulation names the archive each package would come from, by its release's label.
+    const labels = ARCHIVES[archive].labels;
+    const own = packages.every(({ archives }) =>
+      archives.every((named) => labels.some((label) => named.startsWith(`${label}:`))),
+    );
+    if (!own) return Fail(new InstallFailure('source-changed'));
     const [policy] = await this.probes.ask('apt-cache', [
       'policy',
       ...packages.map(({ name }) => name),
@@ -316,22 +330,27 @@ export class DebianInstaller implements Installer {
   }
 
   /**
-   * The places the candidate version is offered from, in the version table of `apt-cache policy <id>`: every one but
-   * the installed version's dpkg status file. A place that is not a remote one (`file:`, `cdrom:`) is kept, so it is
-   * refused later, not ignored.
+   * The places the candidate version is offered from, in the version table of `apt-cache policy <id>`: every one, from
+   * every entry with that version, but the installed version's dpkg status file. A place that is not a remote one
+   * (`file:`, `cdrom:`) is kept, so it is refused later, not ignored. A table with any line that cannot be read gives no
+   * place at all, which is refused too: the line left out could be the one that matters.
    */
   private sourcesOf(policy: string, candidate: string): readonly Source[] {
     const lines = policy.split(/\r?\n/);
+    const heading = lines.findIndex((each) => TABLE_HEADING.test(each));
+    if (heading < 0) return [];
     const sources: Source[] = [];
     let inCandidate = false;
-    for (const line of lines.slice(lines.findIndex((each) => /Version table:/.test(each)) + 1)) {
+    for (const line of lines.slice(heading + 1)) {
+      if (line.trim() === '') continue;
       const version = VERSION_LINE.exec(line)?.[1];
       if (version !== undefined) {
         inCandidate = version === candidate;
         continue;
       }
       const [, url, place] = PLACE_LINE.exec(line) ?? [];
-      if (inCandidate && url && url !== DPKG_STATUS) sources.push({ url, place: place ?? '' });
+      if (!url) return [];
+      if (inCandidate && url !== DPKG_STATUS) sources.push({ url, place: place ?? '' });
     }
     return sources;
   }
