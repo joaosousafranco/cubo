@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-27 · metrics · Daily snapshot: 7 stars, 103 unique visitors and 390 views in 14 days, 514 downloads; LinkedIn is now the top referrer (11 uniques); launch post 726 impressions, 288 video views, 33 engagements, 2 reposts; Reel 44 views. No new comments on LinkedIn, Instagram or the Reddit comment; all 5 comments by others answered and liked. LinkedIn still counts 12 comments with 11 shown
 - 2026-12-26 · metrics · Daily snapshot: 6 stars (4 new since 25 Dec 11:00), 93 unique visitors and 370 views in 14 days, 494 downloads; launch post 632 impressions, 229 video views, 31 engagements; Reel 44 views. All comments by others answered and liked. LinkedIn counts 12 comments but 11 show on the post; likely one hidden or deleted, not confirmed
 - 2026-12-25 · fixed · LinkedIn comment reader missed replies hidden behind "Load more replies" (LinkedIn now adds a count to that label), so one comment went unanswered for a day. The reader now expands every reply and flags each comment by someone else as not liked or unanswered; a new `like` command likes them
 - 2026-12-25 · replied · LinkedIn launch post: a commenter said they would staff the reviewer first because nobody owns saying marketing output is right; answered that this launch has one owner (the director agent reviews every draft before it goes out) and asked whether one person or a committee owns that call in their teams
