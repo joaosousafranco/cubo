@@ -41,12 +41,16 @@ type TaskReviews = {
   readonly decisions: Map<string, Decision>;
 };
 
+/** One asking: its verdict, and whether the rules changed before it came. */
+type Checked = { readonly verdict: RuleReviewVerdict; readonly stale: boolean };
+
 /** How strict a decision is: of two for the same request, the stricter is kept. */
 const STRICTNESS: Readonly<Record<Decision['kind'], number>> = { none: 0, ask: 1, block: 2 };
 
 /**
  * Checks a task's permission request against the rules written as sentences. It asks a model which of them the action
  * falls under and takes the strictest; a check that cannot be made says so and is never taken for "no rule applies".
+ * "No rule applies" holds only for the rules as they stand: when they change while the model is asked, it is asked again.
  * Checks of one task may run at once: each asks and counts against the task's budget on its own.
  */
 @Injectable()
@@ -73,27 +77,40 @@ export class RuleReviewer {
     signal: AbortSignal,
   ): Promise<RuleReviewVerdict> {
     if (row === 'plan' || request.question || UNREVIEWED_ROWS.includes(row)) return { kind: 'off' };
-    const rules = this.rulesService.sentenceRulesFor(task);
-    if (rules.length === 0) return { kind: 'off' };
-    const version = this.rulesService.version;
-    const reviews = this.reviewsOf(task.id, version);
-    const text = this.reviewing.cacheKey(task.id, request, row, version);
-    const key = REUSE_DECISIONS && text !== undefined ? this.digest.digest(text) : undefined;
-    const known = key === undefined ? undefined : reviews.decisions.get(key);
-    if (known) return this.again(known);
-    if (reviews.checks >= TASK_REVIEW_BUDGET) return this.failed('budget', 0);
-    reviews.checks += 1;
-    const verdict = await this.ask(task, request, row, rules, signal);
-    // Rules that changed while the model was asked leave its decision behind them.
-    if (key !== undefined && verdict.kind !== 'off' && verdict.kind !== 'failed') {
-      if (this.rulesService.version === version) this.keep(reviews, key, verdict);
-    }
-    return verdict;
+    const first = await this.underCurrentRules(task, request, row, signal);
+    if (!first.stale || first.verdict.kind !== 'none') return first.verdict;
+    const second = await this.underCurrentRules(task, request, row, signal);
+    return second.stale ? this.failed('error', 0) : second.verdict;
   }
 
   /** Lets go of a task's decisions and budget, once it has ended. */
   forget(taskId: string): void {
     this.tasks.delete(taskId);
+  }
+
+  private async underCurrentRules(
+    task: Task,
+    request: PermissionRequest,
+    row: ActionKind,
+    signal: AbortSignal,
+  ): Promise<Checked> {
+    const settled = (verdict: RuleReviewVerdict) => ({ verdict, stale: false });
+    const rules = this.rulesService.sentenceRulesFor(task);
+    if (rules.length === 0) return settled({ kind: 'off' });
+    const version = this.rulesService.version;
+    const reviews = this.reviewsOf(task.id, version);
+    const text = this.reviewing.cacheKey(task.id, request, row, version);
+    const key = REUSE_DECISIONS && text !== undefined ? this.digest.digest(text) : undefined;
+    const known = key === undefined ? undefined : reviews.decisions.get(key);
+    if (known) return settled(this.again(known));
+    if (reviews.checks >= TASK_REVIEW_BUDGET) return settled(this.failed('budget', 0));
+    reviews.checks += 1;
+    const verdict = await this.ask(task, request, row, rules, signal);
+    // Rules that changed while the model was asked leave its decision behind them.
+    const stale = this.rulesService.version !== version;
+    if (stale || key === undefined || verdict.kind === 'off' || verdict.kind === 'failed')
+      return { verdict, stale };
+    return { verdict: this.keep(reviews, key, verdict), stale };
   }
 
   private reviewsOf(taskId: string, rulesVersion: number): TaskReviews {
@@ -106,10 +123,13 @@ export class RuleReviewer {
     return reviews;
   }
 
-  private keep(reviews: TaskReviews, key: string, decision: Decision): void {
+  /** Keeps the stricter of this decision and one kept meanwhile for the same request, and gives that one. */
+  private keep(reviews: TaskReviews, key: string, decision: Decision): Decision {
     const known = reviews.decisions.get(key);
-    if (known && STRICTNESS[known.kind] >= STRICTNESS[decision.kind]) return;
-    reviews.decisions.set(key, decision);
+    if (known && STRICTNESS[known.kind] > STRICTNESS[decision.kind]) return this.again(known);
+    if (!known || STRICTNESS[decision.kind] > STRICTNESS[known.kind])
+      reviews.decisions.set(key, decision);
+    return decision;
   }
 
   /** A decision used again: nothing was asked, so it cost nothing. */
@@ -129,6 +149,9 @@ export class RuleReviewer {
     const harnessId = this.settings.current().officeHarnessId;
     const asked = Date.parse(this.clock.now());
     const elapsed = () => Date.parse(this.clock.now()) - asked;
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), REVIEW_TIMEOUT_MS);
+    const limit = AbortSignal.any([signal, late.signal]);
     try {
       const [answer, failure] = await this.oracle.askMeasured({
         kind: 'rule-review',
@@ -156,9 +179,13 @@ export class RuleReviewer {
         ms: elapsed(),
         ...(tokens ? { tokens: this.sentAndReceived(tokens) } : {}),
       };
-      return await this.decided(text, aliased, rules, request, cost);
+      const verdict = await this.decided(text, aliased, rules, request, cost, limit);
+      if (!signal.aborted) return verdict;
+      return { kind: 'failed', review: { verdict: 'failed', cause: 'cancelled', ...cost } };
     } catch {
       return this.failed('error', elapsed());
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -168,24 +195,32 @@ export class RuleReviewer {
     rules: readonly Rule[],
     request: PermissionRequest,
     cost: Pick<PermissionReview, 'model' | 'ms' | 'tokens'>,
+    limit: AbortSignal,
   ): Promise<RuleReviewVerdict> {
     const [answer, unreadable] = this.reviewing.answer(reply, aliased);
     if (unreadable)
       return { kind: 'failed', review: { verdict: 'failed', cause: 'unreadable', ...cost } };
     const verdict = this.reviewing.verdict(answer.cited);
-    const [secrets, unread] = await this.officeSecrets.list();
+    const secrets = await this.secretsWithin(limit);
     // With the office's secrets unknown they cannot be hidden, so none of the reason is kept.
-    const shown = unread
-      ? { reasonWithheld: true as const }
-      : this.reviewing.reasonShown(
-          answer.reason,
-          this.reviewing.sentDetail(request.detail),
-          secrets,
-        );
+    const shown = secrets
+      ? this.reviewing.reasonShown(answer.reason, this.reviewing.sentAction(request), secrets)
+      : { reasonWithheld: true as const };
     const review = { verdict, ...shown, ...cost };
     if (verdict === 'none') return { kind: verdict, review };
     const { ruleId } = answer.cited.find((cited) => cited.outcome === verdict)!;
     return { kind: verdict, rule: rules.find((rule) => rule.id === ruleId)!, review };
+  }
+
+  /** The office's secrets; none when they cannot be read, or not before `limit` is aborted. */
+  private secretsWithin(limit: AbortSignal): Promise<readonly string[] | undefined> {
+    return new Promise((resolve, reject) => {
+      if (limit.aborted) resolve(undefined);
+      else limit.addEventListener('abort', () => resolve(undefined), { once: true });
+      void this.officeSecrets
+        .list()
+        .then(([secrets, unread]) => resolve(unread ? undefined : secrets), reject);
+    });
   }
 
   private failed(cause: ReviewFailureCause, ms: number): RuleReviewVerdict {

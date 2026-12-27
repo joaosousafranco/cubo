@@ -62,6 +62,9 @@ const NONE = new RegExp(
 
 const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 
+const RULES_KEY = /"rules"\s*:/g;
+const ESCAPED = /\\u([0-9a-fA-F]{4})/g;
+
 /**
  * The rule reviewer's question and what its answer means. The reviewer only names rules; the office derives what
  * happens from the rules named, and never reads the reviewer's words for a decision.
@@ -89,7 +92,7 @@ export class RuleReviewing {
     const unmarked = (text: string) => text.replaceAll(nonce, ' ');
     const title = this.oneLine(unmarked(input.title));
     const detail = unmarked(input.detail ?? '');
-    const paths = (input.paths ?? []).map((path) => this.oneLine(unmarked(path))).join('\n');
+    const paths = this.listed((input.paths ?? []).map(unmarked));
     return [
       'An office’s rule reviewer checks one action an agent asked to take against the user’s rules.',
       '',
@@ -120,14 +123,25 @@ export class RuleReviewing {
     ].join('\n');
   }
 
+  /** An action's own text as the reviewer is sent it: its title, its detail and its list of files. */
+  sentAction(
+    action: Pick<PermissionRequest, 'title' | 'detail' | 'paths'>,
+  ): readonly [title: string, detail: string, paths: string] {
+    return [
+      this.cut(this.oneLine(action.title), MAX_REVIEW_TITLE),
+      this.sentDetail(action.detail),
+      this.cut(this.listed(action.paths ?? []), MAX_REVIEW_PATHS),
+    ];
+  }
+
   /** The part of an action's detail the reviewer is sent. */
   sentDetail(detail: string | undefined): string {
     return this.cut(detail ?? '', MAX_REVIEW_DETAIL);
   }
 
   /**
-   * The rules a reply names. Every answer object in it counts, so one that names no rule never cancels another; that no
-   * rule applies is taken only from a reply that is that object and nothing else.
+   * The rules a reply names, from its one answer object; a reply with more than one, or with the list of rules written
+   * twice, is not read. That no rule applies is taken only from a reply that is that object and nothing else.
    */
   answer(
     reply: string,
@@ -135,18 +149,13 @@ export class RuleReviewing {
   ): Result<ReviewAnswer, UnreadableReviewFailure> {
     if (reply.length > MAX_REVIEW_REPLY) return Fail(new UnreadableReviewFailure());
     const trimmed = reply.trim();
+    if (this.rulesKeys(trimmed) !== 1) return Fail(new UnreadableReviewFailure());
     const unfenced = FENCED.exec(trimmed)?.[1] ?? trimmed;
     const whole = this.parsed(unfenced);
-    const answers = whole
-      ? [whole]
-      : trimmed.split('\n').flatMap((line) => this.parsed(line.trim()) ?? []);
-    const named = new Set(answers.flatMap((each) => each.rules));
-    const cited = rules.filter((rule) => named.has(rule.alias));
-    if (cited.length > 0) {
-      const strictest = cited.find((rule) => rule.outcome === this.verdict(cited))!;
-      const { reason } = answers.find((each) => each.rules.includes(strictest.alias))!;
-      return Ok({ cited, reason });
-    }
+    const answer =
+      whole ?? trimmed.split('\n').flatMap((line) => this.parsed(line.trim()) ?? [])[0];
+    const cited = rules.filter((rule) => answer?.rules.includes(rule.alias));
+    if (cited.length > 0) return Ok({ cited, reason: answer!.reason });
     if (whole && NONE.test(unfenced.trim())) return Ok({ cited, reason: whole.reason });
     return Fail(new UnreadableReviewFailure());
   }
@@ -163,9 +172,13 @@ export class RuleReviewing {
    * office's secrets and what looks like one hidden, then cut. The copy is looked for first, so a quoted secret is
    * withheld rather than shown with a gap.
    */
-  reasonShown(reason: string, sentDetail: string, officeSecrets: readonly string[]): ShownReason {
-    if (this.quotes(this.oneLine(reason), this.oneLine(sentDetail)))
-      return { reasonWithheld: true };
+  reasonShown(
+    reason: string,
+    sent: readonly string[],
+    officeSecrets: readonly string[],
+  ): ShownReason {
+    const said = this.oneLine(reason);
+    if (sent.some((part) => this.quotes(said, this.oneLine(part)))) return { reasonWithheld: true };
     return {
       reason: this.cut(this.secrets.hide(reason.trim(), officeSecrets).text, MAX_REVIEW_REASON),
     };
@@ -218,6 +231,19 @@ export class RuleReviewing {
     return detail.length >= MAX_REVIEW_DETAIL;
   }
 
+  /** How often a reply writes the key of the list of rules, escaped or not. */
+  private rulesKeys(reply: string): number {
+    const plain = reply.replace(ESCAPED, (_match, code: string) =>
+      String.fromCharCode(Number.parseInt(code, 16)),
+    );
+    return plain.match(RULES_KEY)?.length ?? 0;
+  }
+
+  /** The list of files as the reviewer reads it: one to a line. */
+  private listed(paths: readonly string[]): string {
+    return paths.map((path) => this.oneLine(path)).join('\n');
+  }
+
   private parsed(text: string): Reply | undefined {
     try {
       return REPLY.safeParse(JSON.parse(text)).data;
@@ -226,7 +252,7 @@ export class RuleReviewing {
     }
   }
 
-  /** Whether any run of the reason is also in the detail. One pass over each. */
+  /** Whether any run of the reason is also in the text. One pass over each. */
   private quotes(reason: string, detail: string): boolean {
     const runs = new Set<string>();
     for (let at = 0; at + ECHO_RUN <= detail.length; at += 1)

@@ -255,6 +255,27 @@ describe('RuleReviewing', () => {
     });
   });
 
+  describe('sentAction', () => {
+    it('is the title, the detail and the list of files as the prompt quotes them', () => {
+      // Arrange
+      const action = {
+        title: 'npm\n  publish',
+        detail: 'a'.repeat(50_000),
+        paths: ['/work/a.ts', '/work/b.ts'],
+      };
+
+      // Act
+      const sent = reviewing.sentAction(action);
+
+      // Assert
+      expect(sent).toEqual([
+        'npm publish',
+        'a'.repeat(MAX_REVIEW_DETAIL),
+        '/work/a.ts\n/work/b.ts',
+      ]);
+    });
+  });
+
   describe('sentDetail', () => {
     it.each([
       ['nothing of a request with no detail', undefined, ''],
@@ -285,28 +306,6 @@ describe('RuleReviewing', () => {
 
       // Assert
       expect(answer).toEqual({ cited, reason: 'It publishes.' });
-    });
-
-    it.each([
-      ['after', `${said(['r1'], 'It deletes.')}\n${said([], 'none')}`],
-      ['before', `${said([], 'none')}\n${said(['r1'], 'It deletes.')}`],
-    ])('never lets an empty object %s one that names a rule cancel it', (_case, reply) => {
-      // Act
-      const [answer] = reviewing.answer(reply, RULES);
-
-      // Assert
-      expect(answer).toEqual({ cited: [BLOCK], reason: 'It deletes.' });
-    });
-
-    it('takes every rule any of its objects names, with the reason for the strictest', () => {
-      // Arrange
-      const reply = `${said(['r2'], 'It publishes.')}\n${said(['r1'], 'It deletes.')}`;
-
-      // Act
-      const [answer] = reviewing.answer(reply, RULES);
-
-      // Assert
-      expect(answer).toEqual({ cited: RULES, reason: 'It deletes.' });
     });
 
     it('reads that no rule applies, only from a reply that is nothing but that', () => {
@@ -349,6 +348,17 @@ describe('RuleReviewing', () => {
         '{"rules":["r1"],"reason":"x","\\u0072ules":[]}',
       ],
       ['says no rule applies and adds another key', '{"rules":[],"reason":"x","ask":["r2"]}'],
+      ['holds two objects', `${said(['r1'])}\n${said(['r2'])}`],
+      ['names a rule and then none', `${said(['r1'])}\n${said([])}`],
+      [
+        'holds an object over several lines before one on a line',
+        `${JSON.stringify({ rules: ['r1'], reason: 'x' }, null, 2)}\n${said(['r2'])}`,
+      ],
+      ['repeats the list of rules, naming another', '{"rules":["r1"],"reason":"x","rules":["r2"]}'],
+      [
+        'repeats the list of rules under an escaped key, naming another',
+        '{"rules":["r1"],"reason":"x","\\u0072ules":["r2"]}',
+      ],
       ['is longer than the office reads', `${said(['r1'])}\n${'x'.repeat(MAX_REVIEW_REPLY)}`],
     ])('cannot read a reply that %s', (_case, reply) => {
       // Act
@@ -382,7 +392,7 @@ describe('RuleReviewing', () => {
       ['its words, spaced otherwise', 'Calls   https://api.example.test/repos'],
     ])('withholds a reason that quotes %s', (_case, reason) => {
       // Act
-      const shown = reviewing.reasonShown(reason, detail, []);
+      const shown = reviewing.reasonShown(reason, [detail], []);
 
       // Assert
       expect(shown).toEqual({ reasonWithheld: true });
@@ -393,7 +403,7 @@ describe('RuleReviewing', () => {
       const reason = `Ends ${detail.slice(-(ECHO_RUN - 1))}.`;
 
       // Act
-      const shown = reviewing.reasonShown(reason, detail, []);
+      const shown = reviewing.reasonShown(reason, [detail], []);
 
       // Assert
       expect(shown).toEqual({ reason });
@@ -401,7 +411,7 @@ describe('RuleReviewing', () => {
 
     it('hides what looks like a secret the action did not hold', () => {
       // Act
-      const shown = reviewing.reasonShown(`It uses ${token}.`, 'run the script', []);
+      const shown = reviewing.reasonShown(`It uses ${token}.`, ['run the script'], []);
 
       // Assert
       expect(shown).toEqual({ reason: 'It uses [hidden].' });
@@ -409,9 +419,11 @@ describe('RuleReviewing', () => {
 
     it('hides a secret of the office that has no shape of its own', () => {
       // Act
-      const shown = reviewing.reasonShown('It sends plain-office-secret away.', 'run', [
-        'plain-office-secret',
-      ]);
+      const shown = reviewing.reasonShown(
+        'It sends plain-office-secret away.',
+        ['run'],
+        ['plain-office-secret'],
+      );
 
       // Assert
       expect(shown).toEqual({ reason: 'It sends [hidden] away.' });
@@ -419,7 +431,7 @@ describe('RuleReviewing', () => {
 
     it('withholds a reason quoting a whole token of the action rather than showing it hidden', () => {
       // Act
-      const shown = reviewing.reasonShown(`It sends ${token}.`, detail, [token]);
+      const shown = reviewing.reasonShown(`It sends ${token}.`, [detail], [token]);
 
       // Assert
       expect(shown).toEqual({ reasonWithheld: true });
@@ -430,7 +442,7 @@ describe('RuleReviewing', () => {
       const reason = `${'r'.repeat(MAX_REVIEW_REASON - 1)}😀${'r'.repeat(5_000)}`;
 
       // Act
-      const shown = reviewing.reasonShown(reason, '', []);
+      const shown = reviewing.reasonShown(reason, [], []);
 
       // Assert
       expect(shown).toEqual({ reason: 'r'.repeat(MAX_REVIEW_REASON - 1) });

@@ -1272,27 +1272,24 @@ describe('OfficeOracle, ending a session', () => {
     it.each([
       ['an unmeasured', 'ask' as const],
       ['a measured', 'askMeasured' as const],
-    ])(
-      'closes the session of %s question whose cancel never answers',
-      async (_case, asking) => {
-        // Arrange
-        vi.useFakeTimers();
-        const runtime = new HungCancelRuntime();
-        const { scratch, oracle } = measuring(runtime);
-        const answering = oracle[asking](MEASURED);
+    ])('closes the session of %s question whose cancel never answers', async (_case, asking) => {
+      // Arrange
+      vi.useFakeTimers();
+      const runtime = new HungCancelRuntime();
+      const { scratch, oracle } = measuring(runtime);
+      const answering = oracle[asking](MEASURED);
 
-        // Act
-        await vi.advanceTimersByTimeAsync(LIMIT_MS);
-        await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
-        await answering;
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
+      await answering;
 
-        // Assert
-        expect({ closed: runtime.lastSession.closed, removed: scratch.removed }).toEqual({
-          closed: true,
-          removed: ['/scratch/rule-review-1'],
-        });
-      },
-    );
+      // Assert
+      expect({ closed: runtime.lastSession.closed, removed: scratch.removed }).toEqual({
+        closed: true,
+        removed: ['/scratch/rule-review-1'],
+      });
+    });
 
     it('removes its scratch folder when the session fails to close', async () => {
       // Arrange
