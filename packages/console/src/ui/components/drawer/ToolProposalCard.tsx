@@ -205,8 +205,9 @@ export function ToolProposalCard({
     const [, refused] = await choice();
     setDeciding(false);
     if (!refused) {
-      if (done) done();
-      else standing.current?.focus();
+      // The card first, since the button leaves with the old state; a list that loses the card takes focus after.
+      standing.current?.focus();
+      done?.();
     } else if (refused.view.name === 'ProposalRefusal') setRefusal(refused);
   };
   const decide = (decided: Decided) =>
@@ -217,8 +218,18 @@ export function ToolProposalCard({
         }),
       onDecided && (() => onDecided(decided)),
     );
-  const approve = (digest: string) =>
-    choose(() => run('toolProposals.approve', { proposalId: proposal.id, digest }), onApproved);
+  const approve = (digest: string) => {
+    const approvedAt = proposal.install?.approvedAt;
+    return choose(
+      () =>
+        run('toolProposals.approve', {
+          proposalId: proposal.id,
+          digest,
+          ...(approvedAt ? { approvedAt } : {}),
+        }),
+      onApproved,
+    );
+  };
 
   const agentRows = [
     [t('toolProposals.why'), texts.clean(proposal.why)],
@@ -242,9 +253,11 @@ export function ToolProposalCard({
       <div className="flex flex-wrap items-center gap-2">
         <PackagePlus aria-hidden className="size-4 text-muted-foreground" />
         <span className="font-mono text-sm font-medium">{proposal.tool}</span>
-        <Badge variant="outline" className="font-normal">
-          {t('toolProposals.wantsToInstall')}
-        </Badge>
+        {(state === 'pending' || state === 'cannot-install') && (
+          <Badge variant="outline" className="font-normal">
+            {t('toolProposals.wantsToInstall')}
+          </Badge>
+        )}
         {plan?.known && <Badge variant="success">{t('toolProposals.known')}</Badge>}
         {plan && !plan.known && (
           <Badge variant="warning">
@@ -279,7 +292,8 @@ export function ToolProposalCard({
       </div>
       <CannotInstallIds proposal={proposal} />
       <InstallerWords proposal={proposal} />
-      {(proposal.approveRefused === 'newer' || proposal.approveRefused === 'declined') && (
+      {(proposal.approveRefused === 'newer' ||
+        (proposal.approveRefused === 'declined' && proposal.install?.why !== 'declined')) && (
         <p className="text-sm">{t(`toolProposals.refused.${proposal.approveRefused}`)}</p>
       )}
       {abandoned && <p className="text-sm">{t('toolProposals.noTaskWaits')}</p>}

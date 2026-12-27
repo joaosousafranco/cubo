@@ -1278,6 +1278,7 @@ export const en = {
       'office-stopped':
         'Cubo stopped before the install ended. Check whether the tool is there before you approve again.',
       declined: 'The package was declined before the install began.',
+      'not-started': 'Cubo stopped before the install started, so nothing ran.',
       'approval-expired': 'The install did not start within a day of your approval.',
       'task-closed': 'Every task that asked for it closed before the install began.',
       'office-error':
@@ -3036,6 +3037,7 @@ export const en = {
     openReview: 'Open in Review',
     rule: '{{name}} proposes a rule',
     tool: 'An agent asks to install {{tool}}',
+    toolFailed: 'The install of {{tool}} did not finish',
     standing: 'That sounds like it holds every time. Make it a rule for this floor?',
     makeRule: 'Make it a rule',
     notNow: 'Not now',
@@ -3053,6 +3055,8 @@ export const en = {
       'The automation or its event source changed after the agent asked, so this would not run what the card shows. Nothing was changed. Decline it, and ask the agent again.',
     ProposalRefusal: '{{message}}',
     ProposalRefusal_state: 'Nothing changed: this proposal is no longer waiting for your decision.',
+    ProposalRefusal_stale:
+      'Not approved: this proposal changed since the card was shown, so nothing ran. Read it as it is now and approve again; if it looks the same, reload the page.',
     ProposalRefusal_digest:
       'Not approved: the plan changed, so nothing ran. Read the card as it is now and approve again; if it looks the same, reload the page.',
     ProposalRefusal_key:

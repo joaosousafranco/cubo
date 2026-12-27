@@ -3,6 +3,7 @@ import { MAX_LISTED_SCRIPTS } from '@cubo/contract/kernel/KeptScripts';
 import { FileCode } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { WAITING_TOOL_STATES } from '../../../domain/models/Attention';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { DecidedNote, type DecidedSay } from '../../components/drawer/DecidedNote';
 import { ToolProposalCard } from '../../components/drawer/ToolProposalCard';
@@ -20,7 +21,7 @@ const isView = (value: string): value is View => VIEWS.some((view) => view === v
 /**
  * The scripts a floor keeps and the tools they run with, in three views: the proposals waiting for you, the kept scripts its
  * tasks see (its own and those of every floor), and the tools this computer has. Every new task on the floor starts with the
- * list of kept scripts and the tools. It opens on the proposals while any waits, else on the kept scripts.
+ * list of kept scripts and the tools. It opens on the proposals while any waits or installs, else on the kept scripts, and stays on the view it opened on.
  */
 export function ScriptsTab({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
@@ -29,14 +30,13 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
     (script) => !script.kept && script.floorId === floor.id,
   );
   const toolsWaiting = snapshot.toolProposals.filter(
-    (proposal) =>
-      proposal.floorId === floor.id && ['pending', 'cannot-install'].includes(proposal.state),
+    (proposal) => proposal.floorId === floor.id && WAITING_TOOL_STATES.includes(proposal.state),
   );
   // Those that wait for you, and those whose install was approved, so it can be followed and tried again here.
   const toolCards = snapshot.toolProposals.filter(
     (proposal) =>
       proposal.floorId === floor.id &&
-      (['pending', 'cannot-install'].includes(proposal.state) ||
+      (WAITING_TOOL_STATES.includes(proposal.state) ||
         (proposal.install !== undefined && !['skipped', 'declined'].includes(proposal.state))),
   );
   const underWay = toolCards.some(({ state }) => ['approved', 'installing'].includes(state));
@@ -48,8 +48,8 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
     (script) => script.kept && (script.scope === 'global' || script.floorId === floor.id),
   );
 
-  const [chosen, setChosen] = useState<View | undefined>(undefined);
-  const view = chosen ?? (waiting > 0 || underWay ? 'proposals' : 'kept');
+  // The view it opened on stays, so an install followed here does not leave the screen when it ends.
+  const [view, setView] = useState<View>(() => (waiting > 0 || underWay ? 'proposals' : 'kept'));
   const listed = kept.filter((script) => !script.missing).length;
   const decided = useRef<DecidedSay>(null);
 
@@ -59,7 +59,7 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
         type="single"
         aria-label={t('tools.views')}
         value={view}
-        onValueChange={(value) => isView(value) && setChosen(value)}
+        onValueChange={(value) => isView(value) && setView(value)}
         className="self-start"
       >
         <SegmentedItem value="proposals">
@@ -95,8 +95,6 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
               key={proposal.id}
               proposal={proposal}
               onDecided={(state) => decided.current?.say(proposal.tool, state)}
-              // The card stays, with its focus: the tab must not move on because nothing waits any more.
-              onApproved={() => setChosen('proposals')}
             />
           ))}
           {declinedTools.length > 0 && <DeclinedTools declined={declinedTools} />}

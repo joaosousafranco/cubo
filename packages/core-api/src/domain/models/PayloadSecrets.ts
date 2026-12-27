@@ -74,26 +74,27 @@ export class PayloadSecrets {
   }
 
   /**
-   * Each private key block, from its BEGIN to its END; a BEGIN with no END hides to the end of the text, and an END with no
-   * BEGIN before it (a text whose start was cut) hides from its start. One pass.
+   * Each private key block, from its BEGIN to its END; a BEGIN with no END hides to the end of the text. An END with no
+   * BEGIN of its own (a key whose start was cut) hides back to the block before it, or to the start. One pass.
    */
   private hidePrivateKeys(text: string, count: () => string): string {
     let result = '';
     let cursor = 0;
     let begin = this.findMarker(text, PEM_BEGIN, 0);
-    const orphan = this.findMarker(text, PEM_END, 0);
-    if (orphan !== undefined && (begin === undefined || orphan.start < begin.start)) {
-      result = count();
-      cursor = orphan.end;
-    }
-    while (begin !== undefined) {
-      const end = this.findMarker(text, PEM_END, begin.end);
+    for (;;) {
+      const end = this.findMarker(text, PEM_END, cursor);
+      if (end !== undefined && (begin === undefined || end.start < begin.start)) {
+        result += count();
+        cursor = end.end;
+        continue;
+      }
+      if (begin === undefined) return result + text.slice(cursor);
+      const closing = this.findMarker(text, PEM_END, begin.end);
       result += text.slice(cursor, begin.start) + count();
-      if (end === undefined) return result;
-      cursor = end.end;
+      if (closing === undefined) return result;
+      cursor = closing.end;
       begin = this.findMarker(text, PEM_BEGIN, cursor);
     }
-    return result + text.slice(cursor);
   }
 
   /** The first `opener`, label, `PRIVATE KEY-----` at or after `from`, found with `indexOf` so each character is read once. */

@@ -115,7 +115,7 @@ export class ToolProposalsService {
     private readonly ids: IdGenerator,
     private readonly events: OfficeEvents,
     private readonly clock: Clock,
-    private readonly dropped: ProposalLog,
+    private readonly proposalLog: ProposalLog,
     private readonly decisionMessages: ToolDecisionMessages,
     @Inject(forwardRef(() => TasksService)) private readonly tasks: TasksService,
     private readonly installs: ToolInstalls,
@@ -161,14 +161,17 @@ export class ToolProposalsService {
       const read = { ...rest, ...(plan ? { plan } : {}), ...(shown ? { shown } : {}) };
       this.proposals.set(read.id, read);
       if (read.state === 'approved' || read.state === 'installing') {
-        const to = read.state === 'approved' ? 'expired' : 'failed';
+        const [to, why] =
+          read.state === 'approved'
+            ? (['expired', 'not-started'] as const)
+            : (['failed', 'office-stopped'] as const);
         // Not saving is no harm: the next load does the same.
-        await this.settle(read, to, { why: 'office-stopped' });
+        await this.settle(read, to, { why });
       }
     }
     this.journal.onClosed((task) => void this.expireFor(task.id));
     await this.dropReplacedNotes();
-    if (left.length > 0) this.dropped.dropped(left);
+    if (left.length > 0) this.proposalLog.dropped(left);
     return Ok(undefined);
   }
 
@@ -214,13 +217,21 @@ export class ToolProposalsService {
    * the stored plan's, computed again with the office's key, else it is refused, as it is when the key cannot be read. So
    * is a proposal that is already approved, installing or done, so one approval is ever queued; one whose command the
    * person runs themselves; one on a system where installing has not been tried; and one whose package was declined on
-   * the floor. This answers once the approval is saved, not once it is installed.
+   * the floor. `approvedAt` is the last approval the card showed, none for a first one: a card that is out of date, one
+   * that does not know a later run, starts nothing. This answers once the approval is saved, not once it is installed.
    */
-  approve(proposalId: string, digest: string): Promise<Result<ToolProposal, ProposalFailure>> {
+  approve(
+    proposalId: string,
+    digest: string,
+    approvedAt?: string,
+  ): Promise<Result<ToolProposal, ProposalFailure>> {
     return this.serial(async () => {
       const proposal = this.proposals.get(proposalId);
       if (!proposal) return Fail(new ProposalRefusal('state', 'That proposal is gone.'));
-      const refused = this.refusedApproval(proposal) ?? this.checkShown(proposal, digest);
+      const refused =
+        this.refusedApproval(proposal) ??
+        this.checkShown(proposal, digest) ??
+        this.checkSeen(proposal, approvedAt);
       if (refused) return Fail(refused);
       const [approved, failure] = await this.move(proposal, 'approved', {
         install: {
@@ -232,6 +243,12 @@ export class ToolProposalsService {
       this.installs.queue(() => this.installApproved(approved.id));
       return Ok(approved);
     });
+  }
+
+  private checkSeen(proposal: ToolProposal, approvedAt?: string): ProposalRefusal | undefined {
+    return proposal.install?.approvedAt === approvedAt
+      ? undefined
+      : new ProposalRefusal('stale', 'This proposal changed since the card was shown.');
   }
 
   /** Whether *Approve install* would be accepted now, for the card to offer it. */
@@ -292,7 +309,14 @@ export class ToolProposalsService {
       // Whatever throws, the approval ends: left installing it would wait for a restart.
       const outcome = await this.installs
         .run(begun.plan, () => this.serial(() => this.overdue(proposalId)))
-        .catch((): InstallOutcome => ({ state: 'failed', why: 'office-error' }));
+        .catch(async (error: unknown): Promise<InstallOutcome> => {
+          // A cause that cannot be told must not leave the approval installing.
+          await this.installs
+            .cause(error)
+            .then((cause) => this.proposalLog.failed(proposalId, cause))
+            .catch(settled);
+          return { state: 'failed', why: 'office-error' };
+        });
       const finished = await this.serial(() => this.finish(proposalId, outcome));
       // Its floor closed while it installed.
       if (!finished) return;

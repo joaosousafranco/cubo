@@ -1,11 +1,7 @@
-import type {
-  ApproveRefusedView,
-  ToolInstallView,
-  ToolProposalView,
-} from '@cubo/contract/kernel/ToolsForScripts';
+import type { ApproveRefusedView, ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { Injectable } from '@nestjs/common';
 
-import { APPROVAL_TTL_MS, type InstallRecord, type ToolProposal } from './ToolProposal';
+import { APPROVAL_TTL_MS, type ToolProposal } from './ToolProposal';
 
 /** What a proposal shows the console: the plan as the card draws it, never its argv or program, and no path. */
 @Injectable()
@@ -45,7 +41,7 @@ export class ToolProposalViews {
             },
           }
         : {}),
-      ...(install ? { install: this.installView(install) } : {}),
+      ...(install ? { install } : {}),
       ...(approveOffered ? { approveOffered } : {}),
       ...(approveRefused ? { approveRefused } : {}),
       ...this.expiry(proposal),
@@ -61,9 +57,5 @@ export class ToolProposalViews {
     return Number.isNaN(approved)
       ? {}
       : { approvalExpiresAt: new Date(approved + APPROVAL_TTL_MS).toISOString() };
-  }
-
-  private installView({ approvedAt: _kept, ...shown }: InstallRecord): ToolInstallView {
-    return shown;
   }
 }

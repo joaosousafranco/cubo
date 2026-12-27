@@ -1271,13 +1271,13 @@ export const pt: Dictionary = {
       'Ainda a instalar, para lá do tempo limite: as outras instalações esperam que termine. Se houver uma janela de permissão aberta, responda-lhe ou feche-a.',
     unconfirmed:
       'A instalação terminou sem erro, mas o escritório não a conseguiu confirmar. Verifique que a ferramenta funciona antes de contar com ela.',
-    installedOther: 'Instalada. Aprovada a {{approved}}, instalada a {{installed}}.',
-    installedVersion: 'Instalada a {{installed}}.',
+    installedOther: 'Instalada. Aprovada a versão {{approved}}, instalada a versão {{installed}}.',
+    installedVersion: 'Instalada a versão {{installed}}.',
     installedUnknown: 'Instalada, versão desconhecida.',
     restartPending:
       'Reinicie este computador para terminar: a ferramenta pode não funcionar até lá.',
     stillRunning: 'Sem confirmação: o instalador pode ainda estar a correr.',
-    approvedInstalled: 'Aprovada a {{approved}}, instalada a {{installed}}.',
+    approvedInstalled: 'Aprovada a versão {{approved}}, instalada a versão {{installed}}.',
     recorded: 'O gestor de pacotes regista a versão {{installed}}.',
     installerSays: 'Palavras do próprio instalador',
     refused: {
@@ -1307,6 +1307,7 @@ export const pt: Dictionary = {
       'office-stopped':
         'O Cubo parou antes de a instalação terminar. Verifique se a ferramenta existe antes de aprovar de novo.',
       declined: 'O pacote foi recusado antes de a instalação começar.',
+      'not-started': 'O Cubo parou antes de a instalação começar, por isso nada correu.',
       'approval-expired': 'A instalação não começou no prazo de um dia após a sua aprovação.',
       'task-closed': 'Todas as tarefas que a pediram fecharam antes de a instalação começar.',
       'office-error':
@@ -3098,6 +3099,7 @@ export const pt: Dictionary = {
     openReview: 'Abrir em Revisão',
     rule: '{{name}} propõe uma regra',
     tool: 'Um agente pede para instalar {{tool}}',
+    toolFailed: 'A instalação de {{tool}} não foi concluída',
     standing: 'Isso parece valer sempre. Torná-lo uma regra deste piso?',
     makeRule: 'Tornar regra',
     notNow: 'Agora não',
@@ -3115,6 +3117,8 @@ export const pt: Dictionary = {
       'A automação ou a sua fonte de eventos mudou depois de o agente pedir, por isso isto não correria o que o cartão mostra. Nada foi alterado. Recuse a proposta e volte a pedir ao agente.',
     ProposalRefusal: '{{message}}',
     ProposalRefusal_state: 'Nada mudou: esta proposta já não está à espera da sua decisão.',
+    ProposalRefusal_stale:
+      'Não foi aprovado: a proposta mudou desde que o cartão foi mostrado, por isso nada correu. Leia-a como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_digest:
       'Não foi aprovado: o plano mudou, por isso nada correu. Leia o cartão como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_key:

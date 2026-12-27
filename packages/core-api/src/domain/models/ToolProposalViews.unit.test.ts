@@ -1,5 +1,6 @@
 import { TestModels } from '../../../test/TestModels';
 import type { ToolProposal } from './ToolProposal';
+import { ToolProposalViews } from './ToolProposalViews';
 
 const models = new TestModels();
 
@@ -104,7 +105,7 @@ describe('ToolProposalViews', () => {
       });
     });
 
-    it('says approving is offered, and what became of the approval, without its time', () => {
+    it('says approving is offered, and what became of the approval, with its time', () => {
       // Arrange
       const install = {
         approvedAt: '2026-01-02T00:00:00.000Z',
@@ -119,9 +120,8 @@ describe('ToolProposalViews', () => {
       const view = models.toolProposalViews.view(proposal({ state: 'failed', install }), true);
 
       // Assert
-      const { approvedAt: _kept, ...shown } = install;
       expect({ install: view.install, offered: view.approveOffered }).toEqual({
-        install: shown,
+        install,
         offered: true,
       });
     });
@@ -132,6 +132,17 @@ describe('ToolProposalViews', () => {
 
       // Assert
       expect(view.approveRefused).toBe('system');
+    });
+
+    it('says no expiry once the approval is no longer waiting', () => {
+      // Arrange
+      const install = { approvedAt: '2026-01-02T00:00:00.000Z', approvedVersion: '1.7.1' };
+
+      // Act
+      const view = new ToolProposalViews().view(proposal({ state: 'installing', install }));
+
+      // Assert
+      expect(view).not.toHaveProperty('approvalExpiresAt');
     });
 
     it('says when a waiting approval expires', () => {

@@ -71,6 +71,11 @@ export class ToolInstalls {
     return outcome;
   }
 
+  /** Why a run failed inside the office, safe for the server's log. */
+  async cause(error: unknown): Promise<string> {
+    return (await this.detailOf(String(error))) || 'not shown';
+  }
+
   private async ended(
     run: Result<InstallDone, InstallFailure>,
     overdue: Overdue,

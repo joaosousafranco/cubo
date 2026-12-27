@@ -405,10 +405,13 @@ function ToolRow({
   const asked = useOfficeView((snapshot) =>
     snapshot.tasks.find((task) => proposal.taskIds.includes(task.id)),
   );
+  const failed = proposal.state === 'failed';
+  const tone = failed ? 'error' : 'warning';
   return (
-    <Row icon={<PackagePlus />} tone="warning" {...(asked ? { task: asked } : {})}>
-      <StateTag tone="warning">
-        {t('state.needsYou')} · {t('attention.tool', { tool: proposal.tool })}
+    <Row icon={<PackagePlus />} tone={tone} {...(asked ? { task: asked } : {})}>
+      <StateTag tone={tone}>
+        {t('state.needsYou')} ·{' '}
+        {t(failed ? 'attention.toolFailed' : 'attention.tool', { tool: proposal.tool })}
       </StateTag>
       <p className="text-xs text-muted-foreground">
         <Waiting since={decision.since} />

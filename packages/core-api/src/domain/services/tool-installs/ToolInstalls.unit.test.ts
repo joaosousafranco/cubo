@@ -154,6 +154,18 @@ describe('ToolInstalls', () => {
     expect(built.rechecks).toEqual(['checked']);
   });
 
+  it('shows nothing of a cause when the office cannot read the secrets it has to hide', async () => {
+    // Arrange
+    const built = installs();
+    vi.spyOn(built.secrets, 'list').mockResolvedValue(Fail(new StorageFailure('disk')));
+
+    // Act
+    const cause = await built.subject.cause(new Error('token=abc'));
+
+    // Assert
+    expect(cause).toBe('not shown');
+  });
+
   it('keeps no output when the office cannot read the secrets it has to hide', async () => {
     // Arrange
     const built = installs();
@@ -317,5 +329,26 @@ describe('ToolInstalls', () => {
 
     // Assert
     expect(outcome.state).toBe('installed');
+  });
+
+  it('says it is past its limit each time a run is still going', async () => {
+    // Arrange
+    const built = installs();
+    const end = deferred<Result<InstallDone, InstallFailure>>();
+    const again: Result<InstallDone, InstallFailure> = Fail(
+      new InstallFailure('still-running', '', end.promise),
+    );
+    built.installer.result = Fail(new InstallFailure('still-running', '', Promise.resolve(again)));
+    let overdue = 0;
+    const running = built.subject.run(JQ, async () => {
+      overdue += 1;
+    });
+    await vi.waitFor(() => expect(overdue).toBe(2));
+
+    // Act
+    end.resolve(Ok(true));
+
+    // Assert
+    expect((await running).state).toBe('installed');
   });
 });

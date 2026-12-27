@@ -2,6 +2,7 @@ import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '../primitives/utils';
 
 /** Where an approved install stands, in words: it goes inside the card's live region, so each change is announced. */
 export function ToolInstallStanding({ proposal }: { proposal: ToolProposalView }) {
@@ -32,6 +33,9 @@ export function ToolInstallStanding({ proposal }: { proposal: ToolProposalView }
     else if (installed) lines.push(t('toolProposals.installedVersion', { installed }));
     else lines.push(t('toolProposals.installedUnknown'));
     if (install.restartPending) lines.push(t('toolProposals.restartPending'));
+  } else if (install?.why === 'not-started' || install?.why === 'declined') {
+    // Nothing ran, so no heading says that an install failed or an approval ran out.
+    lines.push(t(`toolProposals.end.${install.why}`));
   } else {
     const why = install?.why;
     lines.push(
@@ -45,8 +49,13 @@ export function ToolInstallStanding({ proposal }: { proposal: ToolProposalView }
     }
   }
 
-  return lines.map((line) => (
-    <span key={line} className="block text-muted-foreground">
+  // The first line is where the install stands: it must not read as a footnote under the plan.
+  const tone = state === 'failed' || state === 'cancelled' ? 'text-destructive' : 'text-foreground';
+  return lines.map((line, at) => (
+    <span
+      key={line}
+      className={cn('block', at === 0 ? ['font-medium', tone] : 'text-muted-foreground')}
+    >
       {line}
     </span>
   ));

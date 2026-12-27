@@ -28,9 +28,9 @@ export class ToolsController {
   @Command('toolProposals.approve')
   async approve(
     @CommandInput('toolProposals.approve')
-    { proposalId, digest }: ParsedCommand<'toolProposals.approve'>,
+    { proposalId, digest, approvedAt }: ParsedCommand<'toolProposals.approve'>,
   ): Promise<CommandResult> {
-    return commandResult(settled(await this.proposals.approve(proposalId, digest)));
+    return commandResult(settled(await this.proposals.approve(proposalId, digest, approvedAt)));
   }
 
   /** *Use what's installed*: the answer for this task only; its agents are told to check for the tool. */

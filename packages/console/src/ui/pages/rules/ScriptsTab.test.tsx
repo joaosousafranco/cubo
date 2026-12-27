@@ -1,6 +1,7 @@
-import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import type { FloorView, OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { act, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aFloor, aKeptScript, aSnapshot, aToolProposal } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
@@ -65,6 +66,18 @@ const view = (user: ReturnType<typeof renderScripts>['user'], name: string) =>
 
 const card = (name: string) =>
   screen.getAllByRole('listitem', { name }).map((item) => item.textContent);
+
+function SwitchingFloors({ floors }: { floors: readonly FloorView[] }) {
+  const [at, setAt] = useState(0);
+  return (
+    <>
+      <button type="button" onClick={() => setAt(1)}>
+        Next floor
+      </button>
+      <RulesSection floor={floors[at]!} />
+    </>
+  );
+}
 
 describe('ScriptsTab', () => {
   it('opens on the proposals, then shows the scripts this floor sees, with their scope, how to run them and what is wrong', async () => {
@@ -344,5 +357,78 @@ describe('ScriptsTab', () => {
     // Assert
     expect(screen.getByRole('region', { name: 'Tool proposal: jq' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Proposals' })).toBeChecked();
+  });
+
+  it.each(['approved', 'installing'] as const)(
+    'opens on the proposals while an install is only %s',
+    (state) => {
+      // Arrange & Act
+      renderScripts({
+        scripts: [],
+        toolProposals: [aToolProposal({ state, install: { approvedVersion: '1.7.1' } })],
+      });
+
+      // Assert
+      expect(screen.getByRole('radio', { name: 'Proposals' })).toBeChecked();
+    },
+  );
+
+  it.each(['installed', 'failed'] as const)(
+    'keeps showing the install it opened on after it ends %s',
+    (state) => {
+      // Arrange
+      const install = { approvedVersion: '1.7.1' };
+      const toolProposals = [aToolProposal({ state: 'installing', install })];
+      const { client } = renderScripts({ scripts: [], toolProposals });
+      const ended = aToolProposal({ state, install });
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({ scripts: [], toolProposals: [ended] }),
+        }),
+      );
+
+      // Assert
+      expect(screen.getByRole('region', { name: 'Tool proposal: jq' })).toBeInTheDocument();
+    },
+  );
+
+  it.each(['Approve install', 'Approve again'])(
+    'moves focus to where the install stands after %s',
+    async (button) => {
+      // Arrange
+      const failed = button === 'Approve again';
+      const proposal = aToolProposal({
+        approveOffered: true,
+        ...(failed ? { state: 'failed', install: { approvedVersion: '1.7.1' } } : {}),
+      });
+      const { user } = renderScripts({ scripts: [], toolProposals: [proposal] });
+      if (failed) await view(user, 'Proposals1');
+
+      // Act
+      await user.click(screen.getByRole('button', { name: button }));
+
+      // Assert
+      const card = screen.getByRole('region', { name: 'Tool proposal: jq' });
+      expect(within(card).getByRole('status')).toHaveFocus();
+    },
+  );
+
+  it('opens another floor on its own view, not on the one of the floor before', async () => {
+    // Arrange
+    const floors = [aFloor(), aFloor({ id: 'floor-2' })];
+    const { user } = renderWithOffice(<SwitchingFloors floors={floors} />, {
+      snapshot: aSnapshot({ toolProposals: [aToolProposal()] }),
+      route: '/library?tab=rules&rules=scripts',
+      path: '/library',
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Next floor' }));
+
+    // Assert
+    expect(screen.getByRole('radio', { name: 'Kept' })).toBeChecked();
   });
 });

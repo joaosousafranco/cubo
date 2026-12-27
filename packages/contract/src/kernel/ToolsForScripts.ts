@@ -89,6 +89,7 @@ export type InstallPlanView = {
  * - `other-version`: another version than the approved one is installed;
  * - `missing-after`: the manager ended well and does not record the package;
  * - `office-stopped`: the office stopped before the install ended;
+ * - `not-started`: the office stopped before the install began, so nothing ran;
  * - `declined`: the package was declined before the install began;
  * - `approval-expired`: the install did not begin within a day of the approval;
  * - `task-closed`: every task that asked for it closed before the install began;
@@ -110,6 +111,7 @@ export const TOOL_INSTALL_ENDS = [
   'other-version',
   'missing-after',
   'office-stopped',
+  'not-started',
   'declined',
   'approval-expired',
   'task-closed',
@@ -121,6 +123,8 @@ export type ToolInstallEnd = (typeof TOOL_INSTALL_ENDS)[number];
 export type ToolInstallView = {
   /** The version the card showed when the person approved. */
   readonly approvedVersion: string;
+  /** When the person approved: a card names it when it approves again, so one that is out of date starts nothing. */
+  readonly approvedAt?: string;
   /** The version the package manager records; left out when it gave none. */
   readonly installedVersion?: string;
   readonly why?: ToolInstallEnd;
