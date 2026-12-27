@@ -11,6 +11,7 @@ import type { PackageManager } from './ToolCatalogue';
  * - `declined`: the user declined the tool on this floor;
  * - `skipped`: the user answered *Use what's installed* for this task;
  * - `in-progress`: the user approved it, and it is not installed yet;
+ * - `system`: the office does not run installs on this system;
  * - `elevation`: the person runs the plan's command themselves, so the office has nothing to approve;
  * - `limit`: the task has proposed its share;
  * - `ids-differ`: a pending proposal for the tool names other ids;
@@ -29,6 +30,7 @@ export type RefusalWhy =
   | 'declined'
   | 'skipped'
   | 'in-progress'
+  | 'system'
   | 'elevation'
   | 'limit'
   | 'ids-differ'

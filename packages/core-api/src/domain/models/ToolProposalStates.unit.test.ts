@@ -16,6 +16,10 @@ describe('ToolProposalStates', () => {
     ['installing', 'installed'],
     ['installing', 'failed'],
     ['installing', 'cancelled'],
+    ['approved', 'failed'],
+    ['expired', 'approved'],
+    ['cancelled', 'approved'],
+    ['failed', 'approved'],
   ])('moves from %s to %s', (from, to) => {
     // Act
     const allowed = toolProposalStates.canMove(from, to);
@@ -40,11 +44,11 @@ describe('ToolProposalStates', () => {
     expect(allowed).toBe(false);
   });
 
-  it('is final in every state but pending, cannot-install, approved and installing', () => {
+  it('is final only once skipped or declined, or done', () => {
     // Act
     const finals = TOOL_PROPOSAL_STATES.filter((state) => toolProposalStates.isFinal(state));
 
     // Assert
-    expect(finals).toEqual(['installed', 'failed', 'cancelled', 'skipped', 'declined', 'expired']);
+    expect(finals).toEqual(['installed', 'skipped', 'declined']);
   });
 });

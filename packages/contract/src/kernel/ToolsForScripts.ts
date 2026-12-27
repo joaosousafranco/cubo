@@ -75,6 +75,62 @@ export type InstallPlanView = {
   readonly digest: string;
 };
 
+/**
+ * Why an approved install did not end installed:
+ * - `source-changed`: the package no longer comes from where the plan said;
+ * - `would-remove`: it would remove a package;
+ * - `plan-changed`: the stored plan is not the approved one;
+ * - `unchecked`: the package manager could not be asked, or its answer not read;
+ * - `you-run-it` and `not-offered`: the office may not run it here;
+ * - `exited`: the package manager ended with an error;
+ * - `cancelled`: the person said no to the system's dialog;
+ * - `restart-needed`: the computer must restart first;
+ * - `timed-out`, `still-running`, `could-not-start`: it took too long, or never ran;
+ * - `other-version`: another version than the approved one is installed;
+ * - `missing-after`: the manager ended well and does not record the package;
+ * - `office-stopped`: the office stopped before the install ended;
+ * - `declined`: the package was declined before the install began;
+ * - `approval-expired`: the install did not begin within a day of the approval;
+ * - `task-closed`: every task that asked for it closed before the install began.
+ */
+export const TOOL_INSTALL_ENDS = [
+  'source-changed',
+  'would-remove',
+  'plan-changed',
+  'unchecked',
+  'you-run-it',
+  'not-offered',
+  'exited',
+  'cancelled',
+  'restart-needed',
+  'timed-out',
+  'still-running',
+  'could-not-start',
+  'other-version',
+  'missing-after',
+  'office-stopped',
+  'declined',
+  'approval-expired',
+  'task-closed',
+] as const;
+export type ToolInstallEnd = (typeof TOOL_INSTALL_ENDS)[number];
+
+/** What became of an approved install, for the card. */
+export type ToolInstallView = {
+  /** The version the card showed when the person approved. */
+  readonly approvedVersion: string;
+  /** The version the package manager records; left out when it gave none. */
+  readonly installedVersion?: string;
+  readonly why?: ToolInstallEnd;
+  /**
+   * The end of what the installer printed, cleaned on a best-effort basis: plain text for the card, never markup. The
+   * office puts it in no log and no message to an agent, but it is part of the office snapshot, which an agent can read.
+   */
+  readonly detail?: string;
+  /** Installed, and it may work only after the computer restarts. */
+  readonly restartPending?: true;
+};
+
 /** A tool an agent asked to install, and where the user's decision on it stands. */
 export type ToolProposalView = {
   readonly id: string;
@@ -88,6 +144,10 @@ export type ToolProposalView = {
   readonly taskIds: readonly string[];
   readonly state: ToolProposalViewState;
   readonly plan?: InstallPlanView;
+  /** Present once the person approved. */
+  readonly install?: ToolInstallView;
+  /** *Approve install* would be accepted now: a system where installing was tried, and a state that allows it. */
+  readonly approveOffered?: true;
   /** Why the office cannot install here, with the package ids the person can install in their own way. */
   readonly cannotInstall?: {
     readonly message: string;

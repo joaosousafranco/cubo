@@ -411,6 +411,47 @@ describe('PathToolFinder', () => {
       expect(found.get('jq')).toBe('found');
     });
 
+    it('keeps the folders read earlier when a later read is garbled and PowerShell fails', async () => {
+      // Arrange
+      const asked = utf8('HKEY_CURRENT_USER\\Environment');
+      const answers: Record<string, Answer> = {
+        [USER_PATH]: UNREADABLE,
+        [asked]: { stdout: 'C:\\Users\\João\\bin\r\n' },
+      };
+      const { finder } = windowsWith(answers, {
+        'C:\\Users\\João\\bin\\jq.exe': 'file',
+        'C:\\new\\yq.exe': 'file',
+      });
+      await finder.refresh();
+      answers[USER_PATH] = registry('C:\\Users\\Jo\uFFFDo\\bin;C:\\new');
+      answers[asked] = 'timeout';
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq', 'yq']);
+
+      // Assert
+      expect([...found.values()]).toEqual(['found', 'found']);
+    });
+
+    it('asks again in UTF-8 when reg printed a ? for a letter its code page lacks', async () => {
+      // Arrange
+      const { finder } = windowsWith(
+        {
+          [USER_PATH]: registry('C:\\Users\\?\\bin'),
+          [utf8('HKEY_CURRENT_USER\\Environment')]: { stdout: 'C:\\Users\\Ω\\bin\r\n' },
+        },
+        { 'C:\\Users\\Ω\\bin\\jq.exe': 'file' },
+      );
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq']);
+
+      // Assert
+      expect(found.get('jq')).toBe('found');
+    });
+
     it('keeps what it read earlier of a key that reg then fails to read', async () => {
       // Arrange
       const answers: Record<string, Answer> = {

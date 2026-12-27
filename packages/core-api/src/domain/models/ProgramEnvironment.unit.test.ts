@@ -32,7 +32,9 @@ describe('ProgramEnvironment', () => {
       expect(Object.keys(passed).sort()).toEqual([
         'DEBIAN_FRONTEND',
         'HOME',
+        'HOMEBREW_NO_AUTOREMOVE',
         'HOMEBREW_NO_AUTO_UPDATE',
+        'HOMEBREW_NO_INSTALL_CLEANUP',
         'LANG',
         'PATH',
       ]);
@@ -61,8 +63,21 @@ describe('ProgramEnvironment', () => {
         TMPDIR: '/var/tmp',
         LANG: 'C',
         HOMEBREW_NO_AUTO_UPDATE: '1',
+        HOMEBREW_NO_INSTALL_CLEANUP: '1',
+        HOMEBREW_NO_AUTOREMOVE: '1',
         DEBIAN_FRONTEND: 'noninteractive',
         PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+      });
+    });
+
+    it('has Homebrew change nothing beyond the install: no cleanup of old versions and no removal of unused packages', () => {
+      // Act
+      const passed = environment.forSystemProgram({ HOME: '/Users/ada' }, 'darwin');
+
+      // Assert
+      expect(passed).toMatchObject({
+        HOMEBREW_NO_INSTALL_CLEANUP: '1',
+        HOMEBREW_NO_AUTOREMOVE: '1',
       });
     });
 
@@ -86,6 +101,8 @@ describe('ProgramEnvironment', () => {
         USERPROFILE: 'C:\\Users\\ada',
         LANG: 'C',
         HOMEBREW_NO_AUTO_UPDATE: '1',
+        HOMEBREW_NO_INSTALL_CLEANUP: '1',
+        HOMEBREW_NO_AUTOREMOVE: '1',
         DEBIAN_FRONTEND: 'noninteractive',
         PATH: 'C:\\Windows\\System32;C:\\Windows',
       });

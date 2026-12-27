@@ -45,6 +45,7 @@ import { FolderDeletion } from '../../domain/models/FolderDeletion';
 import { HarnessRules } from '../../domain/models/HarnessRules';
 import { HireNames } from '../../domain/models/HireNames';
 import { HttpApi } from '../../domain/models/HttpApi';
+import { InstallerOutput } from '../../domain/models/InstallerOutput';
 import { InstallPlans } from '../../domain/models/InstallPlans';
 import { Instructions } from '../../domain/models/Instructions';
 import { IntendedChanges } from '../../domain/models/IntendedChanges';
@@ -96,6 +97,7 @@ import { TaskRepeatRounds } from '../../domain/models/TaskRepeatRounds';
 import { Teamwork } from '../../domain/models/Teamwork';
 import { TemporaryAgentType } from '../../domain/models/TemporaryAgentType';
 import { Terminal } from '../../domain/models/Terminal';
+import { TestedInstalls } from '../../domain/models/TestedInstalls';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
 import { ToolDecisionMessages } from '../../domain/models/ToolDecisionMessages';
 import { ToolNames } from '../../domain/models/ToolNames';
@@ -140,6 +142,8 @@ export const modelsProviders: Provider[] = [
   InstallPlans,
   LookAlikes,
   ToolProposalStates,
+  TestedInstalls,
+  InstallerOutput,
   ToolDecisionMessages,
   ToolProposalViews,
   StoredToolProposals,

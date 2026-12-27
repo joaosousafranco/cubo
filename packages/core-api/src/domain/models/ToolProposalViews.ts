@@ -1,13 +1,13 @@
-import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
+import type { ToolInstallView, ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { Injectable } from '@nestjs/common';
 
-import type { ToolProposal } from './ToolProposal';
+import type { InstallRecord, ToolProposal } from './ToolProposal';
 
 /** What a proposal shows the console: the plan as the card draws it, never its argv or program, and no path. */
 @Injectable()
 export class ToolProposalViews {
-  view(proposal: ToolProposal): ToolProposalView {
-    const { plan, cannotInstall } = proposal;
+  view(proposal: ToolProposal, approveOffered = false): ToolProposalView {
+    const { plan, cannotInstall, install } = proposal;
     return {
       id: proposal.id,
       floorId: proposal.floorId,
@@ -37,10 +37,16 @@ export class ToolProposalViews {
             },
           }
         : {}),
+      ...(install ? { install: this.installView(install) } : {}),
+      ...(approveOffered ? { approveOffered } : {}),
       ...(cannotInstall
         ? { cannotInstall: { message: cannotInstall.message, ids: cannotInstall.ids } }
         : {}),
       createdAt: proposal.createdAt,
     };
+  }
+
+  private installView({ approvedAt: _kept, ...shown }: InstallRecord): ToolInstallView {
+    return shown;
   }
 }

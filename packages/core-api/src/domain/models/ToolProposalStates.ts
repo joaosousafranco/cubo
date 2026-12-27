@@ -3,20 +3,20 @@ import type { ToolProposalState } from './ToolProposal';
 
 const MOVES: Readonly<Record<ToolProposalState, readonly ToolProposalState[]>> = {
   pending: ['approved', 'skipped', 'declined', 'cannot-install'],
-  approved: ['installing', 'expired'],
+  approved: ['installing', 'expired', 'failed'],
   installing: ['installed', 'failed', 'cancelled'],
   installed: [],
-  failed: [],
-  cancelled: [],
+  failed: ['approved'],
+  cancelled: ['approved'],
   skipped: [],
   declined: [],
   'cannot-install': ['skipped', 'declined'],
-  expired: [],
+  expired: ['approved'],
 };
 
 /**
- * The moves a proposal makes: from `pending` it is decided, then only an approved one installs. A note that cannot be
- * installed waits too, so the user can clear it.
+ * The moves a proposal makes: from `pending` it is decided, then only an approved one installs. One that did not end
+ * installed can be approved again. A note that cannot be installed waits too, so the user can clear it.
  */
 @Injectable()
 export class ToolProposalStates {

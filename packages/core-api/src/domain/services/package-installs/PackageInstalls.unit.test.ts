@@ -52,6 +52,7 @@ describe('PackageInstalls', () => {
     ['done by another of its codes', { code: 3 }, undefined],
     ['failed', { code: 1, stderr: 'no disk' }, 'exited'],
     ['refused', { code: 126 }, 'cancelled'],
+    ['done once the computer restarts', { code: 7 }, undefined],
   ] as const)(
     'carries the real end of a run that was still going at the limit: %s',
     async (_case, end, why) => {
@@ -62,6 +63,7 @@ describe('PackageInstalls', () => {
         args: ['x'],
         canStop: false,
         doneCodes: [3],
+        restartCodes: [7],
         failureCodes: { 126: 'cancelled' },
       });
 
@@ -70,7 +72,8 @@ describe('PackageInstalls', () => {
 
       // Assert
       expect(failure?.why).toBe('still-running');
-      expect(done).toBe(why === undefined ? true : undefined);
+      const succeeded = 'code' in end && end.code === 7 ? 'restart-pending' : true;
+      expect(done).toBe(why === undefined ? succeeded : undefined);
       expect(endFailure?.why).toBe(why);
     },
   );

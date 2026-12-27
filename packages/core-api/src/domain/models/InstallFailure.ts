@@ -8,6 +8,7 @@ import { Failure, type Result } from '@jsfsi-core/ts-crossplatform';
  * - `unchecked`: the manager could not be asked, or its answer not read;
  * - `you-run-it`: the office may not run it here, the person does;
  * - `exited`: the manager ended with an error;
+ * - `other-version`: the package is installed in another version than the approved one;
  * - `cancelled`: the person said no to the system's consent dialog;
  * - `restart-needed`: the system must be restarted before the manager can install it;
  * - `timed-out`: it took too long and was ended;
@@ -21,6 +22,7 @@ export type InstallWhy =
   | 'unchecked'
   | 'you-run-it'
   | 'exited'
+  | 'other-version'
   | 'cancelled'
   | 'restart-needed'
   | 'timed-out'
@@ -37,7 +39,7 @@ export class InstallFailure extends Failure {
      * Of a `still-running` install: how it really ended, once it does. Until then the manager may hold its lock, and a
      * consent dialog may still be waiting for an answer.
      */
-    public readonly ended?: Promise<Result<true, InstallFailure>>,
+    public readonly ended?: Promise<Result<true | 'restart-pending', InstallFailure>>,
   ) {
     super();
   }

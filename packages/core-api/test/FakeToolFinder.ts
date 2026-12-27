@@ -4,7 +4,7 @@ import type { ToolVersions } from '../src/domain/ports/ToolVersions';
 
 /** A computer whose `PATH` holds what a test says: any other command is missing. */
 export class FakeToolFinder implements ToolFinder {
-  readonly platform: NodeJS.Platform = 'linux';
+  platform: NodeJS.Platform = 'linux';
   /** What the finder says of each command; a command left out is missing. */
   presence: Record<string, ToolPresence> = {};
 

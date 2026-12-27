@@ -1,6 +1,8 @@
+import { TOOL_INSTALL_ENDS } from '@cubo/contract/kernel/ToolsForScripts';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
+import { MAX_INSTALL_DETAIL } from './InstallerOutput';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PackageIds } from './PackageIds';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -8,9 +10,11 @@ import { PACKAGE_MANAGERS, type PackageManager, ToolCatalogue } from './ToolCata
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolNames } from './ToolNames';
 import {
+  type InstallRecord,
   MAX_EVIDENCE,
   MAX_INSTEAD,
   MAX_WHY,
+  type ShownPackage,
   TOOL_PROPOSAL_STATES,
   type ToolProposal,
 } from './ToolProposal';
@@ -31,6 +35,22 @@ const Text = z.string().max(2000);
 const Id = z.string().min(1).max(200);
 const Ids = z.partialRecord(z.enum(PACKAGE_MANAGERS), Text);
 
+const Version = z.string().regex(/^[0-9A-Za-z.+~:_-]{1,40}$/);
+
+const Install = z.object({
+  approvedAt: z.string().max(40),
+  approvedVersion: Version,
+  installedVersion: Version.optional(),
+  why: z.enum(TOOL_INSTALL_ENDS).optional(),
+  detail: z
+    .string()
+    .max(2 * MAX_INSTALL_DETAIL)
+    .optional(),
+  restartPending: z.literal(true).optional(),
+});
+
+const Shown = z.object({ plan: z.object({ method: z.enum(PACKAGE_MANAGERS), packageId: Id }) });
+
 /** A proposal as a file holds it, except its plan, which `ProposedPlans` reads. Keys it does not know are dropped. */
 const Stored = z.object({
   id: Id,
@@ -42,6 +62,8 @@ const Stored = z.object({
   evidence: z.string().max(MAX_EVIDENCE).optional(),
   taskIds: z.array(Id).max(1000),
   plan: z.unknown().optional(),
+  // A record that does not read is dropped, never the proposal with it: a decline must hold.
+  install: Install.optional().catch(undefined),
   cannotInstall: z.object({ why: z.enum(WHYS), message: Text, ids: Ids }).optional(),
   state: z.enum(TOOL_PROPOSAL_STATES),
   createdAt: z.string().max(40),
@@ -75,7 +97,7 @@ export class StoredToolProposals {
   read(stored: unknown): (Omit<ToolProposal, 'plan'> & { readonly plan?: unknown }) | undefined {
     const parsed = Stored.safeParse(stored);
     if (!parsed.success) return undefined;
-    const { ids, cannotInstall, instead, evidence, plan, ...rest } = parsed.data;
+    const { ids, cannotInstall, instead, evidence, plan, install, ...rest } = parsed.data;
     const known = this.catalogue.find(rest.tool);
     if (!known && this.toolNames.check(rest.tool)[1]) return undefined;
     if (!this.idsFit(ids, known?.packages)) return undefined;
@@ -86,6 +108,7 @@ export class StoredToolProposals {
       ...(instead === undefined ? {} : { instead }),
       ...(evidence === undefined ? {} : { evidence }),
       ...(plan === undefined ? {} : { plan }),
+      ...(install ? { install: this.record(install) } : {}),
       ...(cannotInstall
         ? { cannotInstall: { ...cannotInstall, ids: this.withoutGaps(cannotInstall.ids) } }
         : {}),
@@ -113,6 +136,36 @@ export class StoredToolProposals {
       taskIds: [],
       createdAt: when,
       updatedAt: when,
+    };
+  }
+
+  /**
+   * The package a stored plan's card showed, read from a plan that no longer verifies: its manager and an id shaped as
+   * that manager's, or nothing. It only ever narrows what a decision covers to what was on the card.
+   */
+  shownBy(plan: unknown): ShownPackage | undefined {
+    const parsed = Shown.safeParse({ plan: this.planOf(plan) });
+    if (!parsed.success) return undefined;
+    const { method, packageId } = parsed.data.plan;
+    return this.packageIds.check(method, packageId)[1]
+      ? undefined
+      : { manager: method, id: packageId };
+  }
+
+  /** The install plan inside a stored sealed plan, which holds it under `plan`. */
+  private planOf(sealed: unknown): unknown {
+    return z.object({ plan: z.unknown() }).safeParse(sealed).data?.plan;
+  }
+
+  /** Zod's optional keys may be there with nothing: a record holds only what it has. */
+  private record(data: z.output<typeof Install>): InstallRecord {
+    const { installedVersion, why, detail, restartPending, ...rest } = data;
+    return {
+      ...rest,
+      ...(installedVersion === undefined ? {} : { installedVersion }),
+      ...(why === undefined ? {} : { why }),
+      ...(detail === undefined ? {} : { detail }),
+      ...(restartPending === undefined ? {} : { restartPending }),
     };
   }
 

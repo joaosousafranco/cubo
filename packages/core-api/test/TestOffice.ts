@@ -31,9 +31,11 @@ import type { SpecCapability } from '../src/domain/models/SpecCapability';
 import type { SpecChange } from '../src/domain/models/SpecChange';
 import type { StaffMember } from '../src/domain/models/StaffMember';
 import type { PermissionRequest, Task } from '../src/domain/models/Task';
+import { TestedInstalls } from '../src/domain/models/TestedInstalls';
 import { ToolCatalogue } from '../src/domain/models/ToolCatalogue';
 import type { ToolProposal } from '../src/domain/models/ToolProposal';
 import type { FloorGit } from '../src/domain/models/Worktree';
+import type { AccountDetails } from '../src/domain/ports/AccountDetails';
 import type { AppCommands } from '../src/domain/ports/AppCommands';
 import type { MachineAddresses } from '../src/domain/ports/MachineAddresses';
 import type { ProposalLog } from '../src/domain/ports/ProposalLog';
@@ -111,6 +113,7 @@ import { TaskTurns } from '../src/domain/services/task-turns/TaskTurns';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { TeamworkService } from '../src/domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../src/domain/services/temporary-staff/TemporaryStaff';
+import { ToolInstalls } from '../src/domain/services/tool-installs/ToolInstalls';
 import { ToolProposalsService } from '../src/domain/services/tool-proposals-service/ToolProposalsService';
 import { ToolsService } from '../src/domain/services/tools-service/ToolsService';
 import { TurnReader } from '../src/domain/services/turn-reader/TurnReader';
@@ -808,6 +811,14 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const floorData = new FakeFloorDataFolders();
   const toolProposalRecords = new InMemoryRepository<ToolProposal>(options.toolProposals ?? []);
   const installer = new FakeInstaller(models.installPlans);
+  const toolInstalls = new ToolInstalls(
+    installer,
+    tools,
+    models.installerOutput,
+    models.toolVersionTexts,
+    mock<AccountDetails>({ account: () => ({ home: '/home/you', user: 'you' }) }),
+    officeSecrets,
+  );
   const toolProposals = new ToolProposalsService(
     toolProposalRecords,
     installer,
@@ -825,6 +836,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     mock<ProposalLog>({ dropped: () => undefined }),
     models.toolDecisionMessages,
     tasksService,
+    toolInstalls,
+    new TestedInstalls(),
+    toolFinder,
   );
   const floorsService = new FloorsService(
     floors,
