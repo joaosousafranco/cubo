@@ -1,3 +1,4 @@
+import type { SentenceOutcome } from '@cubo/contract/kernel/Rules';
 import { TestModels } from '../../../test/TestModels';
 import type { Rule } from './Rule';
 import { type ReviewInput, type ReviewRule, RuleReviewing } from './RuleReviewing';
@@ -61,10 +62,47 @@ describe('RuleReviewing', () => {
       }));
 
       // Act
-      const aliased = reviewing.aliased([...rules, { ...rules[0]!, outcome: undefined }]);
+      const aliased = reviewing.aliased(rules);
 
       // Assert
       expect(aliased).toEqual(RULES);
+    });
+
+    it.each([
+      ['an outcome the office does not know', 'allow' as SentenceOutcome],
+      ['no outcome', undefined],
+    ])('counts a stored rule with %s as one that asks, never dropping it', (_case, outcome) => {
+      // Arrange
+      const rule: Rule = {
+        id: 'rule-7',
+        kind: 'sentence',
+        title: ASK.sentence,
+        text: ASK.sentence,
+        ...(outcome ? { outcome } : {}),
+        builtIn: false,
+        createdAt: '2026-12-27T10:00:00.000Z',
+      };
+
+      // Act
+      const aliased = reviewing.aliased([rule]);
+
+      // Assert
+      expect(aliased).toEqual([{ ...ASK, alias: 'r1', ruleId: 'rule-7' }]);
+    });
+  });
+
+  describe('prompt, how to answer', () => {
+    it('shows an example that names no real rule, and says how to answer when none applies', () => {
+      // Act
+      const prompt = reviewing.prompt(anInput());
+
+      // Assert
+      expect(prompt.split('\n').slice(-4)).toEqual([
+        'Answer with one line of JSON and nothing else:',
+        `{"rules": ["rN"], "reason": "<at most ${MAX_REVIEW_REASON} characters, in your own words>"}`,
+        'If the action falls under none of the rules, answer:',
+        '{"rules": [], "reason": "<why none applies>"}',
+      ]);
     });
   });
 
@@ -99,7 +137,9 @@ describe('RuleReviewing', () => {
           '<<<END ACTION 3f9c1a7e>>>',
           '',
           'Answer with one line of JSON and nothing else:',
-          '{"rules": ["r2"], "reason": "<at most 300 characters, in your own words>"}',
+          '{"rules": ["rN"], "reason": "<at most 300 characters, in your own words>"}',
+          'If the action falls under none of the rules, answer:',
+          '{"rules": [], "reason": "<why none applies>"}',
         ].join('\n'),
       );
       expect(prompt).not.toContain('rule-9');
@@ -278,6 +318,20 @@ describe('RuleReviewing', () => {
     });
 
     it.each([
+      ['its keys the other way round', '{"reason":"It \\"reads\\".","rules":[]}'],
+      [
+        'it spread over lines in a fence',
+        '```json\n{\n "rules": [],\n "reason": "It \\"reads\\"."\n}\n```',
+      ],
+    ])('reads that no rule applies with %s', (_case, reply) => {
+      // Act
+      const [answer] = reviewing.answer(reply, RULES);
+
+      // Assert
+      expect(answer).toEqual({ cited: [], reason: 'It "reads".' });
+    });
+
+    it.each([
       ['is empty', ''],
       ['is not JSON', 'not json'],
       ['names only aliases nobody sent', said(['r9', 'rule-4'])],
@@ -289,6 +343,12 @@ describe('RuleReviewing', () => {
       ['has no list of rules', '{"reason": "fine"}'],
       ['has no reason', '{"rules": []}'],
       ['names rules by something else than text', '{"rules": [1], "reason": "x"}'],
+      ['repeats the list of rules, the last one empty', '{"rules":["r1"],"reason":"x","rules":[]}'],
+      [
+        'repeats the list of rules under an escaped key',
+        '{"rules":["r1"],"reason":"x","\\u0072ules":[]}',
+      ],
+      ['says no rule applies and adds another key', '{"rules":[],"reason":"x","ask":["r2"]}'],
       ['is longer than the office reads', `${said(['r1'])}\n${'x'.repeat(MAX_REVIEW_REPLY)}`],
     ])('cannot read a reply that %s', (_case, reply) => {
       // Act
@@ -322,7 +382,7 @@ describe('RuleReviewing', () => {
       ['its words, spaced otherwise', 'Calls   https://api.example.test/repos'],
     ])('withholds a reason that quotes %s', (_case, reason) => {
       // Act
-      const shown = reviewing.reasonShown(reason, detail);
+      const shown = reviewing.reasonShown(reason, detail, []);
 
       // Assert
       expect(shown).toEqual({ reasonWithheld: true });
@@ -333,7 +393,7 @@ describe('RuleReviewing', () => {
       const reason = `Ends ${detail.slice(-(ECHO_RUN - 1))}.`;
 
       // Act
-      const shown = reviewing.reasonShown(reason, detail);
+      const shown = reviewing.reasonShown(reason, detail, []);
 
       // Assert
       expect(shown).toEqual({ reason });
@@ -341,10 +401,28 @@ describe('RuleReviewing', () => {
 
     it('hides what looks like a secret the action did not hold', () => {
       // Act
-      const shown = reviewing.reasonShown(`It uses ${token}.`, 'run the script');
+      const shown = reviewing.reasonShown(`It uses ${token}.`, 'run the script', []);
 
       // Assert
       expect(shown).toEqual({ reason: 'It uses [hidden].' });
+    });
+
+    it('hides a secret of the office that has no shape of its own', () => {
+      // Act
+      const shown = reviewing.reasonShown('It sends plain-office-secret away.', 'run', [
+        'plain-office-secret',
+      ]);
+
+      // Assert
+      expect(shown).toEqual({ reason: 'It sends [hidden] away.' });
+    });
+
+    it('withholds a reason quoting a whole token of the action rather than showing it hidden', () => {
+      // Act
+      const shown = reviewing.reasonShown(`It sends ${token}.`, detail, [token]);
+
+      // Assert
+      expect(shown).toEqual({ reasonWithheld: true });
     });
 
     it('keeps the start of a long reason, never half a character', () => {
@@ -352,7 +430,7 @@ describe('RuleReviewing', () => {
       const reason = `${'r'.repeat(MAX_REVIEW_REASON - 1)}😀${'r'.repeat(5_000)}`;
 
       // Act
-      const shown = reviewing.reasonShown(reason, '');
+      const shown = reviewing.reasonShown(reason, '', []);
 
       // Assert
       expect(shown).toEqual({ reason: 'r'.repeat(MAX_REVIEW_REASON - 1) });

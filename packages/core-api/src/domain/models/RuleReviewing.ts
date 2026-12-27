@@ -51,6 +51,15 @@ const REPLY = z.object({
 
 type Reply = z.infer<typeof REPLY>;
 
+/** A JSON string, written without backtracking. */
+const TEXT = String.raw`"[^"\\]*(?:\\.[^"\\]*)*"`;
+const NO_RULES = String.raw`"rules"\s*:\s*\[\s*\]`;
+const REASON = String.raw`"reason"\s*:\s*${TEXT}`;
+/** That no rule applies: the two keys as written and nothing else, so none is repeated or added. */
+const NONE = new RegExp(
+  String.raw`^\{\s*(?:${NO_RULES}\s*,\s*${REASON}|${REASON}\s*,\s*${NO_RULES})\s*\}$`,
+);
+
 const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 
 /**
@@ -61,13 +70,17 @@ const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 export class RuleReviewing {
   constructor(private readonly secrets: PayloadSecrets) {}
 
-  /** The sentence rules of a check, each under a short alias. */
+  /**
+   * The sentence rules of a check, each under a short alias. One stored with no outcome the office knows asks: it is
+   * never dropped.
+   */
   aliased(rules: readonly Rule[]): readonly ReviewRule[] {
-    return rules
-      .flatMap(({ id, text, outcome }) =>
-        outcome ? [{ ruleId: id, sentence: text, outcome }] : [],
-      )
-      .map((rule, index) => ({ alias: `r${index + 1}`, ...rule }));
+    return rules.map(({ id, text, outcome }, index) => ({
+      alias: `r${index + 1}`,
+      ruleId: id,
+      sentence: text,
+      outcome: SENTENCE_OUTCOMES.find((known) => known === outcome) ?? 'ask',
+    }));
   }
 
   /** The action's title, detail and paths come from an agent: all are quoted as data, cut, without the nonce. */
@@ -101,7 +114,9 @@ export class RuleReviewing {
       ...this.cutNotices(title, detail, paths),
       '',
       'Answer with one line of JSON and nothing else:',
-      `{"rules": ["r2"], "reason": "<at most ${MAX_REVIEW_REASON} characters, in your own words>"}`,
+      `{"rules": ["rN"], "reason": "<at most ${MAX_REVIEW_REASON} characters, in your own words>"}`,
+      'If the action falls under none of the rules, answer:',
+      '{"rules": [], "reason": "<why none applies>"}',
     ].join('\n');
   }
 
@@ -120,7 +135,8 @@ export class RuleReviewing {
   ): Result<ReviewAnswer, UnreadableReviewFailure> {
     if (reply.length > MAX_REVIEW_REPLY) return Fail(new UnreadableReviewFailure());
     const trimmed = reply.trim();
-    const whole = this.parsed(FENCED.exec(trimmed)?.[1] ?? trimmed);
+    const unfenced = FENCED.exec(trimmed)?.[1] ?? trimmed;
+    const whole = this.parsed(unfenced);
     const answers = whole
       ? [whole]
       : trimmed.split('\n').flatMap((line) => this.parsed(line.trim()) ?? []);
@@ -131,7 +147,7 @@ export class RuleReviewing {
       const { reason } = answers.find((each) => each.rules.includes(strictest.alias))!;
       return Ok({ cited, reason });
     }
-    if (whole && whole.rules.length === 0) return Ok({ cited, reason: whole.reason });
+    if (whole && NONE.test(unfenced.trim())) return Ok({ cited, reason: whole.reason });
     return Fail(new UnreadableReviewFailure());
   }
 
@@ -143,13 +159,16 @@ export class RuleReviewing {
   }
 
   /**
-   * The reviewer's reason as it may be kept: not at all when it copies a run of the action it was sent, else with what
-   * looks like a secret hidden, then cut.
+   * The reviewer's reason as it may be kept: not at all when it copies a run of the action it was sent, else with the
+   * office's secrets and what looks like one hidden, then cut. The copy is looked for first, so a quoted secret is
+   * withheld rather than shown with a gap.
    */
-  reasonShown(reason: string, sentDetail: string): ShownReason {
+  reasonShown(reason: string, sentDetail: string, officeSecrets: readonly string[]): ShownReason {
     if (this.quotes(this.oneLine(reason), this.oneLine(sentDetail)))
       return { reasonWithheld: true };
-    return { reason: this.cut(this.secrets.hide(reason.trim(), []).text, MAX_REVIEW_REASON) };
+    return {
+      reason: this.cut(this.secrets.hide(reason.trim(), officeSecrets).text, MAX_REVIEW_REASON),
+    };
   }
 
   /**

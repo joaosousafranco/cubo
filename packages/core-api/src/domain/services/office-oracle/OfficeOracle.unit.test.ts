@@ -1,9 +1,11 @@
 import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
 import { FakeScratchSpace } from '../../../../test/FakeScratchSpace';
 import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
+import { TestModels } from '../../../../test/TestModels';
 import { flush } from '../../../../test/TestOffice';
 import { FakeFolders, FixedClock } from '../../../../test/TestSystem';
 import { AgentRequestFailure } from '../../models/AgentRequestFailure';
@@ -16,6 +18,7 @@ import { StorageFailure } from '../../models/StorageFailure';
 import type { SessionRequest } from '../../ports/AgentRuntime';
 import {
   ANSWER_TIMEOUT_MS,
+  CLOSE_LIMIT_MS,
   DIRECTOR_ANSWER_MS,
   OfficeOracle,
   ORACLE_INSTRUCTIONS,
@@ -38,6 +41,7 @@ class TimedOracle extends OfficeOracle {
       floors,
       new FakeFolders(FOLDERS),
       new FixedClock(),
+      new TestModels().harnessRules,
     );
   }
 }
@@ -67,6 +71,7 @@ function setup(timeoutMs?: number, quickDirector = false) {
         floors,
         new FakeFolders(FOLDERS),
         new FixedClock(),
+        new TestModels().harnessRules,
       )
     : timeoutMs === undefined
       ? new OfficeOracle(
@@ -77,6 +82,7 @@ function setup(timeoutMs?: number, quickDirector = false) {
           floors,
           new FakeFolders(FOLDERS),
           new FixedClock(),
+          new TestModels().harnessRules,
         )
       : new TimedOracle(runtime, harnesses, scratch, floors, timeoutMs);
   return { runtime, harnesses, scratch, floors, oracle };
@@ -527,7 +533,8 @@ describe('OfficeOracle', () => {
     }).toEqual({
       firstFailure: new OracleFailure('the question was cancelled'),
       secondFailure: new OracleFailure('the question was cancelled'),
-      prompts: ['A1'],
+      // The first had its time run out while its session opened, so nothing was sent to it either.
+      prompts: [undefined],
     });
   });
 
@@ -738,6 +745,7 @@ function measuring(runtime = new FakeAgentRuntime(), harness: Partial<Harness> =
     new InMemoryRepository<Floor>([aFloor({ id: 'floor-1', path: '/work/orders-api' })]),
     new FakeFolders(FOLDERS),
     clock,
+    new TestModels().harnessRules,
   );
   return { runtime, scratch, clock, oracle };
 }
@@ -950,6 +958,320 @@ describe('OfficeOracle, a measured question in a folder of its own', () => {
       // Assert
       await expect(asking).rejects.toThrow('broken');
       expect(scratch.removed).toEqual(['/scratch/rule-review-1']);
+    });
+  });
+});
+
+/** A runtime whose sessions never answer a close or a cancel. */
+class HungRuntime extends FakeAgentRuntime {
+  override async openSession(request: SessionRequest) {
+    const opened = await super.openSession(request);
+    this.lastSession.close = () => new Promise(() => undefined);
+    this.lastSession.cancel = () => new Promise(() => undefined);
+    return opened;
+  }
+}
+
+/** A runtime whose sessions close only when the test says so. */
+class HeldCloseRuntime extends FakeAgentRuntime {
+  release: () => void = () => undefined;
+
+  override async openSession(request: SessionRequest) {
+    const opened = await super.openSession(request);
+    const session = this.lastSession;
+    session.close = () =>
+      new Promise<void>((resolve) => {
+        this.release = () => {
+          session.closed = true;
+          resolve();
+        };
+      });
+    return opened;
+  }
+}
+
+/** A runtime whose session fails to open, late. */
+class BrokenSlowRuntime extends SlowRuntime {
+  override async openSession(request: SessionRequest): ReturnType<SlowRuntime['openSession']> {
+    await super.openSession(request);
+    throw new Error('the harness crashed');
+  }
+}
+
+describe('OfficeOracle, a measured question whose session misbehaves', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('happy path', () => {
+    it('answers without waiting for the close, and removes its folder once the close is given up on', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { runtime, scratch, oracle } = measuring(new HungRuntime());
+      const answering = oracle.askMeasured(MEASURED);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Act
+      reply(runtime);
+      const [answer] = await answering;
+      const before = [...scratch.removed];
+      await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
+
+      // Assert
+      expect({ text: answer?.text, before, after: scratch.removed }).toEqual({
+        text: 'ok',
+        before: [],
+        after: ['/scratch/rule-review-1'],
+      });
+    });
+
+    it('waits on shutdown for a close still under way', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runtime = new HeldCloseRuntime();
+      const { scratch, oracle } = measuring(runtime);
+      const answering = oracle.askMeasured(MEASURED);
+      await vi.advanceTimersByTimeAsync(0);
+      reply(runtime);
+      await answering;
+      let stopped = false;
+
+      // Act
+      const stopping = oracle.shutdown().then(() => {
+        stopped = true;
+      });
+      await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS - 1);
+      const early = stopped;
+      runtime.release();
+      await stopping;
+
+      // Assert
+      expect({ early, closed: runtime.lastSession.closed, removed: scratch.removed }).toEqual({
+        early: false,
+        closed: true,
+        removed: ['/scratch/rule-review-1'],
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('fails at its limit when the cancel and the close never answer', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { oracle } = measuring(new HungRuntime());
+      const answering = oracle.askMeasured(MEASURED);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      const [, failure] = await answering;
+
+      // Assert
+      expect(failure).toEqual(
+        new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
+      );
+    });
+
+    it.each(['max_tokens', 'max_turn_requests', 'refusal', 'cancelled'] as const)(
+      'takes no answer from a turn that ended with %s',
+      async (stopReason) => {
+        // Arrange
+        const { runtime, oracle } = measuring();
+        const answering = oracle.askMeasured(MEASURED);
+        await flush();
+        runtime.lastSession.emit({ type: 'message', role: 'agent', text: '{"rules": []' });
+
+        // Act
+        runtime.lastSession.finishTurn(stopReason);
+        const [, failure] = await answering;
+
+        // Assert
+        expect(failure).toEqual(
+          new OracleFailure(`the model did not finish its answer (${stopReason})`),
+        );
+      },
+    );
+
+    it('cancels and closes the session when the question is aborted during its turn', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring();
+      const cancel = new AbortController();
+      const answering = oracle.askMeasured({ ...MEASURED, signal: cancel.signal });
+      await flush();
+
+      // Act
+      cancel.abort();
+      const [, failure] = await answering;
+      await flush();
+
+      // Assert
+      expect({
+        failure,
+        cancelled: runtime.lastSession.cancelled,
+        closed: runtime.lastSession.closed,
+      }).toEqual({
+        failure: new OracleFailure('the question was cancelled', 'cancelled'),
+        cancelled: 1,
+        closed: true,
+      });
+    });
+
+    it('sends no prompt when the question is stopped while the model is changed', async () => {
+      // Arrange
+      const cancel = new AbortController();
+      const runtime = new FakeAgentRuntime();
+      const open = runtime.openSession.bind(runtime);
+      runtime.openSession = async (request) => {
+        const opened = await open(request);
+        runtime.lastSession.setModel = async () => {
+          cancel.abort();
+          return Ok(undefined);
+        };
+        return opened;
+      };
+      const { oracle } = measuring(runtime, { tierMap: { standard: 'sonnet' } });
+
+      // Act
+      const [, failure] = await oracle.askMeasured({
+        ...MEASURED,
+        tier: 'standard',
+        signal: cancel.signal,
+      });
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: new OracleFailure('the question was cancelled', 'cancelled'),
+        prompts: [],
+      });
+    });
+
+    it('closes a session that opens too late, and waits for that on shutdown', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runtime = new SlowRuntime();
+      const { oracle } = measuring(runtime);
+      const answering = oracle.askMeasured(MEASURED);
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      await answering;
+
+      // Act
+      const stopping = oracle.shutdown();
+      runtime.open();
+      await stopping;
+
+      // Assert
+      expect(runtime.lastSession.closed).toBe(true);
+    });
+
+    it('swallows a session that fails to open too late, and does not hold shutdown for ever', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const broken = new BrokenSlowRuntime();
+      const never = new SlowRuntime();
+      const failing = measuring(broken);
+      const hanging = measuring(never);
+      const asked = [failing, hanging].map(({ oracle }) => oracle.askMeasured(MEASURED));
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      await Promise.all(asked);
+
+      // Act
+      broken.open();
+      const stopping = Promise.all([failing.oracle.shutdown(), hanging.oracle.shutdown()]);
+      await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
+
+      // Assert
+      await expect(stopping).resolves.toHaveLength(2);
+    });
+  });
+});
+
+/** A session in a mode that does not ask, on a harness with the modes given. */
+function inMode(currentModeId: string, ids: readonly string[], runtime = new FakeAgentRuntime()) {
+  runtime.controls = {
+    ...runtime.controls,
+    modes: ids.map((id) => ({ id, name: id })),
+    currentModeId,
+  };
+  return runtime;
+}
+
+/** A runtime whose sessions refuse a change of mode. */
+class RefusingModeRuntime extends FakeAgentRuntime {
+  override async openSession(request: SessionRequest) {
+    const opened = await super.openSession(request);
+    this.lastSession.setMode = async () => Fail(new AgentRequestFailure('no'));
+    return opened;
+  }
+}
+
+const ASKING = { ...MEASURED, askingMode: true as const };
+
+describe('OfficeOracle, a question asked in the mode that asks', () => {
+  describe('happy path', () => {
+    it.each([
+      [
+        'the harness’s asking mode',
+        { manual: 'default', plan: 'plan' },
+        ['default', 'plan', 'auto'],
+        ['default'],
+      ],
+      [
+        'its plan mode when it maps no asking mode',
+        { plan: 'read-only', yolo: 'full' },
+        ['read-only', 'auto', 'full'],
+        ['read-only'],
+      ],
+      ['nothing when it maps neither', {}, ['auto'], []],
+      ['nothing when it offers no such mode', { manual: 'default' }, ['auto'], []],
+    ])('sets %s before the prompt', async (_case, modeMap, offered, set) => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode('auto', offered), { modeMap });
+
+      // Act
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect({ text: answer?.text, modes: runtime.lastSession.modes }).toEqual({
+        text: 'ok',
+        modes: set,
+      });
+    });
+
+    it.each([
+      ['a session already in it', ASKING, 'default'],
+      ['another question of the office', MEASURED, 'auto'],
+    ])('leaves the mode of %s', async (_case, question, current) => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode(current, ['default', 'auto']));
+
+      // Act
+      const answering = oracle.askMeasured(question);
+      await flush();
+      reply(runtime);
+      await answering;
+
+      // Assert
+      expect(runtime.lastSession.modes).toEqual([]);
+    });
+  });
+
+  describe('error handling', () => {
+    it('asks nothing when the harness will not be set to its asking mode', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring(
+        inMode('auto', ['default', 'auto'], new RefusingModeRuntime()),
+      );
+
+      // Act
+      const [, failure] = await oracle.askMeasured(ASKING);
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: new OracleFailure('the harness would not be set to ask before it uses tools'),
+        prompts: [],
+      });
     });
   });
 });
