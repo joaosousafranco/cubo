@@ -32,6 +32,7 @@ const installer = (answers: ConstructorParameters<typeof FakePrograms>[0]) => {
       new PackageProbes(runner, ids),
       new InstallPlans(ids),
       new PackageInstalls(runner),
+      new ToolCatalogue(),
     ),
     runner,
   };
@@ -126,6 +127,33 @@ describe('WindowsInstaller install', () => {
   });
 
   it.each([
+    ['the catalogue pins another one', 'jqlang.jq'],
+    ['the catalogue does not list the package', 'Jqq.Tool'],
+  ])(
+    'runs nothing when the stored plan and winget agree on a publisher but %s',
+    async (_case, id) => {
+      // Arrange
+      const [plan] = new InstallPlans(new PackageIds()).build({
+        method: 'winget',
+        packageId: id,
+        version: '1.7.1',
+      });
+      const { installer: subject, runner } = installer({
+        [SHOW.replace('jqlang.jq', id)]: {
+          stdout: shown({ Publisher: 'Somebody' }).replace('jqlang.jq', id),
+        },
+      });
+
+      // Act
+      const [, failure] = await subject.install(approved({ plan: plan!, publisher: 'Somebody' }));
+
+      // Assert
+      expect(failure?.why).toBe('source-changed');
+      expect(runner.changes).toEqual([]);
+    },
+  );
+
+  it.each([
     ['is one the person runs', { elevation: 'you-run-it' }],
     ['is another manager’s', { plan: { ...PLAN!, method: 'brew' } }],
   ] as const)('runs nothing when the plan %s', async (_case, changes) => {
@@ -145,20 +173,63 @@ describe('WindowsInstaller install', () => {
 
   it.each([
     ['the version in its table', { stdout: table('1.7.1') }, '1.7.1'],
-    ['nothing when it is not listed', { code: 1 }, undefined],
-    ['nothing when winget cannot be asked', 'missing', undefined],
-    ['nothing when no line names the package', { stdout: 'Name Id Version\n' }, undefined],
-    ['nothing when the version is not known', { stdout: table('Unknown') }, undefined],
+    ['nothing when winget finds no such package installed', { code: 0x8a150014 }, undefined],
   ] as const)('reads from winget’s record %s', async (_case, answer, expected) => {
     // Arrange
     const { installer: subject, runner } = installer({ [LIST]: answer });
 
     // Act
-    const version = await subject.installedVersion(PLAN!);
+    const [version, failure] = await subject.installedVersion(PLAN!);
 
     // Assert
+    expect(failure).toBeUndefined();
     expect(version).toBe(expected);
     expect(runner.changes).toEqual([]);
+  });
+
+  it.each([
+    ['winget cannot be asked', 'missing'],
+    ['winget fails for another reason', { code: 1 }],
+    ['no line names the package', { stdout: 'Name Id Version\n' }],
+    ['the version is not known', { stdout: table('Unknown') }],
+  ] as const)('says it could not ask when %s', async (_case, answer) => {
+    // Arrange
+    const { installer: subject } = installer({ [LIST]: answer });
+
+    // Act
+    const [, failure] = await subject.installedVersion(PLAN!);
+
+    // Assert
+    expect(failure?.why).toBe('unchecked');
+  });
+
+  it.each([
+    ['needs a restart to finish', 0x8a150109],
+    ['started a restart to finish', 0x8a15010b],
+  ])('calls it installed when winget says it %s', async (_case, code) => {
+    // Arrange
+    const { installer: subject } = installer({
+      [SHOW]: { stdout: shown() },
+      [INSTALL]: { code },
+    });
+
+    // Act
+    const [done, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure).toBeUndefined();
+    expect(done).toBe(true);
+  });
+
+  it('reads winget’s code for no such package, in whatever language it answers', async () => {
+    // Arrange
+    const { installer: subject } = installer({ [SHOW]: { code: 0x8a150014 } });
+
+    // Act
+    const [, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure?.why).toBe('source-changed');
   });
 });
 

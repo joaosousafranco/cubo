@@ -30,6 +30,7 @@ const POSIX_PLACES: Readonly<Record<string, Places>> = {
 const WINDOWS_SYSTEM_PLACES: Readonly<Record<string, string>> = {
   msiexec: 'System32\\msiexec.exe',
   reg: 'System32\\reg.exe',
+  taskkill: 'System32\\taskkill.exe',
   powershell: 'System32\\WindowsPowerShell\\v1.0\\powershell.exe',
 };
 

@@ -149,7 +149,11 @@ export class ProposedPlans {
       scope: install.scope,
     });
     if (failure) return false;
-    const shown = [built.display, `sudo ${built.display}`, `pkexec ${built.display}`];
+    const shown = [
+      built.display,
+      `sudo ${built.display}`,
+      ...(built.method === 'apt' ? [this.plans.elevated(built)] : []),
+    ];
     return (
       built.program === plan.program &&
       built.display === plan.display &&

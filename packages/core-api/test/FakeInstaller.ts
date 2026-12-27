@@ -24,8 +24,8 @@ export class FakeInstaller extends Installer {
     return Ok(true);
   }
 
-  async installedVersion(): Promise<string | undefined> {
-    return undefined;
+  async installedVersion(): Promise<Result<string | undefined, InstallFailure>> {
+    return Ok(undefined);
   }
 
   async resolve(request: PackageRequest): Promise<Result<ResolvedInstall, ResolveFailure>> {

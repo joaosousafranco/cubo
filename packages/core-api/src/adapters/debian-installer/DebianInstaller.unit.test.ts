@@ -81,7 +81,11 @@ const installer = (
   answers: ConstructorParameters<typeof FakePrograms>[0],
   host: ConstructorParameters<typeof FakeHost>[0] = {},
 ) => {
-  const runner = new FakePrograms({ [PKACTION]: polkit('auth_admin'), ...answers });
+  const runner = new FakePrograms({
+    [PKACTION]: polkit('auth_admin'),
+    [ACTIONS]: actions('/usr/bin/other'),
+    ...answers,
+  });
   const ids = new PackageIds();
   return {
     installer: new DebianInstaller(
@@ -97,13 +101,46 @@ const installer = (
 
 const POLICY = 'apt-cache policy jq';
 const PKACTION = 'pkaction --action-id org.freedesktop.policykit.exec --verbose';
-const INSTALL =
-  'pkexec --disable-internal-agent /usr/bin/apt-get install --yes --no-install-recommends jq=1.7.1-3build1';
+const APT_ARGS =
+  'install --yes --no-install-recommends --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold jq=1.7.1-3build1';
+const INSTALL = `pkexec --disable-internal-agent /usr/bin/apt-get ${APT_ARGS}`;
+/** dpkg's status and version in one question; `\\n` is dpkg-query's own, so each architecture has its line. */
+// biome-ignore lint/suspicious/noTemplateCurlyInString: dpkg-query's own field syntax
+const STATUS = 'dpkg-query -W -f=${db:Status-Status} ${Version}\\n jq';
 
-/** What `pkaction --verbose` prints of an action, with what the distribution asks of someone at the screen. */
-const polkit = (active: string) => ({
-  stdout: `org.freedesktop.policykit.exec:\n  description:       Run a program as another user\n  implicit any:      auth_admin\n  implicit inactive: auth_admin\n  implicit active:   ${active}\n`,
+/** What `pkaction --verbose` prints of an action, with what the distribution asks of each kind of session. */
+const polkit = (active: string, any = 'auth_admin', inactive = 'auth_admin') => ({
+  stdout: `org.freedesktop.policykit.exec:\n  description:       Run a program as another user\n  implicit any:      ${any}\n  implicit inactive: ${inactive}\n  implicit active:   ${active}\n`,
 });
+
+/** `pkaction --verbose` of every action: an annotation names the program an action of its own is for. */
+const actions = (path: string) => ({
+  stdout: `${polkit('auth_admin').stdout}\norg.example.run:\n  implicit active:   yes\n  annotation:       org.freedesktop.policykit.exec.path -> ${path}\n`,
+});
+
+const ACTIONS = 'pkaction --verbose';
+const SIMULATE = `apt-get --simulate ${APT_ARGS}`;
+
+const NEWER = 'Ubuntu:24.04/noble [amd64]';
+
+/** What `apt-get --simulate` prints: its summary, then what it would unpack. */
+const simulation = (
+  lines: readonly string[] = [`Inst jq (1.7.1-3build1 ${NEWER})`],
+  summary = `0 upgraded, ${lines.filter((line) => line.startsWith('Inst')).length} newly installed, 0 to remove and 3 not upgraded.`,
+) => ({
+  stdout: ['NOTE: This is only a simulation!', summary, ...lines, 'Conf jq'].join('\n'),
+});
+
+/** `apt-cache policy` of one more package, offered at a version from one place. */
+const dependency = (name: string, version: string, place = `500 ${ARCHIVE} noble/main`) =>
+  [
+    `${name}:`,
+    '  Installed: (none)',
+    `  Candidate: ${version}`,
+    '  Version table:',
+    `     ${version} 500`,
+    `        ${place} amd64 Packages`,
+  ].join('\n');
 
 /** The plan the person approved, as `resolve` made it. */
 const approved = (changes: Partial<ResolvedInstall> = {}): ResolvedInstall => {
@@ -118,7 +155,7 @@ const approved = (changes: Partial<ResolvedInstall> = {}): ResolvedInstall => {
     publisherVerified: false,
     scope: 'machine',
     elevation: 'os-prompt',
-    command: `pkexec ${plan!.display}`,
+    command: `/usr/bin/${INSTALL}`,
     known: true,
     managerSays: {},
     ...changes,
@@ -128,6 +165,7 @@ const approved = (changes: Partial<ResolvedInstall> = {}): ResolvedInstall => {
 const OFFICIAL_ANSWERS = () => ({
   [POLICY]: { stdout: policy() },
   'apt-cache policy': { stdout: OFFICIAL },
+  [SIMULATE]: simulation(),
 });
 
 describe('DebianInstaller install', () => {
@@ -145,6 +183,9 @@ describe('DebianInstaller install', () => {
       POLICY,
       'apt-cache policy',
       PKACTION,
+      ACTIONS,
+      SIMULATE,
+      POLICY,
     ]);
     expect(runner.changes.map((run) => [run.program, ...run.args, run.limits.canStop])).toEqual([
       [...INSTALL.split(' '), false],
@@ -159,6 +200,7 @@ describe('DebianInstaller install', () => {
         stdout: `${newer}\n     1.7.1-3build1 500\n        500 ${ARCHIVE} noble/main amd64 Packages`,
       },
       'apt-cache policy': { stdout: OFFICIAL },
+      [SIMULATE]: simulation(),
       [INSTALL]: {},
     });
 
@@ -167,6 +209,172 @@ describe('DebianInstaller install', () => {
 
     // Assert
     expect(done).toBe(true);
+  });
+
+  it('runs when every package apt would bring, new or upgraded, is from the official archive', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      ...OFFICIAL_ANSWERS(),
+      [SIMULATE]: simulation(
+        [
+          `Inst libonig5 [6.9.8] (6.9.9-1 ${NEWER})`,
+          `Inst libjq1 (1.7.1-3build1 ${NEWER})`,
+          `Inst jq (1.7.1-3build1 ${NEWER})`,
+        ],
+        '1 upgraded, 2 newly installed, 0 to remove and 0 not upgraded.',
+      ),
+      'apt-cache policy libonig5 libjq1 jq': {
+        stdout: [
+          dependency('libonig5', '6.9.9-1'),
+          dependency('libjq1', '1.7.1-3build1'),
+          policy(),
+        ].join('\n'),
+      },
+      [INSTALL]: {},
+    });
+
+    // Act
+    const [done] = await subject.install(approved());
+
+    // Assert
+    expect(done).toBe(true);
+  });
+
+  it('asks about no package when the simulation would unpack none', async () => {
+    // Arrange
+    const { installer: subject, runner } = installer({
+      ...OFFICIAL_ANSWERS(),
+      [SIMULATE]: simulation([]),
+      [INSTALL]: {},
+    });
+
+    // Act
+    const [done] = await subject.install(approved());
+
+    // Assert
+    expect(done).toBe(true);
+    expect(runner.runs.at(-1)?.program).toBe('apt-get');
+  });
+
+  const BOTH = 'apt-cache policy libjq1 jq';
+  const withDependency = simulation([
+    `Inst libjq1 (1.7.1-3build1 ${NEWER})`,
+    `Inst jq (1.7.1-3build1 ${NEWER})`,
+  ]);
+
+  it.each([
+    [
+      'would remove a package',
+      { [SIMULATE]: simulation([`Inst jq (1.7.1-3build1 ${NEWER})`, 'Remv moreutils [0.67]']) },
+      'would-remove',
+    ],
+    [
+      'would purge a package',
+      { [SIMULATE]: simulation([`Inst jq (1.7.1-3build1 ${NEWER})`, 'Purg moreutils [0.67]']) },
+      'would-remove',
+    ],
+    [
+      'counts a removal in its summary',
+      {
+        [SIMULATE]: simulation(
+          [`Inst jq (1.7.1-3build1 ${NEWER})`],
+          '0 upgraded, 1 newly installed, 1 to remove and 3 not upgraded.',
+        ),
+      },
+      'would-remove',
+    ],
+    [
+      'is stopped by `--no-remove`',
+      {
+        [SIMULATE]: {
+          code: 100,
+          stderr: 'E: Packages need to be removed but remove is disabled.',
+        },
+      },
+      'would-remove',
+    ],
+    ['cannot be simulated', { [SIMULATE]: { code: 100, stderr: 'E: locked' } }, 'unchecked'],
+    ['takes too long to simulate', { [SIMULATE]: 'timeout' }, 'unchecked'],
+    ['prints no summary', { [SIMULATE]: { stdout: 'Inst jq (1.7.1-3build1 x)' } }, 'unchecked'],
+    [
+      'names fewer packages than its summary counts',
+      {
+        [SIMULATE]: simulation(
+          [`Inst jq (1.7.1-3build1 ${NEWER})`],
+          '0 upgraded, 2 newly installed, 0 to remove and 3 not upgraded.',
+        ),
+      },
+      'unchecked',
+    ],
+    [
+      'prints a package line the office cannot read',
+      { [SIMULATE]: simulation(['Inst jq']) },
+      'unchecked',
+    ],
+    ['cannot ask about what it brings', { [SIMULATE]: withDependency }, 'unchecked'],
+    [
+      'would bring a dependency from another archive',
+      {
+        [SIMULATE]: withDependency,
+        [BOTH]: {
+          stdout: [
+            dependency('libjq1', '1.7.1-3build1', '500 http://evil.example/u noble/main'),
+            policy(),
+          ].join('\n'),
+        },
+      },
+      'source-changed',
+    ],
+    [
+      'would bring a dependency apt answers nothing about',
+      { [SIMULATE]: withDependency, [BOTH]: { stdout: policy() } },
+      'source-changed',
+    ],
+    [
+      'would bring a dependency apt cannot list',
+      { [SIMULATE]: withDependency, [BOTH]: { code: 100 } },
+      'unchecked',
+    ],
+    [
+      'apt answers about a pattern, not the one name',
+      { [POLICY]: { stdout: `${policy()}\n${dependency('jq2', '1')}` } },
+      'source-changed',
+    ],
+    [
+      'apt answers about another name',
+      { [POLICY]: { stdout: policy().replace('jq:', 'jqx:') } },
+      'source-changed',
+    ],
+    [
+      'polkit asks less of a remote session',
+      { [PKACTION]: polkit('auth_admin', 'yes') },
+      'you-run-it',
+    ],
+    [
+      'polkit asks less of an inactive session',
+      { [PKACTION]: polkit('auth_admin', 'auth_admin', 'auth_admin_keep') },
+      'you-run-it',
+    ],
+    [
+      'apt-get has a polkit action of its own',
+      { [ACTIONS]: actions('/usr/bin/apt-get') },
+      'you-run-it',
+    ],
+    ['polkit cannot list its actions', { [ACTIONS]: { code: 1 } }, 'you-run-it'],
+  ] as const)('runs nothing when apt or polkit %s', async (_case, answers, why) => {
+    // Arrange
+    const { installer: subject, runner } = installer({
+      ...OFFICIAL_ANSWERS(),
+      [INSTALL]: {},
+      ...answers,
+    });
+
+    // Act
+    const [, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure?.why).toBe(why);
+    expect(runner.changes).toEqual([]);
   });
 
   it('calls it cancelled when the person closes the dialog', async () => {
@@ -262,22 +470,78 @@ describe('DebianInstaller install', () => {
   });
 
   it.each([
-    ['the version dpkg records', { stdout: '1.7.1-3build1' }, '1.7.1-3build1'],
-    ['nothing when it is not installed', { code: 1 }, undefined],
-    ['nothing when dpkg cannot be asked', 'missing', undefined],
-    ['nothing when dpkg records no version', { stdout: '' }, undefined],
-  ] as const)('reads %s', async (_case, answer, expected) => {
+    ['another argument list', { argv: [...approved().plan.argv, '--allow-unauthenticated'] }],
+    [
+      'an argument list from before `--no-remove`',
+      { argv: ['install', '--yes', '--no-install-recommends', 'jq=1.7.1-3build1'] },
+    ],
+    ['another program', { program: 'sh' }],
+    ['another command shown', { display: 'apt-get install jq' }],
+    ['a package id that is not one', { packageId: 'jq;reboot' }],
+  ])('runs nothing when the stored plan has %s', async (_case, changes) => {
     // Arrange
-    const { installer: subject, runner } = installer({
-      'dpkg-query -W -f=${Version} jq': answer,
-    });
+    const { installer: subject, runner } = installer({ ...OFFICIAL_ANSWERS(), [INSTALL]: {} });
 
     // Act
-    const version = await subject.installedVersion(approved().plan);
+    const [, failure] = await subject.install(
+      approved({ plan: { ...approved().plan, ...changes } }),
+    );
 
     // Assert
+    expect(failure?.why).toBe('plan-changed');
+    expect([...runner.runs, ...runner.changes]).toEqual([]);
+  });
+
+  it.each([
+    ['the version of an installed package', 'installed 1.7.1-3build1\n', '1.7.1-3build1'],
+    [
+      'the installed architecture’s version, with another one removed',
+      'config-files 1.6-2\ninstalled 1.7.1-3build1\n',
+      '1.7.1-3build1',
+    ],
+    ['nothing for a package removed but not purged', 'config-files 1.7.1-3build1\n', undefined],
+    ['nothing for a package left half-configured', 'half-configured 1.7.1-3build1\n', undefined],
+    ['nothing for a package dpkg knows but never installed', 'not-installed \n', undefined],
+  ])('reads from dpkg’s record %s', async (_case, stdout, expected) => {
+    // Arrange
+    const { installer: subject, runner } = installer({ [STATUS]: { stdout } });
+
+    // Act
+    const [version, failure] = await subject.installedVersion(approved().plan);
+
+    // Assert
+    expect(failure).toBeUndefined();
     expect(version).toBe(expected);
     expect(runner.changes).toEqual([]);
+  });
+
+  it('says not installed when dpkg has no such package', async () => {
+    // Arrange
+    const { installer: subject } = installer({ [STATUS]: { code: 1 } });
+
+    // Act
+    const [version, failure] = await subject.installedVersion(approved().plan);
+
+    // Assert
+    expect(failure).toBeUndefined();
+    expect(version).toBeUndefined();
+  });
+
+  it.each([
+    ['dpkg is not there', 'missing'],
+    ['dpkg takes too long', 'timeout'],
+    ['dpkg fails', { code: 2 }],
+    ['dpkg answers nothing', { stdout: '' }],
+    ['dpkg records an installed package with no version', { stdout: 'installed \n' }],
+  ] as const)('says it could not ask when %s', async (_case, answer) => {
+    // Arrange
+    const { installer: subject } = installer({ [STATUS]: answer });
+
+    // Act
+    const [, failure] = await subject.installedVersion(approved().plan);
+
+    // Assert
+    expect(failure?.why).toBe('unchecked');
   });
 });
 
@@ -298,16 +562,16 @@ describe('DebianInstaller', () => {
       plan: {
         method: 'apt',
         program: 'apt-get',
-        argv: ['install', '--yes', '--no-install-recommends', 'jq=1.7.1-3build1'],
+        argv: APT_ARGS.split(' '),
         packageId: 'jq',
         version: '1.7.1-3build1',
-        display: 'apt-get install --yes --no-install-recommends jq=1.7.1-3build1',
+        display: `apt-get ${APT_ARGS}`,
       },
       source: 'Ubuntu noble main',
       publisherVerified: false,
       scope: 'machine',
       elevation: 'os-prompt',
-      command: 'pkexec apt-get install --yes --no-install-recommends jq=1.7.1-3build1',
+      command: `/usr/bin/pkexec --disable-internal-agent /usr/bin/apt-get ${APT_ARGS}`,
       known: true,
       managerSays: { origin: 'Ubuntu noble main' },
     });
@@ -315,7 +579,26 @@ describe('DebianInstaller', () => {
       ['apt-cache', 'policy', 'jq'],
       ['apt-cache', 'policy'],
       PKACTION.split(' '),
+      ACTIONS.split(' '),
     ]);
+  });
+
+  it.each([
+    ['apt reads the id as a pattern', `${policy()}\n${dependency('jq2', '1')}`],
+    ['apt answers about another package', policy().replace('jq:', 'jqx:')],
+  ])('plans nothing when %s', async (_case, stdout) => {
+    // Arrange
+    const { installer: subject } = installer({
+      [POLICY]: { stdout },
+      'apt-cache policy': { stdout: OFFICIAL },
+    });
+
+    // Act
+    const [resolved, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(resolved).toBeUndefined();
+    expect(failure?.why).toBe('not-in-manager');
   });
 
   it.each([
@@ -333,9 +616,7 @@ describe('DebianInstaller', () => {
 
     // Assert
     expect(resolved?.elevation).toBe('you-run-it');
-    expect(resolved?.command).toBe(
-      'sudo apt-get install --yes --no-install-recommends jq=1.7.1-3build1',
-    );
+    expect(resolved?.command).toBe(`sudo apt-get ${APT_ARGS}`);
   });
 
   it('accepts a candidate offered from the archive and from the security archive', async () => {

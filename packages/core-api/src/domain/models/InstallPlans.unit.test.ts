@@ -40,14 +40,26 @@ describe('InstallPlans', () => {
       );
     });
 
-    it('builds the apt argv with the exact version', () => {
+    it('builds the apt argv with the exact version, removing nothing and keeping configuration files', () => {
       // Act
       const [plan] = installPlans.build({ method: 'apt', packageId: 'jq', version: '1.7.1-3' });
 
       // Assert
       expect(plan?.program).toBe('apt-get');
-      expect(plan?.argv).toEqual(['install', '--yes', '--no-install-recommends', 'jq=1.7.1-3']);
-      expect(plan?.display).toBe('apt-get install --yes --no-install-recommends jq=1.7.1-3');
+      expect(plan?.argv).toEqual([
+        'install',
+        '--yes',
+        '--no-install-recommends',
+        '--no-remove',
+        '-o',
+        'Dpkg::Options::=--force-confdef',
+        '-o',
+        'Dpkg::Options::=--force-confold',
+        'jq=1.7.1-3',
+      ]);
+      expect(plan?.display).toBe(
+        'apt-get install --yes --no-install-recommends --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold jq=1.7.1-3',
+      );
     });
 
     it('builds the winget argv: exact id, the winget source, user scope and no questions', () => {

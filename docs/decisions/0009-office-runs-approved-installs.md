@@ -31,15 +31,20 @@ nothing runs without a person's click.
   [0008](0008-console-pairing-for-approvals.md)).
 - **Fixed places.** Package managers and system helpers are started only from their own system paths, never from the
   `PATH`, with an environment built from an allowlist.
-- **Checked again just before running.** brew: the formula is still that name in `homebrew/core`. apt: the approved
-  version is still offered by the distribution's own archive only. winget: the id, source and publisher are still the
-  plan's. A manager that cannot be asked means nothing runs.
-- **Elevation only through the system's dialog.** Linux: `/usr/bin/pkexec`, only with a desktop session and only when
-  polkit's default for `org.freedesktop.policykit.exec` is exactly `auth_admin`, so no login is kept; its terminal
-  prompt is switched off. Windows: the installer raises UAC itself. The office never runs `sudo`, and never asks for,
-  receives or keeps a password. Anything else is for the person to run.
-- **The run.** stdin is closed, only the end of the output is kept, and it has a time limit. At the limit a run with no
-  extra rights is killed with everything it started; an elevated one cannot be ended by the office and goes on.
+- **Checked again just before running.** brew: the formula is still that name in `homebrew/core`. apt: the stored plan
+  is one the office builds, the approved version is still offered by the distribution's own archive only, and a
+  simulation removes nothing and unpacks only packages from that archive. winget: the id and source are still the
+  plan's, and the publisher is both the plan's and the one the catalogue pins. A manager that cannot be asked, or whose
+  answer cannot be read, means nothing runs.
+- **Elevation only through the system's dialog.** Linux: `/usr/bin/pkexec`, only with a desktop session, only when
+  polkit asks for `auth_admin` for `org.freedesktop.policykit.exec` in every kind of session, so no login is kept, and
+  only when `apt-get` has no action of its own; its terminal prompt is switched off. Windows: the installer raises UAC
+  itself. The office never runs `sudo`, and never asks for, receives or keeps a password. Anything else is for the
+  person to run.
+- **The run.** stdin is closed, only the end of the output is kept, and it has a time limit. At the limit an elevated
+  run cannot be ended by the office and goes on. One with no extra rights is asked to end with everything it started:
+  SIGTERM to its process group, or `taskkill /T /F` on Windows. It is reported as timed out only when it ends (on
+  Windows, when `taskkill` exits 0), and as still running otherwise.
 - **No `.deb` files** in this version: no system step checks who made one.
 - The built-in limit on agents installing by hand is a nudge, not a guarantee.
 
@@ -53,3 +58,8 @@ nothing runs without a person's click.
 - A polkit rule added by the machine's administrator can change what `pkexec` asks, and the default the office reads
   does not show it.
 - An elevated install still running when the office stops loses the pipes it writes to.
+- On Windows `winget` is started through its app execution alias, under the user's own `%LOCALAPPDATA%`. Whether a
+  same-user program can replace that alias has **not been checked on Windows**, and needs to be.
+- Ending a run may miss part of it: a process that left the group, or a member of it that ignores SIGTERM after the
+  program itself ended; on Windows, `taskkill /T` follows parent links, so a process whose parent already ended, or one
+  with more rights, stays.

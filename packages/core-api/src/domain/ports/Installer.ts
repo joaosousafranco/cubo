@@ -19,6 +19,9 @@ export abstract class Installer {
    */
   abstract install(approved: ResolvedInstall): Promise<Result<true, InstallFailure>>;
 
-  /** The version the manager records as installed; nothing when it records none or cannot be asked. */
-  abstract installedVersion(plan: InstallPlan): Promise<string | undefined>;
+  /**
+   * The version the manager records as installed, or nothing when it records none. A manager that cannot be asked, or
+   * gives an answer that cannot be read, is a failure, never "not installed".
+   */
+  abstract installedVersion(plan: InstallPlan): Promise<Result<string | undefined, InstallFailure>>;
 }

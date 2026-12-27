@@ -21,10 +21,11 @@ describe('NoInstaller', () => {
 
     // Act
     const [, failure] = await subject.install();
-    const version = await subject.installedVersion();
+    const [version, versionFailure] = await subject.installedVersion();
 
     // Assert
     expect(failure?.why).toBe('you-run-it');
+    expect(versionFailure).toBeUndefined();
     expect(version).toBeUndefined();
   });
 

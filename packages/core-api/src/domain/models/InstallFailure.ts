@@ -2,8 +2,10 @@ import { Failure } from '@jsfsi-core/ts-crossplatform';
 
 /**
  * Why an approved install did not finish:
- * - `source-changed`: the package no longer comes from where the plan said it did;
- * - `unchecked`: the manager could not be asked about it just before running;
+ * - `source-changed`: the package, or one it would bring, does not come from where the plan said;
+ * - `would-remove`: the install would remove a package;
+ * - `plan-changed`: the stored plan is not one the office builds;
+ * - `unchecked`: the manager could not be asked, or its answer not read;
  * - `you-run-it`: the office may not run it here, the person does;
  * - `exited`: the manager ended with an error;
  * - `cancelled`: the person said no to the system's consent dialog;
@@ -13,6 +15,8 @@ import { Failure } from '@jsfsi-core/ts-crossplatform';
  */
 export type InstallWhy =
   | 'source-changed'
+  | 'would-remove'
+  | 'plan-changed'
   | 'unchecked'
   | 'you-run-it'
   | 'exited'

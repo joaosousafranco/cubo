@@ -21,6 +21,7 @@ import { SystemPrograms } from '../../domain/models/SystemPrograms';
 import {
   type Done,
   INSTALL_DRAIN_MS,
+  INSTALL_STOP_MS,
   type InstallChild,
   type InstallLaunch,
   type Launch,
@@ -295,14 +296,19 @@ describe('NodeProgramRunner', () => {
     class Installing extends NodeProgramRunner {
       readonly child: FakeChild;
       readonly launched: InstallLaunch[] = [];
-      readonly groupsKilled: number[] = [];
+      readonly groupsSignalled: number[] = [];
       /** Resolves once the program was started. */
       readonly started: Promise<void>;
       private begun: () => void = () => {};
 
       constructor(
         protected override readonly platform: NodeJS.Platform = 'linux',
-        private readonly options: { pid?: number | undefined; throws?: boolean } = {},
+        private readonly options: {
+          pid?: number | undefined;
+          throws?: boolean;
+          refused?: boolean;
+          taskkill?: number;
+        } = {},
       ) {
         super(new SystemPrograms(), new ProgramEnvironment(), dataUnder(root));
         this.child = new FakeChild('pid' in options ? options.pid : 42);
@@ -317,11 +323,19 @@ describe('NodeProgramRunner', () => {
         if (this.options.throws) throw new TypeError('null byte');
         return this.child;
       }
-      protected override killGroup(pid: number): void {
-        this.groupsKilled.push(pid);
+      protected override signalGroup(pid: number): boolean {
+        this.groupsSignalled.push(pid);
+        return !this.options.refused;
+      }
+      /** `taskkill`, the one program the run itself starts through `execute`. */
+      readonly ran: Launch[] = [];
+      protected override execute(launch: Launch, done: Done): void {
+        this.ran.push(launch);
+        const code = this.options.taskkill ?? 0;
+        done(code === 0 ? null : Object.assign(new Error('refused'), { code }), '', '');
       }
       protected override async isFile(path: string): Promise<boolean> {
-        return path === '/usr/bin/pkexec';
+        return path === '/usr/bin/pkexec' || path.includes('System32');
       }
     }
 
@@ -405,10 +419,10 @@ describe('NodeProgramRunner', () => {
       // Assert
       expect(before).toBe(0);
       expect(output?.code).toBe(0);
-      expect(runner.groupsKilled).toEqual([]);
+      expect(runner.groupsSignalled).toEqual([]);
     });
 
-    it('kills the whole process group of a run it may stop, at the time limit and not before', async () => {
+    it('asks the whole process group of a run it may stop to end, at the time limit and not before, and says it timed out once it has', async () => {
       // Arrange
       vi.useFakeTimers();
       const runner = new Installing();
@@ -416,29 +430,112 @@ describe('NodeProgramRunner', () => {
 
       // Act
       await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs - 1);
+      const before = [...runner.groupsSignalled];
+      await vi.advanceTimersByTimeAsync(1);
+      const waiting = settled.mock.calls.length;
+      runner.child.emit('exit', null);
+      runner.child.emit('close', null);
+      const [, failure] = await running;
+
+      // Assert
+      expect(before).toEqual([]);
+      expect(waiting).toBe(0);
+      expect(failure?.reason).toBe('timeout');
+      expect(runner.groupsSignalled).toEqual([42]);
+      expect(runner.child.kill).not.toHaveBeenCalled();
+    });
+
+    it('says a run that does not end when asked is still running', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runner = new Installing();
+      const { running, settled } = await begin(runner);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs + INSTALL_STOP_MS - 1);
       const before = settled.mock.calls.length;
       await vi.advanceTimersByTimeAsync(1);
       const [, failure] = await running;
 
       // Assert
       expect(before).toBe(0);
-      expect(failure?.reason).toBe('timeout');
-      expect(runner.groupsKilled).toEqual([42]);
+      expect(failure?.reason).toBe('still-running');
+    });
+
+    it('says still running, never that it did not start, when the signal is refused', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runner = new Installing('linux', { refused: true });
+      const { running } = await begin(runner);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs);
+      runner.child.emit('error', new Error('kill EPERM'));
+      const [, failure] = await running;
+
+      // Assert
+      expect(failure?.reason).toBe('still-running');
+    });
+
+    it('asks the program itself to end when the system gave no process id, and reads a refusal as still running', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runner = new Installing('linux', { pid: undefined });
+      runner.child.kill.mockImplementation(() => {
+        runner.child.emit('error', new Error('kill EPERM'));
+        return false;
+      });
+      const { running } = await begin(runner);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs);
+      const [, failure] = await running;
+
+      // Assert
+      expect(failure?.reason).toBe('still-running');
+      expect(runner.child.kill).toHaveBeenCalledWith('SIGTERM');
     });
 
     it.each([
-      ['on Windows, where there is no group', 'win32', 42],
-      ['when the system gave no process id', 'linux', undefined],
-    ] as const)('kills the program itself %s', async (_case, platform, pid) => {
+      ['timeout', 'ends it', { taskkill: 0 }],
+      ['still-running', 'cannot end it', { taskkill: 1 }],
+      ['still-running', 'has no process id to name', { pid: undefined }],
+    ] as const)(
+      'on Windows ends the whole tree with taskkill, sends no signal, and says %s when it %s',
+      async (reason, _case, options) => {
+        // Arrange
+        vi.useFakeTimers();
+        const runner = new Installing('win32', options);
+        const running = runner.runInstall('reg', [], CHANGE);
+        await runner.started;
+
+        // Act
+        await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs);
+        const [, failure] = await running;
+
+        // Assert
+        expect(failure?.reason).toBe(reason);
+        expect(runner.ran.map(({ file, args }) => [file, ...args])).toEqual(
+          'pid' in options
+            ? []
+            : [['C:\\Windows\\System32\\taskkill.exe', '/PID', '42', '/T', '/F']],
+        );
+        expect(runner.child.kill).not.toHaveBeenCalled();
+        expect(runner.groupsSignalled).toEqual([]);
+        expect(runner.launched[0]?.detached).toBe(false);
+      },
+    );
+
+    it('says still running when Windows has no taskkill at its place', async () => {
       // Arrange
       vi.useFakeTimers();
-      class Winget extends Installing {
-        protected override async isFile(): Promise<boolean> {
-          return true;
+      class Bare extends Installing {
+        protected override async isFile(path: string): Promise<boolean> {
+          return path.endsWith('reg.exe');
         }
       }
-      const runner = new Winget(platform, { pid });
-      const running = runner.runInstall(platform === 'win32' ? 'reg' : 'pkexec', [], CHANGE);
+      const runner = new Bare('win32');
+      const running = runner.runInstall('reg', [], CHANGE);
       await runner.started;
 
       // Act
@@ -446,10 +543,35 @@ describe('NodeProgramRunner', () => {
       const [, failure] = await running;
 
       // Assert
-      expect(failure?.reason).toBe('timeout');
-      expect(runner.child.kill).toHaveBeenCalledWith('SIGKILL');
-      expect(runner.groupsKilled).toEqual([]);
-      expect(runner.launched[0]?.detached).toBe(platform !== 'win32');
+      expect(failure?.reason).toBe('still-running');
+    });
+
+    it.each([
+      ['the group is already gone', 'ESRCH', true],
+      ['the system refuses', 'EPERM', false],
+    ])('reads a signal as sent or not when %s', async (_case, code, sent) => {
+      // Arrange
+      class Signalling extends NodeProgramRunner {
+        send(pid: number) {
+          return this.signalGroup(pid);
+        }
+      }
+      const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error(code), { code });
+      });
+      const runner = new Signalling(
+        new SystemPrograms(),
+        new ProgramEnvironment(),
+        dataUnder(root),
+      );
+
+      // Act
+      const result = runner.send(42);
+
+      // Assert
+      expect(result).toBe(sent);
+      expect(kill).toHaveBeenCalledWith(-42, 'SIGTERM');
+      kill.mockRestore();
     });
 
     it('leaves a run it may not stop running, says so at the time limit and keeps reading its output', async () => {
@@ -464,7 +586,7 @@ describe('NodeProgramRunner', () => {
 
       // Assert
       expect(failure?.reason).toBe('still-running');
-      expect(runner.groupsKilled).toEqual([]);
+      expect(runner.groupsSignalled).toEqual([]);
       expect(runner.child.kill).not.toHaveBeenCalled();
       expect(runner.child.stdout.listenerCount('data')).toBe(1);
     });
@@ -521,7 +643,12 @@ describe('NodeProgramRunner', () => {
 
       constructor() {
         super(
-          mock<SystemPrograms>({ locate: async () => process.execPath }),
+          mock<SystemPrograms>({
+            locate: async (program: string) =>
+              program === 'taskkill'
+                ? `${process.env.SystemRoot}\\System32\\taskkill.exe`
+                : process.execPath,
+          }),
           new ProgramEnvironment(),
           dataUnder(root),
         );
@@ -574,7 +701,8 @@ describe('NodeProgramRunner', () => {
 
       // Assert
       expect(failure?.reason).toBe('timeout');
-      await expect(ended).resolves.toBeNull();
+      // Off Windows a signal ends it, with no exit code; `taskkill` gives it one.
+      await expect(ended).resolves.toBe(process.platform === 'win32' ? 1 : null);
     });
   });
 

@@ -1,4 +1,4 @@
-import { Fail, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
 import { InstallFailure } from '../../domain/models/InstallFailure';
@@ -14,8 +14,8 @@ export class NoInstaller implements Installer {
     return Fail(new InstallFailure('you-run-it'));
   }
 
-  async installedVersion(): Promise<string | undefined> {
-    return undefined;
+  async installedVersion(): Promise<Result<string | undefined, InstallFailure>> {
+    return Ok(undefined);
   }
 
   async resolve(request: PackageRequest): Promise<Result<ResolvedInstall, ResolveFailure>> {

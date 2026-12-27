@@ -25,6 +25,11 @@ import type {
 /** How long an ended program's output is waited for when something it left behind still holds the pipes. */
 export const INSTALL_DRAIN_MS = 2000;
 
+/** How long a run asked to end, or `taskkill` asked to end it, is given. */
+export const INSTALL_STOP_MS = 5000;
+
+const TASKKILL_LIMITS: ProgramLimits = { timeoutMs: INSTALL_STOP_MS, maxBytes: 4096 };
+
 /** A run that changes the system: its program, whether it gets a group of its own to be ended with, and where it runs. */
 export type InstallLaunch = Pick<Launch, 'file' | 'args' | 'env' | 'cwd'> & {
   readonly detached: boolean;
@@ -140,10 +145,13 @@ export class NodeProgramRunner implements ProgramRunner {
       const stdout = this.tailOf(child.stdout, limits.maxBytes);
       const stderr = this.tailOf(child.stderr, limits.maxBytes);
       let draining: NodeJS.Timeout | undefined;
+      // Once the office is ending it, only whether it ended says how the run went: not a refused signal's error.
+      let stopping = false;
       const limit = setTimeout(() => {
         // A run that is not ended keeps its pipes, and they are still read: closing them could break it half way.
-        if (limits.canStop) this.end(child, launch.detached);
-        failed(limits.canStop ? 'timeout' : 'still-running');
+        if (!limits.canStop) return failed('still-running');
+        stopping = true;
+        void this.stop(child).then((ended) => failed(ended ? 'timeout' : 'still-running'));
       }, limits.timeoutMs);
       const settle = () => {
         clearTimeout(limit);
@@ -154,15 +162,19 @@ export class NodeProgramRunner implements ProgramRunner {
         resolve(Ok({ stdout: stdout(), stderr: stderr(), code: code ?? -1 }));
       };
       child.on('error', () => {
+        if (stopping) return;
         settle();
         failed('could-not-start');
       });
       child.on('exit', (code) => {
+        if (stopping) return;
         // It has ended: the time limit is for the program, not for whatever it left holding the pipes.
         clearTimeout(limit);
         draining = setTimeout(() => answer(code), INSTALL_DRAIN_MS);
       });
-      child.on('close', answer);
+      child.on('close', (code) => {
+        if (!stopping) answer(code);
+      });
     });
   }
 
@@ -175,10 +187,41 @@ export class NodeProgramRunner implements ProgramRunner {
     return () => tail.toString('utf8');
   }
 
-  /** Ends an install and, where it has a group of its own, all it started. */
-  private end(child: InstallChild, detached: boolean): void {
-    if (detached && child.pid !== undefined) this.killGroup(child.pid);
-    else child.kill('SIGKILL');
+  /**
+   * Ends an install and all it started, and says whether it has ended. Off Windows its group is sent SIGTERM, which lets
+   * a package manager tidy up, and nothing stronger: one that goes on is still running. Windows has no such signal, so
+   * `taskkill` ends the tree, and only its success counts.
+   */
+  private async stop(child: InstallChild): Promise<boolean> {
+    if (this.platform === 'win32') {
+      return child.pid !== undefined && this.killTree(child.pid);
+    }
+    const exited = new Promise<void>((done) => {
+      child.on('exit', () => done());
+    });
+    const sent = child.pid === undefined ? child.kill('SIGTERM') : this.signalGroup(child.pid);
+    if (!sent) return false;
+    return new Promise((resolve) => {
+      const grace = setTimeout(() => resolve(false), INSTALL_STOP_MS);
+      void exited.then(() => {
+        clearTimeout(grace);
+        resolve(true);
+      });
+    });
+  }
+
+  private async killTree(pid: number): Promise<boolean> {
+    const file = await this.programs.locate('taskkill', this.platform, this.env, (path) =>
+      this.isFile(path),
+    );
+    if (!file) return false;
+    const [output] = await this.start(
+      file,
+      ['/PID', String(pid), '/T', '/F'],
+      TASKKILL_LIMITS,
+      this.environment.forSystemProgram(this.env, this.platform),
+    );
+    return output?.code === 0;
   }
 
   /** The one place that starts an install: no interpreter, no window and a closed stdin. */
@@ -193,12 +236,13 @@ export class NodeProgramRunner implements ProgramRunner {
     });
   }
 
-  /** Kills every process of a group. A group that has already ended is nothing to do. */
-  protected killGroup(pid: number): void {
+  /** Asks every process of a group to end; false when the system refuses. A group already gone has nothing to refuse. */
+  protected signalGroup(pid: number): boolean {
     try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      // It ended on its own in the meantime.
+      process.kill(-pid, 'SIGTERM');
+      return true;
+    } catch (error) {
+      return error instanceof Error && 'code' in error && error.code === 'ESRCH';
     }
   }
 

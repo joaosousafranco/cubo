@@ -15,6 +15,23 @@ export type PlanRequest = {
   readonly scope?: 'user' | 'machine';
 };
 
+/** What `pkexec` is given before apt's arguments: no prompt on a terminal, and `apt-get` by its full path. */
+export const APT_PKEXEC_ARGS = ['--disable-internal-agent', '/usr/bin/apt-get'] as const;
+
+/**
+ * What apt is always told: remove nothing, and on a changed configuration file take the package's default or else keep
+ * the person's, so it never stops to ask.
+ */
+const APT_FLAGS = [
+  '--yes',
+  '--no-install-recommends',
+  '--no-remove',
+  '-o',
+  'Dpkg::Options::=--force-confdef',
+  '-o',
+  'Dpkg::Options::=--force-confold',
+] as const;
+
 /** The one tap an install is named from, so a tap with a formula of the same name cannot take its place. */
 const BREW_TAP = 'homebrew/core';
 
@@ -55,6 +72,11 @@ export class InstallPlans {
       .join(' ');
   }
 
+  /** An apt plan as the office runs it through the system's dialog, shown as it runs. */
+  elevated(plan: InstallPlan): string {
+    return this.display(['/usr/bin/pkexec', ...APT_PKEXEC_ARGS, ...plan.argv]);
+  }
+
   private argvOf(
     method: PackageManager,
     id: string,
@@ -65,7 +87,7 @@ export class InstallPlans {
       case 'brew':
         return ['install', '--formula', `${BREW_TAP}/${id}`];
       case 'apt':
-        return ['install', '--yes', '--no-install-recommends', `${id}=${version}`];
+        return ['install', ...APT_FLAGS, `${id}=${version}`];
       case 'winget':
         return [
           'install',

@@ -135,20 +135,34 @@ describe('MacInstaller install', () => {
   it.each([
     ['its newest version', { stdout: 'jq 1.6 1.7.1\n' }, '1.7.1'],
     ['nothing when it is not installed', { code: 1 }, undefined],
-    ['nothing when brew cannot be asked', 'missing', undefined],
-    ['nothing for a line that names no version', { stdout: 'jq\n' }, undefined],
-    ['nothing for text that is no version', { stdout: 'jq $(x)\n' }, undefined],
-    ['nothing for a version too long to show', { stdout: `jq ${'1'.repeat(41)}\n` }, undefined],
   ] as const)('reads from brew’s record %s', async (_case, answer, expected) => {
     // Arrange
     const { installer: subject, runner } = installer({ 'brew list --versions jq': answer });
 
     // Act
-    const version = await subject.installedVersion(approved().plan);
+    const [version, failure] = await subject.installedVersion(approved().plan);
 
     // Assert
+    expect(failure).toBeUndefined();
     expect(version).toBe(expected);
     expect(runner.changes).toEqual([]);
+  });
+
+  it.each([
+    ['brew cannot be asked', 'missing'],
+    ['brew fails', { code: 2 }],
+    ['the line names no version', { stdout: 'jq\n' }],
+    ['the text is no version', { stdout: 'jq $(x)\n' }],
+    ['the version is too long to show', { stdout: `jq ${'1'.repeat(41)}\n` }],
+  ] as const)('says it could not ask when %s', async (_case, answer) => {
+    // Arrange
+    const { installer: subject } = installer({ 'brew list --versions jq': answer });
+
+    // Act
+    const [, failure] = await subject.installedVersion(approved().plan);
+
+    // Assert
+    expect(failure?.why).toBe('unchecked');
   });
 });
 

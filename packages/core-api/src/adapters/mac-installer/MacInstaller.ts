@@ -60,11 +60,16 @@ export class MacInstaller implements Installer {
     return this.installs.run({ program: plan.program, args: plan.argv, canStop: true });
   }
 
-  async installedVersion(plan: InstallPlan): Promise<string | undefined> {
+  async installedVersion(plan: InstallPlan): Promise<Result<string | undefined, InstallFailure>> {
     const [output] = await this.probes.ask('brew', ['list', '--versions', plan.packageId]);
-    if (output?.code !== 0) return undefined;
+    // 1 is brew's answer for a formula that is not installed.
+    if (output?.code === 1) return Ok(undefined);
     // `jq 1.6 1.7.1`: the name, then every version that is installed, the newest last.
-    return this.probes.version(output.stdout.trim().split(/\s+/).slice(1).at(-1));
+    const version =
+      output?.code === 0
+        ? this.probes.version(output.stdout.trim().split(/\s+/).slice(1).at(-1))
+        : undefined;
+    return version ? Ok(version) : Fail(new InstallFailure('unchecked'));
   }
 
   private info(id: string) {

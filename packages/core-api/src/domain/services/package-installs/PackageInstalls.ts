@@ -20,6 +20,8 @@ export type InstallRun = {
   readonly canStop: boolean;
   /** The exit codes by which the program says the person refused the system's consent dialog. */
   readonly cancelCodes?: readonly number[];
+  /** Exit codes other than 0 by which the program says it installed, with something left to do. */
+  readonly doneCodes?: readonly number[];
 };
 
 /** Runs the installs the installers have checked, and says how each ended. */
@@ -34,7 +36,7 @@ export class PackageInstalls {
       canStop: install.canStop,
     });
     if (failure) return Fail(this.failureOf(failure.reason));
-    if (output.code === 0) return Ok(true);
+    if (output.code === 0 || install.doneCodes?.includes(output.code)) return Ok(true);
     const why = install.cancelCodes?.includes(output.code) ? 'cancelled' : 'exited';
     return Fail(new InstallFailure(why, [output.stdout, output.stderr].filter(Boolean).join('\n')));
   }
