@@ -1120,6 +1120,18 @@ describe('EventIntake', () => {
       expect([same, other]).toEqual([new EventTooManyFailure(1), undefined]);
     });
 
+    it('says so when it cannot tell whether a signed event was seen', async () => {
+      // Arrange
+      const test = await signingOffice();
+      test.eventLogRecords.failOn('get', new StorageFailure('disk'));
+
+      // Act
+      const failure = await send(test, 'evt-1');
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+
     it('lets the console’s test event through a source that signs', async () => {
       // Arrange
       const test = await signingOffice();

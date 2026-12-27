@@ -258,6 +258,22 @@ describe('EventSourcesService', () => {
   });
 
   describe('newSecret', () => {
+    it('carries on after a change that threw', async () => {
+      // Arrange
+      const test = await office();
+      const [first] = await test.sources.create('connector-1', 'Build bot');
+      vi.spyOn(test.eventSourceSecrets, 'get').mockRejectedValueOnce(new Error('boom'));
+      const broken = test.sources
+        .newSecret(first!.source.id)
+        .catch((error: Error) => error.message);
+
+      // Act
+      const [renewed] = await test.sources.newSecret(first!.source.id);
+
+      // Assert
+      expect([await broken, renewed?.source.id]).toEqual(['boom', first!.source.id]);
+    });
+
     it('keeps both a new secret and a new signing key made at the same moment', async () => {
       // Arrange
       const test = await office();

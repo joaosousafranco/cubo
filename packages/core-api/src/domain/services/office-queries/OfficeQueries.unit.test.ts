@@ -857,7 +857,7 @@ describe('OfficeQueries', () => {
     });
   });
 
-  it.each(['floors', 'staff', 'agentTypes', 'harnesses'] as const)(
+  it.each(['floors', 'staff', 'agentTypes', 'harnesses', 'eventProposalRecords'] as const)(
     'fails when the %s cannot be read',
     async (store) => {
       // Arrange

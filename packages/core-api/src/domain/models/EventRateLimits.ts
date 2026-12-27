@@ -83,7 +83,7 @@ export class EventRateLimits {
     for (const key of keys) this.reading.set(key, (this.reading.get(key) ?? 0) + 1);
     return Ok(() => {
       for (const key of keys) {
-        const left = (this.reading.get(key) ?? 1) - 1;
+        const left = this.reading.get(key)! - 1;
         if (left > 0) this.reading.set(key, left);
         else this.reading.delete(key);
       }

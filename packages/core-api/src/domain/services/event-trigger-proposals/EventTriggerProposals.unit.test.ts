@@ -266,6 +266,25 @@ describe('EventTriggerProposals', () => {
         );
       });
 
+      it('keeps what starts a round and when rounds may run', async () => {
+        // Arrange
+        const trigger = { kind: 'files' as const, paths: ['docs'] };
+        const hours = { days: [1], from: 540, to: 1080 };
+        const office = await eventOffice([anAutomation({ trigger, hours })]);
+        await office.eventProposals.fromAgent('task-1', { instruction: 'New', everySeconds: 90 });
+
+        // Act
+        await office.eventProposals.approve(office.eventProposalRecords.all()[0]!.id, []);
+
+        // Assert
+        const repeat = office.journal.get('task-1')?.repeat;
+        expect([repeat?.instruction, repeat?.trigger, repeat?.hours]).toEqual([
+          'New',
+          trigger,
+          hours,
+        ]);
+      });
+
       it('gives the change its new check, and keeps the interval when the record has none', async () => {
         // Arrange
         const office = await eventOffice([anAutomation()]);
@@ -373,6 +392,21 @@ describe('EventTriggerProposals', () => {
 
       // Assert
       expect(failure).toEqual(new EventProposalNotFoundFailure('nope'));
+    });
+
+    it('keeps no more than so many decided proposals that say no time', async () => {
+      // Arrange
+      const office = await eventOffice([anAutomation()]);
+      for (let index = 0; index < DECIDED_PROPOSALS_KEPT + 2; index += 1)
+        await office.eventProposalRecords.save(record({ id: `old-${index}`, state: 'declined' }));
+      await office.eventProposalRecords.save(record());
+
+      // Act
+      await office.eventProposals.decline('p-1');
+
+      // Assert
+      const ids = office.eventProposalRecords.all().map(({ id }) => id);
+      expect([ids.length, ids.includes('p-1')]).toEqual([DECIDED_PROPOSALS_KEPT, true]);
     });
 
     it('keeps only the newest decided proposals', async () => {

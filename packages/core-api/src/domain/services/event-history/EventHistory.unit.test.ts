@@ -65,6 +65,18 @@ describe('EventHistory', () => {
       expect([before[0], admitted[0], after[0]]).toEqual([false, 'new', true]);
     });
 
+    it('says why when it cannot tell whether an id was seen', async () => {
+      // Arrange
+      const { history, repository } = historyOf();
+      repository.failOn('get', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await history.seen('s1', 'd1');
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+
     it('reads no secret for an event that holds no data field to clean', async () => {
       // Arrange
       const { history, officeSecrets } = historyOf();

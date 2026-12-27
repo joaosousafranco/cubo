@@ -635,6 +635,22 @@ describe('EventIngress', () => {
       ]);
     });
 
+    it('takes a signed event whose connection gives no address, once remote senders are on', async () => {
+      // Arrange
+      const test = await signingDoor('0.0.0.0', true);
+      const body = issue('evt-1');
+
+      // Act
+      const { response } = await test.post({
+        remoteAddress: undefined,
+        headers: test.sign(body, 'evt-1'),
+        body: [body],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
     it('reads only so many bodies of a source that signs at once', async () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
