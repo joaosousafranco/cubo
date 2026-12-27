@@ -1,20 +1,20 @@
 import { Injectable } from '@nestjs/common';
 
+import { WebTokenScan } from './WebTokenScan';
+
 const HIDDEN = '[hidden]';
 /** An office secret shorter than this would hide ordinary words; real ones are far longer. */
 const MIN_SECRET = 8;
 
-/**
- * A JSON web token. Its first part is capped: unbounded, a long run of `-eyJ` with no dot is read again from every one
- * of them. Real headers are far shorter.
- */
-const JSON_WEB_TOKEN = /\beyJ[A-Za-z0-9_-]{5,1024}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g;
+/** Where JSON web tokens come among the shapes: they are found by a scan of their own. */
+const WEB_TOKENS = 'web-tokens';
+type Shape = RegExp | typeof WEB_TOKENS;
 
-const SHAPES: readonly RegExp[] = [
+const SHAPES: readonly Shape[] = [
   /\bBearer(?:\s|\\[tnr])+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bAuthorization\s*:\s*Basic(?:\s|\\[tnr])+[A-Za-z0-9+/=._~-]{4,}/gi,
   /\b(?:Set-)?Cookie\s*:\s*[^\s"\\][^\r\n"\\]*/gi,
-  JSON_WEB_TOKEN,
+  WEB_TOKENS,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
@@ -27,11 +27,11 @@ const SHAPES: readonly RegExp[] = [
  * is as long and as mixed as the real thing, so the name of a folder or a target is not taken for one. A key block
  * counts only whole, with lines of key between its two ends.
  */
-const FIXED_SHAPES: readonly RegExp[] = [
+const FIXED_SHAPES: readonly Shape[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s+[A-Za-z0-9+/=]{40,})+(?:\s+[A-Za-z0-9+/=]{1,39})?\s+-----END [A-Z ]*PRIVATE KEY-----/g,
   /\bBearer\s+(?=[A-Za-z._+=-]*\d)[A-Za-z0-9][A-Za-z0-9._+=-]{19,}/gi,
   /\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}/gi,
-  JSON_WEB_TOKEN,
+  WEB_TOKENS,
   /\bsk-(?=[A-Za-z_-]*\d)(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{32,}/g,
   // Keys written in hex after their prefixes: no name of a thing holds so long a run of it.
   /\bsk-(?:[a-z0-9]{1,16}-){0,4}[a-f0-9]{32,}\b/g,
@@ -93,7 +93,7 @@ export class PayloadSecrets {
       result = parts.join(HIDDEN);
     }
     result = this.hidePrivateKeys(result, count);
-    for (const shape of SHAPES) result = result.replace(shape, count);
+    result = this.hideShapes(result, SHAPES, count);
     result = this.hideNamed(result, count);
     return { text: result, hidden };
   }
@@ -106,8 +106,17 @@ export class PayloadSecrets {
     let result = text;
     for (const secret of this.worthHiding(officeSecrets))
       result = result.split(secret).join(HIDDEN);
-    for (const shape of FIXED_SHAPES) result = result.replace(shape, HIDDEN);
-    return result;
+    return this.hideShapes(result, FIXED_SHAPES, () => HIDDEN);
+  }
+
+  private hideShapes(text: string, shapes: readonly Shape[], mark: () => string): string {
+    return shapes.reduce<string>(
+      (result, shape) =>
+        shape === WEB_TOKENS
+          ? new WebTokenScan(result).replaced(mark)
+          : result.replace(shape, mark),
+      text,
+    );
   }
 
   private worthHiding(officeSecrets: readonly string[]): readonly string[] {

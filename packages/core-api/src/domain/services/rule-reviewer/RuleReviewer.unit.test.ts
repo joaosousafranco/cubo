@@ -1384,6 +1384,14 @@ describe('RuleReviewer, a request with something hidden from the text sent', () 
   });
 });
 
+const EMPTY_FORM = { type: 'object', properties: {} };
+const FILLED_FORM = { type: 'object', properties: { table: { type: 'string' } } };
+/** A tool approval tied to no call: it names the server and a form, and none of the tool's arguments. */
+const anApprovalOf = (given: object): ReviewInput => ({
+  title: 'Approval',
+  input: { serverName: 'files', description: 'Allow the tool?', ...given },
+});
+
 describe('RuleReviewer, a request whose full text is missing', () => {
   it.each<[string, ReviewInput | undefined]>([
     ['no full text', undefined],
@@ -1402,6 +1410,13 @@ describe('RuleReviewer, a request whose full text is missing', () => {
       'a diff that names and changes nothing',
       { title: 'Edit', content: [{ type: 'diff', path: '', oldText: '', newText: '' }] },
     ],
+    ['only the folder a command runs in', { title: 'Run', input: { cwd: '/work/repo' } }],
+    [
+      'a folder and a description',
+      { title: 'Run', input: { cwd: '/work/repo', description: 'Lists the files' } },
+    ],
+    ['a server and an empty form, with no arguments', anApprovalOf({ schema: EMPTY_FORM })],
+    ['a server and no form, with no arguments', anApprovalOf({ schema: null })],
   ])('asks no model and keeps nothing for a request with %s', async (_case, input) => {
     // Arrange
     const digest = { digest: vi.fn<TextDigest['digest']>((text) => text) };
@@ -1438,6 +1453,22 @@ describe('RuleReviewer, a request whose full text is missing', () => {
       'a diff that empties a file',
       { title: 'Edit', content: [{ type: 'diff', path: '/a', oldText: 'x', newText: '' }] },
     ],
+    ['a command and its folder', { title: 'Run', input: { command: 'ls', cwd: '/work' } }],
+    ['a URL and a folder', { title: 'Run', input: { url: 'https://example.test', cwd: '/work' } }],
+    [
+      'a folder and a diff',
+      {
+        title: 'Edit',
+        input: { cwd: '/work' },
+        content: [{ type: 'diff', path: '/a', oldText: 'x', newText: 'y' }],
+      },
+    ],
+    ['a folder below the top', { title: 'Run', input: { target: { cwd: '/work' } } }],
+    ['a server, a form and arguments', anApprovalOf({ schema: null, arguments: { id: 'a' } })],
+    ['a server and a form that asks for something', anApprovalOf({ schema: FILLED_FORM })],
+    ['a server and a schema written as text', anApprovalOf({ schema: 'CREATE TABLE a (b int)' })],
+    ['a server and no schema at all', anApprovalOf({})],
+    ['an empty form and no server', { title: 'Run', input: { schema: EMPTY_FORM, id: 'a' } }],
   ])('judges a request with %s', async (_case, input) => {
     // Arrange
     const { addRule, check, askMeasured } = await setup();

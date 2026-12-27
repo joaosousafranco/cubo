@@ -15,6 +15,7 @@ import {
   MAX_REVIEW_INPUT,
   MAX_REVIEW_REASON,
   MAX_REVIEW_REPLY,
+  PLACE_KEYS,
 } from './RuleReviewPolicy';
 import { UnreadableReviewFailure } from './UnreadableReviewFailure';
 
@@ -56,6 +57,11 @@ const REPLY = z.object({
 
 type Reply = z.infer<typeof REPLY>;
 
+/** A form that asks for nothing: none, or an object with no properties. */
+const EMPTY_FORM = z
+  .object({ type: z.literal('object'), properties: z.strictObject({}) })
+  .nullable();
+
 /** A JSON string, written without backtracking. */
 const TEXT = String.raw`"[^"\\]*(?:\\.[^"\\]*)*"`;
 const NO_RULES = String.raw`"rules"\s*:\s*\[\s*\]`;
@@ -94,15 +100,12 @@ export class RuleReviewing {
   }
 
   /**
-   * Whether the full text shows what would happen: something a tool is given besides words about the call, or a change
-   * to a file. Switches, and lists, objects and texts with nothing in them, say nothing.
+   * Whether the full text shows what would happen: something a tool is given besides words about the call and the folder
+   * it runs in, or a change to a file. Switches, and lists, objects and texts with nothing in them, say nothing. Nor does
+   * an approval that names a server and a form to fill, with none of the tool's arguments.
    */
   saysWhatRuns({ input, content }: ReviewInput): boolean {
-    const given = this.isRecord(input)
-      ? Object.entries(input)
-          .filter(([name]) => !DESCRIPTION_KEYS.includes(name))
-          .map(([, value]) => value)
-      : [input];
+    const given = this.isRecord(input) ? this.argumentsOf(input) : [input];
     const changed = (content ?? []).flatMap((item) =>
       this.isRecord(item) && this.isDiff(item)
         ? Object.entries(item)
@@ -272,6 +275,23 @@ export class RuleReviewing {
 
   private isRecord(value: unknown): value is object {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+  }
+
+  /** The values of a tool's input that can say what runs. */
+  private argumentsOf(input: object): readonly unknown[] {
+    const said = Object.entries(input).filter(([name]) => !DESCRIPTION_KEYS.includes(name));
+    if (this.isBareApproval(said)) return [];
+    return said.filter(([name]) => !PLACE_KEYS.includes(name)).map(([, value]) => value);
+  }
+
+  /** A server's name and the form an approval is answered with, when the form asks for nothing. */
+  private isBareApproval(said: readonly (readonly [string, unknown])[]): boolean {
+    const given = new Map(said);
+    return (
+      given.size === 2 &&
+      typeof given.get('serverName') === 'string' &&
+      EMPTY_FORM.safeParse(given.get('schema')).success
+    );
   }
 
   private isDiff(item: object): boolean {

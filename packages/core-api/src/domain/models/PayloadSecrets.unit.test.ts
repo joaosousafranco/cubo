@@ -494,19 +494,27 @@ describe('PayloadSecrets', () => {
     });
   });
 
-  describe('error handling, a JSON web token’s first part', () => {
-    // The cap is what keeps a long run of `-eyJ` from being read again from each of them.
-    const token = (first: number) => `eyJ${'a'.repeat(first)}.bbbbbbbb.cccccccc`;
+  describe('error handling, a JSON web token', () => {
+    const METHODS: readonly [string, (text: string) => string][] = [
+      ['hide', (text) => secrets.hide(text, []).text],
+      ['hideKnown', (text) => secrets.hideKnown(text, [])],
+    ];
+    const token = `eyJ${'a'.repeat(4_000)}.bbbbbbbb.cccccccc`;
 
-    it.each([
-      ['hide', (text: string) => secrets.hide(text, []).text],
-      ['hideKnown', (text: string) => secrets.hideKnown(text, [])],
-    ])('%s reads no more than 1,024 characters of it', (_name, hide) => {
+    it.each(METHODS)('%s hides one however long its header is', (_name, hide) => {
       // Act
-      const shown = [hide(token(1024)), hide(token(1025))];
+      const shown = hide(`before ${token} after`);
 
       // Assert
-      expect(shown).toEqual(['[hidden]', token(1025)]);
+      expect(shown).toBe('before [hidden] after');
+    });
+
+    it.each(METHODS)('%s hides one glued after other text', (_name, hide) => {
+      // Act
+      const shown = [hide(`id-${token}`), hide(`-eyJ-eyJ.${token}`), hide(`a.${token}`)];
+
+      // Assert
+      expect(shown).toEqual(['id-[hidden]', '-eyJ-eyJ.[hidden]', 'a.[hidden]']);
     });
   });
 });

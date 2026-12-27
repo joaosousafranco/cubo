@@ -22,6 +22,8 @@ export const REVIEW_ONLY_GOING = false;
 export const TASK_REVIEW_BUDGET = 200;
 /** Keys of a tool's input that only describe the call: they do not say what it does. */
 export const DESCRIPTION_KEYS: readonly string[] = ['description', 'command_description'];
+/** Keys of a tool's input that say where it runs: they do not say what it does. */
+export const PLACE_KEYS: readonly string[] = ['cwd'];
 /** The same request of a task, under the same rules, is decided as it was. */
 export const REUSE_DECISIONS = true;
 /**
