@@ -32,7 +32,13 @@ import { cn } from '../../components/primitives/utils';
 import { conditionsComplete, EventConditions } from '../../components/repeat/EventConditions';
 import { EventFields } from '../../components/repeat/EventFields';
 import { LazyEventProposalCard } from '../../components/repeat/LazyEventProposalCard';
-import { repeatStatusText, WEEK, dayName, hoursText, scheduleText } from '../../components/repeat/repeatText';
+import {
+  dayName,
+  hoursText,
+  repeatStatusText,
+  scheduleText,
+  WEEK,
+} from '../../components/repeat/repeatText';
 
 /** The week as the user reads it, Monday first; 0 is Sunday. */
 const WORKDAYS = [1, 2, 3, 4, 5];

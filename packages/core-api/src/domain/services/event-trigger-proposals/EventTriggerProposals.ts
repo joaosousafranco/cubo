@@ -1,8 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type {
-  AutomationPlan,
-  EventTriggerProposalView,
-} from '@cubo/contract/kernel/EventSources';
+import type { AutomationPlan, EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -109,9 +106,7 @@ export class EventTriggerProposals {
   approve(
     proposalId: string,
     types: readonly string[],
-  ): Promise<
-    Result<void, EventProposalNotFoundFailure | EventProposalOutdatedFailure | Failure>
-  > {
+  ): Promise<Result<void, EventProposalNotFoundFailure | EventProposalOutdatedFailure | Failure>> {
     return this.inTurn(() => this.approved(proposalId, types));
   }
 
@@ -240,8 +235,7 @@ export class EventTriggerProposals {
       if (!withdrawn && isDeepStrictEqual(old.over, over)) continue;
       replaced = true;
       const useless =
-        withdrawn ||
-        (old.kind === 'change' ? !over.onEvent : over.onEvent?.sourceId === sourceId);
+        withdrawn || (old.kind === 'change' ? !over.onEvent : over.onEvent?.sourceId === sourceId);
       if (useless) {
         const [, removeFailure] = await this.proposals.remove(old.id);
         if (removeFailure) return Fail(removeFailure);
