@@ -1273,7 +1273,8 @@ export const pt: Dictionary = {
       'Ainda a instalar, para lá do tempo limite: as outras instalações esperam que termine. Se houver uma janela de permissão aberta, responda-lhe ou feche-a.',
     unconfirmed:
       'A instalação terminou sem erro, mas o escritório não a conseguiu confirmar. Verifique que a ferramenta funciona antes de contar com ela.',
-    installedOther: 'Instalada. Aprovada a versão {{approved}}, instalada a versão {{installed}}.',
+    installedOther:
+      'Instalada. Aprovada a versão {{approved}}; este computador tem a versão {{installed}}.',
     installedVersion: 'Instalada a versão {{installed}}.',
     installedUnknown: 'Instalada, versão desconhecida.',
     restartPending:

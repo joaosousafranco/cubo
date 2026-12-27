@@ -722,7 +722,12 @@ describe('ToolProposalCard: after an approval', () => {
     [
       'another version',
       { installedVersion: '1.8.0' },
-      'Installed. Approved 1.7.1, installed 1.8.0.',
+      'Installed. Approved 1.7.1; this computer has 1.8.0.',
+    ],
+    [
+      'an older version that was already there',
+      { installedVersion: '1.6' },
+      'Installed. Approved 1.7.1; this computer has 1.6.',
     ],
     ['no version read', {}, 'Installed, version unknown.'],
     [
@@ -957,7 +962,7 @@ describe('ToolProposalCard: what changes while a card is open', () => {
     [{ installedVersion: '1.7.1' }, 'Instalada a versão 1.7.1.'],
     [
       { installedVersion: '1.8.0' },
-      'Instalada. Aprovada a versão 1.7.1, instalada a versão 1.8.0.',
+      'Instalada. Aprovada a versão 1.7.1; este computador tem a versão 1.8.0.',
     ],
   ])('says the version in Portuguese: %s', async (install, text) => {
     // Arrange

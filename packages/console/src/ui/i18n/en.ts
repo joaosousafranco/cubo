@@ -1246,7 +1246,7 @@ export const en = {
       'Still installing, past its time limit: other installs wait until it ends. If a permission window is open, answer or close it.',
     unconfirmed:
       'The install ended without an error, but the office could not confirm it. Check that the tool runs before you rely on it.',
-    installedOther: 'Installed. Approved {{approved}}, installed {{installed}}.',
+    installedOther: 'Installed. Approved {{approved}}; this computer has {{installed}}.',
     installedVersion: 'Installed {{installed}}.',
     installedUnknown: 'Installed, version unknown.',
     restartPending: 'Restart this computer to finish: the tool may not work until then.',

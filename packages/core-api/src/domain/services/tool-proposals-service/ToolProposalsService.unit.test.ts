@@ -1506,6 +1506,23 @@ describe('ToolProposalsService', () => {
       expect((await built.repository.list())[0]).toEqual([found(built, 'jq')]);
     });
 
+    it('says an older version the package manager left in place is installed, with that version', async () => {
+      // Arrange
+      const built = await office({ proposals: [aProposal({ id: 'jq' })] });
+      built.installer.record = Ok('1.6');
+
+      // Act
+      await approve(built, 'jq');
+      await settledDown(built);
+
+      // Assert
+      expect(found(built, 'jq')).toMatchObject({
+        state: 'installed',
+        install: { approvedVersion: '1.7.1', installedVersion: '1.6' },
+      });
+      expect(built.sent).toEqual([{ taskId: 'task-1', text: messages.installed('jq', '1.6') }]);
+    });
+
     it('keeps the installed version and a pending restart over a reload', async () => {
       // Arrange
       const install = {
