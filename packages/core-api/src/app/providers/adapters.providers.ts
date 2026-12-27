@@ -37,6 +37,7 @@ import { GitCommand } from '../../adapters/git-command/GitCommand';
 import { GitWorktrees } from '../../adapters/git-worktrees/GitWorktrees';
 import { HttpApis } from '../../adapters/http-apis/HttpApis';
 import { LoggedEventAudit } from '../../adapters/logged-event-audit/LoggedEventAudit';
+import { LoggerProposalLog } from '../../adapters/logger-proposal-log/LoggerProposalLog';
 import { LoggerSecurityLog } from '../../adapters/logger-security-log/LoggerSecurityLog';
 import { MacInstaller } from '../../adapters/mac-installer/MacInstaller';
 import { McpConnections } from '../../adapters/mcp-connections/McpConnections';
@@ -71,6 +72,7 @@ import { WindowsToolFinder } from '../../adapters/path-tool-finder/WindowsToolFi
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
 import { ProcessConsoleLinkChannel } from '../../adapters/process-console-link-channel/ProcessConsoleLinkChannel';
 import { ProgramToolVersions } from '../../adapters/program-tool-versions/ProgramToolVersions';
+import { ProposalKeyFile } from '../../adapters/proposal-key-file/ProposalKeyFile';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
 import { RawFileToken } from '../../adapters/raw-file-token/RawFileToken';
@@ -117,6 +119,8 @@ import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 import { OfficeToken } from '../../domain/ports/OfficeToken';
 import { PairingLog } from '../../domain/ports/PairingLog';
 import { ProgramRunner } from '../../domain/ports/ProgramRunner';
+import { ProposalKey } from '../../domain/ports/ProposalKey';
+import { ProposalLog } from '../../domain/ports/ProposalLog';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { RandomSecrets } from '../../domain/ports/RandomSecrets';
 import { RawToken } from '../../domain/ports/RawToken';
@@ -341,7 +345,9 @@ export const adaptersProviders: Provider[] = [
   { provide: RawToken, useExisting: RawFileToken },
   { provide: PairingLog, useClass: ConsolePairingLog },
   { provide: SecurityLog, useClass: LoggerSecurityLog },
+  { provide: ProposalLog, useClass: LoggerProposalLog },
   { provide: RandomSecrets, useClass: NodeRandomSecrets },
+  { provide: ProposalKey, useClass: ProposalKeyFile },
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },
   { provide: PseudoTerminals, useClass: NodePseudoTerminals },

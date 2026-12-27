@@ -10,11 +10,14 @@ const MOVES: Readonly<Record<ToolProposalState, readonly ToolProposalState[]>> =
   cancelled: [],
   skipped: [],
   declined: [],
-  'cannot-install': [],
+  'cannot-install': ['skipped', 'declined'],
   expired: [],
 };
 
-/** The moves a proposal makes: from `pending` it is decided, then only an approved one installs. */
+/**
+ * The moves a proposal makes: from `pending` it is decided, then only an approved one installs. A note that cannot be
+ * installed waits too, so the user can clear it.
+ */
 @Injectable()
 export class ToolProposalStates {
   canMove(from: ToolProposalState, to: ToolProposalState): boolean {

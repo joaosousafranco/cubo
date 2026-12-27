@@ -9,6 +9,8 @@ describe('ToolProposalStates', () => {
     ['pending', 'skipped'],
     ['pending', 'declined'],
     ['pending', 'cannot-install'],
+    ['cannot-install', 'skipped'],
+    ['cannot-install', 'declined'],
     ['approved', 'installing'],
     ['approved', 'expired'],
     ['installing', 'installed'],
@@ -24,6 +26,7 @@ describe('ToolProposalStates', () => {
 
   it.each<[ToolProposalState, ToolProposalState]>([
     ['pending', 'installing'],
+    ['cannot-install', 'approved'],
     ['pending', 'installed'],
     ['skipped', 'approved'],
     ['declined', 'approved'],
@@ -37,19 +40,11 @@ describe('ToolProposalStates', () => {
     expect(allowed).toBe(false);
   });
 
-  it('is final in every state but pending, approved and installing', () => {
+  it('is final in every state but pending, cannot-install, approved and installing', () => {
     // Act
     const finals = TOOL_PROPOSAL_STATES.filter((state) => toolProposalStates.isFinal(state));
 
     // Assert
-    expect(finals).toEqual([
-      'installed',
-      'failed',
-      'cancelled',
-      'skipped',
-      'declined',
-      'cannot-install',
-      'expired',
-    ]);
+    expect(finals).toEqual(['installed', 'failed', 'cancelled', 'skipped', 'declined', 'expired']);
   });
 });
