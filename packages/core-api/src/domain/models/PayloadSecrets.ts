@@ -16,6 +16,22 @@ const SHAPES: readonly RegExp[] = [
   /\bev[sk]_[A-Za-z0-9_-]+/g,
 ];
 
+/**
+ * Shapes that end where the secret does, for text that must keep all the rest: none reads on to the end of a line. A key
+ * block counts only whole, with lines of key between its two ends.
+ */
+const FIXED_SHAPES: readonly RegExp[] = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s+[A-Za-z0-9+/=]{40,})+(?:\s+[A-Za-z0-9+/=]{1,39})?\s+-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\bBearer\s+[A-Za-z0-9][A-Za-z0-9._+=-]{15,}/gi,
+  /\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}/gi,
+  /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
+  /\bsk-[A-Za-z0-9_-]{16,}/g,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
+  /\bev[sk]_[A-Za-z0-9_-]+/g,
+];
+
 const PEM_BEGIN = '-----BEGIN ';
 const PEM_END = '-----END ';
 const PEM_LABEL_END = 'PRIVATE KEY-----';
@@ -61,7 +77,7 @@ export class PayloadSecrets {
       hidden += 1;
       return HIDDEN;
     };
-    for (const secret of officeSecrets.filter((candidate) => candidate.length >= MIN_SECRET)) {
+    for (const secret of this.worthHiding(officeSecrets)) {
       const parts = result.split(secret);
       hidden += parts.length - 1;
       result = parts.join(HIDDEN);
@@ -70,6 +86,22 @@ export class PayloadSecrets {
     for (const shape of SHAPES) result = result.replace(shape, count);
     result = this.hideNamed(result, count);
     return { text: result, hidden };
+  }
+
+  /**
+   * Hides only the office's own secrets and tokens of a fixed shape. Unlike `hide` it never takes the rest of a line, so
+   * what a command does stays readable.
+   */
+  hideKnown(text: string, officeSecrets: readonly string[]): string {
+    let result = text;
+    for (const secret of this.worthHiding(officeSecrets))
+      result = result.split(secret).join(HIDDEN);
+    for (const shape of FIXED_SHAPES) result = result.replace(shape, HIDDEN);
+    return result;
+  }
+
+  private worthHiding(officeSecrets: readonly string[]): readonly string[] {
+    return officeSecrets.filter((candidate) => candidate.length >= MIN_SECRET);
   }
 
   /** Each private key block, from its BEGIN to its END; a BEGIN with no END hides to the end of the text. One pass. */

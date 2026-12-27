@@ -18,6 +18,8 @@
  *   fake: grow-context [<steps>]          works in steps (10 by default), each a tool call that fills 10% of the context
  *   fake: crash                           the agent process exits
  *   fake: subagent                        announces a subagent's session
+ *   fake: fs <read|write>                 reads or writes a file through the office, and answers either way
+ *   fake: full-context                    reports a nearly full context, and answers unless it is cancelled
  *   fake: stray                           asks permission for a session the office does not know
  *   fake: late-update                     ends the turn, then reports usage once more a little later
  *   fake: fail                            the turn fails with "The fake agent failed"
@@ -610,6 +612,25 @@ acp
     if (command?.name === 'session-meta') {
       const meta = JSON.stringify(sessionMetas.get(sessionId) ?? null);
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: meta } });
+      return { stopReason: 'end_turn' };
+    }
+    const fs = command?.name === 'fs' ? /^(read|write)$/.exec(command.args) : null;
+    if (fs) {
+      const path = join(process.cwd(), 'notes.txt');
+      const asked =
+        fs[1] === 'read'
+          ? client.request(acp.methods.client.fs.readTextFile, { sessionId, path })
+          : client.request(acp.methods.client.fs.writeTextFile, { sessionId, path, content: 'x' });
+      await asked.catch(() => undefined);
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'full-context') {
+      cancelled.delete(sessionId);
+      await say({ sessionUpdate: 'usage_update', used: CONTEXT_WINDOW - 1, size: CONTEXT_WINDOW });
+      await sleep(20);
+      if (cancelled.delete(sessionId)) return { stopReason: 'cancelled' };
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Full.' } });
       return { stopReason: 'end_turn' };
     }
     if (command?.name === 'subagent') {

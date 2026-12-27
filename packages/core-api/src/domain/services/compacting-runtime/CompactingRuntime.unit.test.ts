@@ -6,12 +6,13 @@ import { aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime, type FakeAgentSession } from '../../../../test/FakeAgentRuntime';
 import { FixedSettings } from '../../../../test/FixedSettings';
 import { TestModels } from '../../../../test/TestModels';
+import { flush } from '../../../../test/TestOffice';
 import { FixedClock, TEST_NOW } from '../../../../test/TestSystem';
 import type { Harness } from '../../models/Harness';
 import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import type { PermissionDecision } from '../../models/PermissionPolicy';
-import type { AgentSession } from '../../ports/AgentRuntime';
+import type { AgentSession, AgentSessionListener } from '../../ports/AgentRuntime';
 import type { HarnessRuntime } from '../../ports/HarnessRuntime';
 import { CompactingRuntime } from './CompactingRuntime';
 import { CONTINUE_MESSAGE } from './CompactingSession';
@@ -59,7 +60,7 @@ type Setup = {
 async function setup(
   compaction: CompactionSettings = BETWEEN_ONLY,
   harness: Harness = aHarness({ probe: PROBED }),
-  onPermission: () => Promise<PermissionDecision> = async () => ({ outcome: 'cancelled' }),
+  onPermission: AgentSessionListener['onPermission'] = async () => ({ outcome: 'cancelled' }),
 ): Promise<Setup> {
   const inner = new FakeAgentRuntime();
   const runtime = new CompactingRuntime(
@@ -904,6 +905,59 @@ describe('CompactingRuntime', () => {
         authenticated: ['harness-1:login'],
         shutDown: true,
       });
+    });
+  });
+
+  describe('a session that is to use no tool', () => {
+    it('is never compacted, however full its context', async () => {
+      // Arrange
+      const inner = new FakeAgentRuntime();
+      const runtime = new CompactingRuntime(
+        mock<HarnessRuntime>(inner),
+        new FixedSettings({ ...DEFAULT_SETTINGS, compaction: BETWEEN_ONLY }),
+        new FixedClock(),
+        models.compaction,
+      );
+      const [session] = await runtime.openSession({
+        harness: aHarness({ probe: PROBED }),
+        cwd: '/work',
+        instructions: 'You answer one question.',
+        toolless: true,
+        listener: {
+          onActivity: () => undefined,
+          onReach: () => undefined,
+          onPermission: async () => ({ outcome: 'cancelled' }),
+        },
+      });
+      inner.lastSession.emit(usage(900_000));
+
+      // Act
+      const prompted = session!.prompt([{ type: 'text', text: 'Which rules?' }]);
+      await flush();
+      inner.lastSession.finishTurn();
+      await prompted;
+
+      // Assert
+      expect(inner.lastSession.prompts).toEqual(['Which rules?']);
+    });
+  });
+
+  describe('a permission request', () => {
+    it('goes on with the full text that came beside it', async () => {
+      // Arrange
+      const asked: unknown[] = [];
+      const { inner } = await setup(BETWEEN_ONLY, aHarness({ probe: PROBED }), async (...given) => {
+        asked.push(...given);
+        return { outcome: 'cancelled' };
+      });
+      const request = { id: 'p1', title: 'Run tests', options: [] };
+      const reviewInput = { title: 'Run tests', input: { command: 'npm test' } };
+
+      // Act
+      await inner.lastSession.requestPermission(request, reviewInput);
+
+      // Assert
+      expect(asked).toEqual([request, reviewInput]);
     });
   });
 });

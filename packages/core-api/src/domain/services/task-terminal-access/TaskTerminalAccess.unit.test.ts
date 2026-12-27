@@ -86,6 +86,19 @@ describe('TaskTerminalAccess', () => {
     ]);
   });
 
+  it('gives the whole of what it asks for to the rule reviewer too, beside the request', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const command = `npm test ${'x'.repeat(5_000)}`;
+
+    // Act
+    await access.approve('task-1', 'Run in terminal tab 1', command);
+
+    // Assert
+    expect(ask.mock.calls[0]?.[2]).toEqual({ title: 'Run in terminal tab 1', input: command });
+  });
+
   it('lets a task whose run mode allows everything go ahead', async () => {
     // Arrange
     const { access } = await accessFor([aTask({ status: 'idle', runMode: 'yolo' })]);

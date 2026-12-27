@@ -243,14 +243,19 @@ export class ConnectorsService {
     operation: string,
     input: Readonly<Record<string, unknown>>,
   ): Promise<boolean> {
-    const decision = await this.permissions.ask(taskId, {
-      id: `connector-${this.ids.newId('conn')}`,
-      title: `${connector.name}: ${operation}`,
-      toolKind: 'fetch',
-      actionKind: 'outside',
-      detail: JSON.stringify(input).slice(0, 2000),
-      options: ASK_OPTIONS,
-    });
+    const title = `${connector.name}: ${operation}`;
+    const decision = await this.permissions.ask(
+      taskId,
+      {
+        id: `connector-${this.ids.newId('conn')}`,
+        title,
+        toolKind: 'fetch',
+        actionKind: 'outside',
+        detail: JSON.stringify(input).slice(0, 2000),
+        options: ASK_OPTIONS,
+      },
+      { title, tool: operation, input },
+    );
     return decision.outcome === 'selected' && decision.optionId === 'allow';
   }
 

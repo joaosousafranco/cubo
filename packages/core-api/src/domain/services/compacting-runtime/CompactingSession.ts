@@ -71,9 +71,9 @@ export class ContextWatch {
     this.listener = {
       onActivity: (activity) => this.observe(activity),
       onReach: () => outer.onReach(),
-      onPermission: async (request) => {
+      onPermission: async (request, reviewInput) => {
         this.openQuestions += 1;
-        const decision = await outer.onPermission(request);
+        const decision = await outer.onPermission(request, reviewInput);
         this.openQuestions -= 1;
         this.onChange?.();
         return decision;

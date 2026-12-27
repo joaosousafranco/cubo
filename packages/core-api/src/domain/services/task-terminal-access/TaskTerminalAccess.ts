@@ -58,16 +58,20 @@ export class TaskTerminalAccess {
     title: string,
     detail: string,
   ): Promise<{ readonly allowed: boolean; readonly limit?: string }> {
-    const decision = await this.permissions.ask(taskId, {
-      id: this.ids.newId('permission'),
-      title,
-      toolKind: 'execute',
-      detail,
-      options: [
-        { id: 'allow', name: 'Allow', kind: 'allow_once' },
-        { id: 'reject', name: 'Reject', kind: 'reject_once' },
-      ],
-    });
+    const decision = await this.permissions.ask(
+      taskId,
+      {
+        id: this.ids.newId('permission'),
+        title,
+        toolKind: 'execute',
+        detail,
+        options: [
+          { id: 'allow', name: 'Allow', kind: 'allow_once' },
+          { id: 'reject', name: 'Reject', kind: 'reject_once' },
+        ],
+      },
+      { title, input: detail },
+    );
     return {
       allowed: decision.outcome === 'selected' && decision.optionId === 'allow',
       ...(decision.limit ? { limit: decision.limit } : {}),

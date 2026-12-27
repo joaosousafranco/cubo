@@ -422,6 +422,48 @@ describe('ACPTranslation', () => {
       expect(request.detail!.endsWith('…')).toBe(true);
     });
 
+    it('gives the whole request for the rule reviewer, nothing cut and each part named', () => {
+      // Arrange
+      const content = [
+        { type: 'diff' as const, path: '/a', oldText: 'old', newText: 'n'.repeat(5_000) },
+      ];
+      const toolCall = {
+        toolCallId: 't1',
+        title: 't'.repeat(500),
+        rawInput: { command: 'x'.repeat(3_000), description: 'lists files' },
+        content,
+        locations: [{ path: '/a', line: 3 }],
+        _meta: { claudeCode: { toolName: 'Bash' } },
+      };
+
+      // Act
+      const reviewInput = translation.reviewInputFrom({ sessionId: 's1', toolCall, options: [] });
+
+      // Assert
+      expect(reviewInput).toEqual({
+        title: toolCall.title,
+        tool: 'Bash',
+        input: toolCall.rawInput,
+        content,
+        locations: toolCall.locations,
+      });
+    });
+
+    it.each([
+      ['the tool’s name', { name: 'shell' }, { title: 'shell', tool: 'shell' }],
+      ['nothing', { rawInput: null, content: [] }, { title: 'Permission requested' }],
+    ])('gives the reviewer no more than came, with %s', (_case, toolCall, expected) => {
+      // Act
+      const reviewInput = translation.reviewInputFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', ...toolCall },
+        options: [],
+      });
+
+      // Assert
+      expect(reviewInput).toEqual(expected);
+    });
+
     it('keeps the paths a request touches', () => {
       // Arrange
       const params = {

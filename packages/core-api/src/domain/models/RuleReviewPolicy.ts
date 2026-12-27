@@ -41,11 +41,12 @@ export const ALLOW_CEILING: Readonly<Record<ActionKind, AutonomyLevel | 'none'>>
 /** The reviewer is the office itself, not a person on a floor; the console translates this name. */
 export const REVIEWER_NAME = 'Rule reviewer';
 
-/** The most of a request's title and detail the reviewer is sent. */
-export const MAX_REVIEW_TITLE = 200;
-export const MAX_REVIEW_DETAIL = 2_000;
-/** The most of the list of files an action names the reviewer is sent. */
-export const MAX_REVIEW_PATHS = 2_000;
+/**
+ * The longest request the reviewer is sent, in characters of its full text; a longer one is not judged in part, the
+ * person is asked. About 15,000 to 20,000 tokens: it holds a new file of some 600 lines, which a harness sends twice (as
+ * the tool's input and as a diff), answers within the time a check has, and bounds what one check costs.
+ */
+export const MAX_REVIEW_INPUT = 60_000;
 /** The most of the reviewer's reason that is kept. */
 export const MAX_REVIEW_REASON = 300;
 /** A longer reply is not read. */

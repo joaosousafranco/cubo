@@ -12,6 +12,7 @@ import type { Harness } from '../../domain/models/Harness';
 import { HarnessAuthenticationFailure } from '../../domain/models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailableFailure';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
+import type { ReviewInput } from '../../domain/models/ReviewInput';
 import { SkillFiles } from '../../domain/models/SkillFiles';
 import type { PermissionRequest } from '../../domain/models/Task';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
@@ -338,6 +339,31 @@ describe('ACPAgentRuntime', () => {
         },
       ]);
       expect(messages(recorder)).toEqual(['Tests pass.']);
+    });
+
+    it('hands over the full text of a permission request beside it, never on it', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const requests: object[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (permission, reviewInput) => {
+            requests.push(permission);
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: permission' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Run tests' }]);
+      expect(requests).not.toContainEqual(expect.objectContaining({ input: expect.anything() }));
     });
 
     it('asks the office an agent’s question with options and sends the pick back as the answer', async () => {

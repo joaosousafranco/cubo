@@ -111,7 +111,10 @@ export class ACPAgentRuntime implements AgentRuntime {
       },
       onPermission: async (params) =>
         this.translation.permissionResponseFrom(
-          await listener.onPermission(this.translation.permissionRequestFrom(params)),
+          await listener.onPermission(
+            this.translation.permissionRequestFrom(params),
+            this.translation.reviewInputFrom(params),
+          ),
         ),
       onElicitation: async (params) => {
         const question = this.translation.elicitedQuestionFrom(params);
@@ -119,7 +122,7 @@ export class ACPAgentRuntime implements AgentRuntime {
         listener.onReach();
         return { action: 'decline' };
       },
-      onRefusedTerminal: () => listener.onReach(),
+      onRefused: () => listener.onReach(),
       ...(request.terminals ? { terminals: request.terminals } : {}),
     });
     release();
