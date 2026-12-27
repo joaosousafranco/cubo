@@ -30,7 +30,15 @@ export type TurnFailure = AgentTurnFailure | HarnessAuthenticationFailure;
 export type AgentSessionListener = {
   onActivity(activity: AgentActivity): void;
   onPermission(request: AgentPermissionRequest): Promise<PermissionDecision>;
+  /**
+   * The agent reached for a tool in a way no activity or permission request shows: it asked for a terminal it was not
+   * given, asked a form question nobody can be asked, or announced a subagent's session.
+   */
+  onReach(): void;
 };
+
+/** For a listener whose session may use tools: that it reached for one changes nothing. */
+export const REACH_UNHEEDED = (): void => undefined;
 
 export abstract class AgentSession {
   abstract readonly id: string;
@@ -62,6 +70,11 @@ export type SessionRequest = {
   readonly tools?: ToolEndpoint;
   /** More MCP servers the agent starts itself, such as its test browser. */
   readonly servers?: readonly StdioToolServer[];
+  /**
+   * The agent gets no tools of its own, none of the user's MCP servers and no hooks, and its harness keeps no record of
+   * the session, where the harness can be opened so; elsewhere this changes nothing.
+   */
+  readonly toolless?: true;
   /** Where the agent's commands run when it asks the office for a terminal; without it, the office has none to give. */
   readonly terminals?: AgentTerminals;
 };

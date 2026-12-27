@@ -17,6 +17,7 @@
  *   fake: term <npm script>               runs `npm run <script>` in an office terminal, kills it, answers with the result
  *   fake: grow-context [<steps>]          works in steps (10 by default), each a tool call that fills 10% of the context
  *   fake: crash                           the agent process exits
+ *   fake: subagent                        announces a subagent's session
  *   fake: stray                           asks permission for a session the office does not know
  *   fake: late-update                     ends the turn, then reports usage once more a little later
  *   fake: fail                            the turn fails with "The fake agent failed"
@@ -62,6 +63,7 @@ const promptsSeen = new Map<string, number>();
 const toolServers = new Map<string, acp.McpServer[]>();
 /** The folder each session works in, for the prompts that change files there. */
 const sessionFolders = new Map<string, string>();
+const sessionMetas = new Map<string, unknown>();
 const cancelled = new Set<string>();
 /** How full each session's context is, for the prompts that grow and compact it. */
 const contextUsed = new Map<string, number>();
@@ -371,6 +373,7 @@ acp
     rememberSystemPrompt(sessionId, params.systemPrompt);
     toolServers.set(sessionId, params.mcpServers);
     sessionFolders.set(sessionId, params.cwd);
+    sessionMetas.set(sessionId, params._meta);
     return { sessionId, ...sessionShape() };
   })
   .onRequest(acp.methods.agent.session.list, ({ params }) => {
@@ -425,6 +428,10 @@ acp
   })
   .onRequest(acp.methods.agent.session.setConfigOption, ({ params, client }) => {
     if (params.value === 'broken') throw acp.RequestError.invalidParams({}, 'Unknown model');
+    // With FAKE_ACP_MODE_KEPT, the harness answers a change of mode with the mode it kept instead.
+    if (params.configId === 'mode' && env.FAKE_ACP_MODE_KEPT === '1') {
+      return { configOptions: [MODE_OPTION('auto'), MODEL_OPTION('fast')] };
+    }
     if (params.configId === 'mode') {
       sessionModes.set(params.sessionId, String(params.value));
       return { configOptions: [MODE_OPTION(String(params.value)), MODEL_OPTION('fast')] };
@@ -598,6 +605,15 @@ acp
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: 'Grown.' },
       });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'session-meta') {
+      const meta = JSON.stringify(sessionMetas.get(sessionId) ?? null);
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: meta } });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'subagent') {
+      await say({ sessionUpdate: 'subagent_update', sessionId: `${sessionId}-child` });
       return { stopReason: 'end_turn' };
     }
     if (command?.name === 'crash') process.exit(7);

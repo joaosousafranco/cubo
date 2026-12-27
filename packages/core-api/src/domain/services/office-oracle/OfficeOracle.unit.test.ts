@@ -1,7 +1,7 @@
 import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aHarness } from '../../../../test/builders';
-import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
+import { FakeAgentRuntime, type FakeAgentSession } from '../../../../test/FakeAgentRuntime';
 import { FakeScratchSpace } from '../../../../test/FakeScratchSpace';
 import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -20,6 +20,7 @@ import {
   ANSWER_TIMEOUT_MS,
   CLOSE_LIMIT_MS,
   DIRECTOR_ANSWER_MS,
+  MODE_LIMIT_MS,
   OfficeOracle,
   ORACLE_INSTRUCTIONS,
 } from './OfficeOracle';
@@ -1328,9 +1329,41 @@ class RefusingModeRuntime extends FakeAgentRuntime {
   }
 }
 
+/** A runtime whose sessions never answer a change of mode. */
+function unanswering(runtime: FakeAgentRuntime) {
+  const open = runtime.openSession.bind(runtime);
+  runtime.openSession = async (request) => {
+    const opened = await open(request);
+    runtime.lastSession.setMode = () => new Promise(() => undefined);
+    return opened;
+  };
+  return runtime;
+}
+
 const ASKING = { ...MEASURED, askingMode: true as const };
 
+/** A runtime whose sessions report these modes while the change of mode is under way, and then make it. */
+function reportingWhileSet(runtime: FakeAgentRuntime, reports: readonly string[]) {
+  const open = runtime.openSession.bind(runtime);
+  runtime.openSession = async (request) => {
+    const opened = await open(request);
+    const session = runtime.lastSession;
+    const set = session.setMode.bind(session);
+    session.setMode = async (modeId) => {
+      for (const currentModeId of reports)
+        session.emit({ type: 'controls', controls: { currentModeId } });
+      return set(modeId);
+    };
+    return opened;
+  };
+  return runtime;
+}
+
 describe('OfficeOracle, a question asked in the mode that asks', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   describe('happy path', () => {
     it.each([
       [
@@ -1376,22 +1409,181 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
       expect(runtime.lastSession.modes).toEqual(['default']);
     });
 
-    it('leaves the mode of another question of the office', async () => {
+    it.each([
+      ['sets the asking mode where the harness has one', ['default', 'auto'], ['default']],
+      ['sets nothing on a harness that has none, and asks all the same', ['auto'], []],
+    ])('%s for the office’s other questions', async (_case, offered, set) => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode('auto', offered));
+
+      // Act
+      const answering = oracle.ask({ kind: 'triage', instruction: 'Which?' });
+      await flush();
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect({ answer, modes: runtime.lastSession.modes }).toEqual({ answer: 'ok', modes: set });
+    });
+
+    it('asks another question all the same when the harness will not be set to its asking mode', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring(
+        inMode('auto', ['default', 'auto'], new RefusingModeRuntime()),
+      );
+
+      // Act
+      const answering = oracle.ask({ kind: 'triage', instruction: 'Which?' });
+      await flush();
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect(answer).toBe('ok');
+    });
+
+    it.each([
+      ['uses a tool', { type: 'tool', toolCallId: 'call-1', title: 'ls' } as const],
+      ['changes mode', { type: 'controls', controls: { currentModeId: 'auto' } } as const],
+    ])('keeps the answer of another question whose agent %s', async (_case, activity) => {
       // Arrange
       const { runtime, oracle } = measuring(inMode('auto', ['default', 'auto']));
 
       // Act
-      const answering = oracle.askMeasured(MEASURED);
+      const answering = oracle.ask({ kind: 'lead', instruction: 'Which?' });
       await flush();
+      runtime.lastSession.emit(activity);
       reply(runtime);
-      await answering;
+      const [answer] = await answering;
 
       // Assert
-      expect(runtime.lastSession.modes).toEqual([]);
+      expect({ answer, cancelled: runtime.lastSession.cancelled }).toEqual({
+        answer: 'ok',
+        cancelled: 0,
+      });
+    });
+
+    it.each([
+      [
+        'an unmeasured',
+        (oracle: OfficeOracle) => oracle.ask({ kind: 'triage', instruction: 'Which?' }),
+      ],
+      ['a measured', (oracle: OfficeOracle) => oracle.askMeasured(MEASURED)],
+    ])(
+      'sends %s question without the asking mode when the change of mode is never answered',
+      async (_case, ask) => {
+        // Arrange
+        vi.useFakeTimers();
+        const { runtime, oracle } = measuring(unanswering(inMode('auto', ['default', 'auto'])));
+        const answering = ask(oracle);
+        await vi.advanceTimersByTimeAsync(MODE_LIMIT_MS - 1);
+        const before = runtime.lastSession.prompts.length;
+
+        // Act
+        await vi.advanceTimersByTimeAsync(1);
+        reply(runtime);
+        const [answer, failure] = await answering;
+
+        // Assert
+        expect({
+          before,
+          after: runtime.lastSession.prompts.length,
+          answered: Boolean(answer),
+          failure,
+        }).toEqual({ before: 0, after: 1, answered: true, failure: undefined });
+      },
+    );
+
+    it('asks for a session without tools, and only for the question in the asking mode', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode('auto', ['default', 'auto']));
+
+      // Act
+      for (const question of [ASKING, MEASURED]) {
+        const answering = oracle.askMeasured(question);
+        await flush();
+        reply(runtime);
+        await answering;
+      }
+
+      // Assert
+      expect(runtime.requests.map((request) => request.toolless)).toEqual([true, undefined]);
+    });
+
+    it.each([
+      ['its mode once more', { type: 'controls', controls: { currentModeId: 'default' } } as const],
+      ['its model', { type: 'controls', controls: { currentModelId: 'sonnet' } } as const],
+      ['a plan of its work', { type: 'plan', items: [] } as const],
+    ])('takes the answer of a session that reports %s', async (_case, activity) => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode('auto', ['default', 'auto']));
+
+      // Act
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+      runtime.lastSession.emit(activity);
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect(answer?.text).toBe('ok');
+    });
+  });
+
+  describe('happy path, a mode reported before the prompt', () => {
+    it('takes the answer when the last mode reported while it is set is the one asked for', async () => {
+      // Arrange
+      const runtime = reportingWhileSet(inMode('auto', ['default', 'auto']), ['auto', 'default']);
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect(answer?.text).toBe('ok');
+    });
+
+    it('takes the answer of a session that reported its mode as it opened', async () => {
+      // Arrange
+      const runtime = inMode('auto', ['default', 'auto']);
+      const open = runtime.openSession.bind(runtime);
+      runtime.openSession = async (request) => {
+        const opened = await open(request);
+        runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'auto' } });
+        return opened;
+      };
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect(answer?.text).toBe('ok');
     });
   });
 
   describe('error handling', () => {
+    it('sends nothing when the harness reports another mode while the asking mode is set', async () => {
+      // Arrange
+      const runtime = reportingWhileSet(inMode('auto', ['default', 'auto']), ['auto']);
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const [, failure] = await oracle.askMeasured(ASKING);
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: new OracleFailure('the model tried to use a tool or change its mode'),
+        prompts: [],
+      });
+    });
+
     it.each([
       ['maps no such mode', {}],
       ['does not offer the mode it maps', { manual: 'default' }],
@@ -1412,13 +1604,7 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
     it('sends nothing when the mode cannot be set in time', async () => {
       // Arrange
       vi.useFakeTimers();
-      const runtime = inMode('auto', ['default', 'auto']);
-      const open = runtime.openSession.bind(runtime);
-      runtime.openSession = async (request) => {
-        const opened = await open(request);
-        runtime.lastSession.setMode = () => new Promise(() => undefined);
-        return opened;
-      };
+      const runtime = unanswering(inMode('auto', ['default', 'auto']));
       const { oracle } = measuring(runtime);
       const answering = oracle.askMeasured(ASKING);
 
@@ -1429,6 +1615,27 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
       // Assert
       expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
         failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
+        prompts: [],
+      });
+    });
+
+    it('asks nothing when the harness says it kept another mode', async () => {
+      // Arrange
+      const runtime = inMode('auto', ['default', 'auto']);
+      const open = runtime.openSession.bind(runtime);
+      runtime.openSession = async (request) => {
+        const opened = await open(request);
+        runtime.lastSession.setMode = async () => Ok(undefined);
+        return opened;
+      };
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const [, failure] = await oracle.askMeasured(ASKING);
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: new OracleFailure('the harness would not be set to ask before it uses tools'),
         prompts: [],
       });
     });
@@ -1446,6 +1653,141 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
       expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
         failure: new OracleFailure('the harness would not be set to ask before it uses tools'),
         prompts: [],
+      });
+    });
+  });
+
+  describe('error handling, a session that reaches for a tool', () => {
+    const refusal = new OracleFailure('the model tried to use a tool or change its mode');
+
+    it.each<[string, (session: FakeAgentSession) => unknown]>([
+      ['uses a tool', (session) => session.emit({ type: 'tool', toolCallId: 'call-1' })],
+      ['reaches for one in a way no activity shows', (session) => session.reach()],
+      [
+        'changes its mode',
+        (session) => session.emit({ type: 'controls', controls: { currentModeId: 'auto' } }),
+      ],
+      [
+        'asks for a permission',
+        (session) => session.requestPermission({ id: 'call-1', title: 'ls', options: [] }),
+      ],
+    ])('cancels and fails a session that %s, whatever it answers', async (_case, act) => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode('auto', ['default', 'auto']));
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+
+      // Act
+      act(runtime.lastSession);
+      reply(runtime);
+      const [answer, failure] = await answering;
+
+      // Assert
+      expect({
+        answer,
+        failure,
+        cancelled: runtime.lastSession.cancelled,
+        closed: runtime.lastSession.closed,
+      }).toEqual({ answer: undefined, failure: refusal, cancelled: 1, closed: true });
+    });
+
+    it('cancels at once a turn that goes on after the tool', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring(inMode('auto', ['default', 'auto']));
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+
+      // Act
+      runtime.lastSession.emit({ type: 'tool', toolCallId: 'call-1' });
+      const [, failure] = await answering;
+
+      // Assert
+      expect({ failure, cancelled: runtime.lastSession.cancelled }).toEqual({
+        failure: refusal,
+        cancelled: 1,
+      });
+    });
+
+    it('sends no prompt to a session that used a tool while it was opening', async () => {
+      // Arrange
+      const runtime = inMode('auto', ['default', 'auto']);
+      const open = runtime.openSession.bind(runtime);
+      runtime.openSession = async (request) => {
+        const opened = await open(request);
+        runtime.lastSession.emit({ type: 'tool', toolCallId: 'call-1' });
+        return opened;
+      };
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const [, failure] = await oracle.askMeasured(ASKING);
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: refusal,
+        prompts: [],
+      });
+    });
+  });
+});
+
+describe('OfficeOracle, a measured question’s time', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('error handling', () => {
+    it('runs from the question, the reading of its harness included', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const harnesses = new InMemoryRepository<Harness>([aHarness({ id: 'claude-code' })]);
+      harnesses.get = () => new Promise(() => undefined);
+      const runtime = new FakeAgentRuntime();
+      const oracle = new OfficeOracle(
+        runtime,
+        harnesses,
+        new FixedSettings(),
+        new FakeScratchSpace(),
+        new InMemoryRepository<Floor>([]),
+        new FakeFolders(FOLDERS),
+        new FixedClock(),
+        new TestModels().harnessRules,
+      );
+      const answering = oracle.askMeasured(MEASURED);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      const [, failure] = await answering;
+
+      // Assert
+      expect({ failure, sessions: runtime.sessions.length }).toEqual({
+        failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
+        sessions: 0,
+      });
+    });
+
+    it('includes the making of its scratch folder, which is removed once it is there', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { runtime, scratch, oracle } = measuring();
+      let made: (path: string) => void = () => undefined;
+      scratch.create = () =>
+        new Promise((resolve) => {
+          made = resolve;
+        });
+      const answering = oracle.askMeasured({ ...MEASURED, scratchOnly: true });
+
+      // Act
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      const [, failure] = await answering;
+      made('/scratch/late');
+      await oracle.shutdown();
+
+      // Assert
+      expect({ failure, sessions: runtime.sessions.length, removed: scratch.removed }).toEqual({
+        failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
+        sessions: 0,
+        removed: ['/scratch/late'],
       });
     });
   });

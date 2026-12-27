@@ -50,6 +50,18 @@ const MAX_LIST_PAGES = 5;
 /** How long a probe waits for the commands a new session offers; an agent that offers none costs this much. */
 const COMMANDS_WAIT_MS = 500;
 
+/** What the bundled Claude Code adapter reads from a new session to open it without tools, kept out of the person's history. Sign-in is not touched. */
+const TOOLLESS_META = {
+  claudeCode: {
+    options: {
+      tools: [],
+      strictMcpConfig: true,
+      settings: { disableAllHooks: true },
+      persistSession: false,
+    },
+  },
+};
+
 /** Agents of any ACP harness: a process per harness, shared by its sessions, and one of their own for the rest. */
 @Injectable()
 export class ACPAgentRuntime implements AgentRuntime {
@@ -76,7 +88,12 @@ export class ACPAgentRuntime implements AgentRuntime {
       ...this.toolServers.serversFor(request.tools, connection.capabilities),
       ...(request.servers ?? []).map((server) => this.toolServers.stdioServer(server)),
     ];
-    const base = { cwd: request.cwd, mcpServers, ...(systemPrompt ? { systemPrompt } : {}) };
+    const base = {
+      cwd: request.cwd,
+      mcpServers,
+      ...(systemPrompt ? { systemPrompt } : {}),
+      ...this.limitsOf(request),
+    };
     // Another session closing while this one opens leaves the process running for it.
     const release = connection.holdForOpening();
     const [opened, failure] = await this.resumeOrCreate(connection, base, request.resumeSessionId);
@@ -87,6 +104,8 @@ export class ACPAgentRuntime implements AgentRuntime {
     }
     connection.attach(opened.sessionId, {
       onUpdate: (update) => {
+        // A subagent's work comes under its own session id: the announcement is what ties it to this one.
+        if (update.sessionUpdate === 'subagent_update') listener.onReach();
         for (const activity of this.translation.activitiesFromUpdate(update))
           listener.onActivity(activity);
       },
@@ -96,10 +115,11 @@ export class ACPAgentRuntime implements AgentRuntime {
         ),
       onElicitation: async (params) => {
         const question = this.translation.elicitedQuestionFrom(params);
-        return question
-          ? question.answer(await listener.onPermission(question.request))
-          : { action: 'decline' };
+        if (question) return question.answer(await listener.onPermission(question.request));
+        listener.onReach();
+        return { action: 'decline' };
       },
+      onRefusedTerminal: () => listener.onReach(),
       ...(request.terminals ? { terminals: request.terminals } : {}),
     });
     release();
@@ -267,6 +287,13 @@ export class ACPAgentRuntime implements AgentRuntime {
     return failure
       ? Fail(failure)
       : Ok({ sessionId: response.sessionId, response, resumed: false });
+  }
+
+  /** How a session without tools is asked for: only the bundled adapter has a way. */
+  private limitsOf({ harness, toolless }: SessionRequest): Pick<acp.NewSessionRequest, '_meta'> {
+    const bundled =
+      harness.launch.kind === 'bundled' && harness.launch.entry === 'claude-agent-acp';
+    return toolless && bundled ? { _meta: TOOLLESS_META } : {};
   }
 
   /** What a harness without system prompts is told before its next prompt: the instructions of a new session, or the changed ones of a resumed one. */
