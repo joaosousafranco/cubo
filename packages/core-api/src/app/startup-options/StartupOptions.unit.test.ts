@@ -9,6 +9,7 @@ const DEFAULTS = {
   open: true,
   dev: false,
   help: false,
+  remoteEvents: false,
   dataDir: join(homedir(), '.cubo'),
 };
 
@@ -40,6 +41,27 @@ describe('StartupOptions#parse', () => {
       help: true,
     });
   });
+
+  it('switches remote event senders on beside remote access', () => {
+    // Act
+    const options = new StartupOptions(none).parse(['--host', '0.0.0.0', '--remote-events'], {});
+
+    // Assert
+    expect(options).toEqual({ ...DEFAULTS, host: '0.0.0.0', remoteEvents: true });
+  });
+
+  it.each([[[]], [['--host', 'localhost']], [['--host', '::1']]])(
+    'refuses remote event senders when the office listens only on this computer (%j)',
+    (host) => {
+      // Act
+      const options = new StartupOptions(none).parse([...host, '--remote-events'], {});
+
+      // Assert
+      expect(options).toEqual({
+        message: '--remote-events needs --host with an address other than this computer’s.',
+      });
+    },
+  );
 
   it('reads the port and data folder from the environment', () => {
     // Act

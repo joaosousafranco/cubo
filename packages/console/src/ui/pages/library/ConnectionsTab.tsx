@@ -20,7 +20,7 @@ import {
   Trash2,
   WandSparkles,
 } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
@@ -35,7 +35,11 @@ import { Label } from '../../components/primitives/label';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { NativeSelect } from '../../components/primitives/select';
 import { WorkshopsList } from '../../components/workshops/WorkshopsList';
-import { EventSources } from './EventSources';
+
+/** Loaded when a connection is first shown: the initial bundle stays within its budget. */
+const EventSources = lazy(async () => ({
+  default: (await import('./EventSources')).EventSources,
+}));
 
 /** What the form holds while the user fills it in. */
 export type ConnectionDraft = {
@@ -383,7 +387,9 @@ function ConnectionCard({ connector }: { connector: ConnectorView }) {
             : t('connections.neverUsed'),
         ].join('. ')}
       </p>
-      <EventSources connectorId={connector.id} name={connector.name} />
+      <Suspense>
+        <EventSources connectorId={connector.id} name={connector.name} />
+      </Suspense>
       {confirming ? (
         <fieldset className="flex flex-wrap items-center gap-2 text-sm">
           <span className="flex-1">

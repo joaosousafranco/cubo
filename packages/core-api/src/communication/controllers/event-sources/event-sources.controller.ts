@@ -22,10 +22,38 @@ export class EventSourcesController {
     @CommandInput('eventSources.create') {
       connectorId,
       name,
+      signing,
     }: ParsedCommand<'eventSources.create'>,
   ): Promise<CommandResult> {
-    const [made, failure] = await this.sources.create(connectorId, name);
-    return commandResult(failure ? Fail(failure) : Ok({ id: made.source.id, secret: made.secret }));
+    const [made, failure] = await this.sources.create(connectorId, name, signing === true);
+    return commandResult(
+      failure
+        ? Fail(failure)
+        : Ok({
+            id: made.source.id,
+            secret: made.secret,
+            ...(made.signingKey ? { signingKey: made.signingKey } : {}),
+          }),
+    );
+  }
+
+  /** Signing on answers with a new signing key, once; off answers with nothing to keep. */
+  @Command('eventSources.setSigning')
+  async setSigning(
+    @CommandInput('eventSources.setSigning') {
+      sourceId,
+      signing,
+    }: ParsedCommand<'eventSources.setSigning'>,
+  ): Promise<CommandResult> {
+    const [changed, failure] = await this.sources.setSigning(sourceId, signing);
+    return commandResult(
+      failure
+        ? Fail(failure)
+        : Ok({
+            id: changed.source.id,
+            ...(changed.signingKey ? { signingKey: changed.signingKey } : {}),
+          }),
+    );
   }
 
   @Command('eventSources.newSecret')

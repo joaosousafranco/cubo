@@ -13,6 +13,7 @@ export type StartupVariables = {
   readonly CUBO_HOST: string;
   readonly CUBO_DEV: string;
   readonly CUBO_OPEN: string;
+  readonly CUBO_REMOTE_EVENTS: string;
 };
 
 /**
@@ -20,7 +21,7 @@ export type StartupVariables = {
  * the command line and the environment alike. Only the office's own origin may call it from a browser.
  */
 export class StartupEnvironment {
-  of({ port, host, open, dev, dataDir }: StartupSettings): StartupVariables {
+  of({ port, host, open, dev, dataDir, remoteEvents }: StartupSettings): StartupVariables {
     const origin = `http://${host.includes(':') ? `[${host}]` : host}:${dev ? port + 1 : port}`;
     return {
       APP_PORT: String(port),
@@ -31,6 +32,7 @@ export class StartupEnvironment {
       CUBO_HOST: host,
       CUBO_DEV: String(dev),
       CUBO_OPEN: String(open),
+      CUBO_REMOTE_EVENTS: String(remoteEvents),
     };
   }
 }

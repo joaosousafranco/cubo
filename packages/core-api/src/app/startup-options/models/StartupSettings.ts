@@ -5,5 +5,7 @@ export type StartupSettings = {
   readonly open: boolean;
   readonly dev: boolean;
   readonly help: boolean;
+  /** Let event senders on other computers in, for sources that sign; only with remote access on. */
+  readonly remoteEvents: boolean;
   readonly dataDir: string;
 };

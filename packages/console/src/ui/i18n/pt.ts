@@ -1912,7 +1912,21 @@ export const pt: Dictionary = {
       secretOnce: 'Copia-o agora. É mostrado só uma vez e não volta a poder ser lido.',
       secretUse: 'Envia-o como token Bearer. Guarda-o numa variável de ambiente, nunca num script:',
       senders:
-        'Só programas deste computador podem enviar: os pedidos vindos de um navegador são recusados.',
+        'Só programas deste computador podem enviar, a não ser que tenha iniciado o escritório com --remote-events: nesse caso, uma fonte que assine também aceita programas de outros computadores. Os pedidos vindos de um navegador são recusados.',
+      sign: 'Assinar eventos',
+      signed: 'Assinada',
+      signingOn: 'Ativar a assinatura de {{name}}',
+      signingOff: 'Desativar a assinatura de {{name}}',
+      signingOffShort: 'Desativar',
+      confirmSigningOff:
+        'Desativar a assinatura de {{name}}? A chave de assinatura é esquecida, e uma fonte que não assina não aceita remetentes de outro computador.',
+      newSigningKey: 'Nova chave de assinatura para {{name}}',
+      makeNewKey: 'Nova chave',
+      confirmNewSigningKey:
+        'Criar uma nova chave de assinatura para {{name}}? A antiga deixa de funcionar já.',
+      signingKeyTitle: 'Chave de assinatura de {{name}}',
+      signingUse:
+        'Não é o segredo: um pedido precisa dos dois. Assina cada evento com ela e guarda-a também numa variável de ambiente:',
       copy: 'Copiar',
       today: 'Hoje: {{accepted}} aceites, {{refused}} recusados',
       history: 'Mostrar o histórico de {{name}}',

@@ -41,22 +41,28 @@ const FLOODED: EventSourceView = {
 
 const SECRET = 'evs_0123456789abcdef';
 
-function renderTab(sources: EventSourceView[], client = new FakeOfficeClient()) {
-  return renderWithOffice(<LibraryPage />, {
+/** The event sources are loaded on demand: waits until they are on screen. */
+const panelLoaded = () =>
+  screen.findByRole('region', { name: i18n.t('connections.events.list', { name: 'Tracker' }) });
+
+async function renderTab(sources: EventSourceView[], client = new FakeOfficeClient()) {
+  const rendered = renderWithOffice(<LibraryPage />, {
     client,
     snapshot: aSnapshot({ connectors: [TRACKER], eventSources: sources }),
     route: '/library?tab=connections',
     path: '/library',
   });
+  await panelLoaded();
+  return rendered;
 }
 
 const sent = (client: FakeOfficeClient) =>
   client.commands.map((command) => [command.name, command.input]);
 
 describe('the event sources of a connection', () => {
-  it('lists each source with its address and when it last heard, and says when a flood paused one', () => {
+  it('lists each source with its address and when it last heard, and says when a flood paused one', async () => {
     // Act
-    renderTab([DEPLOYS, FLOODED]);
+    await renderTab([DEPLOYS, FLOODED]);
 
     // Assert
     const panel = screen.getByRole('region', { name: 'Event sources of Tracker' });
@@ -75,9 +81,9 @@ describe('the event sources of a connection', () => {
     ]);
   });
 
-  it('says there are none, until one is added', () => {
+  it('says there are none, until one is added', async () => {
     // Act
-    renderTab([]);
+    await renderTab([]);
 
     // Assert
     expect(screen.getByText('No event sources yet.')).toBeInTheDocument();
@@ -87,7 +93,7 @@ describe('the event sources of a connection', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['eventSources.create'] = Ok({ id: DEPLOYS.id, secret: SECRET });
-    const { user } = renderTab([], client);
+    const { user } = await renderTab([], client);
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
 
     // Act
@@ -134,7 +140,7 @@ describe('the event sources of a connection', () => {
     client.commandResults['eventSources.create'] = Fail(
       new OfficeFailure({ name: 'InvalidEventSourceFailure', message: 'Taken' }),
     );
-    const { user } = renderTab([], client);
+    const { user } = await renderTab([], client);
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Add an event source' }));
@@ -151,7 +157,7 @@ describe('the event sources of a connection', () => {
   it('leaves the form without making a source', async () => {
     // Arrange
     const client = new FakeOfficeClient();
-    const { user } = renderTab([], client);
+    const { user } = await renderTab([], client);
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Add an event source' }));
@@ -168,7 +174,7 @@ describe('the event sources of a connection', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['eventSources.newSecret'] = Ok({ id: DEPLOYS.id, secret: SECRET });
-    const { user } = renderTab([DEPLOYS], client);
+    const { user } = await renderTab([DEPLOYS], client);
 
     // Act
     await user.click(screen.getByRole('button', { name: 'New secret for Deploys' }));
@@ -193,7 +199,7 @@ describe('the event sources of a connection', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['eventSources.newSecret'] = Ok({ nothing: true });
-    const { user } = renderTab([DEPLOYS], client);
+    const { user } = await renderTab([DEPLOYS], client);
 
     // Act
     await user.click(screen.getByRole('button', { name: 'New secret for Deploys' }));
@@ -206,7 +212,7 @@ describe('the event sources of a connection', () => {
   it('sends a test event and says so, and says nothing when it is refused', async () => {
     // Arrange
     const client = new FakeOfficeClient();
-    const { user } = renderTab([DEPLOYS], client);
+    const { user } = await renderTab([DEPLOYS], client);
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Send test event' }));
@@ -234,7 +240,7 @@ describe('the event sources of a connection', () => {
   it('lets the user resume a source that paused itself, and offers it for no other', async () => {
     // Arrange
     const client = new FakeOfficeClient();
-    const { user } = renderTab([DEPLOYS, FLOODED], client);
+    const { user } = await renderTab([DEPLOYS, FLOODED], client);
     const offered = screen.getAllByRole('button', { name: /^Resume / }).map((b) => b.ariaLabel);
     const why = screen.getByText(/more than 600 events in ten minutes/).textContent;
 
@@ -252,7 +258,7 @@ describe('the event sources of a connection', () => {
   it('removes a source only after the user confirms', async () => {
     // Arrange
     const client = new FakeOfficeClient();
-    const { user } = renderTab([DEPLOYS], client);
+    const { user } = await renderTab([DEPLOYS], client);
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Remove Deploys' }));
@@ -265,6 +271,150 @@ describe('the event sources of a connection', () => {
     expect({ kept, sent: sent(client) }).toEqual({
       kept: [],
       sent: [['eventSources.remove', { sourceId: DEPLOYS.id }]],
+    });
+  });
+
+  describe('signing', () => {
+    const SIGNING_KEY = 'evk_0123456789abcdef';
+    const SIGNED: EventSourceView = { ...DEPLOYS, signing: true };
+
+    it('makes a source that signs, and shows its signing key once beside the secret, in examples that never hold either', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.create'] = Ok({
+        id: DEPLOYS.id,
+        secret: SECRET,
+        signingKey: SIGNING_KEY,
+      });
+      const { user } = await renderTab([], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Add an event source' }));
+      await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Deploys');
+      await user.click(screen.getByRole('checkbox', { name: 'Sign events' }));
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      const panel = screen.getByRole('region', { name: 'Secret for Deploys' });
+      const examples = within(panel)
+        .getAllByText(/CUBO_EVENT_SIGNING_KEY/)
+        .map((example) => example.textContent);
+
+      // Assert
+      expect({
+        sent: sent(client),
+        keyShown: within(panel).getByText(SIGNING_KEY) !== null,
+        examples: examples.length,
+        holdsAKey: examples.some(
+          (example) => example?.includes(SIGNING_KEY) || example?.includes(SECRET),
+        ),
+        names: within(panel)
+          .getAllByRole('heading')
+          .map((heading) => heading.textContent),
+      }).toEqual({
+        sent: [['eventSources.create', { connectorId: 'c-1', name: 'Deploys', signing: true }]],
+        keyShown: true,
+        examples: 2,
+        holdsAKey: false,
+        names: ['Secret for Deploys', 'Signing key for Deploys'],
+      });
+    });
+
+    it('says a source signs, and offers to renew its key or turn signing off, not to turn it on', async () => {
+      // Act
+      await renderTab([SIGNED]);
+
+      // Assert
+      expect({
+        badge: screen.getByText('Signed').textContent,
+        offered: screen
+          .getAllByRole('button', { name: /signing/i })
+          .map((button) => button.ariaLabel),
+      }).toEqual({
+        badge: 'Signed',
+        offered: ['New signing key for Deploys', 'Turn off signing for Deploys'],
+      });
+    });
+
+    it('turns signing on at once, and shows the new signing key alone, once', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.setSigning'] = Ok({
+        id: DEPLOYS.id,
+        signingKey: SIGNING_KEY,
+      });
+      const { user } = await renderTab([DEPLOYS], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Turn on signing for Deploys' }));
+
+      // Assert
+      const panel = screen.getByRole('region', { name: 'Signing key for Deploys' });
+      expect({
+        sent: sent(client),
+        keyShown: within(panel).getByText(SIGNING_KEY) !== null,
+        headings: within(panel)
+          .getAllByRole('heading')
+          .map((heading) => heading.textContent),
+      }).toEqual({
+        sent: [['eventSources.setSigning', { sourceId: DEPLOYS.id, signing: true }]],
+        keyShown: true,
+        headings: ['Signing key for Deploys'],
+      });
+    });
+
+    it('makes a new signing key only after the user confirms', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.setSigning'] = Ok({
+        id: DEPLOYS.id,
+        signingKey: SIGNING_KEY,
+      });
+      const { user } = await renderTab([SIGNED], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'New signing key for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'Keep' }));
+      const kept = sent(client);
+      await user.click(screen.getByRole('button', { name: 'New signing key for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'New key' }));
+
+      // Assert
+      expect({ kept, sent: sent(client), shown: screen.getByText(SIGNING_KEY) !== null }).toEqual({
+        kept: [],
+        sent: [['eventSources.setSigning', { sourceId: DEPLOYS.id, signing: true }]],
+        shown: true,
+      });
+    });
+
+    it('turns signing off only after the user confirms', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = await renderTab([SIGNED], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Turn off signing for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'Keep' }));
+      const kept = sent(client);
+      await user.click(screen.getByRole('button', { name: 'Turn off signing for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'Turn off' }));
+
+      // Assert
+      expect({ kept, sent: sent(client) }).toEqual({
+        kept: [],
+        sent: [['eventSources.setSigning', { sourceId: DEPLOYS.id, signing: false }]],
+      });
+    });
+
+    it('shows no key when the office refuses to turn signing on or answers with something else', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.setSigning'] = Ok({ nothing: true });
+      const { user } = await renderTab([DEPLOYS], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Turn on signing for Deploys' }));
+
+      // Assert
+      expect(screen.queryByRole('region', { name: /^Signing key for/ })).toBeNull();
     });
   });
 });
@@ -292,25 +442,25 @@ describe('the history of an event source', () => {
     },
   ];
 
-  function renderHistory(client = new FakeOfficeClient()) {
+  async function renderHistory(client = new FakeOfficeClient()) {
     client.commandResults['eventSources.history'] = Ok({ lines: LINES });
-    return {
-      ...renderWithOffice(<LibraryPage />, {
-        client,
-        snapshot: aSnapshot({
-          connectors: [TRACKER],
-          eventSources: [DEPLOYS],
-          tasks: [aTask({ id: 'task-1', title: 'Triage deploys' })],
-        }),
-        route: '/library?tab=connections',
-        path: '/library',
+    const rendered = renderWithOffice(<LibraryPage />, {
+      client,
+      snapshot: aSnapshot({
+        connectors: [TRACKER],
+        eventSources: [DEPLOYS],
+        tasks: [aTask({ id: 'task-1', title: 'Triage deploys' })],
       }),
-    };
+      route: '/library?tab=connections',
+      path: '/library',
+    });
+    await panelLoaded();
+    return rendered;
   }
 
-  it('says what the source took today', () => {
+  it('says what the source took today', async () => {
     // Act
-    renderTab([DEPLOYS, FLOODED]);
+    await renderTab([DEPLOYS, FLOODED]);
 
     // Assert
     expect(screen.getAllByText(/^Today: /).map((element) => element.textContent)).toEqual([
@@ -321,7 +471,7 @@ describe('the history of an event source', () => {
 
   it('shows the last events newest first with what became of each and where it went, and hides them again', async () => {
     // Arrange
-    const { client, user } = renderHistory();
+    const { client, user } = await renderHistory();
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Show the history of Deploys' }));
@@ -368,6 +518,7 @@ describe('the history of an event source', () => {
       route: '/library?tab=connections',
       path: '/library',
     });
+    await panelLoaded();
     await user.click(screen.getByRole('button', { name: 'Show the history of Deploys' }));
     await act(async () =>
       client.emit({
@@ -391,7 +542,7 @@ describe('the history of an event source', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['eventSources.history'] = Ok({ lines: [] });
-    const { user } = renderTab([DEPLOYS], client);
+    const { user } = await renderTab([DEPLOYS], client);
     await user.click(screen.getByRole('button', { name: 'Show the history of Deploys' }));
     const none = await screen.findByText('Nothing has come to this source yet.');
     await user.click(screen.getByRole('button', { name: 'Hide the history of Deploys' }));
@@ -412,7 +563,7 @@ describe('the history of an event source', () => {
   it('is in Portuguese for a user who reads Portuguese: the counts, the outcomes and the reasons', async () => {
     // Arrange
     await act(() => i18n.changeLanguage('pt-PT'));
-    const { user } = renderHistory();
+    const { user } = await renderHistory();
 
     try {
       // Act
