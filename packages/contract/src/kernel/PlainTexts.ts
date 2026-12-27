@@ -8,6 +8,13 @@ const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Co
 /** The same, and the blank Braille pattern, which draws nothing. */
 const UNSEEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
+/**
+ * An emoji as Unicode recommends it, with the joiners, selectors and tags that make it one. Built from a string: a literal
+ * with the `v` flag is beyond the compile target.
+ */
+// biome-ignore lint/complexity/useRegexLiterals: the literal does not compile for ES2023
+const EMOJI = new RegExp('\\p{RGI_Emoji}', 'gv');
+
 /** Two or more lines in a row with nothing to read on them: they push what follows out of sight. */
 const BLANK_RUN = /\n(?:[^\S\n]*\n){2,}/g;
 
@@ -24,5 +31,13 @@ export class PlainTexts {
   /** Whether a text holds what would not show or would read in another order: a command with it is refused, not cleaned. */
   hides(text: string): boolean {
     return UNSEEN.test(text);
+  }
+
+  /**
+   * The same for words someone reads: an emoji hides nothing, and neither does the line end Windows writes. Each emoji
+   * leaves a space, so what stood around it never joins into one character.
+   */
+  hidesInWords(text: string): boolean {
+    return this.hides(text.replaceAll('\r\n', '\n').replace(EMOJI, ' '));
   }
 }

@@ -7,6 +7,8 @@ import type {
   InterviewReading,
   StarterTeam,
 } from '@cubo/contract/kernel/Interview';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -79,6 +81,7 @@ export class FloorInterview {
     private readonly playbookRules: PlaybookRules,
     private readonly folderAccess: FolderAccess,
     private readonly autonomy: Autonomy,
+    private readonly texts: PlainTexts,
   ) {}
 
   /**
@@ -216,14 +219,16 @@ export class FloorInterview {
       if (specFailure) return Fail(specFailure);
     }
     if (team.loop) {
+      // An agent wrote it: it is kept and run without what would not show.
+      const instruction = this.texts.clean(team.loop.instruction);
       const [looping, loopFailure] = await this.tasks.create({
         floorId,
-        prompt: team.loop.instruction,
+        prompt: instruction,
         target: { kind: 'auto' },
       });
       if (loopFailure) return Fail(loopFailure);
       const [, scheduleFailure] = this.repeats.schedule(looping.task.id, {
-        instruction: team.loop.instruction,
+        instruction,
         everySeconds: team.loop.everyMinutes * 60,
       });
       if (scheduleFailure) return Fail(scheduleFailure);

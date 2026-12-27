@@ -155,13 +155,13 @@ export class EventTriggerProposals {
   }
 
   /**
-   * An agent's instruction as the office keeps, shows, compares and runs it: without what would not show. The words the
-   * automation already has, said back as they are, stay as they are: the user may have written them.
+   * An agent's instruction as the office keeps, shows, compares and runs it: without what would not show. The words an
+   * automation that starts on events already has, said back as they are, stay as they are: the user may have written them.
    */
   private written(taskId: string, instruction: string): string {
-    const current = this.journal.get(taskId)?.repeat?.instruction;
-    return current !== undefined && current.trim() === instruction.trim()
-      ? current
+    const repeat = this.journal.get(taskId)?.repeat;
+    return repeat?.onEvent && repeat.instruction.trim() === instruction.trim()
+      ? repeat.instruction
       : this.texts.clean(instruction);
   }
 
@@ -195,7 +195,7 @@ export class EventTriggerProposals {
       taskId,
       current?.onEvent
         ? {
-            ...this.inputOf(current, { everySeconds: input.everySeconds }),
+            ...this.inputOf(current, {}),
             ...this.heldOf(current),
           }
         : {

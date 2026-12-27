@@ -873,6 +873,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.playbookRules,
     models.folderAccess,
     models.autonomy,
+    new PlainTexts(),
   );
   const settingsStore = new InMemorySettingsStore();
   const settingsService = new SettingsService(settingsStore, notices, models.settingsRules);

@@ -111,6 +111,18 @@ describe('EventTriggerProposals', () => {
       });
     });
 
+    it('cleans the words said back on a task that does not repeat on events', async () => {
+      // Arrange
+      const office = await eventOffice([plainTask()]);
+      office.repeats.schedule('task-1', { instruction: RAW, everySeconds: 3600 });
+
+      // Act
+      await office.eventProposals.fromAgent('task-1', { ...asked, instruction: RAW });
+
+      // Assert
+      expect(office.journal.get('task-1')?.repeat?.instruction).toBe('Close the issues');
+    });
+
     it('refuses an instruction with nothing to read, and keeps nothing', async () => {
       // Arrange
       const office = await eventOffice([anAutomation()]);

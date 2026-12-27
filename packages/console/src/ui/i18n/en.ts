@@ -1133,6 +1133,7 @@ export const en = {
     eachRound: 'What each round does, in the agent’s words',
     eachRoundKept: 'What each round does',
     agentAsks: 'The agent asks for, in its words',
+    hidden: 'This instruction holds hidden characters, which are not shown here.',
     check: 'Check command, run before each scheduled run',
     updated: 'Updated',
     blankLines: '⟨{{n}} empty lines⟩',

@@ -1158,6 +1158,7 @@ export const pt: Dictionary = {
     eachRound: 'O que faz cada ronda, nas palavras do agente',
     eachRoundKept: 'O que faz cada ronda',
     agentAsks: 'O agente pede, nas suas palavras',
+    hidden: 'Esta instrução tem caracteres ocultos, que não são mostrados aqui.',
     check: 'Comando de verificação, corrido antes de cada ronda agendada',
     updated: 'Atualizado',
     blankLines: '⟨{{n}} linhas vazias⟩',

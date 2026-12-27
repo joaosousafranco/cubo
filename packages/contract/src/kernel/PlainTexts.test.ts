@@ -118,4 +118,37 @@ describe('PlainTexts', () => {
       expect(found).toBe(false);
     });
   });
+
+  describe('#hidesInWords', () => {
+    it.each([
+      ['a zero-width space', 'Close\u200b them'],
+      ['a bidirectional override', 'Close \u202ethem'],
+      ['tag characters on their own', 'Close\u{e0041} them'],
+      ['a joiner between letters', 'Clo\u200dse them'],
+      ['a variation selector after a letter', 'Close\ufe0f them'],
+      ['two halves of a character parted by an emoji', 'a\udb40\u{1f389}\udc41'],
+    ])('finds %s, every time it is asked', (_what, words) => {
+      // Act
+      const found = [texts.hidesInWords(words), texts.hidesInWords(words)];
+
+      // Assert
+      expect(found).toEqual([true, true]);
+    });
+
+    it.each([
+      ['an emoji', 'Ship it \u{1f389}'],
+      ['a heart drawn as an emoji', 'Thanks \u2764\ufe0f'],
+      ['a family joined from several', '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}'],
+      ['a skin tone and a job', '\u{1f469}\u{1f3fd}\u200d\u{1f4bb}'],
+      ['a keycap', 'Step 1\ufe0f\u20e3'],
+      ['a flag made of tags', '\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}'],
+      ['Windows line ends, tabs and accents', 'Olá\r\n\tação\r\n'],
+    ])('finds nothing in %s', (_what, words) => {
+      // Act
+      const found = texts.hidesInWords(words);
+
+      // Assert
+      expect(found).toBe(false);
+    });
+  });
 });

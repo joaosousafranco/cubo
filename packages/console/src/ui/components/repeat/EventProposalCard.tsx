@@ -102,12 +102,15 @@ function ProposedPlan({ proposal }: { proposal: EventTriggerProposalView }) {
   const task = snapshot.tasks.find((one) => one.id === proposal.taskId);
   const source = snapshot.eventSources.find((one) => one.id === onEvent?.sourceId);
   const trigger = proposal.kind === 'trigger';
-  // A move keeps the instruction the automation has, which the user may have written.
-  const label = trigger
-    ? task?.repeat?.onEvent
-      ? 'proposal.eachRoundKept'
-      : 'proposal.eachRound'
-    : 'proposal.agentAsks';
+  // A move, and a change that leaves the words alone, keep the instruction the automation has: the user may have written it.
+  const kept = trigger
+    ? task?.repeat?.onEvent !== undefined
+    : task?.repeat?.instruction.trim() === instruction.trim();
+  const label = kept
+    ? 'proposal.eachRoundKept'
+    : trigger
+      ? 'proposal.eachRound'
+      : 'proposal.agentAsks';
   const checkTitle = (ruleId: string) => snapshot.rules.find((rule) => rule.id === ruleId)?.title;
   const stepLabel = (appId: string, command: string) =>
     task &&
@@ -143,6 +146,9 @@ function ProposedPlan({ proposal }: { proposal: EventTriggerProposalView }) {
         <legend className="px-1 text-xs font-medium text-muted-foreground">{t(label)}</legend>
         <p className="break-words whitespace-pre-wrap">{texts.clean(instruction)}</p>
       </fieldset>
+      {texts.hidesInWords(instruction) && (
+        <p className="text-xs text-warning">{t('proposal.hidden')}</p>
+      )}
       <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground break-words">
         {lines.map((line) => line && <li key={line}>{line}</li>)}
       </ul>

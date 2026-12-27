@@ -257,6 +257,44 @@ describe('EventProposalCard', () => {
     expect(label?.textContent).toBe('What each round does');
   });
 
+  it('does not call the instruction a change keeps the agent’s words', () => {
+    // Arrange
+    const kept = { ...CHANGE, runs: { ...CHANGE.runs, instruction: 'Look' } };
+
+    // Act
+    renderCard(kept);
+
+    // Assert
+    const label = screen.getByRole('group').querySelector('legend');
+    expect(label?.textContent).toBe('What each round does');
+  });
+
+  it('warns once that the instruction holds hidden characters, and shows it without them', () => {
+    // Act
+    renderCard({ ...CHANGE, runs: { ...CHANGE.runs, instruction: 'Close\u200b\u202e them' } });
+
+    // Assert
+    const quote = screen.getByRole('group');
+    expect({
+      warnings: screen.getAllByText(/holds hidden characters/).map((one) => one.textContent),
+      quote: quote.querySelector('p')!.textContent,
+    }).toEqual({
+      warnings: ['This instruction holds hidden characters, which are not shown here.'],
+      quote: 'Close them',
+    });
+  });
+
+  it('does not warn about an instruction with ordinary emoji', () => {
+    // Act
+    renderCard({
+      ...CHANGE,
+      runs: { ...CHANGE.runs, instruction: 'Ship \u2764\ufe0f \u{1f469}\u200d\u{1f4bb}' },
+    });
+
+    // Assert
+    expect(screen.queryByText(/holds hidden characters/)).toBeNull();
+  });
+
   it('says a move replaces the current source, what it drops and the rounds an hour it keeps', () => {
     // Arrange
     const task = {
