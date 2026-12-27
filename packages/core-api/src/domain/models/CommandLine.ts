@@ -47,6 +47,9 @@ const INSIDE_DOUBLE_QUOTES = /[$`!\\]/;
 
 const SEARCH_OPTION = /^(?:-[rRnilcowEFhHqsI]+$|--(?:include|exclude|exclude-dir)=)/;
 
+/** Git's own way to write what it prints to a file, however much of the option is typed. */
+const WRITES_A_FILE = /^--ou/;
+
 const COMMIT_SWITCHES = new Set(['-a', '-q', '-s', '--amend']);
 
 const MESSAGE_OPTIONS = new Set(['-m', '-am', '--message']);
@@ -171,6 +174,7 @@ export class CommandLine {
     const [program, subcommand] = words;
     if (program?.form !== 'bare') return false;
     if (program.value !== 'git') return PROGRAMS.has(program.value);
+    if (words.some(({ value }) => WRITES_A_FILE.test(value))) return false;
     return subcommand?.form === 'bare' && GIT_SUBCOMMANDS.has(subcommand.value);
   }
 

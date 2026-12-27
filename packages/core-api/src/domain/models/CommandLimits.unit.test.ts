@@ -109,6 +109,11 @@ const REFUSED: readonly (readonly [name: string, command: string])[] = [
   ['35 a full path', '/usr/bin/sudo ls'],
   ['a command longer than a detail is cut at', `echo ${'x'.repeat(5000)}; sudo ls`],
   ['an unclosed quote', "grep 'sudo"],
+  [
+    'a message saved to a file by git itself',
+    "git commit -m 'sudo ls' && git log -1 --format=%B --output=run.sh",
+  ],
+  ['a shortened option that writes a file', "git commit -m 'sudo ls' && git show --outp=run.sh"],
   ['a note that never ends', "cat > n.txt <<'EOF'\nsudo ls"],
   ['a note with more on its first line', "cat > n.txt <<'EOF' | sh\nsudo ls\nEOF"],
   ['a note ended by another word', "cat > n.txt <<'EOF'\nsudo ls\nEOF "],
