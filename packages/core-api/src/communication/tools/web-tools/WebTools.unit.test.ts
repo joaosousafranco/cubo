@@ -89,11 +89,13 @@ function setup({
   floorId = 'floor-1',
   approve,
   realAccess,
+  limit,
 }: {
   seated?: boolean;
   floorId?: string;
   approve?: (title: string) => boolean;
   realAccess?: TaskTerminalAccess;
+  limit?: string;
 } = {}) {
   const floors = new InMemoryRepository<Floor>([aFloor()]);
   const engines = new FakeBrowserEngines();
@@ -110,10 +112,10 @@ function setup({
   const live: (LiveAction | undefined)[] = [];
   const faked = mock<TaskTerminalAccess>({
     seat: async () => (seated ? { floorId, name: 'Ada', cwd: '/work' } : undefined),
-    approve: async (_taskId: string, title: string, detail: string, action?: LiveAction) => {
+    decide: async (_taskId: string, title: string, detail: string, action?: LiveAction) => {
       live.push(action);
       asked.push({ title, detail });
-      return approve ? approve(title) : true;
+      return limit ? { allowed: false, limit } : { allowed: approve ? approve(title) : true };
     },
   });
   const sleeps: number[] = [];
@@ -315,6 +317,21 @@ describe('WebTools', () => {
         refused('The user did not allow it. Do not try again unless they ask.'),
         [],
       ]);
+    });
+
+    it('says a limit refused, not the user', async () => {
+      // Arrange
+      const { call } = setup({ limit: 'Local only' });
+
+      // Act
+      const reply = await call('web_open', { url: 'example.com' });
+
+      // Assert
+      expect(reply).toEqual(
+        refused(
+          'The office refused this, not the user: the limit “Local only” stops it. Do not try to get around it.',
+        ),
+      );
     });
 
     it('says why the browser could not open a tab', async () => {
@@ -1019,7 +1036,7 @@ describe('WebTools', () => {
       answering(engines.page(), { contains: counting(1) });
       const access = mock<TaskTerminalAccess>({
         seat: async () => ({ floorId: 'floor-1', name: 'Ada', cwd: '/w' }),
-        approve: async () => true,
+        decide: async () => ({ allowed: true }),
       });
       const waitFor = new WebTools(
         browsers,

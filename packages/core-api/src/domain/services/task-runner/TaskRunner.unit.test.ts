@@ -719,11 +719,11 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.prompts.map((prompt) => prompt.split('\n\n').slice(0, 2))).toEqual(
         [
           [
-            '[Limits: the office denies these]\n- Secrets: no edits to .env*\n- Force: no commands matching git push*--force\nIf a command matching one of these is refused, the office refused it, not a person. Your harness may say the user did.',
+            '[Limits: the office denies these]\n- Secrets: no edits to .env*\n- Force: no commands matching git push*--force\nIf one of these covers an edit or a command that is refused, the office may have refused it without asking anyone, even where your harness says the user did.',
             '[Rules: follow these in everything you do]\n- Tests first: Write the test first.',
           ],
           [
-            '[Limits: the office denies these]\n- Secrets: no edits to .env*\n- Force: no commands matching git push*--force\nIf a command matching one of these is refused, the office refused it, not a person. Your harness may say the user did.',
+            '[Limits: the office denies these]\n- Secrets: no edits to .env*\n- Force: no commands matching git push*--force\nIf one of these covers an edit or a command that is refused, the office may have refused it without asking anyone, even where your harness says the user did.',
             '[Rules: follow these in everything you do]\n- Tests first: Write the test before the code.',
           ],
         ],

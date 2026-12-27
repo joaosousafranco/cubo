@@ -57,13 +57,8 @@ export class TaskTerminalAccess {
   }
 
   /** Asks the user, unless the task's run mode allows it; true when they allowed it. */
-  async approve(
-    taskId: string,
-    title: string,
-    detail: string,
-    live?: LiveAction,
-  ): Promise<boolean> {
-    return (await this.decide(taskId, title, detail, live)).allowed;
+  async approve(taskId: string, title: string, detail: string): Promise<boolean> {
+    return (await this.decide(taskId, title, detail)).allowed;
   }
 
   /** As approve, and names the limit when the office refused without asking the user. */

@@ -20,6 +20,7 @@ import {
   TaskTerminalAccess,
   type TerminalSeat,
 } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
+import { LimitRefusal } from '../office-tool/LimitRefusal';
 import { type OfficeTool, ToolRefusal } from '../office-tool/OfficeTool';
 import { ToolFamily } from '../tool-family/ToolFamily';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -591,9 +592,13 @@ export class WebTools extends ToolFamily {
     detail: string,
     live: LiveAction,
   ): Promise<Result<void, ToolRefusal>> {
-    return (await this.access.approve(taskId, title, detail, live))
-      ? Ok(undefined)
-      : Fail(new ToolRefusal('The user did not allow it. Do not try again unless they ask.'));
+    const { allowed, limit } = await this.access.decide(taskId, title, detail, live);
+    if (allowed) return Ok(undefined);
+    return Fail(
+      limit === undefined
+        ? new ToolRefusal('The user did not allow it. Do not try again unless they ask.')
+        : new LimitRefusal(limit),
+    );
   }
 
   private refused(failure: BrowserFailure | BrowserTabNotFoundFailure): ToolRefusal {

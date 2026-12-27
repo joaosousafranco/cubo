@@ -142,7 +142,7 @@ describe('TaskTerminalAccess', () => {
     const action = { tool: 'web_press', input: { address: 'http://shop', key: 'Enter' } };
 
     // Act
-    await access.approve('task-1', 'Press a key in browser tab 1', 'Enter', action);
+    await access.decide('task-1', 'Press a key in browser tab 1', 'Enter', action);
 
     // Assert
     expect(ask.mock.calls[0]?.[2]).toEqual({

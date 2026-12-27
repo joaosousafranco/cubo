@@ -327,7 +327,13 @@ export class Workshops {
   /** Holds the agent's question until the user picks an answer, or the workshop stops or ends. */
   private asked(workshopId: string, request: AgentPermissionRequest): Promise<PermissionDecision> {
     this.answered(workshopId, { outcome: 'cancelled' });
-    const { command: _command, commandContext: _context, otherShell: _shell, ...asked } = request;
+    const {
+      command: _command,
+      commandContext: _context,
+      commandLabel: _label,
+      otherShell: _shell,
+      ...asked
+    } = request;
     return new Promise((resolve) => {
       this.questions.set(workshopId, {
         question: { ...asked, requestedAt: this.clock.now() },

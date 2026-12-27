@@ -52,7 +52,9 @@ export type CommandWords = {
   readonly command?: string;
   /** Every other text the tool call holds, except its description, each matched on its own. */
   readonly commandContext?: readonly string[];
-  /** The tool that runs it quotes otherwise than a POSIX shell. */
+  /** A title that only names a search or a read: the limits you wrote match it, the built-in ones do not. */
+  readonly commandLabel?: string;
+  /** The command is not a POSIX shell line: another shell runs it, or it was sent as a list. */
   readonly otherShell?: true;
 };
 
