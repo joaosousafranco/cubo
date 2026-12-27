@@ -403,17 +403,8 @@ export class ToolProposalsService {
         new ProposalRefusal('declined', `The user declined ${input.tool} on this floor.`),
       );
     }
-    const skipped = onFloor.some(
-      (proposal) => proposal.state === 'skipped' && proposal.taskIds.includes(task.id),
-    );
-    if (skipped) {
-      return Fail(
-        new ProposalRefusal(
-          'skipped',
-          `The user chose not to install ${input.tool} for this task. Carry on without it.`,
-        ),
-      );
-    }
+    const skipped = this.refusedAsSkipped(task, input.tool, known, ids);
+    if (skipped) return Fail(skipped);
     if (onFloor.some((proposal) => ['approved', 'installing'].includes(proposal.state))) {
       return Fail(
         new ProposalRefusal(
@@ -438,6 +429,9 @@ export class ToolProposalsService {
       );
     }
     if (pending) {
+      // The waiting proposal may name a package this task did not: a skip covers that one too.
+      const skippedWaiting = this.refusedAsSkipped(task, pending.tool, known, pending.ids);
+      if (skippedWaiting) return Fail(skippedWaiting);
       // A note that nothing here could install is checked again: the system may have a manager for it by now.
       if (pending.state === 'cannot-install') {
         const [renewed, failure] = await this.renew(pending, task.id, known, ids);
@@ -522,19 +516,18 @@ export class ToolProposalsService {
     return packages;
   }
 
-  /** A declined proposal on the floor for a package this one would install, whatever either is called, and in whatever case: winget reads ids without it. */
-  private declinedSamePackage(
-    floorId: string,
+  /** The first of the proposals that is for a package this one would install, whatever either is called, and in whatever case: winget reads ids without it. */
+  private samePackage(
+    among: readonly ToolProposal[],
     tool: string,
     known: CatalogueTool | undefined,
     ids: Readonly<Partial<Record<PackageManager, string>>>,
   ): ToolProposal | undefined {
     const wanted = this.packagesOf(tool, known, ids);
-    return this.list().find((declined) => {
-      if (declined.floorId !== floorId || declined.state !== 'declined') return false;
-      const was = this.packagesOf(declined.tool, this.catalogue.find(declined.tool), declined.ids);
-      if (declined.plan) {
-        was.push({ manager: declined.plan.plan.method, id: declined.plan.plan.packageId });
+    return among.find((earlier) => {
+      const was = this.packagesOf(earlier.tool, this.catalogue.find(earlier.tool), earlier.ids);
+      if (earlier.plan) {
+        was.push({ manager: earlier.plan.plan.method, id: earlier.plan.plan.packageId });
       }
       return wanted.some((one) =>
         was.some(
@@ -543,6 +536,39 @@ export class ToolProposalsService {
         ),
       );
     });
+  }
+
+  private declinedSamePackage(
+    floorId: string,
+    tool: string,
+    known: CatalogueTool | undefined,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): ToolProposal | undefined {
+    const declined = this.list().filter(
+      (each) => each.floorId === floorId && each.state === 'declined',
+    );
+    return this.samePackage(declined, tool, known, ids);
+  }
+
+  /** The refusal of a tool the user turned down for this task, by its name or as the same package under another. */
+  private refusedAsSkipped(
+    task: Task,
+    tool: string,
+    known: CatalogueTool | undefined,
+    ids: Readonly<Partial<Record<PackageManager, string>>>,
+  ): ProposalRefusal | undefined {
+    const skipped = this.list().filter(
+      (each) =>
+        each.floorId === task.floorId && each.state === 'skipped' && each.taskIds.includes(task.id),
+    );
+    const same =
+      skipped.find((each) => each.tool === tool) ?? this.samePackage(skipped, tool, known, ids);
+    if (!same) return undefined;
+    const alias = same.tool === tool ? '' : `, and ${tool} is the same package`;
+    return new ProposalRefusal(
+      'skipped',
+      `The user chose not to install ${same.tool} for this task${alias}. Carry on without it.`,
+    );
   }
 
   /** The refusal of a tool that is, by another name, a package the user declined on the floor. */

@@ -1536,6 +1536,42 @@ describe('ToolProposalsService', () => {
         state: 'pending',
       });
     });
+
+    it('refuses the same task the package under another name', async () => {
+      // Arrange
+      const built = await office({ proposals: [aProposal({ tool: 'ripgrep', state: 'skipped' })] });
+
+      // Act
+      const [, failure] = await built.service.propose('task-1', {
+        tool: 'rg-x',
+        why: 'x',
+        packages: { brew: 'RipGrep' },
+      });
+
+      // Assert
+      expect(failure).toMatchObject({
+        why: 'skipped',
+        message:
+          'The user chose not to install ripgrep for this task, and rg-x is the same package. Carry on without it.',
+      });
+    });
+
+    it('does not let the task join a waiting proposal of the package, though no id is named', async () => {
+      // Arrange
+      const built = await office({
+        proposals: [
+          aProposal({ id: 'skipped', tool: 'ripgrep', state: 'skipped' }),
+          aProposal({ id: 'alias', tool: 'rg-x', ids: { brew: 'ripgrep' }, taskIds: ['task-2'] }),
+        ],
+      });
+
+      // Act
+      const [, failure] = await built.service.propose('task-1', { tool: 'rg-x', why: 'x' });
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'skipped' });
+      expect(built.service.list().find((each) => each.id === 'alias')?.taskIds).toEqual(['task-2']);
+    });
   });
 
   describe('loading drops a note that was replaced', () => {
