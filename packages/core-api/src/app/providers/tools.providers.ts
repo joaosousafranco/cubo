@@ -20,6 +20,7 @@ import { TaskToolbox } from '../../communication/tools/task-toolbox/TaskToolbox'
 import { TerminalTools } from '../../communication/tools/terminal-tools/TerminalTools';
 import { TestRunTools } from '../../communication/tools/test-run-tools/TestRunTools';
 import { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
+import { ToolProposalTools } from '../../communication/tools/tool-proposal-tools/ToolProposalTools';
 import { PageScripts } from '../../communication/tools/web-tools/PageScripts';
 import { WebKeys } from '../../communication/tools/web-tools/WebKeys';
 import { WebTools } from '../../communication/tools/web-tools/WebTools';
@@ -41,6 +42,7 @@ export const toolsProviders: Provider[] = [
   NotebookTools,
   SpecTools,
   ScriptTools,
+  ToolProposalTools,
   LibraryTools,
   ScheduleTools,
   SkillTools,

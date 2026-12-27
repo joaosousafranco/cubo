@@ -6,6 +6,7 @@ import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { EventSecrets } from '../../domain/ports/EventSecrets';
 import { FileStamps } from '../../domain/ports/FileStamps';
 import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
+import { Installer } from '../../domain/ports/Installer';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
@@ -47,6 +48,7 @@ import { RulesRepository } from '../../repositories/rules-repository/RulesReposi
 import { SpecChangeRepository } from '../../repositories/spec-change-repository/SpecChangeRepository';
 import { SpecRepository } from '../../repositories/spec-repository/SpecRepository';
 import { StaffRepository } from '../../repositories/staff-repository/StaffRepository';
+import { ToolProposalsRepository } from '../../repositories/tool-proposals-repository/ToolProposalsRepository';
 import { OfficeDataFolder } from '../office-data-folder/OfficeDataFolder';
 import { modelsProviders } from './models.providers';
 import { peopleProviders } from './people.providers';
@@ -76,6 +78,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   HarnessesRepository,
   HarnessFolderSync,
   IdGenerator,
+  Installer,
   KeptScriptFiles,
   KeptScriptsRepository,
   LeadEntriesRepository,
@@ -99,6 +102,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   TasksService,
   TaskTerminalAccess,
   ToolFinder,
+  ToolProposalsRepository,
   ToolVersions,
   UsageLedger,
   WorkspaceFiles,
@@ -126,7 +130,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 31,
+        built: 32,
       });
     });
   });

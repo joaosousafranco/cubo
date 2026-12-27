@@ -27,6 +27,7 @@ import { SpecService } from '../../domain/services/spec-service/SpecService';
 import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
 import { TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
+import { ToolProposalsService } from '../../domain/services/tool-proposals-service/ToolProposalsService';
 import { AgentTypesRepository } from '../../repositories/agent-types-repository/AgentTypesRepository';
 import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
 import { StaffRepository } from '../../repositories/staff-repository/StaffRepository';
@@ -46,6 +47,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   FloorsRepository,
   IdGenerator,
   KeptScriptsService,
+  ToolProposalsService,
   LibraryProposalsService,
   OfficeAddresses,
   NotebookService,

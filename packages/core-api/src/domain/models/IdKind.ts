@@ -29,6 +29,7 @@ export type IdKind =
   | 'tab'
   | 'task'
   | 'tmp'
+  | 'tool-proposal'
   | 'type'
   | 'web'
   | 'workshop'
