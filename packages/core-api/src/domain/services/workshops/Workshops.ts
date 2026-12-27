@@ -11,7 +11,7 @@ import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
 import type { InvalidChatMessageFailure } from '../../models/InvalidChatMessageFailure';
 import type { PermissionDecision } from '../../models/PermissionPolicy';
 import type { StorageFailure } from '../../models/StorageFailure';
-import type { PermissionRequest } from '../../models/Task';
+import type { AgentPermissionRequest, PermissionRequest } from '../../models/Task';
 import { DRAFT_FILES, type Workshop } from '../../models/Workshop';
 import { WorkshopBusyFailure } from '../../models/WorkshopBusyFailure';
 import { WorkshopDraftFailure } from '../../models/WorkshopDraftFailure';
@@ -325,14 +325,12 @@ export class Workshops {
   }
 
   /** Holds the agent's question until the user picks an answer, or the workshop stops or ends. */
-  private asked(
-    workshopId: string,
-    request: Omit<PermissionRequest, 'requestedAt'>,
-  ): Promise<PermissionDecision> {
+  private asked(workshopId: string, request: AgentPermissionRequest): Promise<PermissionDecision> {
     this.answered(workshopId, { outcome: 'cancelled' });
+    const { command: _command, commandContext: _context, otherShell: _shell, ...asked } = request;
     return new Promise((resolve) => {
       this.questions.set(workshopId, {
-        question: { ...request, requestedAt: this.clock.now() },
+        question: { ...asked, requestedAt: this.clock.now() },
         resolve,
       });
       this.events.publish({ type: 'office.changed' });

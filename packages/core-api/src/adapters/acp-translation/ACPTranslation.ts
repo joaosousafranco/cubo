@@ -15,7 +15,7 @@ import { z } from 'zod';
 
 import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
-import type { AgentPermissionRequest } from '../../domain/models/Task';
+import type { AgentPermissionRequest, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
 
 const MAX_DETAIL = 2000;
@@ -39,6 +39,15 @@ export type ControlTargets = {
 };
 
 const text = z.string().nullish();
+/** The keys a harness describes a command with: what a limit does not read. */
+const DESCRIPTION_KEYS = ['description', 'command_description'];
+
+const inputRecord = z.record(z.string(), z.unknown());
+
+const commandText = z.string().min(1);
+
+const claudeMeta = z.object({ claudeCode: z.object({ toolName: z.string() }) });
+
 const choiceForm = z.object({
   message: z.string(),
   mode: z.literal('form'),
@@ -89,6 +98,8 @@ type SelectConfig = Extract<acp.SessionConfigOption, { type: 'select' }>;
 /** Translates between the Agent Client Protocol and the office's own models, both ways. */
 @Injectable()
 export class ACPTranslation {
+  protected readonly platform: NodeJS.Platform = process.platform;
+
   /** What a turn cost, read from its response when the agent reports it. */
   tokensOf(response: unknown): TurnTokens | undefined {
     const parsed = turnUsageSchema.safeParse(response);
@@ -218,7 +229,38 @@ export class ACPTranslation {
       ...(toolCall.kind ? { toolKind: toolCall.kind } : {}),
       ...(detail ? { detail } : {}),
       ...(paths.length > 0 ? { paths } : {}),
+      ...this.commandWordsOf(toolCall),
     };
+  }
+
+  /**
+   * What the request would run, for the limits to read: the command in its input, and every other value there but the
+   * description, with the title when it says something else.
+   */
+  private commandWordsOf(toolCall: acp.ToolCallUpdate): CommandWords {
+    const { rawInput, title, name, _meta } = toolCall;
+    if (rawInput === undefined || rawInput === null) return {};
+    const shell = claudeMeta.safeParse(_meta).data?.claudeCode.toolName ?? name;
+    const record = inputRecord.safeParse(rawInput);
+    const values = record.success ? record.data : { input: rawInput };
+    const key = ['command', 'cmd'].find((field) => commandText.safeParse(values[field]).success);
+    const command = key === undefined ? undefined : commandText.parse(values[key]);
+    const described = DESCRIPTION_KEYS.map((field) => values[field]);
+    const others = Object.entries(values)
+      .filter(([field]) => field !== key && !DESCRIPTION_KEYS.includes(field))
+      .map(([, value]) => (typeof value === 'string' ? value : JSON.stringify(value)));
+    const titled = title && title !== command && !described.includes(title) ? [title] : [];
+    const context = [...titled, ...others].filter(Boolean);
+    return {
+      ...(command === undefined ? {} : { command }),
+      ...(context.length > 0 ? { commandContext: context } : {}),
+      ...(command !== undefined && this.quotesOtherwise(shell) ? { otherShell: true } : {}),
+    };
+  }
+
+  /** Whether the shell that runs a command quotes otherwise than a POSIX one: PowerShell, and any on Windows. */
+  private quotesOtherwise(tool: string | null | undefined): boolean {
+    return this.platform === 'win32' || tool === 'PowerShell';
   }
 
   permissionResponseFrom(decision: PermissionDecision): acp.RequestPermissionResponse {

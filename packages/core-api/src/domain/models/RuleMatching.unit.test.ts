@@ -322,6 +322,18 @@ describe('RuleMatching', () => {
     expect(matches).toEqual([true, false, true, false, true, true, false, true]);
   });
 
+  it('says the office refused a command only where a limit stops commands', () => {
+    // Arrange
+    const path = aRule({ kind: 'limit', limitOn: 'path', title: 'Secrets', text: '.env' });
+    const command = aRule({ kind: 'limit', limitOn: 'command', title: 'Force', text: 'push -f' });
+
+    // Act
+    const blocks = [[path], [path, command]].map((rules) => models.ruleMatching.rulesBlock(rules));
+
+    // Assert
+    expect(blocks.map((block) => block.includes('not a person'))).toEqual([false, true]);
+  });
+
   it('writes the block every prompt starts with, or nothing without rules', () => {
     // Arrange
     const rules = [

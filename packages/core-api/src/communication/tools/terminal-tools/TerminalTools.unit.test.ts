@@ -20,7 +20,7 @@ const USERS = { kind: 'you' } as const;
 const USERS_TAB = "That tab is the user's; open your own with terminal_open.";
 const OTHERS_TAB = 'That tab was opened by another task; open your own with terminal_open.';
 
-function setup({ seated = true, allow = true } = {}) {
+function setup({ seated = true, allow = true, limit = '' } = {}) {
   const floors = new InMemoryRepository<Floor>([aFloor()]);
   const ptys = new FakePseudoTerminals();
   const terminals = new FloorTerminals(
@@ -34,9 +34,9 @@ function setup({ seated = true, allow = true } = {}) {
   const asked: { taskId: string; title: string; detail: string }[] = [];
   const access = mock<TaskTerminalAccess>({
     seat: async () => (seated ? SEAT : undefined),
-    approve: async (taskId: string, title: string, detail: string) => {
+    decide: async (taskId: string, title: string, detail: string) => {
       asked.push({ taskId, title, detail });
-      return allow;
+      return { allowed: allow, ...(limit ? { limit } : {}) };
     },
   });
   const tools = new Map(
@@ -383,9 +383,9 @@ describe('TerminalTools', () => {
       closingTerminals(terminals),
       mock<TaskTerminalAccess>({
         seat: async () => SEAT,
-        approve: async () => {
+        decide: async () => {
           terminals.close('tab-1');
-          return true;
+          return { allowed: true };
         },
       }),
     ).tools();
@@ -416,3 +416,21 @@ function closingTerminals(terminals: FloorTerminals) {
     close: terminals.close.bind(terminals),
   });
 }
+
+it('says which limit refused, and that the user did not', async () => {
+  // Arrange
+  const { tool, terminals, ptys } = setup({ allow: false, limit: 'No sudo' });
+  await terminals.start('floor-1', MINE);
+
+  // Act
+  const answer = await tool('terminal_run').call(CALLER, { tab: 1, command: 'id' });
+
+  // Assert
+  expect([answer, ptys.last.written]).toEqual([
+    {
+      text: 'The office refused this, not the user: the limit “No sudo” stops it. Do not try to get around it.',
+      isError: true,
+    },
+    [],
+  ]);
+});

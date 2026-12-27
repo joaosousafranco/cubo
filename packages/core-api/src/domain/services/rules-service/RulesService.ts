@@ -20,7 +20,7 @@ import {
 import { RuleMatching } from '../../models/RuleMatching';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
-import type { PermissionRequest, Task } from '../../models/Task';
+import type { CommandWords, PermissionRequest, Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -168,7 +168,7 @@ export class RulesService implements LimitKeeper {
   }
 
   /** The limit a task's request breaks, matched against paths in the task's own folder. */
-  async broken(task: Task, request: PermissionRequest): Promise<Rule | undefined> {
+  async broken(task: Task, request: PermissionRequest & CommandWords): Promise<Rule | undefined> {
     const rules = this.forPlace(task);
     if (!rules.some((rule) => rule.kind === 'limit')) return undefined;
     const [floor] = await this.floors.get(task.floorId);

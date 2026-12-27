@@ -1,8 +1,11 @@
 import type * as acp from '@agentclientprotocol/sdk';
+import type { AgentPermissionRequest } from '../../domain/models/Task';
 
 import { ACPTranslation } from './ACPTranslation';
 
-const translation = new ACPTranslation();
+const translation = new (class extends ACPTranslation {
+  protected override readonly platform = 'linux';
+})();
 
 const MODEL_OPTION: acp.SessionConfigOption = {
   id: 'model',
@@ -436,6 +439,98 @@ describe('ACPTranslation', () => {
 
       // Assert
       expect(request.paths).toEqual(['/a/.env', '/a/b.ts']);
+    });
+
+    const asked = (toolCall: Record<string, unknown>) =>
+      translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', ...toolCall },
+        options: [],
+      });
+
+    const words = (request: AgentPermissionRequest) => ({
+      command: request.command,
+      context: request.commandContext,
+      otherShell: request.otherShell,
+    });
+
+    it('takes the command apart from its description, never cut', () => {
+      // Arrange
+      const command = `echo ${'x'.repeat(3000)}`;
+
+      // Act
+      const request = asked({
+        title: command,
+        content: [{ type: 'content', content: { type: 'text', text: 'Say it' } }],
+        rawInput: { command, description: 'Say it', command_description: 'Say it again' },
+      });
+
+      // Assert
+      expect(words(request)).toEqual({ command, context: undefined, otherShell: undefined });
+    });
+
+    it('keeps every other value of the input, and a title that says something else', () => {
+      // Act
+      const request = asked({
+        title: 'Read file',
+        rawInput: {
+          command: 'ls',
+          script: 'make all',
+          extra: { write: ['/tmp'] },
+          empty: '',
+          description: 'List',
+        },
+      });
+
+      // Assert
+      expect(words(request)).toEqual({
+        command: 'ls',
+        context: ['Read file', 'make all', '{"write":["/tmp"]}'],
+        otherShell: undefined,
+      });
+    });
+
+    it.each([
+      [{ title: 'List', rawInput: { cmd: 'ls', description: 'List' } }, 'ls', undefined],
+      [{ rawInput: { command: '', cmd: 'ls' } }, 'ls', undefined],
+      [{ rawInput: { command: ['ls', '-l'] } }, undefined, ['["ls","-l"]']],
+      [{ rawInput: 'ls -l' }, undefined, ['ls -l']],
+      [{ rawInput: null, title: 'List' }, undefined, undefined],
+      [{ title: 'ls' }, undefined, undefined],
+    ])('reads the command of %o', (toolCall, command, context) => {
+      // Act
+      const request = asked(toolCall);
+
+      // Assert
+      expect(words(request)).toEqual({ command, context, otherShell: undefined });
+    });
+
+    it.each([
+      { name: 'PowerShell', rawInput: { command: 'ls' } },
+      { _meta: { claudeCode: { toolName: 'PowerShell' } }, rawInput: { command: 'ls' } },
+    ])('marks a tool that quotes otherwise than a POSIX shell: %o', (toolCall) => {
+      // Act
+      const request = asked(toolCall);
+
+      // Assert
+      expect(request.otherShell).toBe(true);
+    });
+
+    it('marks every request on Windows, whose shells quote otherwise', () => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+
+      // Act
+      const request = windows.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', rawInput: { command: 'ls' } },
+        options: [],
+      });
+
+      // Assert
+      expect(request.otherShell).toBe(true);
     });
 
     it('ignores an action kind a harness sends, so only the office can mark a request as acting outside', () => {
