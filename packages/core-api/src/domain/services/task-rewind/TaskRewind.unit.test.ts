@@ -114,6 +114,8 @@ describe('TaskRewind', () => {
     const [entries] = await office.journal.transcript(taskId);
     await office.tasksService.send(taskId, 'Try the totals differently');
     await flush();
+    office.runtime.lastSession.finishTurn();
+    await flush();
 
     // Assert
     expect({
