@@ -101,6 +101,30 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
     return reply.ok ? Ok(reply.value) : Fail(new OfficeFailure(reply.failure));
   }
 
+  approveEventProposal(
+    proposalId: string,
+    types: readonly string[],
+  ): Promise<Result<void, OfficeFailure>> {
+    return this.decideEventProposal(proposalId, 'approve', { types });
+  }
+
+  declineEventProposal(proposalId: string): Promise<Result<void, OfficeFailure>> {
+    return this.decideEventProposal(proposalId, 'decline', {});
+  }
+
+  private async decideEventProposal(
+    proposalId: string,
+    decision: 'approve' | 'decline',
+    body: object,
+  ): Promise<Result<void, OfficeFailure>> {
+    const [, failure] = await this.request(
+      `/api/event-trigger-proposals/${encodeURIComponent(proposalId)}/${decision}`,
+      this.schemas.done,
+      { method: 'POST', body: JSON.stringify(body) },
+    );
+    return failure ? Fail(this.keyRefused(failure)) : Ok(undefined);
+  }
+
   startTask(input: CommandInput<'tasks.create'>): Promise<Result<TaskStartView, OfficeFailure>> {
     return this.typedCommand('tasks.create', input, this.schemas.taskStart);
   }

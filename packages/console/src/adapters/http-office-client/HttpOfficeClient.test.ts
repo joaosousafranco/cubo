@@ -438,6 +438,47 @@ describe('HttpOfficeClient', () => {
     expect(result).toEqual(Ok(check));
   });
 
+  describe('an agent’s proposal', () => {
+    it('posts the user’s yes with the types, and their no, to the proposal’s own routes', async () => {
+      // Arrange
+      const calls = stubFetch(200, {});
+
+      // Act
+      const results = [
+        await client().approveEventProposal('p/1', ['push']),
+        await client().declineEventProposal('p-2'),
+      ];
+
+      // Assert
+      expect({
+        results,
+        calls: calls.map(({ url, method, body }) => [method, url, body]),
+      }).toEqual({
+        results: [Ok(undefined), Ok(undefined)],
+        calls: [
+          ['POST', 'http://office/api/event-trigger-proposals/p%2F1/approve', '{"types":["push"]}'],
+          ['POST', 'http://office/api/event-trigger-proposals/p-2/decline', '{}'],
+        ],
+      });
+    });
+
+    it('forgets the key the office no longer holds', async () => {
+      // Arrange
+      stubFetch(403, { name: 'ConsoleKeyRequiredFailure' });
+      const session = accessToken();
+      const forget = vi.spyOn(session, 'forgetKey');
+
+      // Act
+      const [, failure] = await client(session).declineEventProposal('p-1');
+
+      // Assert
+      expect([failure?.view.name, forget.mock.calls.length]).toEqual([
+        'ConsoleKeyRequiredFailure',
+        1,
+      ]);
+    });
+  });
+
   describe('files', () => {
     it.each([
       [

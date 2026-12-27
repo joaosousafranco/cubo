@@ -169,6 +169,12 @@ export function noticeView(
         detail: t('toast.eventSourceRefusedDetail', { count: notice.count }),
         tone: 'warning',
       };
+    case 'eventSourceBadSignature':
+      return {
+        title: t('toast.eventSourceBadSignature', { name: notice.sourceName }),
+        detail: t('toast.eventSourceBadSignatureDetail', { count: notice.count }),
+        tone: 'warning',
+      };
     case 'eventSourcePaused':
       return {
         title: t('toast.eventSourcePaused', { name: notice.sourceName }),

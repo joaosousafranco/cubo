@@ -1,5 +1,6 @@
 import type { AccessSystem } from '@cubo/contract/kernel/FolderAccess';
 import type { StarterTeam } from '@cubo/contract/kernel/Interview';
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import type { RunMode } from '@cubo/contract/kernel/RunMode';
 import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, anAgentType, aTask } from '../../../../test/builders';
@@ -152,6 +153,7 @@ function interview(options: Options = {}) {
     models.playbookRules,
     models.folderAccess,
     models.autonomy,
+    new PlainTexts(),
   );
   return { office, service, questions, created, scheduled };
 }
@@ -465,6 +467,39 @@ describe('FloorInterview', () => {
             },
           ],
         });
+      });
+
+      it('keeps and runs the loop’s instruction without what would not show', async () => {
+        // Arrange
+        const { service, created, scheduled } = interview();
+
+        // Act
+        await service.setUp('floor-9', {
+          hires: [],
+          autonomy: { preset: 'balanced', reason: '' },
+          loop: { instruction: 'Check\u200b new\u202e issues', everyMinutes: 30, reason: '' },
+        });
+
+        // Assert
+        expect([created[0]?.prompt, scheduled[0]?.instruction]).toEqual([
+          'Check new issues',
+          'Check new issues',
+        ]);
+      });
+
+      it('starts no loop for an instruction made only of what would not show', async () => {
+        // Arrange
+        const { service, created, scheduled } = interview();
+
+        // Act
+        const [, failure] = await service.setUp('floor-9', {
+          hires: [],
+          autonomy: { preset: 'balanced', reason: '' },
+          loop: { instruction: '\u200b\u202e', everyMinutes: 30, reason: '' },
+        });
+
+        // Assert
+        expect([failure, created, scheduled]).toEqual([undefined, [], []]);
       });
 
       it('proposes the first spec’s requirements switched on, one capability for each name, to wait for you', async () => {

@@ -28,6 +28,7 @@ import { CompactingRuntime } from '../../domain/services/compacting-runtime/Comp
 import { ConnectorsService } from '../../domain/services/connectors-service/ConnectorsService';
 import { DesignStudio } from '../../domain/services/design-studio/DesignStudio';
 import { EventSourcesService } from '../../domain/services/event-sources-service/EventSourcesService';
+import { EventTriggerProposals } from '../../domain/services/event-trigger-proposals/EventTriggerProposals';
 import { FilesService } from '../../domain/services/files-service/FilesService';
 import { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 import { FloorChats } from '../../domain/services/floor-chats/FloorChats';
@@ -72,6 +73,7 @@ import { tasksProviders } from './tasks.providers';
 /** What the tasks area reaches in other areas of the office, each left empty: only the wiring is under test. */
 const OUTSIDE: (Type | Abstract<unknown>)[] = [
   EventSourcesService,
+  EventTriggerProposals,
   HarnessRuntime,
   ActingRecordsRepository,
   AgentTypeSeedsRepository,

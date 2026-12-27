@@ -17,8 +17,10 @@ import { OFFICE_CONFIG_TOKEN } from '../../../app/office-configuration.service';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { DEDUPE_WINDOW_MS } from '../../../domain/models/EventLogs';
 import {
+  EVENT_FLOOD_EVENTS,
   EVENT_PREAUTH_PER_MINUTE,
   EVENT_SOURCE_PER_MINUTE,
+  EVENT_UNPROVEN_READING_PER_PEER,
   MINUTE_MS,
 } from '../../../domain/models/EventRateLimits';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
@@ -594,6 +596,81 @@ describe('EventIngress', () => {
         'unauthorized',
         0,
       ]);
+    });
+
+    it('takes a signed event after any number of wrong signatures, and tells their sender to wait', async () => {
+      // Arrange
+      const test = await signingDoor();
+      const body = issue('evt-1');
+      const wrong = () =>
+        test.post({ headers: test.sign(body, 'evt-1', 0, 'evk_other'), body: [body] });
+      for (let index = 0; index < EVENT_FLOOD_EVENTS; index += 1) await wrong();
+      const over = await wrong();
+
+      // Act
+      const { response } = await test.post({ headers: test.sign(body, 'evt-1'), body: [body] });
+
+      // Assert
+      expect({
+        over: [over.response.statusCode, over.response.result],
+        retry: over.response.headers.get('retry-after'),
+        status: response.statusCode,
+      }).toEqual({ over: [429, 'rate'], retry: '60', status: 202 });
+    });
+
+    it('answers a paused source that signs without reading the body', async () => {
+      // Arrange
+      const test = await signingDoor();
+      const [source] = await test.eventSourceRecords.get(SOURCE_ID);
+      await test.eventSourceRecords.save({ ...source!, pausedAt: TEST_NOW });
+
+      // Act
+      const { response, request } = await test.post({ body: [issue('evt-1')] });
+
+      // Assert
+      expect([response.statusCode, response.result, request.chunksRead]).toEqual([
+        423,
+        'paused',
+        0,
+      ]);
+    });
+
+    it('takes a signed event whose connection gives no address, once remote senders are on', async () => {
+      // Arrange
+      const test = await signingDoor('0.0.0.0', true);
+      const body = issue('evt-1');
+
+      // Act
+      const { response } = await test.post({
+        remoteAddress: undefined,
+        headers: test.sign(body, 'evt-1'),
+        body: [body],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
+    it('reads only so many bodies of a source that signs at once', async () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const test = await signingDoor();
+      const slow = Array.from({ length: EVENT_UNPROVEN_READING_PER_PEER }, () =>
+        test.post({ stalls: true }),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Act
+      const { response, request } = await test.post({ body: [issue('evt-1')] });
+      await vi.advanceTimersByTimeAsync(EVENT_BODY_TIMEOUT_MS);
+      await Promise.all(slow);
+      vi.useRealTimers();
+      const body = issue('evt-2');
+      const after = await test.post({ headers: test.sign(body, 'evt-2'), body: [body] });
+
+      // Assert
+      expect([response.statusCode, response.result, request.chunksRead]).toEqual([429, 'busy', 0]);
+      expect(after.response.statusCode).toBe(202);
     });
 
     it('does not ask a source that does not sign for the headers', async () => {

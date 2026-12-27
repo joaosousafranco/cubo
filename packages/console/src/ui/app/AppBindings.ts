@@ -8,11 +8,11 @@ import { ModelTiers } from '@cubo/contract/kernel/ModelTiers';
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { OfficeTools } from '@cubo/contract/kernel/OfficeTools';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
+import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import type { BindingType } from '@jsfsi-core/ts-react';
 import type { ResolutionContext } from 'inversify';
-
 import { BrowserStreamSocket } from '../../adapters/browser-stream-socket/BrowserStreamSocket';
 import { CanvasFramePainter } from '../../adapters/canvas-frame-painter/CanvasFramePainter';
 import { ConsoleSession } from '../../adapters/console-session/ConsoleSession';
@@ -34,6 +34,7 @@ import { Apps } from '../../domain/models/Apps';
 import { Attention } from '../../domain/models/Attention';
 import { CatchUpReport } from '../../domain/models/CatchUpReport';
 import { ColleagueMessages } from '../../domain/models/ColleagueMessages';
+import { CommandTexts } from '../../domain/models/CommandTexts';
 import { Designs } from '../../domain/models/Designs';
 import { DiffHunks } from '../../domain/models/DiffHunks';
 import { FileKinds } from '../../domain/models/FileKinds';
@@ -48,7 +49,6 @@ import { Palette } from '../../domain/models/Palette';
 import { PersonBubbles } from '../../domain/models/PersonBubbles';
 import { PersonCards } from '../../domain/models/PersonCards';
 import { PersonContexts } from '../../domain/models/PersonContexts';
-import { PlainTexts } from '../../domain/models/PlainTexts';
 import { Repeats } from '../../domain/models/Repeats';
 import { Review } from '../../domain/models/Review';
 import { SnapshotSharing } from '../../domain/models/SnapshotSharing';
@@ -179,6 +179,7 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   { type: Answers, dynamicValue: once(() => new Answers()) },
   { type: PlainTexts, dynamicValue: once(() => new PlainTexts()) },
+  { type: CommandTexts, dynamicValue: once(() => new CommandTexts()) },
   { type: AppInput, dynamicValue: once(() => new AppInput()) },
   { type: Apps, dynamicValue: once((context) => new Apps(context.get(AppInput))) },
   { type: ColleagueMessages, dynamicValue: once(() => new ColleagueMessages()) },

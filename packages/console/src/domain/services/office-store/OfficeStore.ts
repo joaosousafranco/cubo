@@ -198,13 +198,31 @@ export class OfficeStore {
     name: N,
     input: CommandInput<N>,
   ): Promise<Result<unknown, OfficeFailure>> => {
-    const result = this.noticed(await this.client.command(name, input));
+    return this.told(await this.client.command(name, input));
+  };
+
+  /** The user lets an agent's proposal for an automation take effect, with the event types they chose. */
+  readonly approveEventProposal = async (
+    proposalId: string,
+    types: readonly string[],
+  ): Promise<Result<void, OfficeFailure>> =>
+    this.told(await this.client.approveEventProposal(proposalId, types));
+
+  /** The user says no to an agent's proposal. */
+  readonly declineEventProposal = async (
+    proposalId: string,
+  ): Promise<Result<void, OfficeFailure>> =>
+    this.told(await this.client.declineEventProposal(proposalId));
+
+  /** What the person asked for, told to every refusal listener when the office refuses it. */
+  private told<T>(outcome: Result<T, OfficeFailure>): Result<T, OfficeFailure> {
+    const result = this.noticed(outcome);
     const [, failure] = result;
     // The dialog speaks for a refusal for want of the key; a toast on top of it would say the same twice.
     if (failure && failure.view.name !== CONSOLE_KEY_REQUIRED)
       for (const listener of this.refusalListeners) listener(failure);
     return result;
-  };
+  }
 
   /** Each command the office refuses, as it is refused, for the reader to be told. */
   readonly subscribeRefusals = (listener: RefusalListener): (() => void) => {
