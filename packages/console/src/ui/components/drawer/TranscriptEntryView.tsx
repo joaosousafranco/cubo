@@ -51,6 +51,7 @@ const NOTICE_KEYS = {
   'office:turn-interrupted': 'drawer.notice.turnInterrupted',
   'office:turn-stalled': 'drawer.notice.turnStalled',
   'office:turn-stalled-stopped': 'drawer.notice.turnStalledStopped',
+  'office:kept-message-dropped': 'drawer.notice.keptMessageDropped',
   'office:packet-failed': 'drawer.notice.packetFailed',
   'office:rewound': 'drawer.notice.rewound',
   'office:started-fresh': 'drawer.notice.startedFresh',

@@ -129,6 +129,22 @@ describe('CompactingRuntime', () => {
       });
     });
 
+    it('does not send the prompt when the user stops it as soon as it is asked for, and says so', async () => {
+      // Arrange
+      const { session, fake } = await setup();
+
+      // Act
+      const turn = session.prompt([{ type: 'text', text: 'next' }]);
+      await session.cancel();
+      const [end] = await turn;
+
+      // Assert
+      expect({ prompts: fake.prompts, end }).toEqual({
+        prompts: [],
+        end: { stopReason: 'cancelled', unsent: true },
+      });
+    });
+
     it.each([
       ['under the limit', [usage(149_999)]],
       ['without usage', []],
@@ -370,7 +386,7 @@ describe('CompactingRuntime', () => {
         ),
       }).toEqual({
         prompts: ['/compact'],
-        end: { stopReason: 'cancelled' },
+        end: { stopReason: 'cancelled', unsent: true },
         ours: [
           { type: 'compacting', active: true },
           { type: 'compacting', active: false },
@@ -400,7 +416,7 @@ describe('CompactingRuntime', () => {
         last: activities.at(-1),
       }).toEqual({
         prompts: ['/compact'],
-        end: { stopReason: 'cancelled', tokens: tokens(10) },
+        end: { stopReason: 'cancelled', tokens: tokens(10), unsent: true },
         compactions: 1,
         last: { type: 'compacting', active: false },
       });
@@ -427,7 +443,7 @@ describe('CompactingRuntime', () => {
         ),
       }).toEqual({
         prompts: ['/compact'],
-        end: { stopReason: 'cancelled' },
+        end: { stopReason: 'cancelled', unsent: true },
         ours: [
           { type: 'compacting', active: true },
           { type: 'compacting', active: false },

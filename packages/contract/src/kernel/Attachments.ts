@@ -104,20 +104,37 @@ export class Attachments {
 
   /**
    * The text the agent reads: the user's, then one line naming each attachment by its label, so "{image 1}" in the text means
-   * the first image. `where` adds where a file was put. The text alone when there are none.
+   * the first image. `where` adds where a file was put. The text alone when there are none. Attachments `before` go ahead of
+   * these in the same prompt: the labels, in the line and in the text, are numbered after theirs.
    */
   composeWithLegend(
     text: string,
     attachments: readonly Pick<Attachment, 'name' | 'mediaType'>[],
     where: (index: number) => string | undefined = () => undefined,
+    before: readonly Pick<Attachment, 'name' | 'mediaType'>[] = [],
   ): string {
     if (attachments.length === 0) return text;
-    const labels = this.attachmentLabels(attachments);
+    const labels = this.attachmentLabels([...before, ...attachments]).slice(before.length);
     const items = attachments.map((each, index) => {
       const place = where(index);
       return `{${labels[index]}} ${each.name}${place ? ` (at ${place})` : ''}`;
     });
-    return `${text}\n\n${LEGEND_START} ${items.join('; ')}.]`;
+    return `${this.numberedAfter(text, attachments, before)}\n\n${LEGEND_START} ${items.join('; ')}.]`;
+  }
+
+  /** The text's own labels moved past those of the attachments `before`; a label it has no attachment for stays. */
+  private numberedAfter(
+    text: string,
+    attachments: readonly Pick<Attachment, 'name' | 'mediaType'>[],
+    before: readonly Pick<Attachment, 'name' | 'mediaType'>[],
+  ): string {
+    const count = (of: typeof attachments, kind: string) =>
+      of.filter((each) => this.attachmentKind(each) === kind).length;
+    return text.replace(/\{(image|file) (\d+)\}/g, (label, kind: string, digits: string) =>
+      Number(digits) <= count(attachments, kind)
+        ? `{${kind} ${Number(digits) + count(before, kind)}}`
+        : label,
+    );
   }
 
   /**

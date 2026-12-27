@@ -36,9 +36,11 @@ import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
 import { STALLED_TURN } from '../../models/Teamwork';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
-import type { AgentTerminals } from '../../ports/AgentRuntime';
+import type { AgentRuntime, AgentTerminals, TurnFailure } from '../../ports/AgentRuntime';
 import type { Checkpoints } from '../../ports/Checkpoints';
+import type { HarnessRuntime } from '../../ports/HarnessRuntime';
 import type { ActingLog } from '../acting-log/ActingLog';
+import { CompactingRuntime } from '../compacting-runtime/CompactingRuntime';
 import type { FloorLead } from '../floor-lead/FloorLead';
 import type { HarnessFolderSync } from '../harness-folder-sync/HarnessFolderSync';
 import type { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
@@ -63,7 +65,7 @@ import type { ToolsService } from '../tools-service/ToolsService';
 import type { TurnReader } from '../turn-reader/TurnReader';
 import { STALL_MS, TurnWatch } from '../turn-watch/TurnWatch';
 import type { TokenRecorder, UsageLedger } from '../usage-ledger/UsageLedger';
-import { STEER_PREFIX, type TaskRunner } from './TaskRunner';
+import { KEPT_NOTE, STEER_PREFIX, type TaskRunner } from './TaskRunner';
 
 const models = new TestModels();
 
@@ -146,6 +148,8 @@ function setup(
     toolsOffline?: boolean;
     /** The blocks a first prompt starts with: the floor's notebook, its kept scripts and its spec's index. */
     opening?: { notebook: string; scripts: string; tools?: string; spec: string };
+    /** Runs the sessions through the compacting runtime, as the office does. */
+    compacting?: boolean;
   } = {},
 ) {
   const floors = new InMemoryRepository<Floor>(options.floors ?? [options.floor ?? aFloor()]);
@@ -168,6 +172,14 @@ function setup(
     models.transcript,
   );
   const runtime = new FakeAgentRuntime();
+  const officeRuntime: AgentRuntime = options.compacting
+    ? new CompactingRuntime(
+        mock<HarnessRuntime>(runtime),
+        new FixedSettings({ ...DEFAULT_SETTINGS, ...options.settings }),
+        clock,
+        models.compaction,
+      )
+    : runtime;
   const permissions = new PermissionDesk(
     journal,
     clock,
@@ -198,7 +210,7 @@ function setup(
       models.floorRules,
       models.floorLibrary,
     ),
-    runtime,
+    officeRuntime,
     permissions,
     new FixedSettings(settings),
     clock,
@@ -2337,6 +2349,516 @@ describe('TaskRunner', () => {
         expect(journal.get('task-1')!.status).toBe('stopped');
       });
 
+      const RULE = {
+        kind: 'instruction' as const,
+        title: 'Tests first',
+        text: 'Write the test first.',
+      };
+
+      /** A harness that compacts with `/compact`. */
+      const COMPACTS = {
+        agentName: 'Agent',
+        models: [],
+        modes: [],
+        authMethods: [],
+        supportsResume: true,
+        needsSignIn: false,
+        commands: [{ name: 'compact' }],
+        probedAt: TEST_NOW,
+      };
+
+      /** Holds the next turn where the task already shows working and its prompt has not gone to the agent. */
+      function holdBeforeThePrompt(attachments: InMemoryAttachmentStore) {
+        const taken = attachments.take.bind(attachments);
+        let send = () => {};
+        vi.spyOn(attachments, 'take').mockImplementationOnce(
+          (place) =>
+            new Promise((resolve) => {
+              send = () => resolve(taken(place));
+            }),
+        );
+        return () => send();
+      }
+
+      /** A second turn held before its prompt, on an agent that drops a prompt cancelled before the turn starts. */
+      async function heldBeforeThePrompt(options: Parameters<typeof setup>[0] = {}) {
+        const context = await started(options);
+        context.runtime.lastSession.finishTurn();
+        await flush();
+        context.runtime.lastSession.startsLate = true;
+        const send = holdBeforeThePrompt(context.attachments);
+        void context.runner.send('task-1', 'Carry on');
+        return { ...context, send };
+      }
+
+      /** Sends `text` and lets its turn run to the end. */
+      async function sendAndFinish(
+        context: Awaited<ReturnType<typeof started>>,
+        text: string,
+      ): Promise<void> {
+        void context.runner.send('task-1', text);
+        await flush();
+        context.runtime.lastSession.finishTurn();
+        await flush();
+      }
+
+      it('keeps a message interrupted before its prompt went out, and its attachments, for the next prompt', async () => {
+        // Arrange
+        const context = await started();
+        const { runtime, runner, journal, attachments } = context;
+        runtime.lastSession.finishTurn();
+        await flush();
+        runtime.lastSession.startsLate = true;
+        await attachments.keep({ floorId: 'floor-1', taskId: 'task-1' }, [
+          { name: 'screen.png', mediaType: 'image/png', data: 'AAAA' },
+        ]);
+        const send = holdBeforeThePrompt(attachments);
+        void runner.send('task-1', 'Carry on');
+
+        // Act
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+        const before = {
+          status: journal.get('task-1')!.status,
+          interrupted: journal.get('task-1')!.turnInterrupted,
+          running: runtime.lastSession.turnRunning,
+        };
+        await sendAndFinish(context, 'Also this');
+
+        // Assert
+        const last = runtime.lastSession.received.at(-1)!;
+        expect({
+          before,
+          received: runtime.lastSession.received.length,
+          order: last.indexOf('Carry on') < last.indexOf('Also this'),
+          images: runtime.lastSession.contents.at(-1)!.filter((block) => block.type === 'image'),
+          legend: last.includes('screen.png'),
+        }).toEqual({
+          before: { status: 'idle', interrupted: true, running: false },
+          received: 2,
+          order: true,
+          images: [{ type: 'image', mimeType: 'image/png', data: 'AAAA' }],
+          legend: true,
+        });
+      });
+
+      it('keeps a message steered over before its prompt went out, ahead of the steer', async () => {
+        // Arrange
+        const { runtime, runner, send } = await heldBeforeThePrompt();
+
+        // Act
+        await runner.interrupt('task-1', 'Use the other API');
+        send();
+        await flush();
+        runtime.lastSession.finishTurn();
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.received.slice(1)).toEqual([
+          `Carry on\n\n${STEER_PREFIX} Use the other API`,
+        ]);
+      });
+
+      it('keeps both steers when two interrupts come before the prompt', async () => {
+        // Arrange
+        const { runtime, runner, send } = await heldBeforeThePrompt();
+
+        // Act
+        await runner.interrupt('task-1', 'Use the other API');
+        await runner.interrupt('task-1', 'And add a test');
+        send();
+        await flush();
+        runtime.lastSession.finishTurn();
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.received.slice(1)).toEqual([
+          `Carry on\n\n${STEER_PREFIX} Use the other API\n\nAnd add a test`,
+        ]);
+      });
+
+      it('loses nothing and repeats nothing when the next turn is interrupted before its prompt too', async () => {
+        // Arrange
+        const context = await heldBeforeThePrompt();
+        const { runtime, runner, attachments, send } = context;
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+        const sendSecond = holdBeforeThePrompt(attachments);
+        void runner.send('task-1', 'Also this');
+
+        // Act
+        await runner.interrupt('task-1');
+        sendSecond();
+        await flush();
+        await sendAndFinish(context, 'And that');
+        await sendAndFinish(context, 'Last');
+
+        // Assert
+        expect(runtime.lastSession.received.slice(1)).toEqual([
+          `${KEPT_NOTE}Carry on\n\nAlso this\n\nAnd that`,
+          'Last',
+        ]);
+      });
+
+      /** A kept message, then a second turn whose prompt the harness answers with `failure`. */
+      async function failedAfterHolding(failure: string | TurnFailure) {
+        const context = await heldBeforeThePrompt();
+        const { runtime, runner, send } = context;
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+        void runner.send('task-1', 'Also this');
+        await flush();
+        runtime.lastSession.failTurn(failure);
+        await flush();
+        void runner.start('task-1', { kind: 'message', text: 'Again' });
+        await flush();
+        const notices = (await transcriptOf(context.journal)).flatMap((entry) =>
+          entry.kind === 'notice' ? [entry.text] : [],
+        );
+        return {
+          carried: runtime.lastSession.prompts.at(-1)!.includes('Carry on'),
+          told: notices.includes('office:kept-message-dropped'),
+        };
+      }
+
+      it('keeps the message when the next prompt is not accepted for want of a sign-in', async () => {
+        // Act
+        const outcome = await failedAfterHolding(
+          new HarnessAuthenticationFailure('claude-code', 'Sign in'),
+        );
+
+        // Assert
+        expect(outcome).toEqual({ carried: true, told: false });
+      });
+
+      it('drops the kept message after any other failure, so it never goes twice, and says so', async () => {
+        // Act
+        const outcome = await failedAfterHolding('The agent failed');
+
+        // Assert
+        expect(outcome).toEqual({ carried: false, told: true });
+      });
+
+      it('gives an opening turn’s text, rules and preamble to the next prompt', async () => {
+        // Arrange
+        const context = setup({
+          opening: { notebook: 'NOTEBOOK\n', scripts: 'SCRIPTS\n', spec: 'SPEC\n' },
+          rules: { forPlace: () => [RULE] },
+        });
+        const send = holdBeforeThePrompt(context.attachments);
+        await startedFrom(context);
+        const { runtime, runner } = context;
+        runtime.lastSession.startsLate = true;
+        runtime.lastSession.preamble = 'PREAMBLE\n';
+
+        // Act
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+        await sendAndFinish(context, 'Also this');
+
+        // Assert
+        const [only, ...more] = runtime.lastSession.received;
+        expect({
+          more,
+          parts: ['PREAMBLE', 'NOTEBOOK', 'SCRIPTS', 'SPEC', RULE.text, 'Fix the bug', 'Also this']
+            .map((part) => only!.indexOf(part))
+            .every((at, index, all) => at >= 0 && (index === 0 || at > all[index - 1]!)),
+        }).toEqual({ more: [], parts: true });
+      });
+
+      it('keeps a rewind recap interrupted before its prompt went out', async () => {
+        // Arrange
+        const context = setup({ tasks: [aTask({ status: 'idle', recap: 'RECAP\n' })] });
+        await context.journal.load();
+        const { runtime, runner, journal, attachments } = context;
+        const send = holdBeforeThePrompt(attachments);
+        void runner.start('task-1', { kind: 'message', text: 'Carry on' });
+        await flush();
+        runtime.lastSession.startsLate = true;
+
+        // Act
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+        await sendAndFinish(context, 'Also this');
+
+        // Assert
+        expect({
+          received: runtime.lastSession.received.length,
+          recap: runtime.lastSession.received[0]!.startsWith(`${KEPT_NOTE}RECAP\n`),
+          carried: runtime.lastSession.received[0]!.includes('Carry on'),
+          left: journal.get('task-1')!.recap,
+        }).toEqual({ received: 1, recap: true, carried: true, left: undefined });
+      });
+
+      it('keeps a message when the interrupt comes while the office compacts before it', async () => {
+        // Arrange
+        const context = await started({
+          compacting: true,
+          harness: aHarness({ probe: COMPACTS }),
+          settings: {
+            compaction: {
+              betweenTurns: { enabled: true, tokens: 150_000 },
+              midTurn: { enabled: false, tokens: 200_000 },
+            },
+          },
+        });
+        const { runtime, runner, journal } = context;
+        runtime.lastSession.emit({ type: 'usage', usage: { used: 190_000, size: 200_000 } });
+        runtime.lastSession.finishTurn();
+        await flush();
+        runtime.lastSession.startsLate = true;
+        void runner.send('task-1', 'Carry on');
+        await flush();
+
+        // Act
+        await runner.interrupt('task-1');
+        await flush();
+        const status = journal.get('task-1')!.status;
+        runtime.lastSession.startsLate = false;
+        void runner.send('task-1', 'Also this');
+        await flush();
+        runtime.lastSession.finishTurn();
+        await flush();
+
+        // Assert
+        expect({ status, received: runtime.lastSession.received.slice(1) }).toEqual({
+          status: 'idle',
+          received: ['/compact', `${KEPT_NOTE}Carry on\n\nAlso this`],
+        });
+      });
+
+      it('stops a turn stopped before its prompt went out, and keeps the message for when the task goes on', async () => {
+        // Arrange
+        const { runtime, runner, journal, send } = await heldBeforeThePrompt();
+
+        // Act
+        await runner.stop('task-1');
+        send();
+        await flush();
+        const stopped = journal.get('task-1')!.status;
+        void runner.start('task-1', { kind: 'message', text: 'Go on' });
+        await flush();
+        runtime.lastSession.finishTurn();
+        await flush();
+
+        // Assert
+        expect({ stopped, received: runtime.lastSession.received.slice(1) }).toEqual({
+          stopped: 'stopped',
+          received: [`${KEPT_NOTE}Carry on\n\nGo on`],
+        });
+      });
+
+      it('sends nothing again after an interrupt of a turn that started', async () => {
+        // Arrange
+        const context = await started();
+        const { runtime, runner } = context;
+
+        // Act
+        await runner.interrupt('task-1');
+        await flush();
+        await sendAndFinish(context, 'Also this');
+
+        // Assert
+        expect(runtime.lastSession.received).toEqual(['Fix the bug', 'Also this']);
+      });
+
+      it('prompts no closed session when the task is dismissed before its prompt went out', async () => {
+        // Arrange
+        const { runtime, runner, journal, send } = await heldBeforeThePrompt();
+
+        // Act
+        await runner.dismiss('task-1');
+        send();
+        await flush();
+
+        // Assert
+        expect({
+          prompts: runtime.lastSession.prompts,
+          status: journal.get('task-1')!.status,
+        }).toEqual({ prompts: ['Fix the bug'], status: 'closed' });
+      });
+
+      it('drops the kept message when the session is forgotten, as a rewind or a fresh start does', async () => {
+        // Arrange
+        const context = await heldBeforeThePrompt();
+        const { runtime, runner, send } = context;
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+
+        // Act
+        await runner.forget('task-1');
+        void runner.start('task-1', { kind: 'message', text: 'Anew' });
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.prompts.at(-1)).not.toContain('Carry on');
+      });
+
+      it('marks a kept message as overtaken by what comes after it', async () => {
+        // Arrange
+        const { runtime, runner, send } = await heldBeforeThePrompt();
+        await runner.stop('task-1');
+        send();
+        await flush();
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'just list them' });
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.prompts.at(-1)).toBe(`${KEPT_NOTE}Carry on\n\njust list them`);
+      });
+
+      it('keeps the message and the steer when a stop follows the steer before the prompt', async () => {
+        // Arrange
+        const { runtime, runner, journal, send } = await heldBeforeThePrompt();
+        await runner.interrupt('task-1', 'Use the other API');
+        await runner.stop('task-1');
+        send();
+        await flush();
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'Go on' });
+        await flush();
+
+        // Assert
+        expect({
+          prompt: runtime.lastSession.prompts.at(-1),
+          said: (await transcriptOf(journal))
+            .flatMap((entry) => (entry.kind === 'user' ? [entry.text] : []))
+            .slice(1),
+        }).toEqual({
+          prompt: `${KEPT_NOTE}Carry on\n\n${STEER_PREFIX} Use the other API\n\nGo on`,
+          said: ['Carry on', 'Use the other API', 'Go on'],
+        });
+      });
+
+      it('numbers and places a new attachment after a kept one of the same name', async () => {
+        // Arrange
+        const context = await started();
+        const { runtime, runner, attachments } = context;
+        const report = { name: 'report.csv', mediaType: 'text/csv', data: 'aGk=' };
+        runtime.lastSession.finishTurn();
+        await flush();
+        await attachments.keep({ floorId: 'floor-1', taskId: 'task-1' }, [report]);
+        const send = holdBeforeThePrompt(attachments);
+        void runner.send('task-1', 'Read {file 1}');
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+        await attachments.keep({ floorId: 'floor-1', taskId: 'task-1' }, [report]);
+
+        // Act
+        await sendAndFinish(context, 'Now {file 1}');
+
+        // Assert
+        const prompt = runtime.lastSession.prompts.at(-1)!;
+        expect({
+          staged: attachments.staged.at(-1)!.names,
+          now: prompt.slice(prompt.indexOf('Now ')),
+        }).toEqual({
+          staged: ['report.csv', 'report.csv'],
+          now: 'Now {file 2}\n\n[Attached to this message, in order: {file 2} report.csv (at .cubo/attachments/report.csv).]',
+        });
+      });
+
+      it('keeps a rewind recap on the task until it is sent, and says it once', async () => {
+        // Arrange
+        const context = setup({ tasks: [aTask({ status: 'idle', recap: 'RECAP\n' })] });
+        await context.journal.load();
+        const { runtime, runner, journal, attachments } = context;
+        const send = holdBeforeThePrompt(attachments);
+        void runner.start('task-1', { kind: 'message', text: 'Carry on' });
+        await flush();
+        await runner.stop('task-1');
+        send();
+        await flush();
+        const held = journal.get('task-1')!.recap;
+        runtime.supportsResume = false;
+        await runner.recycle('staff-1');
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'Go on' });
+        await flush();
+        runtime.lastSession.finishTurn();
+        await flush();
+
+        // Assert
+        expect({
+          held,
+          said: runtime.lastSession.prompts.at(-1)!.split('RECAP').length - 1,
+          left: journal.get('task-1')!.recap,
+        }).toEqual({ held: 'RECAP\n', said: 1, left: undefined });
+      });
+
+      it('gives the next person only the user’s message and attachments, not the last one’s opening', async () => {
+        // Arrange
+        const context = setup({
+          opening: { notebook: 'NOTEBOOK\n', scripts: 'SCRIPTS\n', spec: 'SPEC\n' },
+          rules: { forPlace: () => [RULE] },
+        });
+        await context.attachments.keep({ floorId: 'floor-1', taskId: 'task-1' }, [
+          { name: 'screen.png', mediaType: 'image/png', data: 'AAAA' },
+        ]);
+        const send = holdBeforeThePrompt(context.attachments);
+        await startedFrom(context);
+        const { runtime, runner } = context;
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+
+        // Act
+        const { harnessId } = context.journal.get('task-1')!;
+        await runner.handOver('task-1', { id: 'qa', harnessId });
+        await flush();
+
+        // Assert
+        const prompt = runtime.lastSession.prompts.at(-1)!;
+        const kept = prompt.slice(0, prompt.indexOf('NOTEBOOK'));
+        expect({
+          sessions: runtime.sessions.length,
+          notebooks: prompt.split('NOTEBOOK').length - 1,
+          rules: prompt.split(RULE.text).length - 1,
+          attached: kept.includes('screen.png'),
+          images: runtime.lastSession.contents.at(-1)!.filter((block) => block.type === 'image'),
+        }).toEqual({
+          sessions: 2,
+          notebooks: 1,
+          rules: 1,
+          attached: true,
+          images: [{ type: 'image', mimeType: 'image/png', data: 'AAAA' }],
+        });
+      });
+
+      it('gives the next person nothing of a kept turn that held no word of the user’s', async () => {
+        // Arrange
+        const context = setup({ rules: { forPlace: () => [RULE] } });
+        const send = holdBeforeThePrompt(context.attachments);
+        await startedFrom(context);
+        const { runtime, runner, journal } = context;
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+
+        // Act
+        const { harnessId } = journal.get('task-1')!;
+        await runner.handOver('task-1', { id: 'qa', harnessId });
+        await flush();
+
+        // Assert
+        const prompt = runtime.lastSession.prompts.at(-1)!;
+        expect({
+          rules: prompt.split(RULE.text).length - 1,
+          marked: prompt.includes(KEPT_NOTE),
+        }).toEqual({ rules: 1, marked: false });
+      });
+
       it('refuses a task that is not working', async () => {
         // Arrange
         const { runner, journal } = setup({ tasks: [aTask({ status: 'idle' })] });
@@ -2409,6 +2931,25 @@ describe('TaskRunner', () => {
 
         // Assert
         expect(runtime.lastSession.prompts).toEqual(['Fix the bug']);
+      });
+
+      it('does not count the silence of a finished turn against the next one still being put together', async () => {
+        // Arrange
+        const { clock, runtime, runner, journal, attachments } = await started();
+        runtime.lastSession.finishTurn();
+        await flush();
+        vi.spyOn(attachments, 'take').mockImplementationOnce(() => new Promise(() => {}));
+        void runner.send('task-1', 'Carry on');
+        clock.set(later(STALL_MS));
+
+        // Act
+        await runner.carryOnStalled();
+
+        // Assert
+        const notices = (await transcriptOf(journal)).flatMap((entry) =>
+          entry.kind === 'notice' ? [entry.text] : [],
+        );
+        expect(notices).toEqual([]);
       });
 
       it('watches again once a tool call in progress ends', async () => {
