@@ -6,6 +6,7 @@ import type {
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 
+import type { EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
 import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
 
 import type { OfficeSelectors } from './OfficeSelectors';
@@ -36,6 +37,13 @@ export type Decision =
       readonly kind: 'failed';
       readonly key: string;
       readonly task: TaskView;
+      readonly since: string;
+    }
+  | {
+      readonly kind: 'proposal';
+      readonly key: string;
+      readonly task: TaskView;
+      readonly proposal: EventTriggerProposalView;
       readonly since: string;
     }
   | {
@@ -83,7 +91,9 @@ export class Attention {
    * need you (a question, its agent's own or its reply's, your playbook step, a message), failed tasks and proposed rules. Closed tasks never block
    * anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
-  decisions(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): readonly Decision[] {
+  decisions(
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals'>,
+  ): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
     const groups = new Map<string, Ask[]>();
     for (const task of open) {
@@ -109,7 +119,20 @@ export class Attention {
     const rules: Decision[] = snapshot.rules
       .filter((rule) => rule.suggested)
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
-    return this.newestFirst([...permissions, ...questions, ...failed, ...rules]);
+    const proposals: Decision[] = snapshot.eventTriggerProposals.flatMap((proposal) => {
+      const task = open.find((each) => each.id === proposal.taskId);
+      if (!task) return [];
+      return [
+        {
+          kind: 'proposal',
+          key: `proposal:${proposal.id}`,
+          task,
+          proposal,
+          since: proposal.requestedAt,
+        },
+      ];
+    });
+    return this.newestFirst([...permissions, ...questions, ...failed, ...proposals, ...rules]);
   }
 
   /**
@@ -129,7 +152,7 @@ export class Attention {
    * tasks. Proposed rules wait in the bell alone.
    */
   floorDecisions(
-    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>,
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals'>,
     floorId: string,
   ): readonly Decision[] {
     return this.newestFirst(

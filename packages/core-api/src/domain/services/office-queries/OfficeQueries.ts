@@ -30,6 +30,8 @@ import { DesignStudio } from '../design-studio/DesignStudio';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventSourcesService } from '../event-sources-service/EventSourcesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventTriggerProposals } from '../event-trigger-proposals/EventTriggerProposals';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorBrowsers } from '../floor-browsers/FloorBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorChats } from '../floor-chats/FloorChats';
@@ -110,6 +112,7 @@ export class OfficeQueries {
     private readonly specChanges: SpecChangeService,
     private readonly consoleBuild: ConsoleBuild,
     private readonly eventSources: EventSourcesService,
+    private readonly eventProposals: EventTriggerProposals,
   ) {}
 
   async snapshot(): Promise<Result<OfficeSnapshot, StorageFailure>> {
@@ -125,6 +128,8 @@ export class OfficeQueries {
     if (connectorsFailure) return Fail(connectorsFailure);
     const [eventSources, eventSourcesFailure] = await this.eventSources.list();
     if (eventSourcesFailure) return Fail(eventSourcesFailure);
+    const [eventTriggerProposals, proposalsFailure] = await this.eventProposals.pending();
+    if (proposalsFailure) return Fail(proposalsFailure);
     const tasks = this.tasks.list();
     const settings = this.settings.current();
     const today = this.usage.today();
@@ -157,6 +162,7 @@ export class OfficeQueries {
       ...this.buildOf(this.consoleBuild.id()),
       connectors,
       eventSources,
+      eventTriggerProposals,
       skills: this.skills.list().map((skill) => this.skillView(skill)),
       skillProposals: this.skills.proposals().map((skill) => ({
         ...this.skillView(skill),

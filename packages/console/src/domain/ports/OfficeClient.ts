@@ -46,6 +46,13 @@ export type OfficeClient = {
     name: N,
     input: CommandInput<N>,
   ): Promise<Result<unknown, OfficeFailure>>;
+  /** The user lets an agent's proposal take effect, on events of the types they chose. */
+  approveEventProposal(
+    proposalId: string,
+    types: readonly string[],
+  ): Promise<Result<void, OfficeFailure>>;
+  /** The user says no to an agent's proposal: the automation stays as it is. */
+  declineEventProposal(proposalId: string): Promise<Result<void, OfficeFailure>>;
   startTask(input: CommandInput<'tasks.create'>): Promise<Result<TaskStartView, OfficeFailure>>;
   checkStaffing(
     input: CommandInput<'tasks.check'>,

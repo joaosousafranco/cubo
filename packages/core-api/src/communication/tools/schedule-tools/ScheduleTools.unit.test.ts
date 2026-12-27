@@ -18,6 +18,13 @@ const REPEAT: TaskRepeat = {
   quietRuns: 0,
 };
 
+const SOURCE = {
+  id: 'source-1',
+  connectorId: 'connector-1',
+  name: 'Tracker',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
 async function setup(tasks: Task[] = [aTask({ status: 'idle' })], allow = true) {
   const office = testOffice({ tasks });
   await office.tasksService.recover();
@@ -33,6 +40,7 @@ async function setup(tasks: Task[] = [aTask({ status: 'idle' })], allow = true) 
     access,
     office.clock,
     models.repeat,
+    office.eventProposals,
   ).tools();
   return { office, approvals, repeat: repeat!, next: next!, stop: stop!, status: status! };
 }
@@ -171,6 +179,77 @@ describe('ScheduleTools', () => {
       afterRepeat: [onEvent, 2],
       afterNext: [onEvent, 2],
       afterStop: [{ text: `Not stopped: ${EVENT_AUTOMATION_HELD}`, isError: true }, onEvent],
+    });
+  });
+
+  it('proposes the event trigger and says it waits, asking nobody at the desk (TM-40)', async () => {
+    // Arrange
+    const { repeat, office, approvals } = await setup();
+    await office.eventSourceRecords.save(SOURCE);
+
+    // Act
+    const reply = await repeat.call(
+      { taskId: 'task-1' },
+      { instruction: 'Triage', everySeconds: 600, eventSourceId: 'source-1' },
+    );
+
+    // Assert
+    expect({
+      reply,
+      onEvent: office.journal.get('task-1')?.repeat?.onEvent,
+      waiting: office.eventProposalRecords.all().map(({ kind, state }) => [kind, state]),
+      approvals,
+    }).toEqual({
+      reply: {
+        text: 'Scheduled. This task repeats every 10 minutes: "Triage". The next run is in 10 minutes. 0 runs have started so far. The event trigger waits for the user’s OK; until then it repeats on its schedule.',
+        isError: false,
+      },
+      onEvent: undefined,
+      waiting: [['trigger', 'pending']],
+      approvals: [],
+    });
+  });
+
+  it('keeps an automation’s instruction and check until the user approves, without asking the desk about the new check (TM-19)', async () => {
+    // Arrange
+    const onEvent = { sourceId: 'source-1', types: ['issue.opened'] };
+    const { repeat, office, approvals } = await setup([
+      aTask({ status: 'idle', repeat: { ...REPEAT, onEvent } }),
+    ]);
+
+    // Act
+    const reply = await repeat.call(
+      { taskId: 'task-1' },
+      { instruction: 'Something else', everySeconds: 600, check: 'curl example.test' },
+    );
+
+    // Assert
+    const kept = office.journal.get('task-1')?.repeat;
+    expect({
+      tail: reply.text.split('so far.')[1],
+      repeat: [kept?.instruction, kept?.check],
+      approvals,
+    }).toEqual({
+      tail: ' The change to what it does waits for the user’s OK; the old instruction and check stay until then.',
+      repeat: ['Check the inbox', undefined],
+      approvals: [],
+    });
+  });
+
+  it('refuses an event source that does not exist', async () => {
+    // Arrange
+    const { repeat } = await setup();
+
+    // Act
+    const reply = await repeat.call(
+      { taskId: 'task-1' },
+      { instruction: 'Triage', everySeconds: 600, eventSourceId: 'nope' },
+    );
+
+    // Assert
+    expect(reply).toEqual({
+      text: 'Not scheduled: That event source does not exist.',
+      isError: true,
     });
   });
 

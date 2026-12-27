@@ -70,6 +70,7 @@ function queriesFor(
     office.specChanges,
     mock<ConsoleBuild>({ id: () => buildId }),
     office.eventSources,
+    office.eventProposals,
   );
 }
 
@@ -125,6 +126,7 @@ describe('OfficeQueries', () => {
       designs: [],
       connectors: [],
       eventSources: [],
+      eventTriggerProposals: [],
       playbooks: [],
       agentTypeProposals: [],
       skillProposals: [],

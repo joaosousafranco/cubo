@@ -13,6 +13,7 @@ export type IdKind =
   | 'drawing'
   | 'entry'
   | 'event'
+  | 'event-proposal'
   | 'event-source'
   | 'hire'
   | 'lead'

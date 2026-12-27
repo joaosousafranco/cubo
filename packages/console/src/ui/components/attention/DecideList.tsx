@@ -9,6 +9,7 @@ import {
   MessageCircleQuestion,
   Send,
   ShieldQuestion,
+  Zap,
 } from 'lucide-react';
 import {
   createContext,
@@ -37,6 +38,7 @@ import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
 import { cn } from '../primitives/utils';
+import { EventProposalCard } from '../repeat/EventProposalCard';
 
 type Answer = 'allow' | 'deny';
 
@@ -453,6 +455,20 @@ function DecisionRow({
         </Row>
       );
     }
+    case 'proposal':
+      return (
+        <Row icon={<Zap />} tone="warning" task={decision.task}>
+          <StateTag tone="warning">{t('proposal.waits')}</StateTag>
+          <p className="text-xs text-muted-foreground">
+            {t('attention.asks', { name, task: decision.task.title })} ·{' '}
+            <Waiting since={decision.since} />
+          </p>
+          <EventProposalCard proposal={decision.proposal} />
+          <div className="flex flex-wrap gap-2">
+            <OpenTask task={decision.task} />
+          </div>
+        </Row>
+      );
     case 'rule':
       return (
         <Row icon={<Lightbulb />} tone="info">

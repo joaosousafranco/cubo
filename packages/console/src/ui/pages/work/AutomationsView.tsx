@@ -31,6 +31,7 @@ import { Textarea } from '../../components/primitives/textarea';
 import { cn } from '../../components/primitives/utils';
 import { conditionsComplete, EventConditions } from '../../components/repeat/EventConditions';
 import { EventFields } from '../../components/repeat/EventFields';
+import { EventProposalCard } from '../../components/repeat/EventProposalCard';
 import { everyText, repeatStatusText } from '../../components/repeat/repeatText';
 
 /** The week as the user reads it, Monday first; 0 is Sunday. */
@@ -762,6 +763,13 @@ export function AutomationsView({
           </Button>
         )}
       </div>
+      {snapshot.eventTriggerProposals
+        .filter((proposal) => automations.some((task) => task.id === proposal.taskId))
+        .map((proposal) => (
+          <div key={proposal.id} className="rounded-lg border border-l-2 border-l-warning p-4">
+            <EventProposalCard proposal={proposal} />
+          </div>
+        ))}
       {adding && <AutomationForm floorId={floorId} onDone={() => setAdding(false)} />}
       {automations.length === 0 ? (
         !adding && <p className="text-sm text-muted-foreground">{t('automations.none')}</p>

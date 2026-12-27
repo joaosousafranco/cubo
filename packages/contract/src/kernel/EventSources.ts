@@ -65,6 +65,31 @@ export const EVENT_OUTCOMES = [
 
 export type EventOutcome = (typeof EVENT_OUTCOMES)[number];
 
+/** What an agent proposed for an automation that the user alone can approve, from the console. */
+export const EVENT_PROPOSAL_KINDS = ['trigger', 'change'] as const;
+
+export type EventProposalKind = (typeof EVENT_PROPOSAL_KINDS)[number];
+
+/**
+ * A pending proposal of an agent, as the console shows it: to start its automation on a source's events (`trigger`), or to
+ * change what an automation that starts on events does (`change`). The agent's words are shown as plain text; the event types
+ * are the user's to choose when approving.
+ */
+export type EventTriggerProposalView = {
+  readonly id: string;
+  readonly taskId: string;
+  readonly kind: EventProposalKind;
+  readonly requestedAt: string;
+  /** `trigger`: the source the agent asked to start on. */
+  readonly sourceId?: string;
+  /** What the automation does at each run: the agent's own words (`trigger`: as it is now; `change`: as it would become). */
+  readonly instruction: string;
+  /** `change`: the check command it would run before each run. */
+  readonly check?: string;
+  /** `change`: how often, in seconds. */
+  readonly everySeconds?: number;
+};
+
 /** A source as the office shows it: never its secret. */
 export type EventSourceView = {
   readonly id: string;
