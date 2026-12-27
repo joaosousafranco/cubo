@@ -995,7 +995,11 @@ export class TaskRunner {
       attachments,
     );
     this.turnWatch.started(taskId);
-    const [end, failure] = await session.prompt(content);
+    const turn = session.prompt(content);
+    // Interrupted or stopped while the prompt was put together: that cancel had no prompt to act on, so it is said again,
+    // behind the prompt. The agent gets the message all the same, so the next turn still knows of it.
+    if (this.interrupts.has(taskId) || this.stopRequests.has(taskId)) await session.cancel();
+    const [end, failure] = await turn;
     this.turnWatch.ended(taskId);
     if (!failure && end.tokens) this.counted(taskId, session, end.tokens);
     const task = this.journal.get(taskId)!;

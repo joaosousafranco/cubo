@@ -2337,6 +2337,58 @@ describe('TaskRunner', () => {
         expect(journal.get('task-1')!.status).toBe('stopped');
       });
 
+      /** A second turn held where the task already shows working and its prompt has not gone to the agent. */
+      async function heldBeforeThePrompt() {
+        const context = await started();
+        context.runtime.lastSession.finishTurn();
+        await flush();
+        let send = () => {};
+        vi.spyOn(context.attachments, 'take').mockImplementationOnce(
+          () => new Promise((resolve) => (send = () => resolve([]))),
+        );
+        void context.runner.send('task-1', 'Carry on');
+        return { ...context, send: () => send() };
+      }
+
+      it('cancels a turn interrupted before its prompt reached the agent, which still gets the message', async () => {
+        // Arrange
+        const { runtime, runner, journal, send } = await heldBeforeThePrompt();
+
+        // Act
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+
+        // Assert
+        expect({
+          prompts: runtime.lastSession.prompts,
+          running: runtime.lastSession.turnRunning,
+          status: journal.get('task-1')!.status,
+          interrupted: journal.get('task-1')!.turnInterrupted,
+        }).toEqual({
+          prompts: ['Fix the bug', 'Carry on'],
+          running: false,
+          status: 'idle',
+          interrupted: true,
+        });
+      });
+
+      it('stops a turn stopped before its prompt reached the agent', async () => {
+        // Arrange
+        const { runtime, runner, journal, send } = await heldBeforeThePrompt();
+
+        // Act
+        await runner.stop('task-1');
+        send();
+        await flush();
+
+        // Assert
+        expect({
+          running: runtime.lastSession.turnRunning,
+          status: journal.get('task-1')!.status,
+        }).toEqual({ running: false, status: 'stopped' });
+      });
+
       it('refuses a task that is not working', async () => {
         // Arrange
         const { runner, journal } = setup({ tasks: [aTask({ status: 'idle' })] });

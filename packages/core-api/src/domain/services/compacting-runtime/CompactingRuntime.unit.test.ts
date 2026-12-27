@@ -129,6 +129,23 @@ describe('CompactingRuntime', () => {
       });
     });
 
+    it('cancels the prompt when the user stops it as soon as it is asked for', async () => {
+      // Arrange
+      const { session, fake } = await setup();
+
+      // Act
+      const turn = session.prompt([{ type: 'text', text: 'next' }]);
+      await session.cancel();
+      await prompted(fake, 1);
+      const [end] = await turn;
+
+      // Assert
+      expect({ prompts: fake.prompts, end }).toEqual({
+        prompts: ['next'],
+        end: { stopReason: 'cancelled' },
+      });
+    });
+
     it.each([
       ['under the limit', [usage(149_999)]],
       ['without usage', []],

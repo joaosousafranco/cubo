@@ -262,7 +262,10 @@ export class CompactingSession implements AgentSession {
     this.watch.openTools.clear();
     this.working = true;
     if (continuing) this.watch.beginOwn('continue');
-    const result = await this.inner.prompt(content);
+    const turn = this.inner.prompt(content);
+    // Stopped since this prompt was asked for: the agent did not have it then, so the cancel follows it.
+    if (this.userCancel) await this.inner.cancel();
+    const result = await turn;
     if (continuing) this.watch.endOwn();
     this.working = false;
     return result;
