@@ -34,9 +34,10 @@ nothing runs without a person's click.
 - **Checked again just before running.** The stored plan must be exactly what the office builds. brew: the formula is
   still that name in `homebrew/core`. apt: the approved version is still offered by the distribution's own archive only,
   and a simulation removes nothing and unpacks only packages from that archive, by both apt's policy answer and the
-  archive the simulation names; one line of the version table that cannot be read refuses the package. winget: the id and
-  source of the approved version are still the plan's, and the publisher is both the plan's and the one the catalogue
-  pins. A manager that cannot be asked, or whose answer cannot be read, means nothing runs.
+  archive the simulation names (a label the repository chooses, so the policy answer is the real check); one line of the
+  version table that cannot be read refuses the package. winget: the id and source of the approved version are still the
+  plan's, and the publisher is both the plan's and the one the catalogue pins. A manager that cannot be asked, or whose
+  answer cannot be read, means nothing runs.
 - **Elevation only through the system's dialog.** Linux: `/usr/bin/pkexec`, only with a desktop session, only when
   polkit asks for `auth_admin` for `org.freedesktop.policykit.exec` in every kind of session, so no login is kept, and
   only when `apt-get` has no action of its own; its terminal prompt is switched off. Windows: the installer raises UAC

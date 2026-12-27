@@ -68,10 +68,12 @@ const TABLE_HEADING = /^\s*Version table:\s*$/;
 const VERSION_LINE = /^(?: {5}| \*\*\* )(\S+) -?\d+(?: \(phased \d+%\))?\s*$/;
 
 /**
- * A line of a version's places, read in full: a priority, then where the version is offered from, then for a package list
- * its suite, its architecture (a flat repository has none) and the word `Packages`.
+ * A line of a version's places, read in full, at apt's own indent of seven spaces or more: a priority, then where the
+ * version is offered from (a CD-ROM's disc name, in brackets, may hold spaces), then for a package list its suite, its
+ * architecture (a flat repository has none) and the word `Packages`. A suite of `/` prints empty, leaving two spaces.
  */
-const PLACE_LINE = /^\s+-?\d+\s+(\S+)(?:\s+(\S+)(?:\s+\S+)?\s+Packages)?\s*$/;
+const PLACE_LINE =
+  /^ {7,}-?\d+\s+(cdrom:\[[^\]]*\]\S*|\S+)(?: {2}Packages|\s+(\S+)(?:\s+\S+)?\s+Packages)?\s*$/;
 
 /** The place of the installed version: it is not a source the candidate comes from. */
 const DPKG_STATUS = '/var/lib/dpkg/status';
@@ -360,7 +362,7 @@ export class DebianInstaller implements Installer {
     const files: PackageFile[] = [];
     let key: string | undefined;
     for (const line of policy.split(/\r?\n/)) {
-      const file = /^\s*\d+\s+(\S+:\/\/\S+)\s+(\S+)\s/.exec(line);
+      const file = /^\s*-?\d+\s+(\S+:\/\/\S+)\s+(\S+)\s/.exec(line);
       if (file?.[1] && file[2]) {
         key = `${file[1]} ${file[2]}`;
         continue;

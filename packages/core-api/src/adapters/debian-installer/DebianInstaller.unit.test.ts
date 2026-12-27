@@ -180,6 +180,10 @@ const NOT_ONLY_OFFICIAL = [
   ['lists it again from elsewhere, last', `${policy()}\n${OTHER_ENTRY}`],
   ['has a place with no readable priority', `${policy()}\n        ??? ${OTHER}`],
   ['has a place cut short', `${policy()}\n        500 http://other.example/ubuntu noble/main`],
+  [
+    'has a place indented less than apt writes it',
+    `${policy()}\n      500 ${ARCHIVE} noble/main amd64 Packages`,
+  ],
   ['has a version with no readable priority', `${policy()}\n     1.6-2 ???`],
   ['has a line of another kind', `${policy()}\n  nothing else to say`],
   ['has no heading the office knows', policy().replace('Version table', 'Tabela')],
@@ -1061,6 +1065,89 @@ describe('DebianInstaller', () => {
 
     // Assert
     expect(failure?.why).toBe('untrusted-source');
+  });
+
+  const OTHER_PLACES = [
+    ['a repository listed with the suite /', '500 https://other.example/repo  Packages'],
+    [
+      'a CD-ROM whose disc name has spaces',
+      '500 cdrom:[Debian GNU/Linux 12 _Bookworm_ - Official amd64 DVD]/ bookworm/main amd64 Packages',
+    ],
+  ] as const;
+
+  it.each(OTHER_PLACES)(
+    'accepts the candidate when %s offers only another version',
+    async (_name, place) => {
+      // Arrange
+      const { installer: subject } = installer({
+        [POLICY]: { stdout: `${policy()}\n     1.6-2 500\n        ${place}` },
+        'apt-cache policy': { stdout: OFFICIAL },
+      });
+
+      // Act
+      const [resolved, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(resolved?.source).toBe('Ubuntu noble main');
+    },
+  );
+
+  it.each(OTHER_PLACES)('refuses the candidate when %s offers it too', async (_name, place) => {
+    // Arrange
+    const { installer: subject } = installer({
+      [POLICY]: {
+        stdout: policy({ sources: [`500 ${ARCHIVE} noble/main amd64 Packages`, place] }),
+      },
+      'apt-cache policy': { stdout: OFFICIAL },
+    });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('untrusted-source');
+  });
+
+  it('accepts the candidate also offered by an official pocket pinned below zero', async () => {
+    // Arrange
+    const proposed = `${ARCHIVE} noble-proposed/main`;
+    const { installer: subject } = installer({
+      [POLICY]: {
+        stdout: policy({
+          sources: [`500 ${ARCHIVE} noble/main amd64 Packages`, ` -1 ${proposed} amd64 Packages`],
+        }),
+      },
+      'apt-cache policy': {
+        stdout: files(
+          [`${ARCHIVE} noble/main`, UBUNTU_RELEASE, 'archive.ubuntu.com'],
+          [proposed, UBUNTU_RELEASE.replace('a=noble', 'a=noble-proposed'), 'archive.ubuntu.com'],
+        ).replace(` 500 ${proposed}`, `  -1 ${proposed}`),
+      },
+    });
+
+    // Act
+    const [resolved, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure).toBeUndefined();
+    expect(resolved?.source).toBe('Ubuntu noble main');
+  });
+
+  it('reads a place with a four-digit priority, at seven spaces', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [POLICY]: {
+        stdout: policy().replace('        500 ', '       1001 '),
+      },
+      'apt-cache policy': { stdout: OFFICIAL },
+    });
+
+    // Act
+    const [resolved] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(resolved?.source).toBe('Ubuntu noble main');
   });
 
   it('refuses a candidate from a place whose package file the system does not list', async () => {
