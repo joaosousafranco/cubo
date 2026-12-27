@@ -346,6 +346,8 @@ export class OfficeOracle {
     let text = '';
     // The mode the session was set to, whether it then reached for a tool, and how to stop it at once when it does.
     let held: string | undefined;
+    // The last mode the session reported, which may come while the change of mode is still under way.
+    let reported: string | undefined;
     let reached = false;
     let stop: (() => void) | undefined;
     const reach = () => {
@@ -360,6 +362,7 @@ export class OfficeOracle {
       ...(question.askingMode ? { toolless: true as const } : {}),
       listener: {
         onActivity: (activity) => {
+          if (activity.type === 'controls') reported = activity.controls.currentModeId ?? reported;
           if (activity.type === 'message' && activity.role === 'agent') text += activity.text;
           else if (this.reachesOut(activity, held)) reach();
         },
@@ -383,7 +386,12 @@ export class OfficeOracle {
     stop = () => deadline.stop('reached');
     if (reached) stop();
     const ran = await this.turn(session, harness, question, deadline, (mode) => {
-      held = mode;
+      // What it reported while it was opening is from before the change.
+      reported = undefined;
+      return () => {
+        held = mode;
+        if (reported !== undefined && reported !== mode) reach();
+      };
     });
     deadline.end();
     // A turn that finished first is no answer either, when its session had reached for a tool.
@@ -436,7 +444,7 @@ export class OfficeOracle {
     harness: Harness,
     question: OracleQuestion,
     deadline: Deadline,
-    held: (mode: string) => void,
+    setting: (mode: string) => () => void,
   ): Promise<Limited<Turn>> {
     let modelId: string | undefined;
     const wanted = question.tier ? harness.tierMap?.[question.tier] : undefined;
@@ -455,12 +463,13 @@ export class OfficeOracle {
         );
     } else if (question.askingMode) {
       // Set even when the session says it is in this mode already.
+      const held = setting(mode);
       const changed = await deadline.within(() => session.setMode(mode));
       if ('stopped' in changed) return changed;
       const [, refused] = changed.done;
       if (refused || session.controls.currentModeId !== mode)
         return this.unasked('the harness would not be set to ask before it uses tools', modelId);
-      held(mode);
+      held();
     } else {
       // Nothing hangs on the mode here, so a harness slow to change it does not cost the answer.
       const changed = await deadline.within(() =>

@@ -34,8 +34,11 @@ export type AgentSessionListener = {
    * The agent reached for a tool in a way no activity or permission request shows: it asked for a terminal it was not
    * given, asked a form question nobody can be asked, or announced a subagent's session.
    */
-  onReach?(): void;
+  onReach(): void;
 };
+
+/** For a listener whose session may use tools: that it reached for one changes nothing. */
+export const REACH_UNHEEDED = (): void => undefined;
 
 export abstract class AgentSession {
   abstract readonly id: string;

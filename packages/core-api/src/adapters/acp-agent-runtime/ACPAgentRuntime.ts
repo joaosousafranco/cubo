@@ -105,7 +105,7 @@ export class ACPAgentRuntime implements AgentRuntime {
     connection.attach(opened.sessionId, {
       onUpdate: (update) => {
         // A subagent's work comes under its own session id: the announcement is what ties it to this one.
-        if (update.sessionUpdate === 'subagent_update') listener.onReach?.();
+        if (update.sessionUpdate === 'subagent_update') listener.onReach();
         for (const activity of this.translation.activitiesFromUpdate(update))
           listener.onActivity(activity);
       },
@@ -116,10 +116,10 @@ export class ACPAgentRuntime implements AgentRuntime {
       onElicitation: async (params) => {
         const question = this.translation.elicitedQuestionFrom(params);
         if (question) return question.answer(await listener.onPermission(question.request));
-        listener.onReach?.();
+        listener.onReach();
         return { action: 'decline' };
       },
-      onRefusedTerminal: () => listener.onReach?.(),
+      onRefusedTerminal: () => listener.onReach(),
       ...(request.terminals ? { terminals: request.terminals } : {}),
     });
     release();

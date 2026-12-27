@@ -275,6 +275,25 @@ describe('FloorChats', () => {
       ]);
     });
 
+    it('goes on with a chat whose agent reaches for a tool no activity shows', async () => {
+      // Arrange
+      const { chats, runtime, said } = setup();
+      await chats.start('floor-1', 'Hi');
+      const session = runtime.sessions[0]!;
+
+      // Act
+      session.reach();
+      session.emit({ type: 'message', role: 'agent', messageId: 'm', text: 'Hello' });
+      session.finishTurn();
+      await settle();
+
+      // Assert
+      expect({ said: await said('chat-1'), cancelled: session.cancelled }).toEqual({
+        said: ['user', 'agent'],
+        cancelled: 0,
+      });
+    });
+
     it('writes down what the agent says and the tools it uses, nothing else, and is idle when the turn ends', async () => {
       // Arrange
       const { chats, runtime, said, clock } = setup();

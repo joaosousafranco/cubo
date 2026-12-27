@@ -109,7 +109,7 @@ export class FakeAgentSession implements AgentSession {
   }
 
   reach(): void {
-    this.listener.onReach?.();
+    this.listener.onReach();
   }
 
   startTurn(): void {

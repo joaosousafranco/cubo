@@ -51,6 +51,7 @@ type Setup = {
   readonly session: AgentSession;
   readonly fake: FakeAgentSession;
   readonly activities: AgentActivity[];
+  readonly reaches: string[];
   readonly inner: FakeAgentRuntime;
   readonly runtime: CompactingRuntime;
 };
@@ -68,16 +69,18 @@ async function setup(
     models.compaction,
   );
   const activities: AgentActivity[] = [];
+  const reaches: string[] = [];
   const [session] = await runtime.openSession({
     harness,
     cwd: '/work',
     instructions: 'You are Rita.',
     listener: {
       onActivity: (activity) => activities.push(activity),
+      onReach: () => reaches.push('reach'),
       onPermission,
     },
   });
-  return { session: session!, fake: inner.lastSession, activities, inner, runtime };
+  return { session: session!, fake: inner.lastSession, activities, reaches, inner, runtime };
 }
 
 const usage = (used: number, size = 1_000_000): AgentActivity => ({
@@ -852,6 +855,7 @@ describe('CompactingRuntime', () => {
         instructions: '',
         listener: {
           onActivity: () => undefined,
+          onReach: () => undefined,
           onPermission: async () => ({ outcome: 'cancelled' }),
         },
       });
@@ -862,6 +866,17 @@ describe('CompactingRuntime', () => {
   });
 
   describe('the runtime', () => {
+    it('passes on that the agent reached for a tool', async () => {
+      // Arrange
+      const { fake, reaches } = await setup();
+
+      // Act
+      fake.reach();
+
+      // Assert
+      expect(reaches).toEqual(['reach']);
+    });
+
     it('passes everything but sessions through', async () => {
       // Arrange
       const { inner, runtime } = await setup();

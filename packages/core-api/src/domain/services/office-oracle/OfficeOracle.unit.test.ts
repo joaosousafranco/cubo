@@ -1342,6 +1342,23 @@ function unanswering(runtime: FakeAgentRuntime) {
 
 const ASKING = { ...MEASURED, askingMode: true as const };
 
+/** A runtime whose sessions report these modes while the change of mode is under way, and then make it. */
+function reportingWhileSet(runtime: FakeAgentRuntime, reports: readonly string[]) {
+  const open = runtime.openSession.bind(runtime);
+  runtime.openSession = async (request) => {
+    const opened = await open(request);
+    const session = runtime.lastSession;
+    const set = session.setMode.bind(session);
+    session.setMode = async (modeId) => {
+      for (const currentModeId of reports)
+        session.emit({ type: 'controls', controls: { currentModeId } });
+      return set(modeId);
+    };
+    return opened;
+  };
+  return runtime;
+}
+
 describe('OfficeOracle, a question asked in the mode that asks', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -1513,7 +1530,60 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
     });
   });
 
+  describe('happy path, a mode reported before the prompt', () => {
+    it('takes the answer when the last mode reported while it is set is the one asked for', async () => {
+      // Arrange
+      const runtime = reportingWhileSet(inMode('auto', ['default', 'auto']), ['auto', 'default']);
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect(answer?.text).toBe('ok');
+    });
+
+    it('takes the answer of a session that reported its mode as it opened', async () => {
+      // Arrange
+      const runtime = inMode('auto', ['default', 'auto']);
+      const open = runtime.openSession.bind(runtime);
+      runtime.openSession = async (request) => {
+        const opened = await open(request);
+        runtime.lastSession.emit({ type: 'controls', controls: { currentModeId: 'auto' } });
+        return opened;
+      };
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const answering = oracle.askMeasured(ASKING);
+      await flush();
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect(answer?.text).toBe('ok');
+    });
+  });
+
   describe('error handling', () => {
+    it('sends nothing when the harness reports another mode while the asking mode is set', async () => {
+      // Arrange
+      const runtime = reportingWhileSet(inMode('auto', ['default', 'auto']), ['auto']);
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const [, failure] = await oracle.askMeasured(ASKING);
+
+      // Assert
+      expect({ failure, prompts: runtime.lastSession.prompts }).toEqual({
+        failure: new OracleFailure('the model tried to use a tool or change its mode'),
+        prompts: [],
+      });
+    });
+
     it.each([
       ['maps no such mode', {}],
       ['does not offer the mode it maps', { manual: 'default' }],
