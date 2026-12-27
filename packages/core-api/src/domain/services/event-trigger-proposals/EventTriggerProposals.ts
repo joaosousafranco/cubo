@@ -61,8 +61,8 @@ export type AgentScheduled = {
 export class EventTriggerProposals {
   /** Calls and decisions take turns, so none of them acts on what another is still changing. */
   private turn: Promise<unknown> = Promise.resolve();
-  /** Where a waiting proposal was taken off the screen, by task and kind: the next one there takes its place. */
-  private readonly withdrawn = new Set<string>();
+  /** The tasks an agent's call found something waiting for, until the user decides: what comes next takes its place. */
+  private readonly hadWaiting = new Set<string>();
 
   constructor(
     private readonly proposals: EventTriggerProposalsRepository,
@@ -125,6 +125,13 @@ export class EventTriggerProposals {
     });
   }
 
+  /** Records that cannot be read are told of where the call writes what waits. */
+  private async noteWaiting(taskId: string): Promise<void> {
+    const [all] = await this.proposals.list();
+    if (all?.some((one) => one.taskId === taskId && one.state === 'pending'))
+      this.hadWaiting.add(taskId);
+  }
+
   private inTurn<T>(work: () => Promise<T>): Promise<T> {
     const done = this.turn.then(work);
     this.turn = done.catch(() => undefined);
@@ -138,6 +145,7 @@ export class EventTriggerProposals {
     const sourceId = input.eventSourceId?.trim() || undefined;
     if (sourceId && !(await this.sources.exists(sourceId)))
       return Fail(new InvalidRepeatFailure('That event source does not exist.'));
+    await this.noteWaiting(taskId);
     // Nothing is awaited from here to the write, so what is decided is what is written.
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
@@ -261,7 +269,7 @@ export class EventTriggerProposals {
       replaced = true;
       const useless = unwanted || (trigger && over.onEvent?.sourceId === sourceId);
       if (useless) {
-        const [, removeFailure] = await this.remove(old);
+        const [, removeFailure] = await this.proposals.remove(old.id);
         if (removeFailure) return Fail(removeFailure);
         continue;
       }
@@ -306,6 +314,7 @@ export class EventTriggerProposals {
       by: 'console-session',
     });
     if (failure) return Fail(failure);
+    this.hadWaiting.delete(proposal.taskId);
     await this.trim();
     this.events.publish({ type: 'office.changed' });
     return Ok(undefined);
@@ -322,18 +331,6 @@ export class EventTriggerProposals {
     );
   }
 
-  /** Takes a waiting proposal away, and remembers where it was. */
-  private async remove(proposal: EventTriggerProposal): Promise<Result<void, StorageFailure>> {
-    const [, failure] = await this.proposals.remove(proposal.id);
-    if (failure) return Fail(failure);
-    this.withdrawn.add(this.placeOf(proposal.taskId, proposal.kind));
-    return Ok(undefined);
-  }
-
-  private placeOf(taskId: string, kind: EventTriggerProposal['kind']): string {
-    return `${taskId}:${kind}`;
-  }
-
   /** Removes what waits for the task of this kind. */
   private async withdraw(
     taskId: string,
@@ -342,7 +339,7 @@ export class EventTriggerProposals {
     const [waiting, failure] = await this.pendingOf(taskId, kind);
     if (failure) return Fail(failure);
     for (const old of waiting) {
-      const [, removeFailure] = await this.remove(old);
+      const [, removeFailure] = await this.proposals.remove(old.id);
       if (removeFailure) return Fail(removeFailure);
     }
     if (waiting.length > 0) this.events.publish({ type: 'office.changed' });
@@ -351,7 +348,8 @@ export class EventTriggerProposals {
 
   /**
    * Keeps a proposal pending for the task in place of the pending ones of the same kind. One that already says exactly this
-   * stays, with its id. It is marked as updated when it takes the place of one, waiting still or taken away before.
+   * stays, with its id. It is marked as updated when it takes another's place: one of its kind, or whatever a call found
+   * waiting for the task and the user has not decided on since.
    */
   private async keep(
     taskId: string,
@@ -365,7 +363,7 @@ export class EventTriggerProposals {
       return Ok(undefined);
     const [, removeFailure] = await this.withdraw(taskId, kind);
     if (removeFailure) return Fail(removeFailure);
-    const replaces = this.withdrawn.delete(this.placeOf(taskId, kind));
+    const replaces = before.length > 0 || this.hadWaiting.has(taskId);
     return this.proposals.save({
       id: this.ids.newId('event-proposal'),
       taskId,

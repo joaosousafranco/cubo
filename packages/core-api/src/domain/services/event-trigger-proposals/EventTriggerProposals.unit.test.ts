@@ -220,6 +220,63 @@ describe('EventTriggerProposals', () => {
         expect(office.eventProposalRecords.all().map((one) => one.updated)).toEqual([true]);
       });
 
+      it('marks a change that takes a trigger’s place in the same call', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventProposalRecords.save(
+          record({
+            kind: 'trigger',
+            runs: { ...NOW_DOES, onEvent: { sourceId: 'other-source', types: [] } },
+          }),
+        );
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', { ...asked, instruction: 'Newer' });
+
+        // Assert
+        expect(office.eventProposalRecords.all().map((one) => [one.kind, one.updated])).toEqual([
+          ['change', true],
+        ]);
+      });
+
+      it('marks neither of two proposals made where nothing waited', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventSourceRecords.save({
+          id: 'other-source',
+          connectorId: 'connector-1',
+          name: 'Other',
+          createdAt: TEST_NOW,
+        });
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', {
+          ...asked,
+          instruction: 'Newer',
+          eventSourceId: 'other-source',
+        });
+
+        // Assert
+        expect(office.eventProposalRecords.all().map((one) => one.updated)).toEqual([
+          undefined,
+          undefined,
+        ]);
+      });
+
+      it('marks nothing once the user decided what waited', async () => {
+        // Arrange
+        const { office, id } = await proposed();
+        await office.eventProposals.fromAgent('task-1', asked);
+        await office.eventProposals.decline(id);
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', asked);
+
+        // Assert
+        const [next] = office.eventProposalRecords.all().filter((one) => one.state === 'pending');
+        expect(next?.updated).toBeUndefined();
+      });
+
       it('marks a proposal that replaces one that was waiting', async () => {
         // Arrange
         const office = await eventOffice([plainTask()]);
