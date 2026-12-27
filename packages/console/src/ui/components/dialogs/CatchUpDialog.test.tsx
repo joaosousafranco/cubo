@@ -324,6 +324,7 @@ describe('CatchUpDialog', () => {
 
     // Act
     renderCatchUp('day', snapshot);
+    await settle();
 
     // Assert
     expect(screen.getByRole('button', { name: text })).toBeInTheDocument();
