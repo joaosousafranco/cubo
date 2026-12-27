@@ -194,6 +194,32 @@ describe('EventTriggerProposals', () => {
         });
       });
 
+      it.each([
+        ['a change withdrawn by a call that asked for none', 'change'],
+        ['a trigger withdrawn because the automation has its source', 'trigger'],
+      ])('marks the one that comes after %s', async (_what, kind) => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventSourceRecords.save({
+          id: 'other-source',
+          connectorId: 'connector-1',
+          name: 'Other',
+          createdAt: TEST_NOW,
+        });
+        const wanted =
+          kind === 'change'
+            ? { ...asked, instruction: 'Newer' }
+            : { ...asked, eventSourceId: 'other-source' };
+        await office.eventProposals.fromAgent('task-1', wanted);
+        await office.eventProposals.fromAgent('task-1', asked);
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', wanted);
+
+        // Assert
+        expect(office.eventProposalRecords.all().map((one) => one.updated)).toEqual([true]);
+      });
+
       it('marks a proposal that replaces one that was waiting', async () => {
         // Arrange
         const office = await eventOffice([plainTask()]);

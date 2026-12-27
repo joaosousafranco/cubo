@@ -61,6 +61,8 @@ export type AgentScheduled = {
 export class EventTriggerProposals {
   /** Calls and decisions take turns, so none of them acts on what another is still changing. */
   private turn: Promise<unknown> = Promise.resolve();
+  /** Where a waiting proposal was taken off the screen, by task and kind: the next one there takes its place. */
+  private readonly withdrawn = new Set<string>();
 
   constructor(
     private readonly proposals: EventTriggerProposalsRepository,
@@ -254,12 +256,12 @@ export class EventTriggerProposals {
     for (const old of all.filter((one) => one.taskId === taskId && one.state === 'pending')) {
       const sourceId = old.runs.onEvent?.sourceId;
       const trigger = old.kind === 'trigger';
-      const withdrawn = trigger && asked !== undefined && over.onEvent?.sourceId === asked;
-      if (!withdrawn && isDeepStrictEqual(old.over, over)) continue;
+      const unwanted = trigger && asked !== undefined && over.onEvent?.sourceId === asked;
+      if (!unwanted && isDeepStrictEqual(old.over, over)) continue;
       replaced = true;
-      const useless = withdrawn || (trigger && over.onEvent?.sourceId === sourceId);
+      const useless = unwanted || (trigger && over.onEvent?.sourceId === sourceId);
       if (useless) {
-        const [, removeFailure] = await this.proposals.remove(old.id);
+        const [, removeFailure] = await this.remove(old);
         if (removeFailure) return Fail(removeFailure);
         continue;
       }
@@ -320,6 +322,18 @@ export class EventTriggerProposals {
     );
   }
 
+  /** Takes a waiting proposal away, and remembers where it was. */
+  private async remove(proposal: EventTriggerProposal): Promise<Result<void, StorageFailure>> {
+    const [, failure] = await this.proposals.remove(proposal.id);
+    if (failure) return Fail(failure);
+    this.withdrawn.add(this.placeOf(proposal.taskId, proposal.kind));
+    return Ok(undefined);
+  }
+
+  private placeOf(taskId: string, kind: EventTriggerProposal['kind']): string {
+    return `${taskId}:${kind}`;
+  }
+
   /** Removes what waits for the task of this kind. */
   private async withdraw(
     taskId: string,
@@ -328,7 +342,7 @@ export class EventTriggerProposals {
     const [waiting, failure] = await this.pendingOf(taskId, kind);
     if (failure) return Fail(failure);
     for (const old of waiting) {
-      const [, removeFailure] = await this.proposals.remove(old.id);
+      const [, removeFailure] = await this.remove(old);
       if (removeFailure) return Fail(removeFailure);
     }
     if (waiting.length > 0) this.events.publish({ type: 'office.changed' });
@@ -336,8 +350,8 @@ export class EventTriggerProposals {
   }
 
   /**
-   * Keeps a proposal pending for the task in place of the pending ones of the same kind, marked as updated. One that already
-   * says exactly this stays, with its id.
+   * Keeps a proposal pending for the task in place of the pending ones of the same kind. One that already says exactly this
+   * stays, with its id. It is marked as updated when it takes the place of one, waiting still or taken away before.
    */
   private async keep(
     taskId: string,
@@ -351,6 +365,7 @@ export class EventTriggerProposals {
       return Ok(undefined);
     const [, removeFailure] = await this.withdraw(taskId, kind);
     if (removeFailure) return Fail(removeFailure);
+    const replaces = this.withdrawn.delete(this.placeOf(taskId, kind));
     return this.proposals.save({
       id: this.ids.newId('event-proposal'),
       taskId,
@@ -359,7 +374,7 @@ export class EventTriggerProposals {
       over,
       state: 'pending',
       requestedAt: this.clock.now(),
-      ...(before.length > 0 ? { updated: true } : {}),
+      ...(replaces ? { updated: true } : {}),
     });
   }
 

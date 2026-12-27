@@ -367,7 +367,7 @@ describe('where a proposal waits', () => {
   it('is not approved by the A key of the decisions, only by the card’s button', async () => {
     // Arrange
     const client = new FakeOfficeClient();
-    renderWithOffice(
+    const { user } = renderWithOffice(
       <DecideList
         decisions={[
           {
@@ -388,7 +388,7 @@ describe('where a proposal waits', () => {
     // Act
     fireEvent.keyDown(card, { key: 'a' });
     const byKey = [...client.proposalDecisions];
-    fireEvent.click(within(card).getByRole('button', { name: 'Approve' }));
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
 
     // Assert
     expect([byKey, client.proposalDecisions]).toEqual([[], [{ id: 'p-2', types: [] }]]);
