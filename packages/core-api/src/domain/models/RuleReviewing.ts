@@ -12,11 +12,14 @@ import { MAX_SENTENCE_RULES_PER_FLOOR, type Rule } from './Rule';
 import {
   DESCRIPTION_KEYS,
   ECHO_RUN,
+  FORM_KEYS,
   MAX_REVIEW_INPUT,
   MAX_REVIEW_REASON,
   MAX_REVIEW_REPLY,
   PLACE_KEYS,
   REACH_KEYS,
+  SERVER_KEYS,
+  TIMEOUT_KEYS,
 } from './RuleReviewPolicy';
 import { UnreadableReviewFailure } from './UnreadableReviewFailure';
 
@@ -58,9 +61,9 @@ const REPLY = z.object({
 
 type Reply = z.infer<typeof REPLY>;
 
-/** A form that asks for nothing: none, or an object with no properties. */
-const EMPTY_FORM = z
-  .object({ type: z.literal('object'), properties: z.strictObject({}) })
+/** The shape of a form, or none. */
+const FORM = z
+  .object({ type: z.literal('object'), properties: z.record(z.string(), z.unknown()) })
   .nullable();
 
 /** A JSON string, written without backtracking. */
@@ -102,17 +105,21 @@ export class RuleReviewing {
 
   /**
    * Whether the full text shows what would happen: something a tool is given besides words about the call, the folder it
-   * runs in and what else it may reach, or a change to a file. Switches, and lists, objects and texts with nothing in
-   * them, say nothing. Nor does an approval that names a server and a form to fill, with none of the tool's arguments.
+   * runs in, how long it waits, the server it is on, the shape of a form and what else it may reach, or a change to a
+   * file. Switches, and lists, objects and texts with nothing in them, say nothing. It does not when part of it could not
+   * be read, or when it changes files and names one it shows no change for.
    */
-  saysWhatRuns({ input, content }: ReviewInput): boolean {
+  saysWhatRuns({ input, content, locations, unread }: ReviewInput): boolean {
+    if (unread) return false;
+    const diffs = (content ?? []).flatMap((item) =>
+      this.isRecord(item) && this.isDiff(item) ? [item] : [],
+    );
+    if (diffs.length > 0 && this.namesAFileNotShown(diffs, locations ?? [])) return false;
     const given = this.isRecord(input) ? this.argumentsOf(input) : [input];
-    const changed = (content ?? []).flatMap((item) =>
-      this.isRecord(item) && this.isDiff(item)
-        ? Object.entries(item)
-            .filter(([name]) => name !== 'type' && name !== '_meta')
-            .map(([, value]) => value)
-        : [],
+    const changed = diffs.flatMap((diff) =>
+      Object.entries(diff)
+        .filter(([name]) => name !== 'type' && name !== '_meta')
+        .map(([, value]) => value),
     );
     return this.holdsAValue([...given, ...changed]);
   }
@@ -280,20 +287,29 @@ export class RuleReviewing {
 
   /** The values of a tool's input that can say what runs. */
   private argumentsOf(input: object): readonly unknown[] {
-    const said = Object.entries(input).filter(([name]) => !DESCRIPTION_KEYS.includes(name));
-    if (this.isBareApproval(said)) return [];
-    const around = [...PLACE_KEYS, ...REACH_KEYS];
-    return said.filter(([name]) => !around.includes(name)).map(([, value]) => value);
+    const around = [...DESCRIPTION_KEYS, ...PLACE_KEYS, ...REACH_KEYS, ...SERVER_KEYS];
+    return Object.entries(input)
+      .filter(([name, value]) => !around.includes(name) && !this.isSetting(name, value))
+      .map(([, value]) => value);
   }
 
-  /** A server's name and the form an approval is answered with, when the form asks for nothing. */
-  private isBareApproval(said: readonly (readonly [string, unknown])[]): boolean {
-    const given = new Map(said);
-    return (
-      given.size === 2 &&
-      typeof given.get('serverName') === 'string' &&
-      EMPTY_FORM.safeParse(given.get('schema')).success
-    );
+  /** How long to wait, or the shape of a form. */
+  private isSetting(name: string, value: unknown): boolean {
+    if (TIMEOUT_KEYS.includes(name)) return typeof value === 'number';
+    return FORM_KEYS.includes(name) && FORM.safeParse(value).success;
+  }
+
+  /** Whether a location is not one of the files the diffs are of; one that cannot be read is not. */
+  private namesAFileNotShown(diffs: readonly object[], locations: readonly unknown[]): boolean {
+    const shown = new Set(diffs.map((diff) => this.pathOf(diff)));
+    return locations.some((location) => {
+      const path = this.isRecord(location) ? this.pathOf(location) : undefined;
+      return path === undefined || !shown.has(path);
+    });
+  }
+
+  private pathOf(item: object): string | undefined {
+    return 'path' in item && typeof item.path === 'string' ? item.path : undefined;
   }
 
   private isDiff(item: object): boolean {

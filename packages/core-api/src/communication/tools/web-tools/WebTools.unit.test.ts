@@ -938,6 +938,41 @@ describe('WebTools', () => {
     });
   });
 
+  describe('the element a key goes to', () => {
+    it.each<[string, Answers, object]>([
+      [
+        'the element with focus',
+        { focused: { label: '- button "Delete account" [ref=4]' } },
+        { focus: '- button "Delete account" [ref=4]' },
+      ],
+      [
+        'a frame it cannot see into',
+        { focused: { label: '- iframe', unread: true } },
+        {
+          focus: '- iframe',
+        },
+      ],
+      ['nothing, when the page does not say', { focused: undefined }, {}],
+    ])('tells the reviewer %s', async (_case, answers, told) => {
+      // Arrange
+      const { call, live, userTab } = setup();
+      await userTab(answers);
+
+      // Act
+      await call('web_press', { key: 'Enter' });
+
+      // Assert
+      const unread = !('focused' in answers && answers.focused) || _case.startsWith('a frame');
+      expect(live).toEqual([
+        {
+          tool: 'web_press',
+          input: { address: 'http://localhost:3000/orders', key: 'Enter', ...told },
+          ...(unread ? { unread: true } : {}),
+        },
+      ]);
+    });
+  });
+
   describe('select', () => {
     const SELECT = { ...BUTTON, label: '- combobox "Status" [ref=3]' };
 
@@ -1274,6 +1309,7 @@ describe('WebTools, what the rule reviewer is given', () => {
     point: FIELD,
     focus: { found: true, editable: true },
     select: { found: true, chosen: ['eu'], missing: [] },
+    focused: { label: FIELD.label },
   };
 
   it.each<[string, string, object, object]>([
@@ -1291,7 +1327,7 @@ describe('WebTools, what the rule reviewer is given', () => {
       { ref: 3, text: 'shoes', append: true, submit: true },
       { label: FIELD.label, text: 'shoes', append: true, submit: true },
     ],
-    ['web_press', 'web_press', { key: 'Enter' }, { key: 'Enter' }],
+    ['web_press', 'web_press', { key: 'Enter' }, { key: 'Enter', focus: FIELD.label }],
     [
       'web_select',
       'web_select',

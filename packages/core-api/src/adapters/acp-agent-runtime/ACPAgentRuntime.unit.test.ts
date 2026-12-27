@@ -393,6 +393,51 @@ describe('ACPAgentRuntime', () => {
       ]);
     });
 
+    it('says that a change reported earlier was too long to keep', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (_permission, reviewInput) => {
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: long-permission' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Edit files', tooLong: true }]);
+    });
+
+    it('lets go of what was reported once the turn ends', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (_permission, reviewInput) => {
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+      await session!.prompt([{ type: 'text', text: 'fake: report-change' }]);
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: ask-about-change' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Permission requested' }]);
+    });
+
     it('asks the office an agent’s question with options and sends the pick back as the answer', async () => {
       const { session, recorder } = await opened(
         newRuntime(),

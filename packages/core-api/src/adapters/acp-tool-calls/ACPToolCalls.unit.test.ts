@@ -1,4 +1,5 @@
 import type * as acp from '@agentclientprotocol/sdk';
+import { MAX_REVIEW_INPUT } from '../../domain/models/RuleReviewPolicy';
 import { ACPToolCalls, REMEMBERED_CALLS } from './ACPToolCalls';
 
 const DIFF: acp.ToolCallContent = { type: 'diff', path: '/work/a.ts', oldText: 'a', newText: 'b' };
@@ -26,7 +27,7 @@ describe('ACPToolCalls', () => {
       calls.note(changed({ status: 'in_progress' }));
 
       // Act
-      const full = calls.completed({ toolCallId: 'call-1', kind: 'edit' });
+      const { toolCall: full } = calls.completed({ toolCallId: 'call-1', kind: 'edit' });
 
       // Assert
       expect(full).toEqual({
@@ -44,7 +45,7 @@ describe('ACPToolCalls', () => {
       calls.note(started({ rawInput: { command: 'old' }, content: [DIFF] }));
 
       // Act
-      const full = calls.completed({
+      const { toolCall: full } = calls.completed({
         toolCallId: 'call-1',
         title: 'Run',
         rawInput: { command: 'new' },
@@ -67,7 +68,7 @@ describe('ACPToolCalls', () => {
       calls.note(changed({ rawInput: { part: 2 } }));
 
       // Act
-      const full = calls.completed({ toolCallId: 'call-1' });
+      const { toolCall: full } = calls.completed({ toolCallId: 'call-1' });
 
       // Assert
       expect(full).toMatchObject({ rawInput: { part: 2 }, content: [DIFF] });
@@ -79,7 +80,7 @@ describe('ACPToolCalls', () => {
       calls.note(changed({ rawInput: { a: 1 } }));
 
       // Act
-      const full = calls.completed({ toolCallId: 'call-1' });
+      const { toolCall: full } = calls.completed({ toolCallId: 'call-1' });
 
       // Assert
       expect(full).toEqual({ toolCallId: 'call-1', rawInput: { a: 1 } });
@@ -96,7 +97,7 @@ describe('ACPToolCalls', () => {
       const full = [calls.completed(own), calls.completed(unknown)];
 
       // Assert
-      expect(full).toEqual([own, unknown]);
+      expect(full).toEqual([{ toolCall: own }, { toolCall: unknown }]);
     });
   });
 
@@ -112,7 +113,9 @@ describe('ACPToolCalls', () => {
         calls.note(changed({ status }));
 
         // Assert
-        expect(calls.completed({ toolCallId: 'call-1' })).toEqual({ toolCallId: 'call-1' });
+        expect(calls.completed({ toolCallId: 'call-1' })).toEqual({
+          toolCall: { toolCallId: 'call-1' },
+        });
       },
     );
 
@@ -127,9 +130,113 @@ describe('ACPToolCalls', () => {
 
       // Assert
       expect([
-        calls.completed({ toolCallId: 'call-0' }).rawInput,
-        calls.completed({ toolCallId: 'call-1' }).rawInput,
+        calls.completed({ toolCallId: 'call-0' }).toolCall.rawInput,
+        calls.completed({ toolCallId: 'call-1' }).toolCall.rawInput,
       ]).toEqual([undefined, { index: 1 }]);
     });
+  });
+});
+
+describe('ACPToolCalls, an id used again', () => {
+  it('starts afresh with a new call, taking nothing of one that never ended', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ rawInput: { old: true }, content: [DIFF] }));
+
+    // Act
+    calls.note(started({ title: 'Run' }));
+
+    // Assert
+    expect(calls.completed({ toolCallId: 'call-1' })).toEqual({
+      toolCall: { toolCallId: 'call-1', title: 'Run' },
+    });
+  });
+
+  it('is not brought back by a late report once it has ended, only by a new call', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ rawInput: { a: 1 } }));
+    calls.note(changed({ status: 'completed' }));
+
+    // Act
+    calls.note(changed({ rawInput: { late: true } }));
+    const after = calls.completed({ toolCallId: 'call-1' });
+    calls.note(started({ rawInput: { a: 2 } }));
+
+    // Assert
+    expect([after, calls.completed({ toolCallId: 'call-1' }).toolCall.rawInput]).toEqual([
+      { toolCall: { toolCallId: 'call-1' } },
+      { a: 2 },
+    ]);
+  });
+
+  it('forgets every call, ended ones too, when the turn ends', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ rawInput: { a: 1 } }));
+    calls.note(started({ rawInput: { b: 1 } }, 'call-2'));
+    calls.note(changed({ status: 'failed' }));
+
+    // Act
+    calls.clear();
+    const cleared = calls.completed({ toolCallId: 'call-2' });
+    calls.note(changed({ rawInput: { a: 3 } }));
+
+    // Assert
+    expect([cleared, calls.completed({ toolCallId: 'call-1' }).toolCall.rawInput]).toEqual([
+      { toolCall: { toolCallId: 'call-2' } },
+      { a: 3 },
+    ]);
+  });
+});
+
+describe('ACPToolCalls, a report longer than the reviewer is sent', () => {
+  const long = 'x'.repeat(MAX_REVIEW_INPUT);
+
+  it.each<[string, Partial<acp.ToolCall>]>([
+    ['input', { rawInput: { text: long } }],
+    ['diff', { content: [{ type: 'diff', path: '/a', newText: long }] }],
+  ])(
+    'keeps of a %s only that it was too long, for a request that leaves it out',
+    (_case, report) => {
+      // Arrange
+      const calls = new ACPToolCalls();
+      calls.note(started(report));
+      calls.note(changed({ status: 'in_progress' }));
+
+      // Act
+      const full = calls.completed({ toolCallId: 'call-1' });
+
+      // Assert
+      expect(full).toEqual({
+        toolCall: { toolCallId: 'call-1', title: 'Edit files' },
+        tooLong: true,
+      });
+    },
+  );
+
+  it('says nothing of it when the request brings its own input and diff', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ rawInput: { text: long }, content: [{ ...DIFF, newText: long }] }));
+    const own: acp.ToolCallUpdate = { toolCallId: 'call-1', rawInput: { a: 1 }, content: [DIFF] };
+
+    // Act
+    const full = calls.completed(own);
+
+    // Assert
+    expect(full).toEqual({ toolCall: { ...own, title: 'Edit files' } });
+  });
+
+  it('keeps no title that long', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ title: `${long}x` }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1' });
+
+    // Assert
+    expect(full).toEqual({ toolCall: { toolCallId: 'call-1' } });
   });
 });

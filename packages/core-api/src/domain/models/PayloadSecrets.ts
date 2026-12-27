@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
+import { MixedRunShape } from './MixedRunShape';
 import { WebTokenScan } from './WebTokenScan';
 
 const HIDDEN = '[hidden]';
@@ -8,7 +9,7 @@ const MIN_SECRET = 8;
 
 /** Where JSON web tokens come among the shapes: they are found by a scan of their own. */
 const WEB_TOKENS = 'web-tokens';
-type Shape = RegExp | typeof WEB_TOKENS;
+type Shape = RegExp | MixedRunShape | typeof WEB_TOKENS;
 
 const SHAPES: readonly Shape[] = [
   /\bBearer(?:\s|\\[tnr])+[A-Za-z0-9._~+/=-]{8,}/gi,
@@ -32,12 +33,12 @@ const FIXED_SHAPES: readonly Shape[] = [
   /\bBearer\s+(?=[A-Za-z._+=-]*\d)[A-Za-z0-9][A-Za-z0-9._+=-]{19,}/gi,
   /\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}/gi,
   WEB_TOKENS,
-  /\bsk-(?=[A-Za-z_-]*\d)(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{32,}/g,
+  new MixedRunShape(/\bsk-([A-Za-z0-9_-]{32,})/g, [/\d/, /[A-Z]/]),
   // Keys written in hex after their prefixes: no name of a thing holds so long a run of it.
   /\bsk-(?:[a-z0-9]{1,16}-){0,4}[a-f0-9]{32,}\b/g,
   /\bgh[pousr]_[A-Za-z0-9]{36,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
-  /\bxox[abprs]-(?=[A-Za-z-]*\d)[A-Za-z0-9-]{20,}/g,
+  new MixedRunShape(/\bxox[abprs]-([A-Za-z0-9-]{20,})/g, [/\d/]),
   // The office's own event secrets and signing keys: 32 random bytes.
   /\bev[sk]_[A-Za-z0-9_-]{43,}/g,
 ];
@@ -110,13 +111,11 @@ export class PayloadSecrets {
   }
 
   private hideShapes(text: string, shapes: readonly Shape[], mark: () => string): string {
-    return shapes.reduce<string>(
-      (result, shape) =>
-        shape === WEB_TOKENS
-          ? new WebTokenScan(result).replaced(mark)
-          : result.replace(shape, mark),
-      text,
-    );
+    return shapes.reduce<string>((result, shape) => {
+      if (shape === WEB_TOKENS) return new WebTokenScan(result).replaced(mark);
+      if (shape instanceof MixedRunShape) return shape.replaced(result, mark);
+      return result.replace(shape, mark);
+    }, text);
   }
 
   private worthHiding(officeSecrets: readonly string[]): readonly string[] {

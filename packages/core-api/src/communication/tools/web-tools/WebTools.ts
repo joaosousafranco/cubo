@@ -61,6 +61,7 @@ const pointShape = z.union([
   }),
 ]);
 const focusShape = z.object({ found: z.boolean(), editable: z.boolean() });
+const focusedShape = z.object({ label: z.string(), unread: z.boolean().optional() });
 const selectShape = z.object({
   found: z.boolean(),
   chosen: z.array(z.string()),
@@ -351,11 +352,20 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const strokes = this.keys.keyStrokes(key);
           if (!strokes) return Fail(new ToolRefusal(`"${key}" is not a key web_press knows.`));
+          const [focused, unknown] = await this.ask(open, { do: 'focused' }, focusedShape);
           const [, denied] = await this.allowed(
             taskId,
             `Press a key in browser tab ${open.number}`,
             key,
-            { tool: 'web_press', input: { address: open.url, key } },
+            {
+              tool: 'web_press',
+              input: {
+                address: open.url,
+                key,
+                ...(focused ? { focus: focused.label } : {}),
+              },
+              ...(unknown || focused.unread ? { unread: true } : {}),
+            },
           );
           if (denied) return Fail(denied);
           const [, failure] = await this.inputs(open, strokes);

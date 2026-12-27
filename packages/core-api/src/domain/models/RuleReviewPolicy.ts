@@ -26,6 +26,12 @@ export const DESCRIPTION_KEYS: readonly string[] = ['description', 'command_desc
 export const PLACE_KEYS: readonly string[] = ['cwd'];
 /** Keys of a tool's input that say what else it may reach: they do not say what it does. */
 export const REACH_KEYS: readonly string[] = ['additionalPermissions'];
+/** Keys of a tool's input that name the server a tool is on: they do not say what it does. */
+export const SERVER_KEYS: readonly string[] = ['serverName'];
+/** A number under one of these says how long to wait: it does not say what the call does. */
+export const TIMEOUT_KEYS: readonly string[] = ['timeout', 'timeoutMs', 'timeout_ms'];
+/** Under one of these, the shape of a form says what may be answered, not what runs. */
+export const FORM_KEYS: readonly string[] = ['schema'];
 /** The same request of a task, under the same rules, is decided as it was. */
 export const REUSE_DECISIONS = true;
 /**

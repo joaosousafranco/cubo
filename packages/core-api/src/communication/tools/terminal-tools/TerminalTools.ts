@@ -17,6 +17,8 @@ import { ToolFamily } from '../tool-family/ToolFamily';
 
 /** The most of the end of a tab's screen the rule reviewer is given: what the shell or a command is asking is there. */
 export const SCREEN_CHARS = 4_000;
+/** Stands before a screen whose start was left out, so the end is not taken for the whole. */
+export const SCREEN_CUT = '[cut: what the tab showed before this is left out]\n';
 
 /** A tab of the caller's, and the folder it was opened in. */
 type OwnTab = TerminalTab & { readonly folder: string };
@@ -207,17 +209,23 @@ export class TerminalTools extends ToolFamily {
 
   /** What a tool would do in a tab, with what is known of the tab: its folder, and what it shows. */
   private onTab(tool: string, open: OwnTab, parts: Readonly<Record<string, string>>): LiveAction {
-    const [shown] = this.terminals.read(open.id);
+    // Every line is read, so that the one cut is the one marked.
+    const [shown] = this.terminals.read(open.id, Number.MAX_SAFE_INTEGER);
     return {
       tool,
       input: {
         folder: open.folder,
         tabTitle: open.title,
         running: open.status === 'running',
-        screen: shown?.output.slice(-SCREEN_CHARS),
+        ...(shown ? { screen: this.endOf(shown.output) } : {}),
         ...parts,
       },
+      ...(shown ? {} : { unread: true }),
     };
+  }
+
+  private endOf(screen: string): string {
+    return screen.length > SCREEN_CHARS ? `${SCREEN_CUT}${screen.slice(-SCREEN_CHARS)}` : screen;
   }
 
   private async allowed(

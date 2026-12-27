@@ -11,7 +11,7 @@ import type {
   TaskTerminalAccess,
 } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { OfficeTool } from '../office-tool/OfficeTool';
-import { SCREEN_CHARS, TerminalTools } from './TerminalTools';
+import { SCREEN_CHARS, SCREEN_CUT, TerminalTools } from './TerminalTools';
 
 const models = new TestModels();
 
@@ -406,6 +406,49 @@ describe('TerminalTools', () => {
   });
 });
 
+describe('TerminalTools, a screen that cannot be read', () => {
+  it('tells the reviewer that part of it is missing', async () => {
+    // Arrange
+    const terminals = new FloorTerminals(
+      new InMemoryRepository<Floor>([aFloor()]),
+      new FakePseudoTerminals(),
+      new RecordingEvents(),
+      new SequentialIds(),
+      new FixedClock(),
+      models.terminal,
+    );
+    await terminals.start('floor-1', MINE);
+    const live: LiveAction[] = [];
+    const tools = new TerminalTools(
+      closingTerminals(terminals),
+      mock<TaskTerminalAccess>({
+        seat: async () => SEAT,
+        decide: async (_taskId: string, _title: string, _detail: string, action?: LiveAction) => {
+          live.push(action!);
+          return { allowed: false };
+        },
+      }),
+    ).tools();
+
+    // Act
+    await tools
+      .find((tool) => tool.name === 'terminal_send_keys')
+      ?.call(CALLER, {
+        tab: 1,
+        keys: 'y',
+      });
+
+    // Assert
+    expect(live).toEqual([
+      {
+        tool: 'terminal_send_keys',
+        input: { folder: SEAT.cwd, tabTitle: 'orders-api', running: true, keys: 'y' },
+        unread: true,
+      },
+    ]);
+  });
+});
+
 /** The terminals as the tools see them, with a read that finds the tab closed too. */
 function closingTerminals(terminals: FloorTerminals) {
   return mock<FloorTerminals>({
@@ -494,6 +537,20 @@ describe('TerminalTools, what the rule reviewer is given', () => {
     await tool('terminal_send_keys').call(CALLER, { tab: 1, keys: 'y' });
 
     // Assert
-    expect(live[0]?.input.screen).toBe(`${'a'.repeat(SCREEN_CHARS - 3)}end`);
+    expect(live[0]?.input.screen).toBe(`${SCREEN_CUT}${'a'.repeat(SCREEN_CHARS - 3)}end`);
+  });
+
+  it('tells more lines than terminal_read shows by default, when they fit', async () => {
+    // Arrange
+    const { tool, terminals, ptys, live } = setup();
+    await terminals.start('floor-1', MINE);
+    const printed = Array.from({ length: 100 }, (_, index) => `${index}`).join('\n');
+    ptys.last.print(printed);
+
+    // Act
+    await tool('terminal_send_keys').call(CALLER, { tab: 1, keys: 'y' });
+
+    // Assert
+    expect(live[0]?.input.screen).toBe(printed);
   });
 });

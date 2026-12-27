@@ -26,6 +26,8 @@ export type TerminalSeat = {
 export type LiveAction = {
   readonly tool: string;
   readonly input: Readonly<Record<string, unknown>>;
+  /** Part of what it would do could not be read. */
+  readonly unread?: true;
 };
 
 /**

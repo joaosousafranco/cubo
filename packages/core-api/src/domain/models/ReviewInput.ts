@@ -19,4 +19,8 @@ export type ReviewInput = {
    * again: a decision on it is never used for another request.
    */
   readonly onceOnly?: true;
+  /** Part of what would happen could not be read, so what is here is never judged as the whole. */
+  readonly unread?: true;
+  /** Part of it was reported longer than the reviewer is sent, and was not kept. */
+  readonly tooLong?: true;
 };

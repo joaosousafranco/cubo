@@ -1387,6 +1387,7 @@ describe('RuleReviewer, a request with something hidden from the text sent', () 
 const EXTRA = { network: { enabled: true }, fileSystem: { write: ['/srv/data'] } };
 const EMPTY_FORM = { type: 'object', properties: {} };
 const FILLED_FORM = { type: 'object', properties: { table: { type: 'string' } } };
+const aDiffOf = (path: string) => ({ type: 'diff', path, oldText: 'x', newText: 'y' });
 /** A tool approval tied to no call: it names the server and a form, and none of the tool's arguments. */
 const anApprovalOf = (given: object): ReviewInput => ({
   title: 'Approval',
@@ -1423,6 +1424,34 @@ describe('RuleReviewer, a request whose full text is missing', () => {
     ['extra permissions alone', { title: 'Run', input: { additionalPermissions: EXTRA } }],
     ['a server and an empty form, with no arguments', anApprovalOf({ schema: EMPTY_FORM })],
     ['a server and no form, with no arguments', anApprovalOf({ schema: null })],
+    ['a server and a form that asks for something', anApprovalOf({ schema: FILLED_FORM })],
+    ['a server and no schema at all', anApprovalOf({})],
+    ['a server name alone', { title: 'Run', input: { serverName: 'files' } }],
+    ['a form that asks for something, alone', { title: 'Run', input: { schema: FILLED_FORM } }],
+    ['a folder and how long to wait', { title: 'Run', input: { cwd: '/work', timeout: 5000 } }],
+    ['only how long to wait', { title: 'Run', input: { timeoutMs: 1, timeout_ms: 2 } }],
+    [
+      'a diff for one of the two files it names',
+      {
+        title: 'Edit',
+        content: [aDiffOf('/work/a.ts')],
+        locations: [{ path: '/work/a.ts' }, { path: '/work/big.ts' }],
+      },
+    ],
+    [
+      'a move whose old path has no diff',
+      {
+        title: 'Edit',
+        input: { reason: 'Rename' },
+        content: [aDiffOf('/work/new.ts')],
+        locations: [{ path: '/work/old.ts' }, { path: '/work/new.ts' }],
+      },
+    ],
+    [
+      'a diff and a location with no path',
+      { title: 'Edit', content: [aDiffOf('/work/a.ts')], locations: ['/work/a.ts'] },
+    ],
+    ['a part that could not be read', { title: 'Run', input: { command: 'ls' }, unread: true }],
   ])('asks no model and keeps nothing for a request with %s', async (_case, input) => {
     // Arrange
     const digest = { digest: vi.fn<TextDigest['digest']>((text) => text) };
@@ -1471,9 +1500,21 @@ describe('RuleReviewer, a request whose full text is missing', () => {
     ],
     ['a folder below the top', { title: 'Run', input: { target: { cwd: '/work' } } }],
     ['a server, a form and arguments', anApprovalOf({ schema: null, arguments: { id: 'a' } })],
-    ['a server and a form that asks for something', anApprovalOf({ schema: FILLED_FORM })],
     ['a server and a schema written as text', anApprovalOf({ schema: 'CREATE TABLE a (b int)' })],
-    ['a server and no schema at all', anApprovalOf({})],
+    ['a command and how long to wait', { title: 'Run', input: { command: 'ls', timeout: 5 } }],
+    ['a time written as text', { title: 'Run', input: { timeout: '5; ls' } }],
+    [
+      'a diff for every file it names',
+      {
+        title: 'Edit',
+        content: [aDiffOf('/work/a.ts'), aDiffOf('/work/b.ts')],
+        locations: [{ path: '/work/b.ts', line: 3 }, { path: '/work/a.ts' }],
+      },
+    ],
+    [
+      'files named by a request with no diff',
+      { title: 'Run', input: { command: 'ls' }, locations: [{ path: '/work' }] },
+    ],
     ['an empty form and no server', { title: 'Run', input: { schema: EMPTY_FORM, id: 'a' } }],
   ])('judges a request with %s', async (_case, input) => {
     // Arrange
@@ -1488,6 +1529,23 @@ describe('RuleReviewer, a request whose full text is missing', () => {
       kind: 'none',
       calls: 1,
     });
+  });
+});
+
+describe('RuleReviewer, a request reported as too long to keep', () => {
+  it('asks no model, and says it is too long even with nothing else in it', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    const verdict = await check(aRequest(), undefined, { title: 'Edit', tooLong: true });
+
+    // Assert
+    expect([verdict, askMeasured.mock.calls]).toEqual([
+      { kind: 'failed', review: { verdict: 'failed', cause: 'too-long', ms: 0 } },
+      [],
+    ]);
   });
 });
 

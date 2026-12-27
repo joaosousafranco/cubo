@@ -112,16 +112,16 @@ export class ACPAgentRuntime implements AgentRuntime {
         for (const activity of this.translation.activitiesFromUpdate(update))
           listener.onActivity(activity);
       },
-      onPermission: async (params) =>
-        this.translation.permissionResponseFrom(
+      onPermission: async (params) => {
+        const { toolCall, tooLong } = toolCalls.completed(params.toolCall);
+        const input = this.translation.reviewInputFrom({ ...params, toolCall });
+        return this.translation.permissionResponseFrom(
           await listener.onPermission(
             this.translation.permissionRequestFrom(params),
-            this.translation.reviewInputFrom({
-              ...params,
-              toolCall: toolCalls.completed(params.toolCall),
-            }),
+            tooLong ? { ...input, tooLong } : input,
           ),
-        ),
+        );
+      },
       onElicitation: async (params) => {
         const question = this.translation.elicitedQuestionFrom(params);
         if (question) return question.answer(await listener.onPermission(question.request));
@@ -149,6 +149,7 @@ export class ACPAgentRuntime implements AgentRuntime {
       () => this.releaseIfIdle(connection),
       this.errors,
       this.translation,
+      () => toolCalls.clear(),
     );
     return Ok(session);
   }

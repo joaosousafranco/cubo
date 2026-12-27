@@ -26,6 +26,9 @@
  *   fake: slow                            the turn runs until it is cancelled
  *   fake: permission                      asks permission to run tests; answers "Tests pass." or "Skipped."
  *   fake: bare-permission                 shows a change as a call starts, then asks permission by its id alone
+ *   fake: long-permission                 the same, with a change too long for the office to keep
+ *   fake: report-change                   shows a change as a call starts, and ends the turn
+ *   fake: ask-about-change                asks permission by the id of that call, in a later turn
  *   fake: refuse                          echoes, and ends the turn as a refusal
  * Any other `fake:` command fails the turn, so a typo is never mistaken for plain text.
  *
@@ -690,20 +693,32 @@ acp
       return { stopReason: 'end_turn' };
     }
     // As a harness does that shows a change as the call starts and then asks by its id alone.
-    if (command?.name === 'bare-permission') {
-      await say({
+    const shown = (newText: string) =>
+      say({
         sessionUpdate: 'tool_call',
         toolCallId: 'tool-2',
         title: 'Edit files',
         kind: 'edit',
         status: 'pending',
-        content: [{ type: 'diff', path: '/work/a.ts', oldText: 'a', newText: 'b' }],
+        content: [{ type: 'diff', path: '/work/a.ts', oldText: 'a', newText }],
       });
-      await client.request(acp.methods.client.session.requestPermission, {
+    const askedById = () =>
+      client.request(acp.methods.client.session.requestPermission, {
         sessionId,
         toolCall: { toolCallId: 'tool-2', kind: 'edit' },
         options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
       });
+    if (command?.name === 'bare-permission' || command?.name === 'long-permission') {
+      await shown(command.name === 'long-permission' ? 'b'.repeat(70_000) : 'b');
+      await askedById();
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'report-change') {
+      await shown('b');
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'ask-about-change') {
+      await askedById();
       return { stopReason: 'end_turn' };
     }
     // A command it does not know, or one written wrong, fails loudly rather than being echoed as plain text.

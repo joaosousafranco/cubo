@@ -10,6 +10,7 @@ export type PageCommand =
   | { readonly do: 'focus'; readonly ref: number; readonly clear: boolean }
   | { readonly do: 'select'; readonly ref: number; readonly values: readonly string[] }
   | { readonly do: 'contains'; readonly text: string }
+  | { readonly do: 'focused' }
   | { readonly do: 'ready' };
 
 /** The scripts the web tools send the floor browser's pages. */
@@ -280,6 +281,22 @@ export class PageScripts {
           chosen: options.filter((option) => option.selected).map((option) => squash(option.text)),
           missing: command.values.filter((_, index) => !matched[index]),
         };
+      }
+      case 'focused': {
+        let element = document.activeElement;
+        while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+        if (!element || element === root || element === document.documentElement)
+          return { label: 'the page itself: nothing has focus' };
+        // What has focus inside a frame is not read, so the keys may go anywhere in it.
+        if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') {
+          const name = squash(element.getAttribute('title') ?? element.getAttribute('name'));
+          return {
+            label: `a frame: "${name}" ${element.getAttribute('src') ?? ''}`,
+            unread: true,
+          };
+        }
+        const role = roleOf(element) ?? element.tagName.toLowerCase();
+        return { label: described(element, role, mark(element)) };
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());

@@ -463,3 +463,54 @@ describe('onPage', () => {
     expect(ready).toBe(true);
   });
 });
+
+describe('onPage, the element with focus', () => {
+  it('describes the element the keys go to, a password without its value', () => {
+    // Arrange
+    show('<input type="password" aria-label="Password" value="hunter2">');
+    document.querySelector('input')?.focus();
+
+    // Act
+    const answer = onPage({ do: 'focused' });
+
+    // Assert
+    expect(answer).toEqual({ label: '- textbox "Password" [ref=1] value="••••"' });
+  });
+
+  it('follows focus into a shadow root', () => {
+    // Arrange
+    show('<div></div>');
+    const root = document.querySelector('div')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button>Send</button>';
+    root.querySelector('button')!.focus();
+
+    // Act
+    const answer = onPage({ do: 'focused' });
+
+    // Assert
+    expect(answer).toEqual({ label: '- button "Send" [ref=1]' });
+  });
+
+  it('says so when nothing has focus', () => {
+    // Arrange
+    show('<button>Pay</button>');
+
+    // Act
+    const answer = onPage({ do: 'focused' });
+
+    // Assert
+    expect(answer).toEqual({ label: 'the page itself: nothing has focus' });
+  });
+
+  it('cannot tell what has focus inside a frame', () => {
+    // Arrange
+    show('<iframe title="Payment" src="about:blank"></iframe>');
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const answer = onPage({ do: 'focused' });
+
+    // Assert
+    expect(answer).toEqual({ label: 'a frame: "Payment" about:blank', unread: true });
+  });
+});
