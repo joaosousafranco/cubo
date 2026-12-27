@@ -227,4 +227,20 @@ describe('FileAttachmentStore', () => {
     // Assert
     expect(failure?.message).toMatch(/^Could not save the attachments:/);
   });
+
+  it('says so when it is given no folder, rather than throwing', async () => {
+    // Arrange
+    const store = new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
+    );
+
+    // Act
+    // @ts-expect-error a folder that is not there, as a caller that lost its workspace would pass
+    const [, failure] = await store.stage(undefined, [notes]);
+
+    // Assert
+    expect(failure?.message).toMatch(/^Could not save the attachments:/);
+  });
 });

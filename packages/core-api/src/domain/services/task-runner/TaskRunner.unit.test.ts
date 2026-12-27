@@ -1,3 +1,4 @@
+import type { AgentActivity } from '@cubo/contract/kernel/AgentActivity';
 import { ACCESS_OPTIONS } from '@cubo/contract/kernel/FolderAccess';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../../../../test/builders';
@@ -34,6 +35,7 @@ import type { Rule, RulePlace } from '../../models/Rule';
 import type { Skill } from '../../models/Skill';
 import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
+import { DESK_TITLE } from '../../models/Task';
 import { STALLED_TURN } from '../../models/Teamwork';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import type { AgentRuntime, AgentTerminals, TurnFailure } from '../../ports/AgentRuntime';
@@ -2857,6 +2859,481 @@ describe('TaskRunner', () => {
           rules: prompt.split(RULE.text).length - 1,
           marked: prompt.includes(KEPT_NOTE),
         }).toEqual({ rules: 1, marked: false });
+      });
+
+      /** A .csv file sent with a message. */
+      const csv = (name: string) => ({ name, mediaType: 'text/csv', data: 'aGk=' });
+      const PLACE = { floorId: 'floor-1', taskId: 'task-1' };
+
+      /** A steer with a file, then a stop, before the prompt of a message that had a file too. */
+      async function steeredAndStopped() {
+        const context = await started();
+        const { runtime, runner, attachments } = context;
+        runtime.lastSession.finishTurn();
+        await flush();
+        runtime.lastSession.startsLate = true;
+        await attachments.keep(PLACE, [csv('a.csv')]);
+        // The turn takes its files at once, and is held before it goes on: the steer's arrive after.
+        const take = attachments.take.bind(attachments);
+        let send = () => {};
+        vi.spyOn(attachments, 'take').mockImplementationOnce(async (place) => {
+          const taken = await take(place);
+          await new Promise<void>((resolve) => (send = resolve));
+          return taken;
+        });
+        void runner.send('task-1', 'Carry on');
+        await flush();
+        await attachments.keep(PLACE, [csv('b.csv')]);
+        await runner.interrupt('task-1', 'Use {file 1} instead');
+        await runner.stop('task-1');
+        return { ...context, send: () => send() };
+      }
+
+      it('numbers a kept steer’s files after the kept ones, in the prompt and the transcript', async () => {
+        // Arrange
+        const { runtime, runner, journal, attachments, send } = await steeredAndStopped();
+        send();
+        await flush();
+        await attachments.keep(PLACE, [csv('c.csv')]);
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'And {file 1}' });
+        await flush();
+
+        // Assert
+        const prompt = runtime.lastSession.prompts.at(-1)!;
+        const entries = await transcriptOf(journal);
+        expect({
+          steer: prompt.includes(
+            `${STEER_PREFIX} Use {file 2} instead\n\n[Attached to this message, in order: {file 2} b.csv (at .cubo/attachments/b.csv).]`,
+          ),
+          next: prompt.endsWith(
+            'And {file 3}\n\n[Attached to this message, in order: {file 3} c.csv (at .cubo/attachments/c.csv).]',
+          ),
+          said: entries.flatMap((entry) =>
+            entry.kind === 'user' && entry.text === 'Use {file 1} instead'
+              ? [entry.attachments]
+              : [],
+          ),
+        }).toEqual({ steer: true, next: true, said: [[{ name: 'b.csv', kind: 'file' }]] });
+      });
+
+      it('keeps what is steered while a kept steer’s files are placed, and prompts the next message', async () => {
+        // Arrange
+        const { runtime, runner, journal, attachments, send } = await steeredAndStopped();
+        const stage = attachments.stage.bind(attachments);
+        let place = () => {};
+        vi.spyOn(attachments, 'stage')
+          .mockImplementationOnce(stage)
+          .mockImplementationOnce(
+            (folder, files) =>
+              new Promise((resolve) => {
+                place = () => resolve(stage(folder, files));
+              }),
+          );
+        send();
+        await flush();
+        await runner.interrupt('task-1', 'And add a test');
+        await runner.interrupt('task-1');
+        place();
+        await flush();
+        runtime.lastSession.startsLate = false;
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'Go on' });
+        await flush();
+
+        // Assert
+        const prompt = runtime.lastSession.prompts.at(-1)!;
+        const order = [`${STEER_PREFIX} Use`, `${STEER_PREFIX} And add a test`, 'Go on'].map(
+          (part) => prompt.indexOf(part),
+        );
+        expect({
+          prompts: runtime.lastSession.prompts.length,
+          inOrder: order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1]!)),
+          said: (await transcriptOf(journal))
+            .flatMap((entry) => (entry.kind === 'user' ? [entry.text] : []))
+            .slice(1),
+        }).toEqual({
+          prompts: 2,
+          inOrder: true,
+          said: ['Carry on', 'Use {file 1} instead', 'And add a test', 'Go on'],
+        });
+      });
+
+      it('places nothing of a steer whose task was dismissed before it could be kept', async () => {
+        // Arrange
+        const { runtime, runner, journal, attachments } = await started();
+        runtime.lastSession.finishTurn();
+        await flush();
+        // The turn takes its files at once, and is held before it goes on: the steer's arrive after.
+        const take = attachments.take.bind(attachments);
+        let send = () => {};
+        vi.spyOn(attachments, 'take').mockImplementationOnce(async (place) => {
+          const taken = await take(place);
+          await new Promise<void>((resolve) => (send = resolve));
+          return taken;
+        });
+        void runner.send('task-1', 'Carry on');
+        await flush();
+        await runner.interrupt('task-1', 'Use {file 1} instead');
+        await runner.stop('task-1');
+        await runner.dismiss('task-1');
+        await attachments.keep(PLACE, [csv('b.csv')]);
+
+        // Act
+        send();
+        await flush();
+
+        // Assert
+        expect({
+          staged: attachments.staged,
+          status: journal.get('task-1')!.status,
+          prompts: runtime.lastSession.prompts,
+        }).toEqual({ staged: [], status: 'closed', prompts: ['Fix the bug'] });
+      });
+
+      it('places nothing of a turn whose task was dismissed while its prompt was put together', async () => {
+        // Arrange
+        const { runtime, runner, journal, attachments } = await started();
+        runtime.lastSession.finishTurn();
+        await flush();
+        await attachments.keep(PLACE, [csv('a.csv')]);
+        const take = attachments.take.bind(attachments);
+        let send = () => {};
+        vi.spyOn(attachments, 'take').mockImplementationOnce(async (place) => {
+          const taken = await take(place);
+          await new Promise<void>((resolve) => (send = resolve));
+          return taken;
+        });
+        void runner.send('task-1', 'Carry on');
+        await flush();
+
+        // Act
+        await runner.dismiss('task-1');
+        send();
+        await flush();
+
+        // Assert
+        expect({
+          staged: attachments.staged,
+          status: journal.get('task-1')!.status,
+          prompts: runtime.lastSession.prompts,
+        }).toEqual({ staged: [], status: 'closed', prompts: ['Fix the bug'] });
+      });
+
+      it('places nothing of a kept steer whose task was dismissed while its files were taken', async () => {
+        // Arrange
+        const { runtime, runner, journal, attachments, send } = await steeredAndStopped();
+        const take = attachments.take.bind(attachments);
+        let hand = () => {};
+        vi.spyOn(attachments, 'take').mockImplementationOnce(async (place) => {
+          const taken = await take(place);
+          await new Promise<void>((resolve) => (hand = resolve));
+          return taken;
+        });
+        send();
+        await flush();
+        const placed = attachments.staged.length;
+
+        // Act
+        await runner.dismiss('task-1');
+        hand();
+        await flush();
+
+        // Assert
+        expect({
+          stagedAfter: attachments.staged.slice(placed),
+          status: journal.get('task-1')!.status,
+          prompts: runtime.lastSession.prompts,
+        }).toEqual({ stagedAfter: [], status: 'closed', prompts: ['Fix the bug'] });
+      });
+
+      it('keeps nothing of a task dismissed while a kept steer’s files were placed', async () => {
+        // Arrange
+        const { runtime, runner, journal, attachments, send } = await steeredAndStopped();
+        const stage = attachments.stage.bind(attachments);
+        let place = () => {};
+        vi.spyOn(attachments, 'stage')
+          .mockImplementationOnce(stage)
+          .mockImplementationOnce(
+            (folder, files) =>
+              new Promise((resolve) => {
+                place = () => resolve(stage(folder, files));
+              }),
+          );
+        send();
+        await flush();
+
+        // Act
+        await runner.dismiss('task-1');
+        place();
+        await flush();
+
+        // Assert
+        expect({
+          status: journal.get('task-1')!.status,
+          prompts: runtime.lastSession.prompts,
+        }).toEqual({ status: 'closed', prompts: ['Fix the bug'] });
+      });
+
+      it('keeps the older and the newer message, in order, when a sign-in is wanted', async () => {
+        // Arrange
+        const { runtime, runner, send } = await heldBeforeThePrompt();
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+        void runner.send('task-1', 'Also this');
+        await flush();
+        runtime.lastSession.failTurn(new HarnessAuthenticationFailure('claude-code', 'Sign in'));
+        await flush();
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'Again' });
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.prompts.at(-1)).toBe(
+          `${KEPT_NOTE}Carry on\n\nAlso this\n\nAgain`,
+        );
+      });
+
+      it('keeps a message not accepted for want of a sign-in, with nothing kept before it', async () => {
+        // Arrange
+        const { runtime, runner } = await started();
+        runtime.lastSession.finishTurn();
+        await flush();
+        void runner.send('task-1', 'Carry on');
+        await flush();
+        runtime.lastSession.failTurn(new HarnessAuthenticationFailure('claude-code', 'Sign in'));
+        await flush();
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'Again' });
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.prompts.at(-1)).toBe(`${KEPT_NOTE}Carry on\n\nAgain`);
+      });
+
+      /** A turn in which the agent does `activity`, then asks for a sign-in; the prompt of the turn after it. */
+      async function afterSignInAskedPartway(activity: AgentActivity) {
+        const context = await started();
+        const { runtime, runner } = context;
+        runtime.lastSession.finishTurn();
+        await flush();
+        void runner.send('task-1', 'Carry on');
+        await flush();
+        runtime.lastSession.emit(activity);
+        runtime.lastSession.failTurn(new HarnessAuthenticationFailure('claude-code', 'Sign in'));
+        await flush();
+        void runner.start('task-1', { kind: 'message', text: 'Again' });
+        await flush();
+        return runtime.lastSession.prompts.at(-1);
+      }
+
+      it.each<[string, AgentActivity]>([
+        ['text', { type: 'message', role: 'agent', text: 'Looking' }],
+        ['a thought', { type: 'message', role: 'thought', text: 'Hmm' }],
+        ['a tool call', { type: 'tool', toolCallId: 'call-1', status: 'completed' }],
+        ['a plan', { type: 'plan', items: [] }],
+      ])('sends no message again once the agent answered it with %s', async (_, activity) => {
+        // Act
+        const prompt = await afterSignInAskedPartway(activity);
+
+        // Assert
+        expect(prompt).toBe('Again');
+      });
+
+      it.each<[string, AgentActivity]>([
+        ['its usage', { type: 'usage', usage: { used: 10, size: 200_000 } }],
+        ['the message echoed back', { type: 'message', role: 'user', text: 'Carry on' }],
+      ])('keeps the message when all the agent reported was %s', async (_, activity) => {
+        // Act
+        const prompt = await afterSignInAskedPartway(activity);
+
+        // Assert
+        expect(prompt).toBe(`${KEPT_NOTE}Carry on\n\nAgain`);
+      });
+
+      it('asks for nothing to be sent again when the agent answered a held message before the sign-in', async () => {
+        // Arrange
+        const { runtime, runner, journal, send } = await heldBeforeThePrompt();
+        await runner.interrupt('task-1');
+        send();
+        await flush();
+        runtime.lastSession.startsLate = false;
+        void runner.send('task-1', 'Also this');
+        await flush();
+
+        // Act
+        runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'Looking' });
+        runtime.lastSession.failTurn(new HarnessAuthenticationFailure('claude-code', 'Sign in'));
+        await flush();
+        void runner.start('task-1', { kind: 'message', text: 'Again' });
+        await flush();
+
+        // Assert
+        expect({
+          prompt: runtime.lastSession.prompts.at(-1),
+          told: (await noticesOf(journal)).includes('office:kept-message-dropped'),
+        }).toEqual({ prompt: 'Again', told: false });
+      });
+
+      it('says the recap again, in a new session, after the turn that carried it failed', async () => {
+        // Arrange
+        const context = setup({ tasks: [aTask({ status: 'idle', recap: 'RECAP\n' })] });
+        await context.journal.load();
+        const { runtime, runner, journal } = context;
+        void runner.start('task-1', { kind: 'message', text: 'Carry on' });
+        await flush();
+        runtime.lastSession.failTurn('The agent failed');
+        await flush();
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'Go on' });
+        await flush();
+        runtime.lastSession.finishTurn();
+        await flush();
+
+        // Assert
+        expect({
+          resumed: runtime.lastSession.resumed,
+          said: runtime.lastSession.prompts.at(-1)!.split('RECAP').length - 1,
+          left: journal.get('task-1')!.recap,
+          notices: await noticesOf(journal),
+        }).toEqual({
+          resumed: false,
+          said: 1,
+          left: undefined,
+          notices: expect.not.arrayContaining(['office:session-not-resumed']),
+        });
+      });
+
+      it('renumbers the person’s message alone, not the rules, the notebook, the recap or the brief', async () => {
+        // Arrange
+        const context = setup({
+          opening: { notebook: 'NOTEBOOK {file 1}\n', scripts: '', spec: '' },
+          rules: { forPlace: () => [{ ...RULE, text: 'RULE {file 1}' }] },
+          tasks: [aTask({ status: 'idle', prompt: 'BRIEF {file 1}' })],
+        });
+        await context.journal.load();
+        const { runtime, runner, journal, attachments } = context;
+        runtime.supportsResume = false;
+        await attachments.keep(PLACE, [csv('a.csv')]);
+        const send = holdBeforeThePrompt(attachments);
+        void runner.start('task-1', { kind: 'message', text: 'Read {file 1}' });
+        await flush();
+        await runner.stop('task-1');
+        send();
+        await flush();
+        journal.save({ ...journal.get('task-1')!, recap: 'RECAP {file 1}\n' });
+        await runner.recycle('staff-1');
+        await attachments.keep(PLACE, [csv('c.csv')]);
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'Now {file 1}' });
+        await flush();
+
+        // Assert
+        const prompt = runtime.lastSession.prompts.at(-1)!;
+        const next = prompt.slice(prompt.lastIndexOf('NOTEBOOK'));
+        expect({
+          shifted: ['NOTEBOOK', 'RULE', 'RECAP', 'BRIEF'].filter((word) =>
+            prompt.includes(`${word} {file 2}`),
+          ),
+          recap: next.includes('RECAP {file 1}'),
+          brief: next.includes('BRIEF {file 1}'),
+          now: next.includes('Now {file 2}'),
+        }).toEqual({ shifted: [], recap: true, brief: true, now: true });
+      });
+
+      /** A kept turn, then a turn that fails: what the notices say of it. */
+      async function toldAfterDropping(context: Awaited<ReturnType<typeof started>>) {
+        const { runner, runtime, journal } = context;
+        void runner.send('task-1', 'Also this');
+        await flush();
+        runtime.lastSession.failTurn('The agent failed');
+        await flush();
+        return (await noticesOf(journal)).includes('office:kept-message-dropped');
+      }
+
+      it('asks for the task description to be sent again when a stop before the first prompt lost it', async () => {
+        // Arrange
+        const context = setup();
+        const send = holdBeforeThePrompt(context.attachments);
+        await startedFrom(context);
+        const { runtime, runner, journal } = context;
+        await runner.stop('task-1');
+        send();
+        await flush();
+        void runner.start('task-1', { kind: 'message', text: 'Go on' });
+        await flush();
+
+        // Act
+        runtime.lastSession.failTurn('The agent failed');
+        await flush();
+
+        // Assert
+        expect({
+          sessions: runtime.sessions.length,
+          told: (await noticesOf(journal)).includes('office:kept-message-dropped'),
+        }).toEqual({ sessions: 1, told: true });
+      });
+
+      it.each([
+        ['a colleague’s brief', { parentTaskId: 'task-0' }],
+        ['a task another task’s person started', { startedFrom: 'task-0' }],
+        ['a task handed to an app’s lead', { startedByApp: 'app-1' }],
+        ['the office’s opening of a director’s desk', { desk: true as const, prompt: DESK_TITLE }],
+      ])('asks for nothing to be sent again when the lost start was %s', async (_, task) => {
+        // Arrange
+        const context = setup({ tasks: [aTask(task)] });
+        const send = holdBeforeThePrompt(context.attachments);
+        await startedFrom(context);
+        await context.runner.interrupt('task-1');
+        send();
+        await flush();
+
+        // Act
+        const told = await toldAfterDropping(context);
+
+        // Assert
+        expect(told).toBe(false);
+      });
+
+      it.each([
+        ['words of the office’s', CONTINUE_PROMPT, false, false],
+        ['a file alone with words of the office’s', CONTINUE_PROMPT, true, true],
+      ])(
+        'tells what was dropped to be sent again only for the person’s own: %s',
+        async (_, text, file, expected) => {
+          // Arrange
+          const context = await started();
+          const { runtime, runner, attachments } = context;
+          runtime.lastSession.finishTurn();
+          await flush();
+          runtime.lastSession.startsLate = true;
+          if (file) await attachments.keep(PLACE, [csv('a.csv')]);
+          const send = holdBeforeThePrompt(attachments);
+          void runner.send('task-1', text);
+          await runner.interrupt('task-1');
+          send();
+          await flush();
+
+          // Act
+          const told = await toldAfterDropping(context);
+
+          // Assert
+          expect(told).toBe(expected);
+        },
+      );
+
+      it('says of a kept message only that it was sent earlier and may not have arrived', () => {
+        // Assert
+        expect(KEPT_NOTE).toBe(
+          '[The following was sent earlier and may not have reached you. Where a later message differs, follow the later one.]\n\n',
+        );
       });
 
       it('refuses a task that is not working', async () => {

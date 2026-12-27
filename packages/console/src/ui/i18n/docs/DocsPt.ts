@@ -240,7 +240,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra a gaveta da pessoa ou a sala da tarefa.',
           s2: 'Escolha {drawer.interrupt} para cortar o turno, ou escreva uma mensagem e escolha {drawer.steer}.',
           s3: 'Escolha {drawer.stop} para parar a tarefa toda.',
-          t1: 'Depois de interromper, a tarefa fica com a pessoa, pronta para a sua mensagem seguinte. Uma mensagem interrompida ou parada antes de o agente a receber segue junto com a sua próxima.',
+          t1: 'Depois de interromper, a tarefa fica com a pessoa, pronta para a sua mensagem seguinte. Uma mensagem interrompida ou parada antes de o agente a receber, ou não aceite por o agente precisar que inicie sessão, segue junto com a sua próxima.',
         },
         needsReply: {
           q: 'Um agente fez-me uma pergunta. Onde respondo?',
