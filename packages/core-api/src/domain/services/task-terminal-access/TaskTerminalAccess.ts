@@ -70,7 +70,8 @@ export class TaskTerminalAccess {
           { id: 'reject', name: 'Reject', kind: 'reject_once' },
         ],
       },
-      { title, input: detail },
+      // The title says what the office would do with the detail, so it is part of what the tool is given.
+      { title, input: { action: title, detail } },
     );
     return {
       allowed: decision.outcome === 'selected' && decision.optionId === 'allow',

@@ -17,19 +17,21 @@ const SHAPES: readonly RegExp[] = [
 ];
 
 /**
- * Shapes that end where the secret does, for text that must keep all the rest: none reads on to the end of a line. A key
- * block counts only whole, with lines of key between its two ends.
+ * Shapes that end where the secret does, for text that must keep all the rest: none reads on to the end of a line. Each
+ * is as long and as mixed as the real thing, so the name of a folder or a target is not taken for one. A key block
+ * counts only whole, with lines of key between its two ends.
  */
 const FIXED_SHAPES: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s+[A-Za-z0-9+/=]{40,})+(?:\s+[A-Za-z0-9+/=]{1,39})?\s+-----END [A-Z ]*PRIVATE KEY-----/g,
-  /\bBearer\s+[A-Za-z0-9][A-Za-z0-9._+=-]{15,}/gi,
+  /\bBearer\s+(?=[A-Za-z._+=-]*\d)[A-Za-z0-9][A-Za-z0-9._+=-]{19,}/gi,
   /\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}/gi,
   /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
-  /\bsk-[A-Za-z0-9_-]{16,}/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bsk-(?=[A-Za-z_-]*\d)(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{32,}/g,
+  /\bgh[pousr]_[A-Za-z0-9]{36,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /\bev[sk]_[A-Za-z0-9_-]+/g,
+  /\bxox[abprs]-(?=[A-Za-z-]*\d)[A-Za-z0-9-]{20,}/g,
+  // The office's own event secrets and signing keys: 32 random bytes.
+  /\bev[sk]_[A-Za-z0-9_-]{43,}/g,
 ];
 
 const PEM_BEGIN = '-----BEGIN ';

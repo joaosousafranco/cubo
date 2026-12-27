@@ -584,7 +584,10 @@ describe('ConnectorsService', () => {
 
       // Assert
       expect(reviewInputs).toEqual([
-        { title: 'Tracker: create_issue', tool: 'create_issue', input },
+        {
+          title: 'Tracker: create_issue',
+          input: { connection: 'Tracker', operation: 'create_issue', arguments: input },
+        },
       ]);
       expect(requests.map((request) => request.detail?.length)).toEqual([2_000]);
     });

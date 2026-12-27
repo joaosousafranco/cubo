@@ -254,7 +254,7 @@ export class ConnectorsService {
         detail: JSON.stringify(input).slice(0, 2000),
         options: ASK_OPTIONS,
       },
-      { title, tool: operation, input },
+      { title, input: { connection: connector.name, operation, arguments: input } },
     );
     return decision.outcome === 'selected' && decision.optionId === 'allow';
   }

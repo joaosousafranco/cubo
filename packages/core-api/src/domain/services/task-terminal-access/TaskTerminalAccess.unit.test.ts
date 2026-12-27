@@ -96,7 +96,10 @@ describe('TaskTerminalAccess', () => {
     await access.approve('task-1', 'Run in terminal tab 1', command);
 
     // Assert
-    expect(ask.mock.calls[0]?.[2]).toEqual({ title: 'Run in terminal tab 1', input: command });
+    expect(ask.mock.calls[0]?.[2]).toEqual({
+      title: 'Run in terminal tab 1',
+      input: { action: 'Run in terminal tab 1', detail: command },
+    });
   });
 
   it('lets a task whose run mode allows everything go ahead', async () => {
