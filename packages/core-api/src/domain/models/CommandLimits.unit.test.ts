@@ -66,6 +66,10 @@ const PASSES: readonly (readonly [name: string, command: string, description?: s
   ['output sent nowhere', 'grep -rn sudo src >/dev/null 2>/dev/null'],
   ['a commit amended with a message', "git commit --amend -s -am 'no sudo'"],
   ['a note holding what a shell would read', "cat > a.txt <<'EOF'\n$(sudo ls) \\ `x`\nEOF\n"],
+  [
+    'git options that only look alike',
+    "git push --recurse-submodules=check && git diff --exit-code && git commit -m 'sudo ls'",
+  ],
   ['separators that end nothing', ';\ngrep sudo f || echo no;'],
 ];
 
@@ -109,6 +113,38 @@ const REFUSED: readonly (readonly [name: string, command: string])[] = [
   ['35 a full path', '/usr/bin/sudo ls'],
   ['a command longer than a detail is cut at', `echo ${'x'.repeat(5000)}; sudo ls`],
   ['an unclosed quote', "grep 'sudo"],
+  [
+    'a saved message run by git fetch --upload-pack',
+    "git commit -m 'sudo ls' && git fetch --upload-pack='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git fetch --upl',
+    "git commit -m 'sudo ls' && git fetch --upl='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git ls-remote --exec',
+    "git commit -m 'sudo ls' && git ls-remote --exec='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git ls-remote --ex',
+    "git commit -m 'sudo ls' && git ls-remote --ex='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git push --receive-pack',
+    "git commit -m 'sudo ls' && git push --receive-pack='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git push --rece',
+    "git commit -m 'sudo ls' && git push --rece='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by git push --exe',
+    "git commit -m 'sudo ls' && git push --exe='git log -1 --format=%B | sh' .",
+  ],
+  [
+    'a saved message run by a remote that is a command',
+    "git commit -m 'sudo ls' && git fetch 'ext::sh run'",
+  ],
   [
     'a message saved to a file by git itself',
     "git commit -m 'sudo ls' && git log -1 --format=%B --output=run.sh",

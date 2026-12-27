@@ -47,8 +47,11 @@ const INSIDE_DOUBLE_QUOTES = /[$`!\\]/;
 
 const SEARCH_OPTION = /^(?:-[rRnilcowEFhHqsI]+$|--(?:include|exclude|exclude-dir)=)/;
 
-/** Git's own way to write what it prints to a file, however much of the option is typed. */
-const WRITES_A_FILE = /^--ou/;
+/**
+ * What makes git run a command or write a file of its own: the options that name a program or an output file, however
+ * much of each is typed, and a remote that is a command. A piece with one could use another piece's text.
+ */
+const RUNS_OR_WRITES = /^--(?:ou|upl|rece|ex(?:e|=|$))|ext::/;
 
 const COMMIT_SWITCHES = new Set(['-a', '-q', '-s', '--amend']);
 
@@ -174,7 +177,7 @@ export class CommandLine {
     const [program, subcommand] = words;
     if (program?.form !== 'bare') return false;
     if (program.value !== 'git') return PROGRAMS.has(program.value);
-    if (words.some(({ value }) => WRITES_A_FILE.test(value))) return false;
+    if (words.some(({ value }) => RUNS_OR_WRITES.test(value))) return false;
     return subcommand?.form === 'bare' && GIT_SUBCOMMANDS.has(subcommand.value);
   }
 
