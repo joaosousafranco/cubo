@@ -69,12 +69,12 @@ export class NodeInstallHost implements InstallHost {
 
   /**
    * The addresses of a sources file, in either format: `deb [options] URI suite…` lines, and the `URIs:` field of each
-   * deb822 stanza, with its indented continuation lines. A stanza with `Enabled: no` is off, so it names no mirror.
+   * deb822 stanza, with its indented continuation lines. A stanza with `Enabled:` no, false, 0, off or disable, in any case, is off, so it names no mirror.
    */
   private urisOf(text: string): readonly string[] {
     return text
       .split(/\r?\n[ \t]*\r?\n/)
-      .filter((stanza) => !/^Enabled:[ \t]*(?:no|false)[ \t]*$/im.test(stanza))
+      .filter((stanza) => !/^Enabled:[ \t]*(?:no|false|0|off|disable)[ \t]*$/im.test(stanza))
       .flatMap((stanza) => [...this.fieldUris(stanza), ...this.lineUris(stanza)]);
   }
 

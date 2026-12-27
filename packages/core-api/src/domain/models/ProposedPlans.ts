@@ -9,6 +9,7 @@ import { ProposalKey } from '../ports/ProposalKey';
 import { InstallPlans } from './InstallPlans';
 import { InvalidToolFailure } from './InvalidToolFailure';
 import type { ResolvedInstall } from './ResolvedInstall';
+import type { StorageFailure } from './StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PACKAGE_MANAGERS, type PackageManager, ToolCatalogue } from './ToolCatalogue';
 import type { ProposedInstall } from './ToolProposal';
@@ -68,7 +69,7 @@ export class ProposedPlans {
     resolved: ResolvedInstall,
     looksLike: readonly string[],
     binding: PlanBinding,
-  ): Result<ProposedInstall, InvalidToolFailure> {
+  ): Result<ProposedInstall, InvalidToolFailure | StorageFailure> {
     const unsealed = {
       ...resolved,
       pinned: resolved.plan.method !== 'brew',
@@ -77,7 +78,9 @@ export class ProposedPlans {
     if (!this.builtBy(unsealed) || !this.boundTo(unsealed, binding)) {
       return Fail(new InvalidToolFailure('The install is not one the office builds.', 'packageId'));
     }
-    return Ok({ ...unsealed, digest: this.digestOf(unsealed, binding) });
+    const [digest, failure] = this.digestOf(unsealed, binding);
+    if (failure) return Fail(failure);
+    return Ok({ ...unsealed, digest });
   }
 
   /**
@@ -91,7 +94,8 @@ export class ProposedPlans {
     // Zod leaves out what a stored value does not have, which is what the spread of the checked value needs.
     const { digest, ...rest } = this.complete(parsed.data);
     if (!this.builtBy(rest) || !this.boundTo(rest, binding)) return undefined;
-    if (!this.sameDigest(this.digestOf(rest, binding), digest)) return undefined;
+    const [computed, failure] = this.digestOf(rest, binding);
+    if (failure || !this.sameDigest(computed, digest)) return undefined;
     return { ...rest, digest };
   }
 
@@ -139,11 +143,18 @@ export class ProposedPlans {
   }
 
   /** An HMAC-SHA256 with the office's own key over the whole install (so every trust signal on the card), and the binding. */
-  private digestOf(install: Omit<ProposedInstall, 'digest'>, binding: PlanBinding): string {
+  private digestOf(
+    install: Omit<ProposedInstall, 'digest'>,
+    binding: PlanBinding,
+  ): Result<string, StorageFailure> {
+    const [key, failure] = this.key.key();
+    if (failure) return Fail(failure);
     const { floorId, tool, ids } = binding;
-    return createHmac('sha256', this.key.key())
-      .update(JSON.stringify(this.canonical({ install, floorId, tool, ids })))
-      .digest('hex');
+    return Ok(
+      createHmac('sha256', key)
+        .update(JSON.stringify(this.canonical({ install, floorId, tool, ids })))
+        .digest('hex'),
+    );
   }
 
   /** The install with its keys in order, so the same plan always has the same digest, whatever order a file wrote them in. */
@@ -153,7 +164,7 @@ export class ProposedPlans {
       return Object.fromEntries(
         Object.entries(value)
           .filter(([, each]) => each !== undefined)
-          .sort(([a], [b]) => a.localeCompare(b))
+          .sort(([a], [b]) => (a < b ? -1 : 1)) // by code unit, never by locale: the digest must not depend on it; keys of an object are unique
           .map(([key, each]) => [key, this.canonical(each)]),
       );
     }

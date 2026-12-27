@@ -21,9 +21,11 @@ export class OfficeSecretList implements OfficeSecrets {
   async list(): Promise<Result<readonly string[], StorageFailure>> {
     const [signIns, failure] = await this.connectorSecrets.list();
     if (failure) return Fail(failure);
+    // No key means no plan was sealed with one, so there is none to hide: the other secrets are still listed.
+    const [key] = this.proposalKey.key();
     return Ok([
       await this.tokenFile.token(),
-      this.proposalKey.key(),
+      ...(key === undefined ? [] : [key]),
       ...signIns.map((signIn) => signIn.value),
     ]);
   }

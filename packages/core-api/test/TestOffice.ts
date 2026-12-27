@@ -34,6 +34,7 @@ import type { ToolProposal } from '../src/domain/models/ToolProposal';
 import type { FloorGit } from '../src/domain/models/Worktree';
 import type { AppCommands } from '../src/domain/ports/AppCommands';
 import type { MachineAddresses } from '../src/domain/ports/MachineAddresses';
+import type { ProposalLog } from '../src/domain/ports/ProposalLog';
 import type { Identified } from '../src/domain/ports/Repository';
 import { ActingLog, type ActingRecord } from '../src/domain/services/acting-log/ActingLog';
 import { AgentTypeMoves } from '../src/domain/services/agent-type-moves/AgentTypeMoves';
@@ -359,6 +360,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     ids,
     events,
     clock,
+    mock<ProposalLog>({ dropped: () => undefined }),
   );
   const toolFinder = new FakeToolFinder();
   const toolVersions = new FakeToolVersions();

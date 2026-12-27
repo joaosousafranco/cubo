@@ -37,6 +37,7 @@ import { GitCommand } from '../../adapters/git-command/GitCommand';
 import { GitWorktrees } from '../../adapters/git-worktrees/GitWorktrees';
 import { HttpApis } from '../../adapters/http-apis/HttpApis';
 import { LoggedEventAudit } from '../../adapters/logged-event-audit/LoggedEventAudit';
+import { LoggerProposalLog } from '../../adapters/logger-proposal-log/LoggerProposalLog';
 import { LoggerSecurityLog } from '../../adapters/logger-security-log/LoggerSecurityLog';
 import { MacInstaller } from '../../adapters/mac-installer/MacInstaller';
 import { McpConnections } from '../../adapters/mcp-connections/McpConnections';
@@ -119,6 +120,7 @@ import { OfficeToken } from '../../domain/ports/OfficeToken';
 import { PairingLog } from '../../domain/ports/PairingLog';
 import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { ProposalKey } from '../../domain/ports/ProposalKey';
+import { ProposalLog } from '../../domain/ports/ProposalLog';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { RandomSecrets } from '../../domain/ports/RandomSecrets';
 import { RawToken } from '../../domain/ports/RawToken';
@@ -343,6 +345,7 @@ export const adaptersProviders: Provider[] = [
   { provide: RawToken, useExisting: RawFileToken },
   { provide: PairingLog, useClass: ConsolePairingLog },
   { provide: SecurityLog, useClass: LoggerSecurityLog },
+  { provide: ProposalLog, useClass: LoggerProposalLog },
   { provide: RandomSecrets, useClass: NodeRandomSecrets },
   { provide: ProposalKey, useClass: ProposalKeyFile },
   { provide: NameTurnStore, useClass: JsonNameTurnStore },

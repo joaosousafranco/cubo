@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto';
 
+import { Fail, mock } from '@jsfsi-core/ts-crossplatform';
+
 import { FixedProposalKey } from '../../../test/FixedProposalKey';
 import { TestModels } from '../../../test/TestModels';
+import type { ProposalKey } from '../ports/ProposalKey';
 import { ProposedPlans } from './ProposedPlans';
 import type { ResolvedInstall } from './ResolvedInstall';
+import { StorageFailure } from './StorageFailure';
 
 const { proposedPlans, installPlans, toolCatalogue } = new TestModels();
 
@@ -260,6 +264,52 @@ describe('ProposedPlans', () => {
 
       // Act
       const read = proposedPlans.read({ ...stored(sealed), ...change }, JQ);
+
+      // Assert
+      expect(read).toBeUndefined();
+    });
+  });
+
+  describe('the digest', () => {
+    it('does not depend on the locale’s order of the keys', () => {
+      // Arrange
+      const [before] = proposedPlans.seal(resolved(), [], JQ);
+      const compare = vi.spyOn(String.prototype, 'localeCompare').mockReturnValue(1);
+
+      // Act
+      const [after] = proposedPlans.seal(resolved(), [], JQ);
+      compare.mockRestore();
+
+      // Assert
+      expect(after?.digest).toBe(before?.digest);
+    });
+  });
+
+  describe('with no key', () => {
+    const noKey = new StorageFailure('no key');
+    const keyless = new ProposedPlans(
+      installPlans,
+      toolCatalogue,
+      mock<ProposalKey>({ key: () => Fail(noKey) }),
+    );
+
+    it('cannot seal an install', () => {
+      // Arrange
+      const install = resolved();
+
+      // Act
+      const [sealed, failure] = keyless.seal(install, [], JQ);
+
+      // Assert
+      expect({ sealed, failure }).toEqual({ sealed: undefined, failure: noKey });
+    });
+
+    it('cannot prove a stored plan', () => {
+      // Arrange
+      const [sealed] = proposedPlans.seal(resolved(), [], JQ);
+
+      // Act
+      const read = keyless.read(stored(sealed), JQ);
 
       // Assert
       expect(read).toBeUndefined();

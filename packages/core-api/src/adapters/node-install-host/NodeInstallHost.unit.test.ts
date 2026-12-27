@@ -136,6 +136,9 @@ describe('NodeInstallHost', () => {
     it.each([
       ['no', 'Enabled: no'],
       ['false, in any case', 'enabled: FALSE'],
+      ['0', 'Enabled: 0'],
+      ['off, in any case', 'Enabled: Off'],
+      ['disable', 'Enabled: disable'],
     ])('leaves out a stanza that is off: Enabled %s', async (_name, line) => {
       // Arrange
       const built = await system();
