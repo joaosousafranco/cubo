@@ -127,8 +127,7 @@ export class RuleReviewer {
   private keep(reviews: TaskReviews, key: string, decision: Decision): Decision {
     const known = reviews.decisions.get(key);
     if (known && STRICTNESS[known.kind] > STRICTNESS[decision.kind]) return this.again(known);
-    if (!known || STRICTNESS[decision.kind] > STRICTNESS[known.kind])
-      reviews.decisions.set(key, decision);
+    reviews.decisions.set(key, decision);
     return decision;
   }
 
