@@ -72,6 +72,7 @@ import { RepositorySkills } from '../../domain/models/RepositorySkills';
 import { Review } from '../../domain/models/Review';
 import { Rewind } from '../../domain/models/Rewind';
 import { RuleMatching } from '../../domain/models/RuleMatching';
+import { RuleReviewing } from '../../domain/models/RuleReviewing';
 import { SecretSigns } from '../../domain/models/SecretSigns';
 import { SettingsRules } from '../../domain/models/SettingsRules';
 import { SkillAdvice } from '../../domain/models/SkillAdvice';
@@ -199,6 +200,7 @@ export const modelsProviders: Provider[] = [
   Review,
   Rewind,
   RuleMatching,
+  RuleReviewing,
   SettingsRules,
   SkillAdvice,
   SkillFiles,
