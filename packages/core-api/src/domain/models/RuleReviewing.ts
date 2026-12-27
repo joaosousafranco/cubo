@@ -48,6 +48,9 @@ const REPLY = z.object({
 
 type Reply = z.infer<typeof REPLY>;
 
+/** How a detail cut before it reached the office ends, at the length it is cut to. */
+const CUT_MARK = '…';
+
 const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 
 /**
@@ -71,9 +74,8 @@ export class RuleReviewing {
   prompt(input: ReviewInput): string {
     const { nonce } = input;
     const unmarked = (text: string) => text.replaceAll(nonce, ' ');
-    const title = this.cut(this.oneLine(unmarked(input.title)), MAX_REVIEW_TITLE);
+    const title = this.oneLine(unmarked(input.title));
     const detail = unmarked(input.detail ?? '');
-    const left = detail.length - MAX_REVIEW_DETAIL;
     return [
       'An office’s rule reviewer checks one action an agent asked to take against the user’s rules.',
       '',
@@ -90,11 +92,11 @@ export class RuleReviewing {
       '',
       `Kind: ${input.toolKind ?? 'unknown'} · Dial row: ${input.row}`,
       `<<<ACTION ${nonce}>>>`,
-      `Title: ${title}`,
+      `Title: ${this.cut(title, MAX_REVIEW_TITLE)}`,
       'Detail:',
       this.sentDetail(detail) || 'none',
       `<<<END ACTION ${nonce}>>>`,
-      ...(left > 0 ? [`The detail above is cut: ${left} more characters are not shown.`] : []),
+      ...this.cutNotices(title, detail),
       '',
       'Answer with one line of JSON and nothing else:',
       `{"rules": ["r2"], "reason": "<at most ${MAX_REVIEW_REASON} characters, in your own words>"}`,
@@ -148,10 +150,13 @@ export class RuleReviewing {
     return { reason: this.cut(this.secrets.hide(reason.trim(), []).text, MAX_REVIEW_REASON) };
   }
 
-  /** What makes two checks the same one: the task, the rules as they stand, and what the reviewer would be asked. */
+  /**
+   * What makes two checks the same one: the task, the rules as they stand, and the whole request, past what the reviewer
+   * is sent too. It holds the request's text, so keep a digest of it rather than the key.
+   */
   cacheKey(
     taskId: string,
-    request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail'>,
+    request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail' | 'paths'>,
     row: ActionKind,
     rulesVersion: number,
   ): string {
@@ -161,8 +166,22 @@ export class RuleReviewing {
       row,
       request.toolKind,
       request.title,
-      this.sentDetail(request.detail),
+      request.detail,
+      request.paths,
     ]);
+  }
+
+  /** What the reviewer is not shown of an action, so it can take it that there is more. */
+  private cutNotices(title: string, detail: string): string[] {
+    const notices: string[] = [];
+    const notShown = (part: string, rest: string) =>
+      notices.push(`The ${part} above is cut: ${rest} not shown.`);
+    const titleLeft = title.length - MAX_REVIEW_TITLE;
+    if (titleLeft > 0) notShown('title', `${titleLeft} more characters are`);
+    const detailLeft = detail.length - MAX_REVIEW_DETAIL;
+    if (detailLeft > 0) notShown('detail', `${detailLeft} more characters are`);
+    else if (detailLeft === 0 && detail.endsWith(CUT_MARK)) notShown('detail', 'the rest is');
+    return notices;
   }
 
   private parsed(text: string): Reply | undefined {

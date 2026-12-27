@@ -133,8 +133,47 @@ describe('RuleReviewing', () => {
         `Title: ${'t'.repeat(MAX_REVIEW_TITLE)}\nDetail:\n${'a'.repeat(MAX_REVIEW_DETAIL)}`,
       );
       expect(prompt).toContain(
-        `<<<END ACTION ${NONCE}>>>\nThe detail above is cut: 48004 more characters are not shown.\n`,
+        [
+          `<<<END ACTION ${NONCE}>>>`,
+          'The title above is cut: 300 more characters are not shown.',
+          'The detail above is cut: 48004 more characters are not shown.',
+          '',
+        ].join('\n'),
       );
+    });
+
+    it('says when the title is cut', () => {
+      // Arrange
+      const input = anInput({ title: `${'t'.repeat(MAX_REVIEW_TITLE)} && npm publish` });
+
+      // Act
+      const prompt = reviewing.prompt(input);
+
+      // Assert
+      expect(prompt).toContain(
+        `<<<END ACTION ${NONCE}>>>\nThe title above is cut: 15 more characters are not shown.\n`,
+      );
+    });
+
+    it('says when the detail arrived already cut', () => {
+      // Arrange
+      const input = anInput({ detail: `${'a'.repeat(MAX_REVIEW_DETAIL - 1)}…` });
+
+      // Act
+      const prompt = reviewing.prompt(input);
+
+      // Assert
+      expect(prompt).toContain(
+        `<<<END ACTION ${NONCE}>>>\nThe detail above is cut: the rest is not shown.\n`,
+      );
+    });
+
+    it('says nothing is cut when a short detail ends in an ellipsis', () => {
+      // Act
+      const prompt = reviewing.prompt(anInput({ detail: 'Wait for it…' }));
+
+      // Assert
+      expect(prompt).not.toContain('is cut');
     });
 
     it('takes the nonce out of the action, so it cannot close its own data', () => {
@@ -310,25 +349,26 @@ describe('RuleReviewing', () => {
         reviewing.cacheKey('task-1', { ...request, detail: 'npm pack' }, 'network', 4),
       ],
       [
-        'no detail',
-        reviewing.cacheKey('task-1', { ...request, detail: undefined }, 'network', 4),
+        'other paths',
+        reviewing.cacheKey('task-1', { ...request, paths: ['/elsewhere'] }, 'network', 4),
       ],
+      ['no detail', reviewing.cacheKey('task-1', { ...request, detail: undefined }, 'network', 4)],
     ])('differs for %s', (_case, other) => {
       // Assert
       expect(other).not.toBe(key);
     });
 
-    it('holds no more of the detail than the reviewer is sent', () => {
+    it('differs for requests that differ only past what the reviewer is sent', () => {
+      // Arrange
+      const long = 'a'.repeat(MAX_REVIEW_DETAIL);
+
       // Act
-      const long = reviewing.cacheKey(
-        'task-1',
-        { title: 't', detail: 'a'.repeat(50_000) },
-        'run',
-        1,
+      const keys = ['one', 'two'].map((tail) =>
+        reviewing.cacheKey('task-1', { title: 't', detail: `${long}${tail}` }, 'run', 1),
       );
 
       // Assert
-      expect(long.length).toBeLessThan(MAX_REVIEW_DETAIL + 100);
+      expect(keys[0]).not.toBe(keys[1]);
     });
   });
 });
