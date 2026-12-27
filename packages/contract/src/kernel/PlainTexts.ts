@@ -22,9 +22,11 @@ export class PlainTexts {
    * some browsers the console is built for lack (Safari 16, Firefox 115): those match nothing, so a joined emoji warns.
    * Built from a string: a literal with that flag is beyond the compile target.
    */
-  // biome-ignore lint/complexity/useRegexLiterals: the literal does not compile for ES2023, nor parse without the flag
   private readonly emoji =
-    'unicodeSets' in RegExp.prototype ? new RegExp('\\p{RGI_Emoji}', 'gv') : /(?!)/g;
+    'unicodeSets' in RegExp.prototype
+      ? // biome-ignore lint/complexity/useRegexLiterals: the literal does not compile for ES2023, nor parse without the flag
+        new RegExp('\\p{RGI_Emoji}', 'gv')
+      : /(?!)/g;
 
   clean(text: string): string {
     return text.replace(HIDDEN, '').replace(BLANK_RUN, '\n\n').trim();
