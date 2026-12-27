@@ -1,9 +1,10 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
 import { MAX_LISTED_SCRIPTS } from '@cubo/contract/kernel/KeptScripts';
 import { FileCode } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSnapshot } from '../../app/OfficeHooks';
+import { DecidedNote, type DecidedSay } from '../../components/drawer/DecidedNote';
 import { ToolProposalCard } from '../../components/drawer/ToolProposalCard';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { DeclinedTools } from './DeclinedTools';
@@ -42,6 +43,7 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
   const [chosen, setChosen] = useState<View | undefined>(undefined);
   const view = chosen ?? (waiting > 0 ? 'proposals' : 'kept');
   const listed = kept.filter((script) => !script.missing).length;
+  const decided = useRef<DecidedSay>(null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -61,6 +63,7 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
         <SegmentedItem value="kept">{t('tools.viewKept')}</SegmentedItem>
         <SegmentedItem value="tools">{t('tools.viewTools')}</SegmentedItem>
       </Segmented>
+      <DecidedNote ref={decided} />
       {view === 'tools' && <ToolsView />}
       {view === 'proposals' && (
         <>
@@ -80,7 +83,11 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
             </section>
           )}
           {toolsWaiting.map((proposal) => (
-            <ToolProposalCard key={proposal.id} proposal={proposal} />
+            <ToolProposalCard
+              key={proposal.id}
+              proposal={proposal}
+              onDecided={(state) => decided.current?.say(proposal.tool, state)}
+            />
           ))}
           {declinedTools.length > 0 && <DeclinedTools declined={declinedTools} />}
         </>

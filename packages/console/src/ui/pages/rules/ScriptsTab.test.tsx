@@ -243,6 +243,39 @@ describe('ScriptsTab', () => {
     expect(screen.queryByText('No script is waiting for you.')).toBeNull();
   });
 
+  it('counts the tools waiting on this floor on the Scripts & tools tab', () => {
+    // Arrange & Act
+    renderScripts({
+      scripts: [],
+      toolProposals: [
+        aToolProposal({ id: 'waiting' }),
+        aToolProposal({ id: 'note', tool: 'rg', state: 'cannot-install' }),
+        aToolProposal({ id: 'other-floor', floorId: 'floor-2' }),
+        aToolProposal({ id: 'declined', tool: 'git', state: 'declined' }),
+      ],
+    });
+
+    // Assert
+    expect(screen.getByRole('radio', { name: 'Scripts & tools2' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Use what’s installed', 'jq: the agent goes on without it.'],
+    ['Decline', 'Declined jq on this floor.'],
+  ])(
+    'says the decision and takes focus there after %s on a tool proposal',
+    async (button, said) => {
+      // Arrange
+      const { user } = renderScripts({ toolProposals: [aToolProposal()] });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: button }));
+
+      // Assert
+      expect(screen.getByText(said)).toHaveFocus();
+    },
+  );
+
   it('shows the tools waiting for you on this floor with the scripts, and the tools declined on it', () => {
     // Arrange & Act
     renderScripts({

@@ -1189,11 +1189,17 @@ export const pt: Dictionary = {
     source: 'Origem',
     publisher: 'Editor',
     publisherVerified: 'Editor confirmado com a lista do Cubo',
+    publisherUnchecked: 'Indicado pelo gestor de pacotes, não verificado',
+    notInstalling: 'O escritório ainda não instala ferramentas: é você que corre este comando.',
+    decided: {
+      skipped: '{{tool}}: o agente segue sem a ferramenta.',
+      declined: '{{tool}} recusada neste piso.',
+    },
     scopeLabel: 'Âmbito',
     scopeUser: 'Instala só para si',
     scopeMachine: 'Instala para todos os utilizadores',
     elevationOsPrompt: 'O sistema vai pedir-lhe permissão de administrador.',
-    elevationYouRunIt: 'Corre este comando você mesmo: o escritório não o corre.',
+    elevationYouRunIt: 'É você que corre este comando: o escritório não o corre.',
     known: 'Conhecida do Cubo',
     unknown: 'Não está na lista do Cubo: verifique-a você mesmo',
     looksLike: 'Parece-se com {{names}}',
@@ -1208,7 +1214,6 @@ export const pt: Dictionary = {
     tap: 'Repositório',
     youRunIt:
       'Corra este comando no seu próprio terminal, não num separador de terminal do escritório. Antes de carregar em Enter, confirme que a linha que colou é a que aparece aqui.',
-    approve: 'Aprovar instalação',
     skip: 'Usar o que está instalado',
     decline: 'Recusar',
     copy: 'Copiar comando',
@@ -1306,6 +1311,11 @@ export const pt: Dictionary = {
     blocked: '{{title}} mudou {{file}} entretanto: rebobinar desfaria esse trabalho.',
     rewind: 'Rebobinar',
   },
+  part: {
+    loading: 'A carregar…',
+    failed: 'Esta parte não carregou. Se voltar a falhar, recarregue a página.',
+    retry: 'Tentar de novo',
+  },
   catchUp: {
     title: {
       left: 'O que aconteceu desde que saiu',
@@ -1328,6 +1338,7 @@ export const pt: Dictionary = {
     permission_other: '{{title}}: {{count}} pessoas pedem',
     question: '{{title}} faz-lhe uma pergunta',
     rule: 'Regra proposta: {{title}}',
+    tool: 'Um agente pede para instalar {{tool}}',
     packet: '{{title}} está pronta para rever',
     yourStep: '{{title}} está no seu passo de {{playbook}}',
     blocked: '{{title}} está parada num portão de {{playbook}}',
@@ -2969,6 +2980,7 @@ export const pt: Dictionary = {
     message: '{{name}} espera a sua mensagem em “{{task}}”',
     openReview: 'Abrir em Revisão',
     rule: '{{name}} propõe uma regra',
+    tool: 'Um agente pede para instalar {{tool}}',
     standing: 'Isso parece valer sempre. Torná-lo uma regra deste piso?',
     makeRule: 'Tornar regra',
     notNow: 'Agora não',
@@ -2981,6 +2993,7 @@ export const pt: Dictionary = {
   },
   failures: {
     ProposalRefusal: '{{message}}',
+    ProposalRefusal_state: 'Nada mudou: esta proposta já não está à espera da sua decisão.',
     ProposalRefusal_digest:
       'Não foi aprovado: o plano guardado já não corresponde a este cartão, por isso nada mudou. Recarregue a página e reveja-o.',
     ProposalRefusal_key:

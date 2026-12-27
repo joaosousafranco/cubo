@@ -5,8 +5,8 @@ import type {
   RuleView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
-
 import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
+import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 
 import type { OfficeSelectors } from './OfficeSelectors';
 import type { Review } from './Review';
@@ -42,6 +42,12 @@ export type Decision =
       readonly kind: 'rule';
       readonly key: string;
       readonly rule: RuleView;
+      readonly since: string;
+    }
+  | {
+      readonly kind: 'tool';
+      readonly key: string;
+      readonly proposal: ToolProposalView;
       readonly since: string;
     };
 
@@ -80,10 +86,12 @@ export class Attention {
 
   /**
    * Everything that blocks someone, the newest first, as the floor's rail lists it: permissions (identical ones as one row), the other tasks that
-   * need you (a question, its agent's own or its reply's, your playbook step, a message), failed tasks and proposed rules. Closed tasks never block
-   * anyone; the floor director's desk does only while it asks for a permission or a reply.
+   * need you (a question, its agent's own or its reply's, your playbook step, a message), failed tasks, proposed rules and the tools agents
+   * propose. Closed tasks never block anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
-  decisions(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): readonly Decision[] {
+  decisions(
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'toolProposals'>,
+  ): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
     const groups = new Map<string, Ask[]>();
     for (const task of open) {
@@ -109,7 +117,15 @@ export class Attention {
     const rules: Decision[] = snapshot.rules
       .filter((rule) => rule.suggested)
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
-    return this.newestFirst([...permissions, ...questions, ...failed, ...rules]);
+    const tools: Decision[] = snapshot.toolProposals
+      .filter((proposal) => ['pending', 'cannot-install'].includes(proposal.state))
+      .map((proposal) => ({
+        kind: 'tool',
+        key: `tool:${proposal.id}`,
+        proposal,
+        since: proposal.createdAt,
+      }));
+    return this.newestFirst([...permissions, ...questions, ...failed, ...rules, ...tools]);
   }
 
   /**
@@ -126,15 +142,15 @@ export class Attention {
   /**
    * What waits on the user on one floor, the newest first, as the floor's Needs-you rail lists it: its tasks' permissions
    * (only this floor's asks of a request several floors make), the rest of what its tasks need from you, and its failed
-   * tasks. Proposed rules wait in the bell alone.
+   * tasks. Proposed rules and tools wait in the bell alone.
    */
   floorDecisions(
-    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>,
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'toolProposals'>,
     floorId: string,
   ): readonly Decision[] {
     return this.newestFirst(
       this.decisions(snapshot).flatMap((decision): Decision[] => {
-        if (decision.kind === 'rule') return [];
+        if (decision.kind === 'rule' || decision.kind === 'tool') return [];
         if (decision.kind !== 'permission')
           return decision.task.floorId === floorId ? [decision] : [];
         const asks = decision.asks.filter((ask) => ask.task.floorId === floorId);

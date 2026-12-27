@@ -13,9 +13,13 @@ const plan = aToolProposal().plan!;
 const withPlan = (changes: Partial<NonNullable<ToolProposalView['plan']>>): ToolProposalView =>
   aToolProposal({ plan: { ...plan, ...changes } });
 
-function render(proposal: ToolProposalView, client = new FakeOfficeClient()) {
+function render(
+  proposal: ToolProposalView,
+  client = new FakeOfficeClient(),
+  onDecided?: (state: 'skipped' | 'declined') => void,
+) {
   return {
-    ...renderWithOffice(<ToolProposalCard proposal={proposal} />, {
+    ...renderWithOffice(<ToolProposalCard proposal={proposal} onDecided={onDecided} />, {
       client,
       snapshot: aSnapshot({ toolProposals: [proposal] }),
     }),
@@ -43,7 +47,7 @@ describe('ToolProposalCard', () => {
         source: within(card).getByText('homebrew/core').textContent,
         scope: within(card).getByText('Installs for you only').textContent,
         known: within(card).getByText('Known to Cubo').textContent,
-        approve: within(card).getByRole('button', { name: 'Approve install' }).textContent,
+        copy: within(card).getByRole('button', { name: 'Copy command' }).textContent,
         skip: within(card).getByRole('button', { name: 'Use what’s installed' }).textContent,
         decline: within(card).getByRole('button', { name: 'Decline' }).textContent,
       }).toEqual({
@@ -53,7 +57,7 @@ describe('ToolProposalCard', () => {
         source: 'homebrew/core',
         scope: 'Installs for you only',
         known: 'Known to Cubo',
-        approve: 'Approve install',
+        copy: 'Copy command',
         skip: 'Use what’s installed',
         decline: 'Decline',
       });
@@ -76,19 +80,6 @@ describe('ToolProposalCard', () => {
       });
     });
 
-    it('sends the approval with the digest of the plan the card shows', async () => {
-      // Arrange
-      const { user, client } = render(aToolProposal());
-
-      // Act
-      await user.click(screen.getByRole('button', { name: 'Approve install' }));
-
-      // Assert
-      expect(sent(client)).toEqual([
-        ['toolProposals.approve', { proposalId: 'tool-proposal-1', digest: 'a'.repeat(64) }],
-      ]);
-    });
-
     it.each([
       ['Use what’s installed', 'toolProposals.skip'],
       ['Decline', 'toolProposals.decline'],
@@ -106,20 +97,88 @@ describe('ToolProposalCard', () => {
     it('lets the person choose again when the office refuses the choice', async () => {
       // Arrange
       const client = new FakeOfficeClient();
-      client.commandResults['toolProposals.approve'] = Fail(
+      client.commandResults['toolProposals.decline'] = Fail(
         new OfficeFailure({ name: 'X', message: 'no' }),
       );
       const { user } = render(aToolProposal(), client);
 
       // Act
-      await user.click(screen.getByRole('button', { name: 'Approve install' }));
+      await user.click(screen.getByRole('button', { name: 'Decline' }));
 
       // Assert
       expect(screen.getByRole('button', { name: 'Decline' })).toBeEnabled();
     });
   });
 
-  describe('an approval the office refuses', () => {
+  describe('the office does not install yet', () => {
+    it.each([
+      ['none', 'brew'],
+      ['os-prompt', 'winget'],
+      ['you-run-it', 'apt'],
+    ] as const)('offers Copy command and no Approve install for a %s plan', (elevation, method) => {
+      // Act
+      render(withPlan({ elevation, method }));
+
+      // Assert
+      expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+        'Copy command',
+        'Use what’s installed',
+        'Decline',
+      ]);
+    });
+
+    it.each([
+      ['en', 'The office does not install tools yet: you run this command yourself.'],
+      ['pt-PT', 'O escritório ainda não instala ferramentas: é você que corre este comando.'],
+    ])('says so, and that the person runs the command, in %s', async (language, text) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      render(aToolProposal());
+
+      // Assert
+      expect(screen.getByText(text)).toBeInTheDocument();
+    });
+  });
+
+  describe('after a decision', () => {
+    it('has its live region before there is anything to say', () => {
+      // Act
+      render(aToolProposal());
+
+      // Assert
+      expect(screen.getByRole('status').textContent).toBe('');
+    });
+
+    it.each(['Use what’s installed', 'Decline'])('moves focus to it after %s', async (button) => {
+      // Arrange
+      const { user } = render(aToolProposal());
+
+      // Act
+      await user.click(screen.getByRole('button', { name: button }));
+
+      // Assert
+      expect(screen.getByRole('status')).toHaveFocus();
+    });
+
+    it.each([
+      ['Use what’s installed', 'skipped'],
+      ['Decline', 'declined'],
+    ])('tells the list that holds it, for %s', async (button, state) => {
+      // Arrange
+      const onDecided = vi.fn();
+      const { user } = render(aToolProposal(), new FakeOfficeClient(), onDecided);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: button }));
+
+      // Assert
+      expect(onDecided).toHaveBeenCalledExactlyOnceWith(state);
+    });
+  });
+
+  describe('a decision the office refuses', () => {
     const refusal = (why: string) =>
       Fail(new OfficeFailure({ name: 'ProposalRefusal', why, message: 'From the server.' }));
 
@@ -144,33 +203,21 @@ describe('ToolProposalCard', () => {
         'pt-PT',
         'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
       ],
+      ['state', 'en', 'Nothing changed: this proposal is no longer waiting for your decision.'],
+      ['state', 'pt-PT', 'Nada mudou: esta proposta já não está à espera da sua decisão.'],
+      ['declined', 'en', 'From the server.'],
     ])('says on the card why, for %s in %s', async (why, language, text) => {
       // Arrange
       await act(() => i18n.changeLanguage(language));
       const client = new FakeOfficeClient();
-      client.commandResults['toolProposals.approve'] = refusal(why);
+      client.commandResults['toolProposals.decline'] = refusal(why);
       const { user } = render(aToolProposal(), client);
 
       // Act
-      await user.click(
-        screen.getByRole('button', { name: /^(Approve install|Aprovar instalação)$/ }),
-      );
+      await user.click(screen.getByRole('button', { name: /^(Decline|Recusar)$/ }));
 
       // Assert
       expect(screen.getByRole('alert').textContent).toBe(text);
-    });
-
-    it('shows the office’s own words for another refusal of a proposal', async () => {
-      // Arrange
-      const client = new FakeOfficeClient();
-      client.commandResults['toolProposals.approve'] = refusal('state');
-      const { user } = render(aToolProposal(), client);
-
-      // Act
-      await user.click(screen.getByRole('button', { name: 'Approve install' }));
-
-      // Assert
-      expect(screen.getByRole('alert').textContent).toBe('From the server.');
     });
   });
 
@@ -192,7 +239,9 @@ describe('ToolProposalCard', () => {
       // Assert
       expect(writeText).toHaveBeenCalledWith('sudo apt-get install --yes -- jq=1.7.1-3');
       expect(await screen.findByText('Copied')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Approve install' })).toBeNull();
+      expect(
+        screen.getByText('You run this command yourself: the office does not run it.'),
+      ).toBeInTheDocument();
       expect(
         screen.getByText(/Run this command in your own terminal, not in an office terminal tab/),
       ).toBeInTheDocument();
@@ -232,6 +281,7 @@ describe('ToolProposalCard', () => {
       expect(screen.queryByText('Known to Cubo')).toBeNull();
       expect(screen.queryByText(/the formula’s current version/)).toBeNull();
       expect(screen.queryByText('Publisher checked against Cubo’s list')).toBeNull();
+      expect(screen.getByText('Reported by the package manager, not checked')).toBeInTheDocument();
     });
 
     it('shows a publisher the catalogue pins as checked, and the system’s own permission prompt', () => {
@@ -239,6 +289,7 @@ describe('ToolProposalCard', () => {
       render(withPlan({ publisher: 'jqlang', publisherVerified: true, elevation: 'os-prompt' }));
 
       // Assert
+      expect(screen.queryByText('Reported by the package manager, not checked')).toBeNull();
       expect(screen.getByText('Publisher checked against Cubo’s list')).toBeInTheDocument();
       expect(
         screen.getByText('The system will ask you for administrator permission.'),
@@ -349,6 +400,20 @@ describe('ToolProposalCard', () => {
       // Assert
       expect(screen.getByRole('status').textContent).toBe(text);
       expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('names no package ids when there are none', () => {
+      // Act
+      render(
+        aToolProposal({
+          state: 'cannot-install',
+          plan: undefined,
+          cannotInstall: { message: 'No package manager found.', ids: {} },
+        }),
+      );
+
+      // Assert
+      expect(screen.queryByText(/Package ids/)).toBeNull();
     });
 
     it('still says it cannot install here when the office gave no reason', () => {

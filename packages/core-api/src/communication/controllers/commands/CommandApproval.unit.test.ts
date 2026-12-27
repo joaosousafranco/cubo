@@ -91,11 +91,13 @@ describe('COMMAND_APPROVAL', () => {
 
     // Act
     const holders = sources
-      .filter(({ text }) => /import \{ ToolProposalsService \}/.test(text))
+      .filter(({ text }) => /\bToolProposalsService\b/.test(text))
       .map(({ path }) => path)
       .sort();
+    // Whatever a holder calls the service, and however it reaches the method.
     const deciders = sources
-      .filter(({ text }) => /proposals\??\.(approve|skip|decline|allowAgain)\(/i.test(text))
+      .filter(({ path }) => holders.includes(path))
+      .filter(({ text }) => /\.(approve|skip|decline|allowAgain)\b/.test(text))
       .map(({ path }) => path);
 
     // Assert
@@ -108,6 +110,7 @@ describe('COMMAND_APPROVAL', () => {
         'communication/tools/tool-proposal-tools/ToolProposalTools.ts',
         'domain/services/floors-service/FloorsService.ts',
         'domain/services/office-queries/OfficeQueries.ts',
+        'domain/services/tool-proposals-service/ToolProposalsService.ts',
       ],
       deciders: ['communication/controllers/tools/tools.controller.ts'],
     });

@@ -1164,6 +1164,12 @@ export const en = {
     source: 'Source',
     publisher: 'Publisher',
     publisherVerified: 'Publisher checked against Cubo’s list',
+    publisherUnchecked: 'Reported by the package manager, not checked',
+    notInstalling: 'The office does not install tools yet: you run this command yourself.',
+    decided: {
+      skipped: '{{tool}}: the agent goes on without it.',
+      declined: 'Declined {{tool}} on this floor.',
+    },
     scopeLabel: 'Scope',
     scopeUser: 'Installs for you only',
     scopeMachine: 'Installs for every user',
@@ -1183,7 +1189,6 @@ export const en = {
     tap: 'Tap',
     youRunIt:
       'Run this command in your own terminal, not in an office terminal tab. Before you press Enter, check that the line you pasted is the one shown here.',
-    approve: 'Approve install',
     skip: 'Use what’s installed',
     decline: 'Decline',
     copy: 'Copy command',
@@ -1280,6 +1285,11 @@ export const en = {
     blocked: '{{title}} changed {{file}} since then: rewinding would undo its work.',
     rewind: 'Rewind',
   },
+  part: {
+    loading: 'Loading…',
+    failed: 'This part did not load. If it fails again, reload the page.',
+    retry: 'Try again',
+  },
   catchUp: {
     title: {
       left: 'What happened since you left',
@@ -1302,6 +1312,7 @@ export const en = {
     permission_other: '{{title}}: {{count}} people ask',
     question: '{{title}} asks you a question',
     rule: 'Rule proposed: {{title}}',
+    tool: 'An agent asks to install {{tool}}',
     packet: '{{title}} is ready for review',
     yourStep: '{{title}} is at your step of {{playbook}}',
     blocked: '{{title}} is stuck at a gate of {{playbook}}',
@@ -2911,6 +2922,7 @@ export const en = {
     message: '{{name}} waits for your message on “{{task}}”',
     openReview: 'Open in Review',
     rule: '{{name}} proposes a rule',
+    tool: 'An agent asks to install {{tool}}',
     standing: 'That sounds like it holds every time. Make it a rule for this floor?',
     makeRule: 'Make it a rule',
     notNow: 'Not now',
@@ -2923,6 +2935,7 @@ export const en = {
   },
   failures: {
     ProposalRefusal: '{{message}}',
+    ProposalRefusal_state: 'Nothing changed: this proposal is no longer waiting for your decision.',
     ProposalRefusal_digest:
       'Not approved: the stored plan no longer matches this card, so nothing changed. Reload the page and review it again.',
     ProposalRefusal_key:

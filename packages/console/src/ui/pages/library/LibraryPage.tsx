@@ -1,9 +1,11 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
+import { LazyPart } from '../../components/LazyPart';
+import { LazySource } from '../../components/LazySource';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { AgentTypesActions, AgentTypesTab } from '../catalog/AgentTypesTab';
 import { SkillsActions, SkillsTab } from '../catalog/SkillsTab';
@@ -13,9 +15,7 @@ import { ConnectionsActions, ConnectionsTab } from './ConnectionsTab';
 import { PlaybooksActions, PlaybooksTab } from './PlaybooksTab';
 
 // The rules of a floor, with its spec, notebook, scripts and tool proposals, load when the section is opened.
-const RulesSection = lazy(() =>
-  import('../rules/RulesSection').then((each) => ({ default: each.RulesSection })),
-);
+const RULES = new LazySource(async () => (await import('../rules/RulesSection')).RulesSection);
 
 const TABS = ['playbooks', 'connections', 'apps', 'agentTypes', 'skills', 'rules'] as const;
 
@@ -122,9 +122,7 @@ export function LibraryPage() {
         )}
         {tab === 'rules' &&
           (floor ? (
-            <Suspense fallback={null}>
-              <RulesSection floor={floor} />
-            </Suspense>
+            <LazyPart source={RULES} props={{ floor }} />
           ) : (
             <p className="text-sm text-muted-foreground">{t('rules.noFloor')}</p>
           ))}

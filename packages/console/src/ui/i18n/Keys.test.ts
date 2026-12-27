@@ -109,6 +109,7 @@ const BUILT_KEYS = [
   'tasks.filters.*',
   'toast.playbook.*',
   'toolProposals.{homepage,description,publisher,origin,tap}',
+  'toolProposals.decided.{skipped,declined}',
   'toolProposals.state.*',
   'trackRecord.trend.*',
   'usage.buckets.*',

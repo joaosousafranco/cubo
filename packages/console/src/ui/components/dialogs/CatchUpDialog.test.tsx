@@ -2,7 +2,15 @@ import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aFloor, aNotice, aRule, aSnapshot, aTask, aUsageReport } from '../../../../test/fixtures';
+import {
+  aFloor,
+  aNotice,
+  aRule,
+  aSnapshot,
+  aTask,
+  aToolProposal,
+  aUsageReport,
+} from '../../../../test/fixtures';
 import { LEFT_AT_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
@@ -254,6 +262,27 @@ describe('CatchUpDialog', () => {
       rule: null,
       ruleText: 'Rule proposed: Small',
     });
+  });
+
+  it('lists a waiting tool proposal, opening the task that asked when there is one', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [aTask({ id: 'task-1' })],
+      toolProposals: [
+        aToolProposal({ id: 'asked', tool: 'jq' }),
+        aToolProposal({ id: 'gone', tool: 'git', taskIds: ['closed-long-ago'] }),
+      ],
+    });
+
+    // Act
+    const { user } = renderCatchUp('day', snapshot);
+    await user.click(screen.getByRole('button', { name: 'An agent asks to install jq' }));
+
+    // Assert
+    expect({
+      location: locationSpy.current,
+      gone: screen.queryByRole('button', { name: 'An agent asks to install git' }),
+    }).toEqual({ location: '/floors/floor-1/tasks/task-1', gone: null });
   });
 
   it('closes with Escape', async () => {

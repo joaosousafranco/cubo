@@ -7,6 +7,7 @@ import {
   Lightbulb,
   Loader2,
   MessageCircleQuestion,
+  PackagePlus,
   Send,
   ShieldQuestion,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import {
   type Ref,
   useContext,
   useId,
+  useRef,
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,9 +31,12 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
+import { DecidedNote, type DecidedSay } from '../drawer/DecidedNote';
+import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
 import { PlaybookStepActions } from '../drawer/PlaybookSteps';
+import type { Decided } from '../drawer/ToolProposalCard';
 import { failureMessage } from '../failures/failureMessage';
 import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
@@ -386,12 +391,43 @@ function FailedActions({ task }: { task: TaskView }) {
   );
 }
 
+/** A tool an agent proposes, with the same card and choices its task shows. */
+function ToolRow({
+  decision,
+  onDecided,
+}: {
+  decision: Extract<Decision, { kind: 'tool' }>;
+  onDecided: (tool: string, state: Decided) => void;
+}) {
+  const { t } = useTranslation();
+  const { proposal } = decision;
+  const asked = useOfficeView((snapshot) =>
+    snapshot.tasks.find((task) => proposal.taskIds.includes(task.id)),
+  );
+  return (
+    <Row icon={<PackagePlus />} tone="warning" {...(asked ? { task: asked } : {})}>
+      <StateTag tone="warning">
+        {t('state.needsYou')} · {t('attention.tool', { tool: proposal.tool })}
+      </StateTag>
+      <p className="text-xs text-muted-foreground">
+        <Waiting since={decision.since} />
+      </p>
+      <LazyToolProposalCard
+        proposal={proposal}
+        onDecided={(state) => onDecided(proposal.tool, state)}
+      />
+    </Row>
+  );
+}
+
 function DecisionRow({
   decision,
   onStanding,
+  onDecided,
 }: {
   decision: Decision;
   onStanding: (text: string, floorId: string) => void;
+  onDecided: (tool: string, state: Decided) => void;
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
@@ -399,6 +435,8 @@ function DecisionRow({
   const held = useNameOf('task' in decision ? decision.task.staffId : undefined);
   const name = held ?? t('toast.someone');
   switch (decision.kind) {
+    case 'tool':
+      return <ToolRow decision={decision} onDecided={onDecided} />;
     case 'permission':
       return <PermissionRow decision={decision} onStanding={onStanding} />;
     case 'question': {
@@ -606,6 +644,7 @@ export function DecideList({
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const [offer, setOffer] = useState<{ text: string; floorId: string } | undefined>(undefined);
+  const decided = useRef<DecidedSay>(null);
   return (
     <PickContext.Provider value={onPick}>
       <div ref={listRef} data-decide-list className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -637,6 +676,7 @@ export function DecideList({
             </div>
           </div>
         )}
+        <DecidedNote ref={decided} className="mx-4 mt-3" />
         {decisions.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">{empty ?? t('attention.decideEmpty')}</p>
         ) : (
@@ -646,6 +686,7 @@ export function DecideList({
                 key={decision.key}
                 decision={decision}
                 onStanding={(text, floorId) => setOffer({ text, floorId })}
+                onDecided={(tool, state) => decided.current?.say(tool, state)}
               />
             ))}
           </ul>

@@ -1,7 +1,15 @@
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
-import { aFloor, aNotice, aRule, aSnapshot, aTask, aUsageReport } from '../../../test/fixtures';
+import {
+  aFloor,
+  aNotice,
+  aRule,
+  aSnapshot,
+  aTask,
+  aToolProposal,
+  aUsageReport,
+} from '../../../test/fixtures';
 import { Attention } from './Attention';
 import { CatchUpReport } from './CatchUpReport';
 import { OfficeSelectors } from './OfficeSelectors';
@@ -53,6 +61,25 @@ describe('CatchUpReport', () => {
 
     // Assert
     expect(since).toBe(expected);
+  });
+
+  it('lists a waiting tool proposal under its own floor only', () => {
+    // Arrange
+    const here = aToolProposal({ id: 'here', floorId: 'floor-1' });
+    const snapshot = aSnapshot({
+      toolProposals: [here, aToolProposal({ id: 'there', floorId: 'floor-2' })],
+    });
+
+    // Act
+    const { waiting } = catchUpReport.catchUp(snapshot, SINCE, 'floor-1');
+
+    // Assert
+    expect(waiting).toEqual([
+      {
+        kind: 'decision',
+        decision: { kind: 'tool', key: 'tool:here', proposal: here, since: here.createdAt },
+      },
+    ]);
   });
 
   it('says what waits for you now, what ended, the automations’ rounds and what went wrong since then', () => {

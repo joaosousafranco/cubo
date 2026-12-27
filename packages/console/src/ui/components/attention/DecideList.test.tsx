@@ -9,7 +9,7 @@ import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { aFloor, aPerson, aSnapshot, aTask, aToolProposal, NOW } from '../../../../test/fixtures';
 import { eventually } from '../../../../test/flush';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
@@ -91,6 +91,28 @@ describe('DecideList', () => {
   });
 
   afterEach(() => vi.useRealTimers());
+
+  it('shows the card of a tool an agent proposes, with its command and choices', async () => {
+    // Act
+    render({ toolProposals: [aToolProposal()], tasks: [aTask({ id: 'task-1' })] });
+
+    // Assert
+    expect(await screen.findByRole('region', { name: 'Tool proposal: jq' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeEnabled();
+  });
+
+  it('says a tool decision and takes focus there, for a note whose task is gone', async () => {
+    // Arrange
+    const { user } = render({
+      toolProposals: [aToolProposal({ state: 'cannot-install', plan: undefined, taskIds: [] })],
+    });
+
+    // Act
+    await user.click(await screen.findByRole('button', { name: 'Decline' }));
+
+    // Assert
+    expect(screen.getByText('Declined jq on this floor.')).toHaveFocus();
+  });
 
   it('says when nothing blocks anyone', () => {
     // Act
