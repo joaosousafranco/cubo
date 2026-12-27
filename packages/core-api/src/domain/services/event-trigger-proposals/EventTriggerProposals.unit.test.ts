@@ -218,6 +218,21 @@ describe('EventTriggerProposals', () => {
         expect(office.eventProposalRecords.all()).toEqual([]);
       });
 
+      it('drops a waiting trigger once the user started the automation on that source', async () => {
+        // Arrange
+        const { office } = await proposed();
+        office.repeats.edit('task-1', NOW_DOES);
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', {
+          instruction: 'Triage the issue',
+          everySeconds: 3600,
+        });
+
+        // Assert
+        expect(office.eventProposalRecords.all()).toEqual([]);
+      });
+
       it('replaces a waiting change when the agent changes the interval', async () => {
         // Arrange
         const office = await eventOffice([anAutomation()]);

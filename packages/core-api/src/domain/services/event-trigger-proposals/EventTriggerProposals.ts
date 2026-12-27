@@ -169,7 +169,7 @@ export class EventTriggerProposals {
       const [, kept] = await this.keep(taskId, 'change', runs, over);
       if (kept) return Fail(this.notKept(kept));
     }
-    const [, stale] = await this.refresh(taskId, sourceId);
+    const [, stale] = await this.refresh(taskId, over, sourceId);
     if (stale) return Fail(this.notKept(stale));
     if (trigger || change) this.events.publish({ type: 'office.changed' });
     return Ok({ task: scheduled, waiting: { trigger, change } });
@@ -190,7 +190,7 @@ export class EventTriggerProposals {
     if (!repeat) return Fail(new InvalidRepeatFailure('This task does not repeat any more.'));
     if (!isDeepStrictEqual(this.inputOf(repeat, {}), proposal.over))
       return Fail(new EventProposalOutdatedFailure(proposalId));
-    const [, editFailure] = this.repeats.edit(
+    const [edited, editFailure] = this.repeats.edit(
       proposal.taskId,
       proposal.kind === 'trigger'
         ? { ...proposal.runs, onEvent: { ...onEvent!, types } }
@@ -201,7 +201,7 @@ export class EventTriggerProposals {
     if (decideFailure) return Fail(decideFailure);
     // What else waits for this task was made over the automation before: show what it would set up now. The approval
     // stands if that cannot be kept, as a proposal left behind is refused when approved.
-    await this.refresh(proposal.taskId);
+    await this.refresh(proposal.taskId, this.inputOf(edited.repeat!, {}));
     return Ok(undefined);
   }
 
@@ -221,10 +221,11 @@ export class EventTriggerProposals {
    * approving gives, under a new id. One the automation has no use for is dropped, as is a trigger once the agent asks for
    * the source the automation has (`asked`).
    */
-  private async refresh(taskId: string, asked?: string): Promise<Result<void, StorageFailure>> {
-    const repeat = this.journal.get(taskId)?.repeat;
-    if (!repeat) return Ok(undefined);
-    const over = this.inputOf(repeat, {});
+  private async refresh(
+    taskId: string,
+    over: AutomationPlan,
+    asked?: string,
+  ): Promise<Result<void, StorageFailure>> {
     const [all, failure] = await this.proposals.list();
     if (failure) return Fail(failure);
     let replaced = false;

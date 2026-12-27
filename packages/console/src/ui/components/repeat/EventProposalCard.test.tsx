@@ -2,7 +2,7 @@ import type { EventSourceView, EventTriggerProposalView } from '@cubo/contract/k
 import { screen, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
+import { anApp, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { TaskRoomPage } from '../../pages/room/TaskRoomPage';
 import { AutomationsView } from '../../pages/work/AutomationsView';
@@ -164,6 +164,28 @@ describe('EventProposalCard', () => {
 
     // Assert
     expect(screen.getByRole('region').textContent).toMatch(text);
+  });
+
+  it('names the app command whose output starts a round', () => {
+    // Arrange
+    const app = anApp();
+    const proposal = {
+      ...CHANGE,
+      runs: {
+        ...CHANGE.runs,
+        trigger: { kind: 'app' as const, appId: app.id, command: app.commands[0]!.name },
+      },
+    };
+
+    // Act
+    renderWithOffice(<EventProposalCard proposal={proposal} />, {
+      snapshot: { ...snapshotWith(proposal), apps: [app] },
+    });
+
+    // Assert
+    expect(screen.getByRole('region').textContent).toContain(
+      `When “${app.title}: ${app.commands[0]!.title}” prints something new`,
+    );
   });
 
   it('says a removed source was removed, and leaves out the title of a task that is gone', () => {
