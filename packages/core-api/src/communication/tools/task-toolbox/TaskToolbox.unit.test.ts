@@ -22,6 +22,7 @@ import type { SpecTools } from '../spec-tools/SpecTools';
 import type { TerminalTools } from '../terminal-tools/TerminalTools';
 import type { TestRunTools } from '../test-run-tools/TestRunTools';
 import { ToolFamily } from '../tool-family/ToolFamily';
+import type { ToolProposalTools } from '../tool-proposal-tools/ToolProposalTools';
 import type { WebTools } from '../web-tools/WebTools';
 import { TaskToolbox } from './TaskToolbox';
 
@@ -67,6 +68,7 @@ function toolbox(types: AgentType[]) {
     family<DesignTools>(),
     family<ReviewTools>('delivery_report'),
     family<ScriptTools>('scripts_propose'),
+    family<ToolProposalTools>('tools_propose'),
     family<LibraryTools>('skills_propose', 'agent_types_propose'),
     family<SpecTools>('spec_read'),
     models.officeTools,
@@ -89,6 +91,7 @@ describe('TaskToolbox', () => {
         'web_click',
         'delivery_report',
         'scripts_propose',
+        'tools_propose',
         'skills_propose',
         'agent_types_propose',
         'spec_read',
@@ -109,6 +112,7 @@ describe('TaskToolbox', () => {
           'web_click',
           'delivery_report',
           'scripts_propose',
+          'tools_propose',
           'skills_propose',
           'agent_types_propose',
           'spec_read',
@@ -118,6 +122,7 @@ describe('TaskToolbox', () => {
           'browser_run_tests',
           'delivery_report',
           'scripts_propose',
+          'tools_propose',
           'skills_propose',
           'agent_types_propose',
           'spec_read',
@@ -125,7 +130,7 @@ describe('TaskToolbox', () => {
       ]);
     });
 
-    it('keeps the script tools from a type that may not run commands', async () => {
+    it('keeps the script tools and the tool proposals from a type that may not run commands', async () => {
       // Act
       const tools = await names(
         toolbox([anAgentType({ id: 'own', builtIn: false, mayRun: false })]),
@@ -169,6 +174,7 @@ describe('TaskToolbox', () => {
           'delegate',
           'delivery_report',
           'scripts_propose',
+          'tools_propose',
           'skills_propose',
           'agent_types_propose',
           'spec_read',
@@ -177,6 +183,7 @@ describe('TaskToolbox', () => {
           'delegate',
           'delivery_report',
           'scripts_propose',
+          'tools_propose',
           'skills_propose',
           'agent_types_propose',
           'spec_read',

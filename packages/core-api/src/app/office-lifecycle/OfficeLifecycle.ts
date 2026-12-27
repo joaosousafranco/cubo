@@ -139,7 +139,7 @@ export class OfficeLifecycle {
         : []),
       ...(remote && this.config.CUBO_REMOTE_EVENTS
         ? [
-            'Remote event senders are on: a program on another computer that holds the secret and the signing key of an event source can start work here.',
+            'Remote event senders are on: a program on another computer that holds the secret and the signing key of an event source can start work here. Over plain HTTP the secret and the event’s content can be read on the network, and signing does not encrypt them.',
           ]
         : []),
       ...(this.consoleLinks.keyboard ? ['Press Enter for a new console link.'] : []),

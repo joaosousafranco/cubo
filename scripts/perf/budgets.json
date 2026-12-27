@@ -65,9 +65,9 @@
     "baseline": 342643
   },
   "tools.max.chars": {
-    "max": 35550,
+    "max": 38026,
     "unit": "count",
-    "baseline": 33857
+    "baseline": 36215
   },
   "tools.max.count": {
     "max": 55,

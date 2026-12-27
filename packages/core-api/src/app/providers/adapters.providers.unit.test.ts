@@ -6,16 +6,24 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { ACPAgentRuntime } from '../../adapters/acp-agent-runtime/ACPAgentRuntime';
 import { AppCheckCommands } from '../../adapters/app-check-commands/AppCheckCommands';
+import { DebianInstaller } from '../../adapters/debian-installer/DebianInstaller';
 import { FolderCheckpoints } from '../../adapters/folder-checkpoints/FolderCheckpoints';
+import { MacInstaller } from '../../adapters/mac-installer/MacInstaller';
+import { NoInstaller } from '../../adapters/no-installer/NoInstaller';
+import { NodeInstallHost } from '../../adapters/node-install-host/NodeInstallHost';
 import { NodeProgramRunner } from '../../adapters/node-program-runner/NodeProgramRunner';
+import { OsRelease } from '../../adapters/os-release/OsRelease';
 import { LinuxToolFinder } from '../../adapters/path-tool-finder/LinuxToolFinder';
 import { MacToolFinder } from '../../adapters/path-tool-finder/MacToolFinder';
 import { WindowsToolFinder } from '../../adapters/path-tool-finder/WindowsToolFinder';
 import { ProgramToolVersions } from '../../adapters/program-tool-versions/ProgramToolVersions';
+import { WindowsInstaller } from '../../adapters/windows-installer/WindowsInstaller';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
 import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
+import { Installer } from '../../domain/ports/Installer';
+import { InstallHost } from '../../domain/ports/InstallHost';
 import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
 import { ToolFinder } from '../../domain/ports/ToolFinder';
@@ -26,9 +34,11 @@ import { FloorDataFiles } from '../../repositories/floor-split-repository/FloorD
 import { InMemoryTranscripts } from '../../repositories/in-memory-transcripts/InMemoryTranscripts';
 import { JsonChatTranscriptStore } from '../../repositories/json-chat-transcript-store/JsonChatTranscriptStore';
 import { JsonTaskTranscriptStore } from '../../repositories/json-task-transcript-store/JsonTaskTranscriptStore';
+import { JsonToolProposalsRepository } from '../../repositories/tool-proposals-repository/JsonToolProposalsRepository';
+import { ToolProposalsRepository } from '../../repositories/tool-proposals-repository/ToolProposalsRepository';
 import { OFFICE_CONFIG_TOKEN } from '../office-configuration.service';
 import { OfficeDataFolder } from '../office-data-folder/OfficeDataFolder';
-import { adaptersProviders, toolFinderFor } from './adapters.providers';
+import { adaptersProviders, installerFor, toolFinderFor } from './adapters.providers';
 import { modelsProviders } from './models.providers';
 
 const tokenOf = (provider: Provider) => ('provide' in provider ? provider.provide : provider);
@@ -128,6 +138,52 @@ describe('adapters providers', () => {
       expect(runner).toBeInstanceOf(NodeProgramRunner);
       expect(versions).toBeInstanceOf(ProgramToolVersions);
       expect(finder.platform).toBe(toolFinderFor(process.platform).platform);
+      await module.close();
+    });
+
+    it.each([
+      ['darwin', undefined, 'mac'],
+      ['win32', undefined, 'windows'],
+      ['linux', 'ID=ubuntu\nID_LIKE=debian', 'debian'],
+      ['linux', 'ID=arch', 'none'],
+      ['linux', undefined, 'none'],
+      ['freebsd', 'ID=ubuntu', 'none'],
+    ] as const)(
+      'picks the installer of %s with os-release %j: %s',
+      async (platform, release, expected) => {
+        // Arrange
+        const choices = {
+          mac: mock<Installer>(),
+          windows: mock<Installer>(),
+          debian: mock<Installer>(),
+          none: mock<Installer>(),
+        };
+        const host = mock<InstallHost>({ osRelease: async () => release });
+
+        // Act
+        const picked = await installerFor(platform, host, new OsRelease(), choices);
+
+        // Assert
+        expect(picked).toBe(choices[expected]);
+      },
+    );
+
+    it('binds the installer port to the one of this system, and the install host to the system’s files', async () => {
+      // Arrange
+      const module = await compiled();
+
+      // Act
+      const installer = module.get(Installer);
+      const host = module.get(InstallHost);
+
+      // Assert
+      expect(
+        [MacInstaller, WindowsInstaller, DebianInstaller, NoInstaller].some(
+          (type) => installer instanceof type,
+        ),
+      ).toBe(true);
+      expect(host).toBeInstanceOf(NodeInstallHost);
+      expect(module.get(ToolProposalsRepository)).toBeInstanceOf(JsonToolProposalsRepository);
       await module.close();
     });
 

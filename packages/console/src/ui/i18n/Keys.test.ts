@@ -34,6 +34,7 @@ const BUILT_KEYS = [
   'catchUp.outcome.*',
   'catchUp.ranges.*',
   'catchUp.title.*',
+  'connections.events.outcome.*',
   'connections.hints.*',
   'connections.kinds.*',
   'connections.placeholders.*',

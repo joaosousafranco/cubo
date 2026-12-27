@@ -465,6 +465,25 @@ describe('EventIntake', () => {
       });
     });
 
+    it('counts an event once, though it writes a line for each automation that wants it', async () => {
+      // Arrange
+      const test = await office([
+        anAutomation({}, { id: 'task-1' }),
+        anAutomation({}, { id: 'task-2' }),
+        anAutomation({}, { id: 'task-3' }),
+      ]);
+
+      // Act
+      await test.eventIntake.receive(test.source, issue('evt-1'));
+      await flush();
+
+      // Assert
+      expect({
+        lines: test.eventLogRecords.find(SOURCE_ID)?.history.length,
+        today: await test.eventHistory.today(SOURCE_ID),
+      }).toEqual({ lines: 3, today: { accepted: 1, refused: 0 } });
+    });
+
     it('answers without waiting for the round', async () => {
       // Arrange
       const test = await office();

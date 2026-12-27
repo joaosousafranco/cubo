@@ -175,6 +175,16 @@ describe('ConnectionsTab', () => {
     });
   });
 
+  it('shows the event sources of each connection once they load', async () => {
+    // Act
+    renderTab([TRACKER]);
+
+    // Assert
+    expect(
+      await screen.findByRole('region', { name: 'Event sources of Tracker' }),
+    ).toBeInTheDocument();
+  });
+
   it('says how to start when there are none', () => {
     // Act
     renderTab([]);
@@ -401,6 +411,7 @@ describe('ConnectionsTab', () => {
       connectorId,
       name: id,
       createdAt: '2026-12-01T10:00:00.000Z',
+      today: { accepted: 0, refused: 0 },
     });
     const { user } = renderTab([TRACKER], new FakeOfficeClient(), {
       eventSources: [source('a', 'c-1'), source('b', 'c-1'), source('c', 'other')],
@@ -421,7 +432,13 @@ describe('ConnectionsTab', () => {
     // Arrange
     const { user } = renderTab([TRACKER], new FakeOfficeClient(), {
       eventSources: [
-        { id: 'a', connectorId: 'c-1', name: 'a', createdAt: '2026-12-01T10:00:00.000Z' },
+        {
+          id: 'a',
+          connectorId: 'c-1',
+          name: 'a',
+          createdAt: '2026-12-01T10:00:00.000Z',
+          today: { accepted: 0, refused: 0 },
+        },
       ],
     });
 
