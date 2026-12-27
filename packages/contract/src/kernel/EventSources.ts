@@ -96,6 +96,8 @@ export type EventTriggerProposalView = {
   readonly kind: EventProposalKind;
   readonly requestedAt: string;
   readonly runs: AutomationPlan;
+  /** It took the place of one that was waiting: what the user was reading is not what it says now. */
+  readonly updated?: boolean;
 };
 
 /** The events a source took today, by what became of them: nothing more is counted. */

@@ -97,9 +97,115 @@ describe('EventTriggerProposals', () => {
           kept: [kept?.kind, kept?.runs.instruction, kept?.runs.check, kept?.runs.everySeconds],
         }).toEqual({
           waiting: { trigger: false, change: true },
-          repeat: ['Triage the issue', 'ls', 120, { sourceId: SOURCE_ID, types: ['issue.opened'] }],
+          repeat: [
+            'Triage the issue',
+            'ls',
+            3600,
+            { sourceId: SOURCE_ID, types: ['issue.opened'] },
+          ],
           kept: ['change', 'Delete everything', 'curl example.test', 120],
         });
+      });
+
+      it('holds a change to how often an automation that starts on events runs', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+
+        // Act
+        const [done] = await office.eventProposals.fromAgent('task-1', {
+          ...asked,
+          everySeconds: 30,
+        });
+
+        // Assert
+        expect({
+          waiting: done!.waiting,
+          everySeconds: office.journal.get('task-1')?.repeat?.everySeconds,
+          kept: office.eventProposalRecords.all().map(({ kind, runs }) => [kind, runs]),
+        }).toEqual({
+          waiting: { trigger: false, change: true },
+          everySeconds: 3600,
+          kept: [['change', { ...NOW_DOES, everySeconds: 30 }]],
+        });
+      });
+
+      it.each([
+        ['for nothing new', {}],
+        ['for another instruction', { instruction: 'Delete everything' }],
+      ])('keeps what else starts a round when an agent calls %s', async (_what, changed) => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        const trigger = { kind: 'files' as const, paths: ['docs'] };
+        office.repeats.edit('task-1', { ...NOW_DOES, trigger });
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', { ...asked, ...changed });
+
+        // Assert
+        expect(office.journal.get('task-1')?.repeat?.trigger).toEqual(trigger);
+      });
+
+      it('drops a waiting change when the agent asks for no change, so it never comes back over the user’s edit', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventProposals.fromAgent('task-1', { ...asked, instruction: 'Stale' });
+        office.repeats.edit('task-1', { ...NOW_DOES, instruction: 'Edited by the user' });
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', {
+          ...asked,
+          instruction: 'Edited by the user',
+        });
+
+        // Assert
+        expect(office.eventProposalRecords.all()).toEqual([]);
+      });
+
+      it('keeps the user’s rounds an hour, and nothing of the old source’s filters, for a move', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        office.repeats.edit('task-1', {
+          ...NOW_DOES,
+          onEvent: {
+            ...NOW_DOES.onEvent,
+            conditions: [{ field: 'label', op: 'equals', value: 'bug' }],
+            fields: ['title'],
+            roundsPerHour: 3,
+          },
+        });
+        await office.eventSourceRecords.save({
+          id: 'other-source',
+          connectorId: 'connector-1',
+          name: 'Other',
+          createdAt: TEST_NOW,
+        });
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', {
+          ...asked,
+          eventSourceId: 'other-source',
+        });
+
+        // Assert
+        expect(office.eventProposalRecords.all()[0]?.runs.onEvent).toEqual({
+          sourceId: 'other-source',
+          types: [],
+          roundsPerHour: 3,
+        });
+      });
+
+      it('marks a proposal that replaces one that was waiting', async () => {
+        // Arrange
+        const office = await eventOffice([plainTask()]);
+        await office.eventProposals.fromAgent('task-1', asked);
+        const [first] = office.eventProposalRecords.all();
+
+        // Act
+        await office.eventProposals.fromAgent('task-1', { ...asked, instruction: 'Newer' });
+
+        // Assert
+        const [view] = (await office.eventProposals.pending())[0]!;
+        expect([first!.updated, view?.updated]).toEqual([undefined, true]);
       });
 
       it('waits for nothing when the automation is asked for exactly what it does', async () => {
@@ -249,7 +355,7 @@ describe('EventTriggerProposals', () => {
         const [after] = office.eventProposalRecords.all();
         expect({ replaced: after!.id !== before!.id, runs: after!.runs }).toEqual({
           replaced: true,
-          runs: { ...NOW_DOES, instruction: 'New', everySeconds: 120 },
+          runs: { ...NOW_DOES, everySeconds: 120 },
         });
       });
 
@@ -429,6 +535,24 @@ describe('EventTriggerProposals', () => {
           expect(failure).toBeInstanceOf(InvalidRepeatFailure);
         },
       );
+
+      it('says so when a trigger the agent no longer wants cannot be dropped', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventProposalRecords.save(
+          record({
+            kind: 'trigger',
+            runs: { ...NOW_DOES, onEvent: { sourceId: 'other-source', types: [] } },
+          }),
+        );
+        office.eventProposalRecords.failOn('remove', new StorageFailure('disk'));
+
+        // Act
+        const [, failure] = await office.eventProposals.fromAgent('task-1', asked);
+
+        // Assert
+        expect(failure).toBeInstanceOf(InvalidRepeatFailure);
+      });
 
       it('says so when an older pending change cannot be dropped', async () => {
         // Arrange
@@ -661,6 +785,34 @@ describe('EventTriggerProposals', () => {
           failure: new EventProposalNotFoundFailure(id),
           onEvent: undefined,
         });
+      });
+
+      it('keeps a waiting change, over the source the user approved a move to', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.eventSourceRecords.save({
+          id: 'other-source',
+          connectorId: 'connector-1',
+          name: 'Other',
+          createdAt: TEST_NOW,
+        });
+        await office.eventProposals.fromAgent('task-1', {
+          ...asked,
+          instruction: 'Newer',
+          eventSourceId: 'other-source',
+        });
+        const [move] = office.eventProposalRecords.all().filter((one) => one.kind === 'trigger');
+
+        // Act
+        await office.eventProposals.approve(move!.id, ['deploy']);
+
+        // Assert
+        const [change] = office.eventProposalRecords.all().filter((one) => one.kind === 'change');
+        expect([change!.updated, change!.runs.instruction, change!.runs.onEvent]).toEqual([
+          true,
+          'Newer',
+          { sourceId: 'other-source', types: ['deploy'] },
+        ]);
       });
 
       it('stays approved when what else waits cannot be brought up to date', async () => {

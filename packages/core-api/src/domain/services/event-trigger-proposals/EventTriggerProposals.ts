@@ -38,6 +38,12 @@ export type AgentSchedule = {
   readonly eventSourceId?: string;
 };
 
+/**
+ * What of an automation that starts on events an agent may only propose: its words, its check and how often it runs.
+ * `heldOf` alone reads it.
+ */
+type Held = Pick<AutomationPlan, 'instruction' | 'check' | 'everySeconds'>;
+
 /** What the office did with it: the repeat is set, and what waits for the user. */
 export type AgentScheduled = {
   readonly task: Task;
@@ -67,13 +73,9 @@ export class EventTriggerProposals {
   ) {}
 
   /** Whether the call would change what an automation that starts on events does, which only the user may do. */
-  waitsForUser(taskId: string, input: Pick<AgentSchedule, 'instruction' | 'check'>): boolean {
+  waitsForUser(taskId: string, input: Held): boolean {
     const repeat = this.journal.get(taskId)?.repeat;
-    return (
-      !!repeat?.onEvent &&
-      (input.instruction.trim() !== repeat.instruction ||
-        (input.check?.trim() || undefined) !== repeat.check)
-    );
+    return !!repeat?.onEvent && !isDeepStrictEqual(this.heldOf(input), this.heldOf(repeat));
   }
 
   /**
@@ -147,10 +149,14 @@ export class EventTriggerProposals {
       );
     }
     const current = task.repeat;
+    // An automation that starts on events is built from what it is: a call never takes away what else starts its rounds.
     const [scheduled, failure] = this.repeats.schedule(
       taskId,
-      change && current
-        ? this.inputOf(current, { everySeconds: input.everySeconds })
+      current?.onEvent
+        ? {
+            ...this.inputOf(current, { everySeconds: input.everySeconds }),
+            ...this.heldOf(current),
+          }
         : {
             instruction: input.instruction,
             everySeconds: input.everySeconds,
@@ -164,11 +170,11 @@ export class EventTriggerProposals {
       const [, kept] = await this.keep(taskId, 'trigger', this.started(over, sourceId), over);
       if (kept) return Fail(this.notKept(kept));
     }
-    if (change) {
-      const runs = this.changedPlan(over, input.instruction.trim(), check);
-      const [, kept] = await this.keep(taskId, 'change', runs, over);
-      if (kept) return Fail(this.notKept(kept));
-    }
+    // A call that asks for no change withdraws the one waiting, so it never comes back over what the user set since.
+    const [, unkept] = change
+      ? await this.keep(taskId, 'change', this.changedPlan(over, input), over)
+      : await this.withdraw(taskId, 'change');
+    if (unkept) return Fail(this.notKept(unkept));
     const [, stale] = await this.refresh(taskId, over, sourceId);
     if (stale) return Fail(this.notKept(stale));
     if (trigger || change) this.events.publish({ type: 'office.changed' });
@@ -205,21 +211,37 @@ export class EventTriggerProposals {
     return Ok(undefined);
   }
 
-  /** `over`, starting on the source's events; the types are the user's to choose. */
+  /**
+   * `over`, starting on the source's events. The types are the user's to choose, and their rounds an hour stay; the
+   * conditions and fields of another source do not.
+   */
   private started(over: AutomationPlan, sourceId: string): AutomationPlan {
-    return { ...over, onEvent: { sourceId, types: [] } };
+    const roundsPerHour = over.onEvent?.roundsPerHour;
+    return {
+      ...over,
+      onEvent: { sourceId, types: [], ...(roundsPerHour ? { roundsPerHour } : {}) },
+    };
   }
 
-  /** `over`, doing what the agent asks: its words and its check, or none. */
-  private changedPlan(over: AutomationPlan, instruction: string, check?: string): AutomationPlan {
+  /** `over`, doing what the agent asks. */
+  private changedPlan(over: AutomationPlan, asked: Held): AutomationPlan {
     const { check: _old, ...kept } = over;
-    return { ...kept, instruction, ...(check ? { check } : {}) };
+    return { ...kept, ...this.heldOf(asked) };
+  }
+
+  private heldOf({ instruction, check, everySeconds }: Held): Held {
+    const command = check?.trim();
+    return {
+      instruction: instruction.trim(),
+      everySeconds,
+      ...(command ? { check: command } : {}),
+    };
   }
 
   /**
    * Replaces each pending proposal of the task made over another automation than the one now, so what the user sees is what
-   * approving gives, under a new id. One the automation has no use for is dropped, as is a trigger once the agent asks for
-   * the source the automation has (`asked`).
+   * approving gives, under a new id. A trigger for the source the automation has, or once the agent asks for that source
+   * (`asked`), is dropped.
    */
   private async refresh(
     taskId: string,
@@ -231,21 +253,18 @@ export class EventTriggerProposals {
     let replaced = false;
     for (const old of all.filter((one) => one.taskId === taskId && one.state === 'pending')) {
       const sourceId = old.runs.onEvent?.sourceId;
-      const withdrawn =
-        old.kind === 'trigger' && asked !== undefined && over.onEvent?.sourceId === asked;
+      const trigger = old.kind === 'trigger';
+      const withdrawn = trigger && asked !== undefined && over.onEvent?.sourceId === asked;
       if (!withdrawn && isDeepStrictEqual(old.over, over)) continue;
       replaced = true;
-      const useless =
-        withdrawn || (old.kind === 'change' ? !over.onEvent : over.onEvent?.sourceId === sourceId);
+      const useless = withdrawn || (trigger && over.onEvent?.sourceId === sourceId);
       if (useless) {
         const [, removeFailure] = await this.proposals.remove(old.id);
         if (removeFailure) return Fail(removeFailure);
         continue;
       }
       const runs =
-        old.kind === 'change'
-          ? this.changedPlan(over, old.runs.instruction, old.runs.check)
-          : this.started(over, sourceId!);
+        old.kind === 'change' ? this.changedPlan(over, old.runs) : this.started(over, sourceId!);
       const [, keepFailure] = await this.keep(taskId, old.kind, runs, over);
       if (keepFailure) return Fail(keepFailure);
     }
@@ -290,9 +309,35 @@ export class EventTriggerProposals {
     return Ok(undefined);
   }
 
+  private async pendingOf(
+    taskId: string,
+    kind: EventTriggerProposal['kind'],
+  ): Promise<Result<readonly EventTriggerProposal[], StorageFailure>> {
+    const [all, failure] = await this.proposals.list();
+    if (failure) return Fail(failure);
+    return Ok(
+      all.filter((one) => one.taskId === taskId && one.kind === kind && one.state === 'pending'),
+    );
+  }
+
+  /** Removes what waits for the task of this kind. */
+  private async withdraw(
+    taskId: string,
+    kind: EventTriggerProposal['kind'],
+  ): Promise<Result<void, StorageFailure>> {
+    const [waiting, failure] = await this.pendingOf(taskId, kind);
+    if (failure) return Fail(failure);
+    for (const old of waiting) {
+      const [, removeFailure] = await this.proposals.remove(old.id);
+      if (removeFailure) return Fail(removeFailure);
+    }
+    if (waiting.length > 0) this.events.publish({ type: 'office.changed' });
+    return Ok(undefined);
+  }
+
   /**
-   * Keeps a proposal pending for the task in place of the pending ones of the same kind. One that already says exactly this
-   * stays, with its id.
+   * Keeps a proposal pending for the task in place of the pending ones of the same kind, marked as updated. One that already
+   * says exactly this stays, with its id.
    */
   private async keep(
     taskId: string,
@@ -300,17 +345,12 @@ export class EventTriggerProposals {
     runs: AutomationPlan,
     over: AutomationPlan,
   ): Promise<Result<void, StorageFailure>> {
-    const [all, failure] = await this.proposals.list();
+    const [before, failure] = await this.pendingOf(taskId, kind);
     if (failure) return Fail(failure);
-    const before = all.filter(
-      (one) => one.taskId === taskId && one.kind === kind && one.state === 'pending',
-    );
     if (before.some((one) => isDeepStrictEqual([one.runs, one.over], [runs, over])))
       return Ok(undefined);
-    for (const old of before) {
-      const [, removeFailure] = await this.proposals.remove(old.id);
-      if (removeFailure) return Fail(removeFailure);
-    }
+    const [, removeFailure] = await this.withdraw(taskId, kind);
+    if (removeFailure) return Fail(removeFailure);
     return this.proposals.save({
       id: this.ids.newId('event-proposal'),
       taskId,
@@ -319,6 +359,7 @@ export class EventTriggerProposals {
       over,
       state: 'pending',
       requestedAt: this.clock.now(),
+      ...(before.length > 0 ? { updated: true } : {}),
     });
   }
 

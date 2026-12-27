@@ -18,6 +18,8 @@ export type EventTriggerProposal = {
   readonly runs: AutomationPlan;
   /** The automation as it was when `runs` was made: approving is refused once it differs. */
   readonly over: AutomationPlan;
+  /** It took the place of one that was waiting. */
+  readonly updated?: boolean;
   /** When the user decided, and from where: always the paired console. */
   readonly decidedAt?: string;
   readonly by?: 'console-session';

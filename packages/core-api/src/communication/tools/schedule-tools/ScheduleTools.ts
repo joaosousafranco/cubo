@@ -64,7 +64,10 @@ export class ScheduleTools extends ToolFamily {
         run: async ({ taskId }, { instruction, everySeconds, check, eventSourceId }) => {
           const command = check?.trim();
           let checkApproved = false;
-          if (command && !this.proposals.waitsForUser(taskId, { instruction, check: command })) {
+          if (
+            command &&
+            !this.proposals.waitsForUser(taskId, { instruction, everySeconds, check: command })
+          ) {
             const allowed = await this.access.approve(
               taskId,
               'Run a check before each scheduled run',
@@ -148,7 +151,7 @@ export class ScheduleTools extends ToolFamily {
         ? ' The event trigger waits for the user’s OK; until then it repeats on its schedule.'
         : '',
       waiting.change
-        ? ' The change to what it does waits for the user’s OK; the old instruction and check stay until then.'
+        ? ' The change to what it does waits for the user’s OK; the old instruction, check and interval stay until then.'
         : '',
     ].join('');
     return this.reply(`${lead}${this.repeat.describeRepeat(task, this.clock.now())}${held}`);

@@ -268,7 +268,7 @@ describe('ScheduleTools', () => {
       repeat: [kept?.instruction, kept?.check],
       approvals,
     }).toEqual({
-      tail: ' The change to what it does waits for the user’s OK; the old instruction and check stay until then.',
+      tail: ' The change to what it does waits for the user’s OK; the old instruction, check and interval stay until then.',
       repeat: ['Check the inbox', undefined],
       approvals: [],
     });
