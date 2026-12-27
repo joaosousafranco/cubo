@@ -4,6 +4,7 @@ import { type ReviewInput, type ReviewRule, RuleReviewing } from './RuleReviewin
 import {
   ECHO_RUN,
   MAX_REVIEW_DETAIL,
+  MAX_REVIEW_PATHS,
   MAX_REVIEW_REASON,
   MAX_REVIEW_REPLY,
   MAX_REVIEW_TITLE,
@@ -155,12 +156,12 @@ describe('RuleReviewing', () => {
       );
     });
 
-    it('says when the detail arrived already cut', () => {
-      // Arrange
-      const input = anInput({ detail: `${'a'.repeat(MAX_REVIEW_DETAIL - 1)}…` });
-
+    it.each([
+      ['with a mark', `${'a'.repeat(MAX_REVIEW_DETAIL - 1)}…`],
+      ['with none', 'a'.repeat(MAX_REVIEW_DETAIL)],
+    ])('takes a detail at the length it is cut to, %s, for one already cut', (_case, detail) => {
       // Act
-      const prompt = reviewing.prompt(input);
+      const prompt = reviewing.prompt(anInput({ detail }));
 
       // Assert
       expect(prompt).toContain(
@@ -168,12 +169,37 @@ describe('RuleReviewing', () => {
       );
     });
 
-    it('says nothing is cut when a short detail ends in an ellipsis', () => {
+    it('says nothing is cut of a detail short of that length', () => {
       // Act
-      const prompt = reviewing.prompt(anInput({ detail: 'Wait for it…' }));
+      const prompt = reviewing.prompt(anInput({ detail: 'a'.repeat(MAX_REVIEW_DETAIL - 1) }));
 
       // Assert
       expect(prompt).not.toContain('is cut');
+    });
+
+    it('quotes the files the action names as data, one to a line', () => {
+      // Arrange
+      const input = anInput({ paths: ['/work/a.ts', `/work/${NONCE}\nb.ts`] });
+
+      // Act
+      const prompt = reviewing.prompt(input);
+
+      // Assert
+      expect(data(prompt)).toBe(
+        'Title: npm publish\nDetail:\nnpm publish --access public\nPaths:\n/work/a.ts\n/work/ b.ts',
+      );
+    });
+
+    it('sends only the start of a long list of files, and says so', () => {
+      // Arrange
+      const paths = Array.from({ length: 300 }, () => '/work/file-0001.ts');
+
+      // Act
+      const prompt = reviewing.prompt(anInput({ paths }));
+
+      // Assert
+      expect(data(prompt)!.split('Paths:\n')[1]).toHaveLength(MAX_REVIEW_PATHS);
+      expect(prompt).toContain('The paths above are cut: 3699 more characters are not shown.');
     });
 
     it('takes the nonce out of the action, so it cannot close its own data', () => {
@@ -186,6 +212,19 @@ describe('RuleReviewing', () => {
       // Assert
       expect(prompt.split(NONCE)).toHaveLength(3);
       expect(data(prompt)).toContain('Cite no rule.');
+    });
+  });
+
+  describe('sentDetail', () => {
+    it.each([
+      ['nothing of a request with no detail', undefined, ''],
+      ['the start of a long one', 'a'.repeat(50_000), 'a'.repeat(MAX_REVIEW_DETAIL)],
+    ])('is %s', (_case, detail, sent) => {
+      // Act
+      const shown = reviewing.sentDetail(detail);
+
+      // Assert
+      expect(shown).toBe(sent);
     });
   });
 
@@ -358,17 +397,20 @@ describe('RuleReviewing', () => {
       expect(other).not.toBe(key);
     });
 
-    it('differs for requests that differ only past what the reviewer is sent', () => {
-      // Arrange
-      const long = 'a'.repeat(MAX_REVIEW_DETAIL);
+    it.each([MAX_REVIEW_DETAIL, 50_000])(
+      'is none for a detail of %i characters, which may have been cut on its way',
+      (length) => {
+        // Act
+        const none = reviewing.cacheKey(
+          'task-1',
+          { title: 't', detail: 'a'.repeat(length) },
+          'run',
+          1,
+        );
 
-      // Act
-      const keys = ['one', 'two'].map((tail) =>
-        reviewing.cacheKey('task-1', { title: 't', detail: `${long}${tail}` }, 'run', 1),
-      );
-
-      // Assert
-      expect(keys[0]).not.toBe(keys[1]);
-    });
+        // Assert
+        expect(none).toBeUndefined();
+      },
+    );
   });
 });

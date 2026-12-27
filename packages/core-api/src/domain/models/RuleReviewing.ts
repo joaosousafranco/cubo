@@ -11,6 +11,7 @@ import { MAX_SENTENCE_RULES_PER_FLOOR, type Rule } from './Rule';
 import {
   ECHO_RUN,
   MAX_REVIEW_DETAIL,
+  MAX_REVIEW_PATHS,
   MAX_REVIEW_REASON,
   MAX_REVIEW_REPLY,
   MAX_REVIEW_TITLE,
@@ -32,6 +33,8 @@ export type ReviewInput = {
   readonly toolKind?: ToolKind;
   readonly row: ActionKind;
   readonly detail?: string;
+  /** The files the harness says the action touches. */
+  readonly paths?: readonly string[];
   /** Made for this check, so nothing in the action can close the block it is quoted in. */
   readonly nonce: string;
 };
@@ -47,9 +50,6 @@ const REPLY = z.object({
 });
 
 type Reply = z.infer<typeof REPLY>;
-
-/** How a detail cut before it reached the office ends, at the length it is cut to. */
-const CUT_MARK = '…';
 
 const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 
@@ -70,12 +70,13 @@ export class RuleReviewing {
       .map((rule, index) => ({ alias: `r${index + 1}`, ...rule }));
   }
 
-  /** The action's title and detail come from an agent: both are quoted as data, cut, without the nonce. */
+  /** The action's title, detail and paths come from an agent: all are quoted as data, cut, without the nonce. */
   prompt(input: ReviewInput): string {
     const { nonce } = input;
     const unmarked = (text: string) => text.replaceAll(nonce, ' ');
     const title = this.oneLine(unmarked(input.title));
     const detail = unmarked(input.detail ?? '');
+    const paths = (input.paths ?? []).map((path) => this.oneLine(unmarked(path))).join('\n');
     return [
       'An office’s rule reviewer checks one action an agent asked to take against the user’s rules.',
       '',
@@ -95,8 +96,9 @@ export class RuleReviewing {
       `Title: ${this.cut(title, MAX_REVIEW_TITLE)}`,
       'Detail:',
       this.sentDetail(detail) || 'none',
+      ...(paths ? ['Paths:', this.cut(paths, MAX_REVIEW_PATHS)] : []),
       `<<<END ACTION ${nonce}>>>`,
-      ...this.cutNotices(title, detail),
+      ...this.cutNotices(title, detail, paths),
       '',
       'Answer with one line of JSON and nothing else:',
       `{"rules": ["r2"], "reason": "<at most ${MAX_REVIEW_REASON} characters, in your own words>"}`,
@@ -151,15 +153,17 @@ export class RuleReviewing {
   }
 
   /**
-   * What makes two checks the same one: the task, the rules as they stand, and the whole request, past what the reviewer
-   * is sent too. It holds the request's text, so keep a digest of it rather than the key.
+   * What makes two checks the same one: the task, the rules as they stand and the request. None when the detail may have
+   * been cut on its way here: two actions could then look alike, so such a decision is not used again. The key holds the
+   * request's text, so keep a digest of it rather than the key.
    */
   cacheKey(
     taskId: string,
     request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail' | 'paths'>,
     row: ActionKind,
     rulesVersion: number,
-  ): string {
+  ): string | undefined {
+    if (this.mayBeCut(request.detail ?? '')) return undefined;
     return JSON.stringify([
       taskId,
       rulesVersion,
@@ -172,7 +176,7 @@ export class RuleReviewing {
   }
 
   /** What the reviewer is not shown of an action, so it can take it that there is more. */
-  private cutNotices(title: string, detail: string): string[] {
+  private cutNotices(title: string, detail: string, paths: string): string[] {
     const notices: string[] = [];
     const notShown = (part: string, rest: string) =>
       notices.push(`The ${part} above is cut: ${rest} not shown.`);
@@ -180,8 +184,19 @@ export class RuleReviewing {
     if (titleLeft > 0) notShown('title', `${titleLeft} more characters are`);
     const detailLeft = detail.length - MAX_REVIEW_DETAIL;
     if (detailLeft > 0) notShown('detail', `${detailLeft} more characters are`);
-    else if (detailLeft === 0 && detail.endsWith(CUT_MARK)) notShown('detail', 'the rest is');
+    else if (this.mayBeCut(detail)) notShown('detail', 'the rest is');
+    const pathsLeft = paths.length - MAX_REVIEW_PATHS;
+    if (pathsLeft > 0)
+      notices.push(`The paths above are cut: ${pathsLeft} more characters are not shown.`);
     return notices;
+  }
+
+  /**
+   * The office's harness adapter and connectors cut a detail to this length, some with no mark, so one this long may
+   * have had more.
+   */
+  private mayBeCut(detail: string): boolean {
+    return detail.length >= MAX_REVIEW_DETAIL;
   }
 
   private parsed(text: string): Reply | undefined {

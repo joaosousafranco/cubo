@@ -44,6 +44,8 @@ export const REVIEWER_NAME = 'Rule reviewer';
 /** The most of a request's title and detail the reviewer is sent. */
 export const MAX_REVIEW_TITLE = 200;
 export const MAX_REVIEW_DETAIL = 2_000;
+/** The most of the list of files an action names the reviewer is sent. */
+export const MAX_REVIEW_PATHS = 2_000;
 /** The most of the reviewer's reason that is kept. */
 export const MAX_REVIEW_REASON = 300;
 /** A longer reply is not read. */
