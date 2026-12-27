@@ -42,6 +42,9 @@ const text = z.string().nullish();
 /** The keys a harness describes a command with: what a limit does not read. */
 const DESCRIPTION_KEYS = ['description', 'command_description'];
 
+/** The fields a command's arguments may be sent under, apart from the command itself. */
+const ARGUMENT_KEYS = ['args', 'arguments', 'argv', 'flags', 'options'];
+
 const inputRecord = z.record(z.string(), z.unknown());
 
 const commandText = z.string().min(1);
@@ -276,15 +279,12 @@ export class ACPTranslation {
       titled !== undefined &&
       command !== undefined &&
       !listed &&
-      values.args === undefined &&
+      !this.hasArguments(values) &&
       SEARCH_AND_READ_LABELS.some((start) => titled.startsWith(start))
         ? titled
         : undefined;
-    const whole =
-      command === undefined || values.args === undefined
-        ? undefined
-        : [command, ...[values.args].flat().map((value) => this.writtenAs(value))].join(' ');
-    const context = [label === undefined ? titled : undefined, whole, ...others].filter(
+    const wholes = command === undefined ? [] : this.joinedTo(command, values);
+    const context = [label === undefined ? titled : undefined, ...wholes, ...others].filter(
       (text): text is string => Boolean(text),
     );
     return {
@@ -298,8 +298,20 @@ export class ACPTranslation {
   }
 
   /** Whether the input is an editor tool's: one of its verbs and the path of a file, with no arguments to run. */
-  private editsAFile({ command, path, args }: Readonly<Record<string, unknown>>): boolean {
-    return args === undefined && typeof path === 'string' && EDITOR_VERBS.has(command);
+  private editsAFile(values: Readonly<Record<string, unknown>>): boolean {
+    const { command, path } = values;
+    return !this.hasArguments(values) && typeof path === 'string' && EDITOR_VERBS.has(command);
+  }
+
+  private hasArguments(values: Readonly<Record<string, unknown>>): boolean {
+    return ARGUMENT_KEYS.some((field) => values[field] !== undefined);
+  }
+
+  /** The command followed by what each field of arguments holds. */
+  private joinedTo(command: string, values: Readonly<Record<string, unknown>>): readonly string[] {
+    return ARGUMENT_KEYS.filter((field) => values[field] !== undefined).map((field) =>
+      [command, ...[values[field]].flat().map((value) => this.writtenAs(value))].join(' '),
+    );
   }
 
   private writtenAs(value: unknown): string {

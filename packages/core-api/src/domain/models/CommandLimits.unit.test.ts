@@ -216,6 +216,8 @@ const REFUSED: readonly (readonly [name: string, command: string])[] = [
   ['a grep option that is not listed', 'grep -B3 sudo f'],
   ['another colour setting', 'grep --color=always sudo f'],
   ['a cluster that takes no message', "git commit -xm 'sudo'"],
+  ['an at sign before a double quote', 'git commit -m \'sudo ls\' && echo @"x"'],
+  ['an at sign before a single quote', "git commit -m 'sudo ls' && echo @'x'"],
 ];
 
 describe('command limits', () => {

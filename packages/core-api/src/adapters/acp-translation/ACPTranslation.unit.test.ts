@@ -632,6 +632,31 @@ describe('ACPTranslation', () => {
       expect(results).toEqual(Array(3).fill(limit));
     });
 
+    it.each(['arguments', 'argv', 'flags', 'options'])(
+      'reads what is sent under %s as it reads args',
+      (name) => {
+        // Arrange
+        const toolCalls = [
+          { kind: 'execute', rawInput: { command: 'git push', [name]: ['--force'] } },
+          {
+            kind: 'edit',
+            rawInput: { command: 'create', path: 'a', [name]: [], file_text: 'git push --force' },
+          },
+          {
+            kind: 'execute',
+            title: "Search for 'git push --force'",
+            rawInput: { command: 'ls', [name]: [] },
+          },
+        ];
+
+        // Act
+        const results = toolCalls.map(found);
+
+        // Assert
+        expect(results).toEqual(Array(3).fill('builtin:force-push'));
+      },
+    );
+
     it.each(['view', 'create', 'write', 'str_replace', 'insert', 'undo_edit'])(
       'does not read the file text an editor’s %s carries',
       (command) => {

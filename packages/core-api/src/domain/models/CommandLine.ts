@@ -54,6 +54,9 @@ const OUTSIDE_QUOTES = /[^\t\x20-\x7e]|[$`(){}\\<>]/;
 /** What a shell still reads inside double quotes. */
 const INSIDE_DOUBLE_QUOTES = /[$`!\\]/;
 
+/** How PowerShell opens a text that may run over lines. */
+const AT_QUOTE = /@["']/;
+
 /** Quotes to PowerShell, which may run a line a tool does not name it for. */
 const CURLY_QUOTE = /[\u2018-\u201E]/;
 
@@ -146,6 +149,7 @@ export class CommandLine {
    * body of a note. Nothing when the line is not plain.
    */
   pieces(command: string): readonly string[] | undefined {
+    if (AT_QUOTE.test(command)) return undefined;
     const pieces = this.scan(command);
     if (!pieces?.every((piece) => this.listed(piece))) return undefined;
     return pieces.map((piece) => this.textOf(command, piece));
