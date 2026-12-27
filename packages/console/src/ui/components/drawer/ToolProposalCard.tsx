@@ -222,7 +222,7 @@ export function ToolProposalCard({
         }),
       onDecided && (() => onDecided(decided)),
     );
-  // Either answer only removes a replaced proposal: the office keeps no decision of it.
+  // A skip only removes a replaced proposal: the office keeps no decision of it.
   const clear = () =>
     choose(() => run('toolProposals.skip', { proposalId: proposal.id }), onCleared);
   const approve = (digest: string) => {
@@ -400,7 +400,14 @@ function Standing({
   if (state === 'cannot-install' && cannotInstall) {
     return t('toolProposals.cannotInstall', { message: texts.clean(cannotInstall.message) });
   }
-  return <span className="text-muted-foreground">{t(`toolProposals.state.${state}`)}</span>;
+  return (
+    <span className="text-muted-foreground">
+      {t(`toolProposals.state.${state}`)}
+      {state === 'declined' && proposal.install?.why === 'declined' && (
+        <span className="block">{t('toolProposals.end.declined')}</span>
+      )}
+    </span>
+  );
 }
 
 /** The package ids of a tool the office cannot install here, for the person to install in their own way. */

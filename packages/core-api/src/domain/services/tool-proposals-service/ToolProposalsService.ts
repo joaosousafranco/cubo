@@ -266,7 +266,7 @@ export class ToolProposalsService {
   }
 
   /**
-   * A failed install that a newer proposal of the tool on its floor replaced. It waits for nothing, and clearing it only
+   * A failed install that a newer proposal of the tool on its floor replaced. It waits for nothing, and a skip only
    * removes it: the newer one is where the user decides.
    */
   replaced({ state, floorId, tool, createdAt }: ToolProposal): boolean {
@@ -517,8 +517,15 @@ export class ToolProposalsService {
   ): Promise<Result<ToolProposal, ProposalFailure>> {
     const proposal = this.proposals.get(proposalId);
     if (!proposal) return Fail(new ProposalRefusal('state', 'That proposal is gone.'));
-    if (this.replaced(proposal)) return this.clear(proposal);
-    const [moved, failure] = await this.move(proposal, to);
+    if (this.replaced(proposal)) {
+      // Only a skip removes it: a decline would be answered as done with nothing declined.
+      return to === 'skipped'
+        ? this.clear(proposal)
+        : Fail(
+            new ProposalRefusal('state', `A newer proposal of ${proposal.tool} replaced this one.`),
+          );
+    }
+    const [moved, failure] = await this.move(proposal, to, this.notBegun(proposal, to));
     if (failure) return Fail(failure);
     await this.tell(moved, to);
     if (to === 'declined') {
@@ -528,7 +535,14 @@ export class ToolProposalsService {
     return Ok(moved);
   }
 
-  /** Removes a replaced proposal, whichever answer was given: no task is told and no skip or decline is kept. */
+  /** A queued approval declined before its install begins records why nothing ran. */
+  private notBegun({ state, install }: ToolProposal, to: ToolProposalState): Partial<ToolProposal> {
+    return state === 'approved' && to === 'declined' && install
+      ? { install: { ...install, why: 'declined' } }
+      : {};
+  }
+
+  /** Removes a replaced proposal: no task is told and no skip is kept. */
   private async clear(proposal: ToolProposal): Promise<Result<ToolProposal, ProposalFailure>> {
     const [, failure] = await this.repository.remove(proposal.id);
     if (failure) return Fail(failure);

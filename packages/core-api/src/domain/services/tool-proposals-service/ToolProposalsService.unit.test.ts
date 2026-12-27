@@ -1733,6 +1733,90 @@ describe('ToolProposalsService', () => {
       expect(installer.installed).toEqual([]);
     });
 
+    it('does not run an approval declined before its install starts, and tells the task once', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq(), git()] });
+      const first = held(built);
+      await approve(built, 'jq');
+      await approve(built, 'git');
+      await first.started();
+
+      // Act
+      const [, failure] = await built.service.decline('git');
+      first.finish();
+      await settledDown(built);
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(found(built, 'git')).toMatchObject({
+        state: 'declined',
+        install: { why: 'declined' },
+      });
+      expect((await built.repository.list())[0]).toContainEqual(found(built, 'git'));
+      expect(first.install).toHaveBeenCalledTimes(1);
+      expect(built.sent.filter(({ taskId }) => taskId === 'task-2')).toEqual([
+        { taskId: 'task-2', text: messages.declined('git') },
+      ]);
+    });
+
+    it('lets a decline that comes just ahead of the start win: nothing runs', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq()] });
+      const install = vi.spyOn(built.installer, 'install');
+
+      // Act
+      const approving = approve(built, 'jq');
+      const [, failure] = await built.service.decline('jq');
+      await approving;
+      await settledDown(built);
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(found(built, 'jq')).toMatchObject({
+        state: 'declined',
+        install: { why: 'declined' },
+      });
+      expect(install).not.toHaveBeenCalled();
+      expect(built.sent).toEqual([{ taskId: 'task-1', text: messages.declined('jq') }]);
+    });
+
+    it('refuses a decline that comes while the start is being saved: the install runs', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq()] });
+      let release: () => void = () => undefined;
+      built.installs.queue(
+        () =>
+          new Promise<void>((done) => {
+            release = done;
+          }),
+      );
+      await approve(built, 'jq');
+      const save = built.repository.save.bind(built.repository);
+      let write: () => void = () => undefined;
+      const written = new Promise<void>((done) => {
+        write = done;
+      });
+      const saving = vi.spyOn(built.repository, 'save').mockImplementationOnce(async (next) => {
+        await written;
+        return save(next);
+      });
+      const install = vi.spyOn(built.installer, 'install');
+      release();
+      await vi.waitFor(() => expect(saving).toHaveBeenCalled());
+
+      // Act
+      const declining = built.service.decline('jq');
+      write();
+      const [, failure] = await declining;
+      await settledDown(built);
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'state' });
+      expect(found(built, 'jq')?.state).toBe('installed');
+      expect(install).toHaveBeenCalledTimes(1);
+      expect(built.sent.map(({ text }) => text)).not.toContain(messages.declined('jq'));
+    });
+
     it('expires a waiting approval when its task closes, and tells no one', async () => {
       // Arrange
       const built = await office({ proposals: [jq(), git()] });
@@ -2429,26 +2513,39 @@ describe('ToolProposalsService', () => {
       expect(built.service.approveRefused(stored)).toBe('newer');
     });
 
-    it.each(['skip', 'decline'] as const)(
-      'is only cleared by %s: no task is told and nothing else is decided',
-      async (answer) => {
-        // Arrange
-        const built = await office({ proposals: [old(), next()] });
+    it('is only cleared by skip: no task is told and nothing else is decided', async () => {
+      // Arrange
+      const built = await office({ proposals: [old(), next()] });
 
-        // Act
-        const [, failure] = await built.service[answer]('old');
+      // Act
+      const [, failure] = await built.service.skip('old');
 
-        // Assert
-        expect(failure).toBeUndefined();
-        expect(built.service.list().map(({ id, state }) => [id, state])).toEqual([
-          ['new', 'pending'],
-        ]);
-        expect((await built.repository.list())[0]?.map(({ id }) => id)).toEqual(['new']);
-        expect(built.sent).toEqual([]);
-        const [again] = await built.service.propose('task-1', JQ);
-        expect(again?.proposal.id).toBe('new');
-      },
-    );
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(built.service.list().map(({ id, state }) => [id, state])).toEqual([
+        ['new', 'pending'],
+      ]);
+      expect((await built.repository.list())[0]?.map(({ id }) => id)).toEqual(['new']);
+      expect(built.sent).toEqual([]);
+      const [again] = await built.service.propose('task-1', JQ);
+      expect(again?.proposal.id).toBe('new');
+    });
+
+    it('is not declined: the stale card is told it no longer waits, and nothing changes', async () => {
+      // Arrange
+      const built = await office({ proposals: [old(), next()] });
+
+      // Act
+      const [, failure] = await built.service.decline('old');
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'state' });
+      expect(built.service.list().map(({ id, state }) => [id, state])).toEqual([
+        ['old', 'failed'],
+        ['new', 'pending'],
+      ]);
+      expect(built.sent).toEqual([]);
+    });
 
     it('stays when it cannot be removed from the file', async () => {
       // Arrange

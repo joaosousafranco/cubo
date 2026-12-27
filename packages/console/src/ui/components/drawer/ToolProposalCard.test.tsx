@@ -1005,6 +1005,41 @@ describe('ToolProposalCard: how it looks once answered', () => {
   });
 });
 
+describe('a declined card whose approved install never began', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  const declined = (why: 'declined' | 'exited') =>
+    aToolProposal({
+      state: 'declined',
+      install: { approvedAt: '2025-01-01T00:00:00.000Z', approvedVersion: '1.7.1', why },
+    });
+
+  it.each([
+    ['en', 'The package was declined before the install began.'],
+    ['pt-PT', 'O pacote foi recusado antes de a instalação começar.'],
+  ])('says why (%s)', async (language, why) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    render(declined('declined'));
+
+    // Assert
+    expect(screen.getByRole('status')).toHaveTextContent(why);
+  });
+
+  it('says nothing of it for one declined after an install that ran', () => {
+    // Act
+    render(declined('exited'));
+
+    // Assert
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Declined on this floor: agents do not propose it again.',
+    );
+    expect(screen.getByRole('status')).not.toHaveTextContent('before the install began');
+  });
+});
+
 describe('a failed install that a newer proposal replaced', () => {
   afterEach(() => act(() => i18n.changeLanguage('en')));
 
