@@ -178,5 +178,15 @@ describe('ToolProposalViews', () => {
       // Assert
       expect(view.plan).not.toHaveProperty('publisher');
     });
+
+    it('says a proposal was replaced only when it was', () => {
+      // Act
+      const replaced = models.toolProposalViews.view(proposal(), false, undefined, true);
+      const current = models.toolProposalViews.view(proposal());
+
+      // Assert
+      expect(replaced.replaced).toBe(true);
+      expect(current).not.toHaveProperty('replaced');
+    });
   });
 });

@@ -183,7 +183,9 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
         const asked = snapshot.tasks.find((task) => decision.proposal.taskIds.includes(task.id));
         return {
           key: decision.key,
-          text: t('catchUp.tool', { tool: decision.proposal.tool }),
+          text: t(decision.proposal.state === 'failed' ? 'attention.toolFailed' : 'catchUp.tool', {
+            tool: decision.proposal.tool,
+          }),
           ...(asked ? { to: taskRoom(asked) } : {}),
         };
       }

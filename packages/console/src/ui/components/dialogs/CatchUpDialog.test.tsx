@@ -1,6 +1,6 @@
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
   aFloor,
@@ -14,6 +14,7 @@ import {
 import { LEFT_AT_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
+import i18n from '../../i18n/i18n';
 import { CatchUpDialog } from './CatchUpDialog';
 
 const RECENT = new Date(Date.now() - 60_000).toISOString();
@@ -306,6 +307,26 @@ describe('CatchUpDialog', () => {
       location: locationSpy.current,
       gone: screen.queryByRole('button', { name: 'An agent asks to install git' }),
     }).toEqual({ location: '/floors/floor-1/tasks/task-1', gone: null });
+  });
+
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  it.each([
+    ['en', 'The install of jq did not finish'],
+    ['pt-PT', 'A instalação de jq não foi concluída'],
+  ])('says a failed install failed (%s)', async (language, text) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+    const snapshot = aSnapshot({
+      tasks: [aTask({ id: 'task-1' })],
+      toolProposals: [aToolProposal({ tool: 'jq', state: 'failed' })],
+    });
+
+    // Act
+    renderCatchUp('day', snapshot);
+
+    // Assert
+    expect(screen.getByRole('button', { name: text })).toBeInTheDocument();
   });
 
   it('closes with Escape', async () => {

@@ -197,6 +197,7 @@ export class OfficeQueries {
             proposal,
             this.toolProposals.approveOffered(proposal),
             this.toolProposals.approveRefused(proposal),
+            this.toolProposals.replaced(proposal),
           ),
         ),
       scripts: this.scripts.list().map((script) => {

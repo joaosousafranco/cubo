@@ -1004,3 +1004,51 @@ describe('ToolProposalCard: how it looks once answered', () => {
     expect(screen.getByText(heading)).toHaveClass('font-medium', tone);
   });
 });
+
+describe('a failed install that a newer proposal replaced', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  const replaced = () =>
+    aToolProposal({
+      state: 'failed',
+      replaced: true,
+      install: { approvedAt: '2025-01-01T00:00:00.000Z', approvedVersion: '1.7.1' },
+    });
+
+  it.each([
+    ['en', 'Remove from the list', 'A newer proposal of this tool replaced this one.'],
+    ['pt-PT', 'Retirar da lista', 'Uma proposta mais recente desta ferramenta substituiu esta.'],
+  ])('offers only to clear it, saying why (%s)', async (language, clear, why) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    render(replaced());
+
+    // Assert
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([clear]);
+  });
+
+  it('clears it, telling the list it was removed and not decided', async () => {
+    // Arrange
+    const onCleared = vi.fn();
+    const onDecided = vi.fn();
+    const client = new FakeOfficeClient();
+    const proposal = replaced();
+    const { user } = renderWithOffice(
+      <ToolProposalCard proposal={proposal} onDecided={onDecided} onCleared={onCleared} />,
+      { client, snapshot: aSnapshot({ toolProposals: [proposal] }) },
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Remove from the list' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      { name: 'toolProposals.skip', input: { proposalId: proposal.id } },
+    ]);
+    expect(onCleared).toHaveBeenCalledTimes(1);
+    expect(onDecided).not.toHaveBeenCalled();
+  });
+});

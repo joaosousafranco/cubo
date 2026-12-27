@@ -1639,8 +1639,15 @@ describe('ToolProposalsService', () => {
       await settledDown(built);
 
       // Assert
-      expect(found(built, 'git')).toMatchObject({ state: 'failed', install: { why: 'declined' } });
+      expect(found(built, 'git')).toMatchObject({
+        state: 'declined',
+        install: { why: 'declined' },
+      });
       expect(first.install).toHaveBeenCalledTimes(1);
+      expect(built.sent.at(-1)).toEqual({
+        taskId: 'task-2',
+        text: new ToolDecisionMessages().declined('git'),
+      });
     });
 
     it.each([
@@ -1814,6 +1821,31 @@ describe('ToolProposalsService', () => {
 
       // Assert
       expect(first.install).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start an install it cannot record, and says nothing ran', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq(), git()] });
+      const first = held(built);
+      await approve(built, 'jq');
+      await approve(built, 'git');
+      await first.started();
+      built.repository.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      first.finish();
+      await settledDown(built);
+
+      // Assert
+      expect(found(built, 'git')).toMatchObject({
+        state: 'failed',
+        install: { why: 'not-recorded' },
+      });
+      expect(first.install).toHaveBeenCalledTimes(1);
+      expect(built.sent.at(-1)).toEqual({
+        taskId: 'task-2',
+        text: new ToolDecisionMessages().notInstalled('git'),
+      });
     });
 
     it('keeps how it ended when the file cannot be written', async () => {
@@ -2331,6 +2363,104 @@ describe('ToolProposalsService', () => {
         failure: undefined,
         state: 'pending',
       });
+    });
+  });
+
+  describe('a failed proposal that a newer one of the tool replaced', () => {
+    const install = {
+      approvedAt: '2025-01-01T00:00:00.000Z',
+      approvedVersion: '1.7.1',
+      why: 'exited' as const,
+    };
+    const old = () =>
+      aProposal({ id: 'old', state: 'failed', install, createdAt: '2025-01-01T00:00:00.000Z' });
+    const next = (overrides: Partial<ToolProposal> = {}) =>
+      aProposal({
+        id: 'new',
+        taskIds: ['task-2'],
+        createdAt: '2025-01-02T00:00:00.000Z',
+        ...overrides,
+      });
+    const byId = (built: Awaited<ReturnType<typeof office>>, id: string) =>
+      built.service.list().find((one) => one.id === id);
+
+    it.each([
+      ['a newer one of the tool on its floor waits', next(), true],
+      ['the newer one failed too', next({ state: 'failed', install }), true],
+      ['the newer one is of another floor', next({ floorId: 'floor-2' }), false],
+      ['the newer one is of another tool', next({ tool: 'git' }), false],
+      ['the other one is older', next({ createdAt: '2024-01-01T00:00:00.000Z' }), false],
+    ])('is replaced when %s: %#', async (_name, other, replaced) => {
+      // Arrange
+      const built = await office({ proposals: [old(), other] });
+
+      // Act
+      const said = built.service.replaced(byId(built, 'old')!);
+
+      // Assert
+      expect(said).toBe(replaced);
+    });
+
+    it('says only a failed one is replaced', async () => {
+      // Arrange
+      const built = await office({ proposals: [{ ...old(), state: 'expired' }, next()] });
+
+      // Act
+      const said = built.service.replaced(byId(built, 'old')!);
+
+      // Assert
+      expect(said).toBe(false);
+    });
+
+    it('is not approved again, though the newer one no longer waits', async () => {
+      // Arrange
+      const built = await office({ proposals: [old(), next({ state: 'skipped' })] });
+      const stored = byId(built, 'old')!;
+
+      // Act
+      const [, failure] = await built.service.approve(
+        'old',
+        stored.plan!.digest,
+        install.approvedAt,
+      );
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'state' });
+      expect(built.service.approveRefused(stored)).toBe('newer');
+    });
+
+    it.each(['skip', 'decline'] as const)(
+      'is only cleared by %s: no task is told and nothing else is decided',
+      async (answer) => {
+        // Arrange
+        const built = await office({ proposals: [old(), next()] });
+
+        // Act
+        const [, failure] = await built.service[answer]('old');
+
+        // Assert
+        expect(failure).toBeUndefined();
+        expect(built.service.list().map(({ id, state }) => [id, state])).toEqual([
+          ['new', 'pending'],
+        ]);
+        expect((await built.repository.list())[0]?.map(({ id }) => id)).toEqual(['new']);
+        expect(built.sent).toEqual([]);
+        const [again] = await built.service.propose('task-1', JQ);
+        expect(again?.proposal.id).toBe('new');
+      },
+    );
+
+    it('stays when it cannot be removed from the file', async () => {
+      // Arrange
+      const built = await office({ proposals: [old(), next()] });
+      built.repository.failOn('remove', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await built.service.skip('old');
+
+      // Assert
+      expect(failure).toBeInstanceOf(StorageFailure);
+      expect(byId(built, 'old')?.state).toBe('failed');
     });
   });
 

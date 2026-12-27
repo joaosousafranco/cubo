@@ -351,4 +351,15 @@ describe('ToolInstalls', () => {
     // Assert
     expect((await running).state).toBe('installed');
   });
+
+  it('tells a cause in one line', async () => {
+    // Arrange
+    const built = installs();
+
+    // Act
+    const cause = await built.subject.cause(new Error('first\r\n\tsecond\nthird\nfourth'));
+
+    // Assert
+    expect(cause).toBe('Error: first second third fourth');
+  });
 });

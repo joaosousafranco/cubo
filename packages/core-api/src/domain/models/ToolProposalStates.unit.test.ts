@@ -17,6 +17,7 @@ describe('ToolProposalStates', () => {
     ['installing', 'failed'],
     ['installing', 'cancelled'],
     ['approved', 'failed'],
+    ['approved', 'declined'],
     ['expired', 'approved'],
     ['cancelled', 'approved'],
     ['failed', 'approved'],

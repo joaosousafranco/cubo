@@ -166,10 +166,13 @@ export function ToolProposalCard({
   proposal,
   onDecided,
   onApproved,
+  onCleared,
 }: {
   proposal: ToolProposalView;
   onDecided?: ((state: Decided) => void) | undefined;
   onApproved?: (() => void) | undefined;
+  /** A replaced proposal was removed, so a list that loses the card can say so. */
+  onCleared?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
@@ -186,7 +189,8 @@ export function ToolProposalCard({
   const [seen] = useState(plan?.digest);
   // A note that nothing here can install has no plan, and waits to be cleared.
   const pending = state === 'pending' && plan !== undefined;
-  const waiting = pending || ENDED.includes(state) || state === 'cannot-install';
+  const replaced = proposal.replaced === true;
+  const waiting = !replaced && (pending || ENDED.includes(state) || state === 'cannot-install');
   const offered = plan !== undefined && proposal.approveOffered === true;
   const copies = pending && !offered;
   const underWay = state === 'approved' || state === 'installing';
@@ -218,6 +222,9 @@ export function ToolProposalCard({
         }),
       onDecided && (() => onDecided(decided)),
     );
+  // Either answer only removes a replaced proposal: the office keeps no decision of it.
+  const clear = () =>
+    choose(() => run('toolProposals.skip', { proposalId: proposal.id }), onCleared);
   const approve = (digest: string) => {
     const approvedAt = proposal.install?.approvedAt;
     return choose(
@@ -292,9 +299,16 @@ export function ToolProposalCard({
       </div>
       <CannotInstallIds proposal={proposal} />
       <InstallerWords proposal={proposal} />
-      {(proposal.approveRefused === 'newer' ||
+      {(replaced ||
+        proposal.approveRefused === 'newer' ||
         (proposal.approveRefused === 'declined' && proposal.install?.why !== 'declined')) && (
-        <p className="text-sm">{t(`toolProposals.refused.${proposal.approveRefused}`)}</p>
+        <p className="text-sm">
+          {t(
+            replaced || proposal.approveRefused === 'newer'
+              ? 'toolProposals.refused.newer'
+              : 'toolProposals.refused.declined',
+          )}
+        </p>
       )}
       {abandoned && <p className="text-sm">{t('toolProposals.noTaskWaits')}</p>}
       {changed && (
@@ -311,6 +325,17 @@ export function ToolProposalCard({
         <p id={pairFirst} className="text-sm">
           {t('toolProposals.pairFirst')}
         </p>
+      )}
+      {replaced && (
+        <Button
+          size="sm"
+          variant="outline"
+          className={cn('self-start', BUSY)}
+          aria-disabled={deciding}
+          onClick={() => void clear()}
+        >
+          {t('toolProposals.clear')}
+        </Button>
       )}
       {(waiting || offered) && (
         <div className="flex flex-wrap items-center gap-2">
