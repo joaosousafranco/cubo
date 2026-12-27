@@ -15,6 +15,7 @@ const POSIX_PLACES: Readonly<Record<string, Places>> = {
     linux: ['/home/linuxbrew/.linuxbrew/bin/brew'],
   },
   pkexec: { linux: ['/usr/bin/pkexec'] },
+  pkaction: { linux: ['/usr/bin/pkaction'] },
   'apt-get': { linux: ['/usr/bin/apt-get'] },
   'apt-cache': { linux: ['/usr/bin/apt-cache'] },
   'dpkg-query': { linux: ['/usr/bin/dpkg-query'] },
@@ -29,6 +30,7 @@ const POSIX_PLACES: Readonly<Record<string, Places>> = {
 const WINDOWS_SYSTEM_PLACES: Readonly<Record<string, string>> = {
   msiexec: 'System32\\msiexec.exe',
   reg: 'System32\\reg.exe',
+  taskkill: 'System32\\taskkill.exe',
   powershell: 'System32\\WindowsPowerShell\\v1.0\\powershell.exe',
 };
 

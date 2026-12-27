@@ -1,12 +1,18 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
+import { InstallFailure, type InstallWhy } from '../../domain/models/InstallFailure';
+import type { InstallPlan } from '../../domain/models/InstallPlan';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { InstallPlans } from '../../domain/models/InstallPlans';
 import type { PackageRequest } from '../../domain/models/PackageRequest';
 import type { InstallElevation, ResolvedInstall } from '../../domain/models/ResolvedInstall';
 import { ResolveFailure } from '../../domain/models/ResolveFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
 import type { Installer } from '../../domain/ports/Installer';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 
@@ -14,6 +20,31 @@ import { PackageProbes } from '../../domain/services/package-probes/PackageProbe
 export const WINGET_SOURCE = 'winget';
 
 const QUIET = ['--accept-source-agreements', '--disable-interactivity'] as const;
+
+// winget's exit codes (`APPINSTALLER_CLI_ERROR_…`), as Windows gives them: the same in every language.
+
+/** `NO_APPLICATIONS_FOUND`: no such package. */
+const WINGET_NOT_FOUND = 0x8a150014;
+
+/** `NO_MANIFEST_FOUND`: the source has no such version. */
+const WINGET_NO_VERSION = 0x8a150017;
+
+/** The codes by which winget says the package is there, or will be after a restart. */
+const WINGET_DONE = [
+  0x8a15002b, // UPDATE_NOT_APPLICABLE: already installed, with nothing newer
+  0x8a150061, // PACKAGE_ALREADY_INSTALLED
+  0x8a150109, // INSTALL_REBOOT_REQUIRED_TO_FINISH
+  0x8a15010b, // INSTALL_REBOOT_INITIATED
+] as const;
+
+const WINGET_FAILURES: Readonly<Record<number, InstallWhy>> = {
+  // INSTALL_REBOOT_REQUIRED_FOR_INSTALL: it failed, and may work after a restart.
+  [0x8a15010a]: 'restart-needed',
+  // INSTALL_CANCELLED_BY_USER
+  [0x8a15010c]: 'cancelled',
+  [WINGET_NOT_FOUND]: 'source-changed',
+  [WINGET_NO_VERSION]: 'source-changed',
+};
 
 /**
  * Plans an install through winget, from its own index only. A package on the catalogue must have the publisher the
@@ -24,12 +55,74 @@ export class WindowsInstaller implements Installer {
   constructor(
     private readonly probes: PackageProbes,
     private readonly plans: InstallPlans,
+    private readonly installs: PackageInstalls,
+    private readonly catalogue: ToolCatalogue,
   ) {}
 
-  async resolve(request: PackageRequest): Promise<Result<ResolvedInstall, ResolveFailure>> {
-    const [id, idFailure] = this.probes.idFor('winget', request);
-    if (idFailure) return Fail(idFailure);
-    const [output, askFailure] = await this.probes.ask('winget', [
+  /**
+   * The stored plan must be the one the office builds. winget installs the pinned version, and just before, the id and
+   * the source of that version must still be the plan's, and its publisher both the plan's and the one the catalogue
+   * pins for the package: a stored plan cannot vouch for itself. A run Windows may ask about is not the office's to
+   * end: the installer it starts has more rights.
+   */
+  async install(approved: ResolvedInstall): Promise<Result<true, InstallFailure>> {
+    const { plan, elevation, publisher } = approved;
+    if (plan.method !== 'winget' || elevation === 'you-run-it') {
+      return Fail(new InstallFailure('you-run-it'));
+    }
+    if (!this.plans.matches(plan, approved.scope)) return Fail(new InstallFailure('plan-changed'));
+    const [output, askFailure] = await this.show(plan.packageId, plan.version);
+    if (askFailure) return Fail(new InstallFailure('unchecked'));
+    if (output.code !== 0) {
+      const gone = this.isNoPackage(output) || output.code === WINGET_NO_VERSION;
+      return Fail(new InstallFailure(gone ? 'source-changed' : 'unchecked'));
+    }
+    const found = this.read(output.stdout);
+    if (!found.id) return Fail(new InstallFailure('unchecked'));
+    const pinned = this.catalogue
+      .all()
+      .find((tool) => tool.packages.winget === plan.packageId)?.wingetPublisher;
+    if (
+      !this.isOwn(found, plan.packageId) ||
+      pinned === undefined ||
+      found.publisher !== pinned ||
+      publisher !== pinned
+    ) {
+      return Fail(new InstallFailure('source-changed'));
+    }
+    return this.installs.run({
+      program: plan.program,
+      args: plan.argv,
+      canStop: elevation === 'none',
+      failureCodes: WINGET_FAILURES,
+      doneCodes: WINGET_DONE,
+    });
+  }
+
+  async installedVersion(plan: InstallPlan): Promise<Result<string | undefined, InstallFailure>> {
+    const [output] = await this.probes.ask('winget', [
+      'list',
+      '--id',
+      plan.packageId,
+      '--exact',
+      '--source',
+      WINGET_SOURCE,
+      ...QUIET,
+    ]);
+    if (output?.code === WINGET_NOT_FOUND) return Ok(undefined);
+    // A table: the version is the column after the id.
+    const rows = output?.code === 0 ? output.stdout.split(/\r?\n/) : [];
+    for (const line of rows) {
+      const words = line.trim().split(/\s+/);
+      const at = words.findIndex((word) => word.toLowerCase() === plan.packageId.toLowerCase());
+      const version = at >= 0 ? this.probes.version(words[at + 1]) : undefined;
+      if (version) return Ok(version);
+    }
+    return Fail(new InstallFailure('unchecked'));
+  }
+
+  private show(id: string, version?: string) {
+    return this.probes.ask('winget', [
       'show',
       '--id',
       id,
@@ -37,11 +130,37 @@ export class WindowsInstaller implements Installer {
       '--source',
       WINGET_SOURCE,
       ...QUIET,
+      ...(version ? ['--version', version] : []),
     ]);
+  }
+
+  private isNoPackage(output: {
+    readonly code: number;
+    readonly stdout: string;
+    readonly stderr: string;
+  }): boolean {
+    return (
+      output.code === WINGET_NOT_FOUND ||
+      /No package found/i.test(`${output.stdout}\n${output.stderr}`)
+    );
+  }
+
+  /** Whether winget answered with the package asked about, from its own source. */
+  private isOwn(found: { id?: string; source?: string }, id: string): boolean {
+    return (
+      found.id?.toLowerCase() === id.toLowerCase() &&
+      (!found.source || found.source === WINGET_SOURCE)
+    );
+  }
+
+  async resolve(request: PackageRequest): Promise<Result<ResolvedInstall, ResolveFailure>> {
+    const [id, idFailure] = this.probes.idFor('winget', request);
+    if (idFailure) return Fail(idFailure);
+    const [output, askFailure] = await this.show(id);
     if (askFailure) return Fail(askFailure);
     if (output.code !== 0) {
       return Fail(
-        /No package found/i.test(`${output.stdout}\n${output.stderr}`)
+        this.isNoPackage(output)
           ? await this.probes.notFound('winget', request, id, {
               program: 'winget',
               args: ['search', id.replace(/\..*$/, ''), '--source', WINGET_SOURCE, ...QUIET],
@@ -59,10 +178,7 @@ export class WindowsInstaller implements Installer {
         ),
       );
     }
-    if (
-      found.id.toLowerCase() !== id.toLowerCase() ||
-      (found.source && found.source !== WINGET_SOURCE)
-    ) {
+    if (!this.isOwn(found, id)) {
       return Fail(
         new ResolveFailure(
           'untrusted-source',

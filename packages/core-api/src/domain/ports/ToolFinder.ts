@@ -9,6 +9,12 @@ export abstract class ToolFinder {
   /** Each command's presence. A command is `unreadable` when it was not found and a place that could hold it could not be read. */
   abstract find(commands: readonly string[]): Promise<ReadonlyMap<string, ToolPresence>>;
 
+  /**
+   * Reads again where commands are, after an install: a running program does not see what an installer has just added
+   * to the `PATH` on Windows.
+   */
+  abstract refresh(): Promise<void>;
+
   /** The full path of the command, as the office alone uses it to run it; nothing when it is not found. */
   abstract locate(command: string): Promise<string | undefined>;
 }

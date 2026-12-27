@@ -104,10 +104,10 @@ describe('adapters providers', () => {
     it('picks the tool finder of the system the office runs on, and Linux’s for any other', () => {
       // Act
       const finders = [
-        toolFinderFor('darwin'),
-        toolFinderFor('win32'),
-        toolFinderFor('linux'),
-        toolFinderFor('freebsd'),
+        toolFinderFor('darwin', mock<ProgramRunner>()),
+        toolFinderFor('win32', mock<ProgramRunner>()),
+        toolFinderFor('linux', mock<ProgramRunner>()),
+        toolFinderFor('freebsd', mock<ProgramRunner>()),
       ];
 
       // Assert
@@ -137,7 +137,7 @@ describe('adapters providers', () => {
       // Assert
       expect(runner).toBeInstanceOf(NodeProgramRunner);
       expect(versions).toBeInstanceOf(ProgramToolVersions);
-      expect(finder.platform).toBe(toolFinderFor(process.platform).platform);
+      expect(finder.platform).toBe(toolFinderFor(process.platform, runner).platform);
       await module.close();
     });
 

@@ -149,6 +149,7 @@ import { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscriptSt
 import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 import { Worktrees } from '../../domain/ports/Worktrees';
 import { ConsolePairing } from '../../domain/services/console-pairing/ConsolePairing';
+import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 import { ActingRecordsRepository } from '../../repositories/acting-records-repository/ActingRecordsRepository';
 import { JsonActingRecordsRepository } from '../../repositories/acting-records-repository/JsonActingRecordsRepository';
@@ -220,9 +221,9 @@ import { JsonToolProposalsRepository } from '../../repositories/tool-proposals-r
 import { ToolProposalsRepository } from '../../repositories/tool-proposals-repository/ToolProposalsRepository';
 
 /** The finder for the system the office runs on: macOS and Windows have their own, and any other system is read as Linux. */
-export function toolFinderFor(platform: NodeJS.Platform): ToolFinder {
+export function toolFinderFor(platform: NodeJS.Platform, runner: ProgramRunner): ToolFinder {
   if (platform === 'darwin') return new MacToolFinder();
-  if (platform === 'win32') return new WindowsToolFinder();
+  if (platform === 'win32') return new WindowsToolFinder(runner);
   return new LinuxToolFinder();
 }
 
@@ -313,6 +314,7 @@ export const adaptersProviders: Provider[] = [
   { provide: ProgramRunner, useClass: NodeProgramRunner },
   // Not an adapter: the questions the installers put to a package manager, through the program runner.
   PackageProbes,
+  PackageInstalls,
   OsRelease,
   MacInstaller,
   WindowsInstaller,
@@ -332,7 +334,11 @@ export const adaptersProviders: Provider[] = [
     ) => installerFor(process.platform, host, osRelease, { mac, windows, debian, none }),
   },
   { provide: ToolProposalsRepository, useClass: JsonToolProposalsRepository },
-  { provide: ToolFinder, useFactory: () => toolFinderFor(process.platform) },
+  {
+    provide: ToolFinder,
+    inject: [ProgramRunner],
+    useFactory: (runner: ProgramRunner) => toolFinderFor(process.platform, runner),
+  },
   { provide: ToolPathTrust, useClass: NodeToolPathTrust },
   { provide: ToolVersions, useClass: ProgramToolVersions },
   { provide: MachineAddresses, useClass: NodeMachine },

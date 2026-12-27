@@ -2,6 +2,8 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { type Answer, FakePrograms } from '../../../test/FakePrograms';
+import type { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { LinuxToolFinder } from './LinuxToolFinder';
 import { MacToolFinder } from './MacToolFinder';
 import type { Probe } from './PathToolFinder';
@@ -54,13 +56,22 @@ class FakeWindows extends WindowsToolFinder {
   constructor(
     protected override readonly env: Env,
     private readonly fake: FakeFiles,
+    runner: ProgramRunner = new FakePrograms({}),
   ) {
-    super();
+    super(runner);
   }
   protected override async probe(path: string): Promise<Probe> {
     return this.fake.look(path);
   }
 }
+
+/** `reg query <key> /v Path`, as Windows prints it. */
+const registry = (value: string, type = 'REG_EXPAND_SZ') => ({
+  stdout: `\r\nHKEY\\Environment\r\n    Path    ${type}    ${value}\r\n\r\n`,
+});
+const MACHINE_PATH =
+  'reg query HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment /v Path';
+const USER_PATH = 'reg query HKCU\\Environment /v Path';
 
 const linux = (env: Env, files: Record<string, Probe>) => {
   const fake = new FakeFiles(files);
@@ -297,6 +308,139 @@ describe('PathToolFinder', () => {
 
       // Assert
       expect([...found]).toEqual([['jq', 'missing']]);
+      expect(probed).toEqual([]);
+    });
+  });
+
+  describe('reading the PATH again after an install', () => {
+    const windowsWith = (
+      answers: ConstructorParameters<typeof FakePrograms>[0],
+      files: Record<string, Probe>,
+    ) => {
+      const runner = new FakePrograms(answers);
+      const env = { Path: 'C:\\old', SystemRoot: 'C:\\Windows', LocalAppData: 'C:\\Users\\ada\\L' };
+      return { finder: new FakeWindows(env, new FakeFiles(files, true), runner), runner };
+    };
+
+    it('finds on Windows what an installer added to the machine’s or the user’s PATH in the registry', async () => {
+      // Arrange
+      const { finder } = windowsWith(
+        {
+          [MACHINE_PATH]: registry('%SystemRoot%\\system32;C:\\Program Files\\jq'),
+          [USER_PATH]: registry('%LOCALAPPDATA%\\Links;%NOT_SET%\\bin', 'REG_SZ'),
+        },
+        {
+          'C:\\Program Files\\jq\\jq.exe': 'file',
+          'C:\\Users\\ada\\L\\Links\\yq.exe': 'file',
+        },
+      );
+      const before = await finder.find(['jq', 'yq']);
+
+      // Act
+      await finder.refresh();
+      const after = await finder.find(['jq', 'yq']);
+
+      // Assert
+      expect([...before.values()]).toEqual(['missing', 'missing']);
+      expect([...after.values()]).toEqual(['found', 'found']);
+      expect(await finder.locate('jq')).toBe('C:\\Program Files\\jq\\jq.EXE');
+    });
+
+    it('keeps looking where it did when the registry cannot be asked or says nothing', async () => {
+      // Arrange
+      const { finder, runner } = windowsWith(
+        { [USER_PATH]: { code: 1, stderr: 'ERROR: The system was unable to find' } },
+        { 'C:\\old\\jq.exe': 'file' },
+      );
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq']);
+
+      // Assert
+      expect(found.get('jq')).toBe('found');
+      expect(runner.runs.map((run) => run.program)).toEqual(['reg', 'reg']);
+      expect(runner.changes).toEqual([]);
+    });
+
+    /** The question in UTF-8, for a value `reg` printed in the console's code page. */
+    const utf8 = (hive: string) =>
+      `powershell -NoProfile -NonInteractive -Command [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-Item -LiteralPath 'Registry::${hive}').GetValue('Path', '', 'DoNotExpandEnvironmentNames')`;
+    const UNREADABLE = registry('C:\\Users\\Jo\uFFFDo\\bin');
+
+    it('asks again in UTF-8 for a PATH with letters reg could not print', async () => {
+      // Arrange
+      const { finder } = windowsWith(
+        {
+          [MACHINE_PATH]: registry('C:\\Program Files\\jq'),
+          [USER_PATH]: UNREADABLE,
+          [utf8('HKEY_CURRENT_USER\\Environment')]: {
+            stdout: '%LOCALAPPDATA%\\Links;C:\\Users\\João\\bin\r\n',
+          },
+        },
+        { 'C:\\Users\\João\\bin\\jq.exe': 'file', 'C:\\Users\\ada\\L\\Links\\yq.exe': 'file' },
+      );
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq', 'yq']);
+
+      // Assert
+      expect([...found.values()]).toEqual(['found', 'found']);
+    });
+
+    it.each([
+      ['cannot be asked', 'missing'],
+      ['fails', { code: 1 }],
+      ['prints nothing', { stdout: '\r\n' }],
+    ] as const)('keeps the folders reg could print when PowerShell %s', async (_case, answer) => {
+      // Arrange
+      const { finder } = windowsWith(
+        {
+          [USER_PATH]: registry('C:\\Jo\uFFFDo;C:\\plain'),
+          [utf8('HKEY_CURRENT_USER\\Environment')]: answer,
+        },
+        { 'C:\\plain\\jq.exe': 'file' },
+      );
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq']);
+
+      // Assert
+      expect(found.get('jq')).toBe('found');
+    });
+
+    it('keeps what it read earlier of a key that reg then fails to read', async () => {
+      // Arrange
+      const answers: Record<string, Answer> = {
+        [MACHINE_PATH]: registry('C:\\machine'),
+        [USER_PATH]: registry('C:\\user'),
+      };
+      const { finder } = windowsWith(answers, {
+        'C:\\machine\\jq.exe': 'file',
+        'C:\\user\\yq.exe': 'file',
+      });
+      await finder.refresh();
+      answers[MACHINE_PATH] = 'timeout';
+      answers[USER_PATH] = { code: 1 };
+
+      // Act
+      await finder.refresh();
+      const found = await finder.find(['jq', 'yq']);
+
+      // Assert
+      expect([...found.values()]).toEqual(['found', 'found']);
+    });
+
+    it('reads nothing again on Linux and macOS, whose package managers install into folders it looks in', async () => {
+      // Arrange
+      const { finder, probed } = linux({ PATH: '/usr/bin' }, {});
+
+      // Act
+      await finder.refresh();
+
+      // Assert
       expect(probed).toEqual([]);
     });
   });

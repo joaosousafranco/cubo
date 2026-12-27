@@ -51,15 +51,42 @@ describe('ProposedPlans', () => {
     });
 
     it.each([
-      ['sudo', 'sudo '],
-      ['pkexec', 'pkexec '],
-    ])('accepts the %s command an apt install is shown with', (_name, prefix) => {
+      ['with no `--no-remove`', (plan: Plan) => `sudo ${plan.display}`, true],
+      ['shown as a bare pkexec', (plan: Plan) => `pkexec ${plan.display}`, false],
+    ])('refuses an apt plan from before, %s', (_name, command, oldArguments) => {
+      // Arrange
+      const [built] = installPlans.build({ method: 'apt', packageId: 'jq', version: '1.7.1-3' });
+      const argv = ['install', '--yes', '--no-install-recommends', 'jq=1.7.1-3'];
+      const plan = oldArguments
+        ? { ...built!, argv, display: `apt-get ${argv.join(' ')}` }
+        : built!;
+
+      // Act
+      const [sealed, failure] = proposedPlans.seal(
+        resolved({ plan, command: command(plan), scope: 'machine' }),
+        [],
+        JQ,
+      );
+
+      // Assert
+      expect(sealed).toBeUndefined();
+      expect(failure).toBeDefined();
+    });
+
+    it.each([
+      ['sudo', (plan: Plan) => `sudo ${plan.display}`],
+      [
+        'pkexec',
+        (plan: Plan) =>
+          `/usr/bin/pkexec --disable-internal-agent /usr/bin/apt-get ${plan.argv.join(' ')}`,
+      ],
+    ])('accepts the %s command an apt install is shown with', (_name, command) => {
       // Arrange
       const [plan] = installPlans.build({ method: 'apt', packageId: 'jq', version: '1.7.1-3' });
 
       // Act
       const [sealed, failure] = proposedPlans.seal(
-        resolved({ plan: plan!, command: `${prefix}${plan!.display}`, scope: 'machine' }),
+        resolved({ plan: plan!, command: command(plan!), scope: 'machine' }),
         [],
         { floorId: 'floor-1', tool: 'jq', ids: {} },
       );

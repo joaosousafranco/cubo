@@ -1,5 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import type { InstallFailure } from '../src/domain/models/InstallFailure';
 import type { InstallPlans } from '../src/domain/models/InstallPlans';
 import type { PackageRequest } from '../src/domain/models/PackageRequest';
 import type { ResolvedInstall } from '../src/domain/models/ResolvedInstall';
@@ -17,6 +18,14 @@ export class FakeInstaller extends Installer {
 
   constructor(private readonly plans: InstallPlans) {
     super();
+  }
+
+  async install(): Promise<Result<true, InstallFailure>> {
+    return Ok(true);
+  }
+
+  async installedVersion(): Promise<Result<string | undefined, InstallFailure>> {
+    return Ok(undefined);
   }
 
   async resolve(request: PackageRequest): Promise<Result<ResolvedInstall, ResolveFailure>> {

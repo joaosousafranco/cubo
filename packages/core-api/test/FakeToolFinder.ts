@@ -12,6 +12,8 @@ export class FakeToolFinder implements ToolFinder {
     return new Map(commands.map((command) => [command, this.presence[command] ?? 'missing']));
   }
 
+  async refresh(): Promise<void> {}
+
   async locate(command: string): Promise<string | undefined> {
     return this.presence[command] === 'found' ? `/fake/bin/${command}` : undefined;
   }
