@@ -1024,6 +1024,54 @@ describe('DebianInstaller', () => {
   });
 
   it.each([
+    ['500', 'a label with a space', ['     release o=Other,l=Other CE']],
+    ['-1', 'a label with a space', ['     release o=Other,l=Other CE']],
+    ['500', 'no release line', []],
+    ['-1', 'no release line', []],
+  ])(
+    'refuses a repository at %s on the mirror’s host with %s, followed by a cdrom that reads as Ubuntu',
+    async (priority, _name, release) => {
+      // Arrange
+      const mirror = 'http://mirror.example/ubuntu';
+      const outside = 'http://mirror.example/other noble/main';
+      const { installer: subject } = installer(
+        {
+          [POLICY]: {
+            stdout: policy({
+              sources: [
+                `500 ${mirror} noble/main amd64 Packages`,
+                `${priority.padStart(3)} ${outside} amd64 Packages`,
+              ],
+            }),
+          },
+          'apt-cache policy': {
+            stdout: [
+              'Package files:',
+              ` 500 ${mirror} noble/main amd64 Packages`,
+              `     release ${UBUNTU_RELEASE}`,
+              '     origin mirror.example',
+              ` ${priority.padStart(3)} ${outside} amd64 Packages`,
+              ...release,
+              '     origin mirror.example',
+              ' 500 cdrom:[Ubuntu 24.04]/ noble/main amd64 Packages',
+              `     release ${UBUNTU_RELEASE}`,
+              'Pinned packages:',
+            ].join('\n'),
+          },
+        },
+        { mirrors: ['mirror.example'] },
+      );
+
+      // Act
+      const [resolved, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+      // Assert
+      expect(resolved).toBeUndefined();
+      expect(failure?.why).toBe('untrusted-source');
+    },
+  );
+
+  it.each([
     ['no remote place', policy({ sources: [] })],
     ['a place that is not a URL', policy({ sources: ['500 not-a-url noble/main amd64 Packages'] })],
     [

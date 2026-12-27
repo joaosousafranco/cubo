@@ -367,6 +367,8 @@ export class DebianInstaller implements Installer {
         key = `${file[1]} ${file[2]}`;
         continue;
       }
+      // Any other entry ends the one before: its release line is never read as an earlier source's.
+      if (/^\s*-?\d+\s/.test(line)) key = undefined;
       const release = /^\s+release\s+(\S+)\s*$/.exec(line)?.[1];
       if (key && release) {
         files.push({
