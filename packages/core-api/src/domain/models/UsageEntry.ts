@@ -49,6 +49,11 @@ export type UsageTurn = {
   readonly tokens: TurnTokens;
   readonly warm: boolean;
   readonly run?: UsageRun;
+  /**
+   * A call the office made about the subject, not a turn of its own: its tokens count, but it adds no turn and a later
+   * compaction is still counted on the model of the subject's own turns.
+   */
+  readonly aside?: true;
 };
 /** A compaction the office ran, to add to the ledger. */
 export type UsageCompaction = {

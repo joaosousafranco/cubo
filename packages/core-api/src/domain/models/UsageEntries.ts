@@ -63,7 +63,7 @@ export class UsageEntries {
             ...(turn.run.modelName ? { modelName: turn.run.modelName } : {}),
           }
         : {}),
-      turns: (entry?.turns ?? 0) + (turn.counts === false ? 0 : 1),
+      turns: (entry?.turns ?? 0) + (turn.counts === false || turn.aside ? 0 : 1),
       input: (entry?.input ?? 0) + tokens.input,
       output: (entry?.output ?? 0) + tokens.output,
       cachedRead: (entry?.cachedRead ?? 0) + tokens.cachedRead,
