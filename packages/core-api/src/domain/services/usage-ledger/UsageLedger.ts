@@ -81,7 +81,7 @@ export class UsageLedger implements TokenRecorder {
 
   record(turn: Omit<UsageTurn, 'at'>): void {
     const at = this.clock.now();
-    if (turn.run) this.lastRuns.set(this.subjectKey(turn.subject), turn.run);
+    if (turn.run && !turn.aside) this.lastRuns.set(this.subjectKey(turn.subject), turn.run);
     const key = this.usageEntries.entryKey(this.usageEntries.localDay(at), turn.subject, turn.run);
     this.entries.set(key, this.usageEntries.addTurn(this.entries.get(key), { ...turn, at }));
     void this.store.save([...this.entries.values()]);

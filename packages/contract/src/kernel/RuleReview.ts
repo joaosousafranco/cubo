@@ -6,6 +6,7 @@ export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
 /** Why a check came to no verdict. */
 export const REVIEW_FAILURE_CAUSES = [
   'timeout',
+  'cancelled',
   'error',
   'sign-in',
   'unreadable',

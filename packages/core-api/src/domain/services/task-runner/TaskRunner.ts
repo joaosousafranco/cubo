@@ -1,4 +1,3 @@
-import type { UsageSource } from '@cubo/contract/contract/Usage';
 import type { SessionControls } from '@cubo/contract/kernel/AgentActivity';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type Attachment, Attachments } from '@cubo/contract/kernel/Attachments';
@@ -37,7 +36,7 @@ import { CopyTooLargeFailure } from '../../models/TaskCopy';
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { STALLED_TURN, Teamwork } from '../../models/Teamwork';
-import type { UsageRun, UsageSubject } from '../../models/UsageEntry';
+import type { UsageRun } from '../../models/UsageEntry';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WorktreeNames } from '../../models/WorktreeNames';
@@ -1214,7 +1213,7 @@ export class TaskRunner {
     });
     this.usage.record({
       floorId: task.floorId,
-      subject: this.subjectOf(task),
+      subject: this.journal.usageSubjectOf(task),
       tokens,
       warm: this.warm.has(session),
       run: this.runOf(session),
@@ -1236,39 +1235,11 @@ export class TaskRunner {
     // Like the journal, a compaction that ends after its task was closed or removed is not counted.
     const task = this.journal.get(taskId);
     if (!task || task.status === 'closed') return;
-    this.usage.recordCompaction({ floorId: task.floorId, subject: this.subjectOf(task), record });
-  }
-
-  private subjectOf(task: Task): UsageSubject {
-    return {
-      kind: this.sourceOf(task),
-      id: task.id,
-      title: task.title,
-      agentTypeId: task.agentTypeId,
-      ...(task.staffId ? { staffId: task.staffId } : {}),
-    };
-  }
-
-  /**
-   * Which source a task's tokens count against on the Usage page: an automation that loops, an app whose lead was asked,
-   * or a plain task. A sub-task counts with the work it is part of, so it follows the task at the root of its chain.
-   */
-  private sourceOf(task: Task): UsageSource {
-    const root = this.rootTask(task);
-    if (root.repeat) return 'automation';
-    if (root.startedByApp) return 'app';
-    return 'task';
-  }
-
-  /** The task at the top of a chain of sub-tasks: a task is its own root. */
-  private rootTask(task: Task): Task {
-    let root = task;
-    while (root.parentTaskId) {
-      const parent = this.journal.get(root.parentTaskId);
-      if (!parent) break;
-      root = parent;
-    }
-    return root;
+    this.usage.recordCompaction({
+      floorId: task.floorId,
+      subject: this.journal.usageSubjectOf(task),
+      record,
+    });
   }
 
   /**

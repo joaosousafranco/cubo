@@ -318,6 +318,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     floors,
     folderInspector,
     new FixedClock(),
+    models.harnessRules,
   );
   const leadRecords = new InMemoryRepository<LeadEntry>();
   const grants = new CountingToolGrants();

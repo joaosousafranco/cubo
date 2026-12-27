@@ -13,6 +13,7 @@ import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
 import { Machine } from '../../domain/ports/Machine';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
+import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
 import { Clock, FolderInspector, IdGenerator, TextDigest } from '../../domain/ports/System';
@@ -111,6 +112,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   NoticeStore,
   OfficeAddresses,
   OfficeEvents,
+  OfficeSecrets,
   PeopleLeaving,
   PlaybookLibrary,
   PlaybookRunner,
@@ -166,7 +168,7 @@ describe('tasksProviders', () => {
       const built = CLASSES.map((type) => module.get(type) instanceof type);
 
       // Assert
-      expect({ count: built.length, all: built.every(Boolean) }).toEqual({ count: 32, all: true });
+      expect({ count: built.length, all: built.every(Boolean) }).toEqual({ count: 33, all: true });
       await module.close();
     });
 
