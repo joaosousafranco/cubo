@@ -170,6 +170,8 @@ import { EventSourceSecretsRepository } from '../../repositories/event-source-se
 import { JsonEventSourceSecretsRepository } from '../../repositories/event-source-secrets-repository/JsonEventSourceSecretsRepository';
 import { EventSourcesRepository } from '../../repositories/event-sources-repository/EventSourcesRepository';
 import { JsonEventSourcesRepository } from '../../repositories/event-sources-repository/JsonEventSourcesRepository';
+import { EventTriggerProposalsRepository } from '../../repositories/event-trigger-proposals-repository/EventTriggerProposalsRepository';
+import { JsonEventTriggerProposalsRepository } from '../../repositories/event-trigger-proposals-repository/JsonEventTriggerProposalsRepository';
 import { FloorChatsRepository } from '../../repositories/floor-chats-repository/FloorChatsRepository';
 import { JsonFloorChatsRepository } from '../../repositories/floor-chats-repository/JsonFloorChatsRepository';
 import { FloorDataFiles } from '../../repositories/floor-split-repository/FloorDataFiles';
@@ -377,6 +379,7 @@ export const adaptersProviders: Provider[] = [
   { provide: DesignsRepository, useClass: JsonDesignsRepository },
   { provide: EventLogRepository, useClass: JsonEventLogRepository },
   { provide: EventSourceSecretsRepository, useClass: JsonEventSourceSecretsRepository },
+  { provide: EventTriggerProposalsRepository, useClass: JsonEventTriggerProposalsRepository },
   { provide: EventSourcesRepository, useClass: JsonEventSourcesRepository },
   { provide: FloorChatsRepository, useClass: JsonFloorChatsRepository },
   { provide: FloorsRepository, useClass: JsonFloorsRepository },

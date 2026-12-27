@@ -1149,6 +1149,39 @@ export const pt: Dictionary = {
       unchecked: 'Por verificar',
     },
   },
+  proposal: {
+    startTitle: 'Um agente pede para iniciar esta automação com eventos',
+    changeTitle: 'Um agente pede para mudar o que esta automação faz',
+    waits: 'À espera do seu OK',
+    source: 'Eventos de: {{name}}',
+    removedSource: 'uma fonte que foi removida',
+    eachRound: 'O que faz cada ronda, nas palavras do agente',
+    eachRoundKept: 'O que faz cada ronda',
+    agentAsks: 'O agente pede, nas suas palavras',
+    hidden: 'Esta instrução tem caracteres ocultos, que não são mostrados aqui.',
+    check: 'Comando de verificação, corrido antes de cada ronda agendada',
+    updated: 'Atualizado',
+    blankLines: '⟨{{n}} linhas vazias⟩',
+    spaces: '⟨{{n}} espaços⟩',
+    replaces: 'Isto substitui a fonte atual, {{name}}.',
+    droppedConditions: 'Condições que deixam de se aplicar: {{conditions}}',
+    droppedFields: 'Campos que deixa de ler: {{fields}}',
+    noCheck: 'Sem comando de verificação',
+    typesNow: 'Tipos de evento: {{types}}',
+    conditions: 'Só quando os dados do evento correspondem: {{conditions}}',
+    condition: '{{field}} {{op}} “{{value}}”',
+    noConditions: 'Sem condições sobre os dados do evento',
+    fieldsNow: 'Campos que lê: {{fields}}',
+    noFields: 'Campos que lê: nenhum',
+    roundsPerHour: 'No máximo {{n}} rondas por evento por hora',
+    hours: 'Só no horário de expediente: {{hours}}',
+    types: 'Tipos de evento com que inicia',
+    typesHint: 'issue.opened, issue.closed',
+    fields: 'Campos que lê: nenhum. Pode escolhê-los mais tarde na automação.',
+    careful: 'Todas as rondas desta automação passam a correr em modo cuidadoso.',
+    approve: 'Aprovar',
+    decline: 'Recusar',
+  },
   proposals: {
     keep: 'Guardar',
     drop: 'Descartar',
@@ -1341,6 +1374,7 @@ export const pt: Dictionary = {
     permission_other: '{{title}}: {{count}} pessoas pedem',
     question: '{{title}} faz-lhe uma pergunta',
     rule: 'Regra proposta: {{title}}',
+    proposal: '{{title}} propõe uma alteração a uma automação',
     tool: 'Um agente pede para instalar {{tool}}',
     packet: '{{title}} está pronta para rever',
     yourStep: '{{title}} está no seu passo de {{playbook}}',
@@ -1917,12 +1951,17 @@ export const pt: Dictionary = {
       senders:
         'Só programas deste computador podem enviar, a não ser que tenha iniciado o escritório com --remote-events: nesse caso, uma fonte que assine também aceita programas de outros computadores. Os pedidos vindos de um navegador são recusados.',
       sign: 'Assinar eventos',
+      exportFirst:
+        'Exporte primeiro CUBO_EVENT_SECRET e CUBO_EVENT_SIGNING_KEY (export): o python3 lê a chave do seu ambiente.',
       signed: 'Assinada',
       signingOn: 'Ativar a assinatura de {{name}}',
       signingOff: 'Desativar a assinatura de {{name}}',
       signingOffShort: 'Desativar',
+      signingOnShort: 'Ativar',
+      confirmSigningOn:
+        'Ativar a assinatura de {{name}}? Os seus eventos são recusados até que o emissor os assine com a nova chave.',
       confirmSigningOff:
-        'Desativar a assinatura de {{name}}? A chave de assinatura é esquecida, e uma fonte que não assina não aceita remetentes de outro computador.',
+        'Desativar a assinatura de {{name}}? A chave de assinatura é esquecida, e uma fonte que não assina não aceita emissores de outro computador.',
       newSigningKey: 'Nova chave de assinatura para {{name}}',
       makeNewKey: 'Nova chave',
       confirmNewSigningKey:
@@ -2772,6 +2811,9 @@ export const pt: Dictionary = {
     eventSourceRefused: '{{name}} recusou segredos errados',
     eventSourceRefusedDetail:
       '{{count}} segredos errados seguidos. Verifica o que lhe está a enviar.',
+    eventSourceBadSignature: '{{name}} recusou assinaturas erradas',
+    eventSourceBadSignatureDetail:
+      '{{count}} assinaturas erradas seguidas. Verifique a chave de assinatura e o relógio do emissor.',
     eventSourcePaused: '{{name}} pôs-se em pausa',
     eventSourcePausedDetail:
       'Recebeu mais de 600 eventos em dez minutos. Retoma-a em Biblioteca, Ligações quando o que lhe envia estiver corrigido.',
@@ -3009,6 +3051,10 @@ export const pt: Dictionary = {
     new: 'Por ler',
   },
   failures: {
+    EventProposalNotFoundFailure:
+      'Essa proposta já não está à espera: foi decidida, ou uma mais recente substituiu-a. Nada foi alterado.',
+    EventProposalOutdatedFailure:
+      'A automação ou a sua fonte de eventos mudou depois de o agente pedir, por isso isto não correria o que o cartão mostra. Nada foi alterado. Recuse a proposta e volte a pedir ao agente.',
     ProposalRefusal: '{{message}}',
     ProposalRefusal_state: 'Nada mudou: esta proposta já não está à espera da sua decisão.',
     ProposalRefusal_digest:

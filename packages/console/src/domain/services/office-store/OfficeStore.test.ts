@@ -342,6 +342,27 @@ describe('OfficeStore', () => {
     expect({ results, heard }).toEqual({ results: [Fail(refused), Ok(null)], heard: [refused] });
   });
 
+  it('decides an agent’s proposal, telling the refusal listeners when the office refuses', async () => {
+    // Arrange
+    const { client, store } = connectedStore();
+    const heard: OfficeFailure[] = [];
+    store.subscribeRefusals((failure) => heard.push(failure));
+    const refused = new OfficeFailure({ name: 'InvalidRepeatFailure' });
+
+    // Act
+    const approved = await store.approveEventProposal('p-1', ['push']);
+    client.proposalResult = Fail(refused);
+    const declined = await store.declineEventProposal('p-2');
+
+    // Assert
+    expect({ approved, declined, heard, sent: client.proposalDecisions }).toEqual({
+      approved: Ok(undefined),
+      declined: Fail(refused),
+      heard: [refused],
+      sent: [{ id: 'p-1', types: ['push'] }, { id: 'p-2' }],
+    });
+  });
+
   it('runs a quiet command without telling the refusal listeners', async () => {
     // Arrange
     const { client, store } = connectedStore();

@@ -296,9 +296,20 @@ describe('noticeView', () => {
     });
 
     const paused = viewOf({ kind: 'eventSourcePaused', sourceId: 'src1', sourceName: 'Deploys' });
+    const unsigned = viewOf({
+      kind: 'eventSourceBadSignature',
+      sourceId: 'src1',
+      sourceName: 'Deploys',
+      count: 10,
+    });
 
     // Assert
-    expect({ removed, refused, paused }).toEqual({
+    expect({ removed, refused, paused, unsigned }).toEqual({
+      unsigned: {
+        title: 'Deploys refused wrong signatures',
+        detail: '10 wrong signatures in a row. Check the sender’s signing key and clock.',
+        tone: 'warning',
+      },
       paused: {
         title: 'Deploys paused itself',
         detail:

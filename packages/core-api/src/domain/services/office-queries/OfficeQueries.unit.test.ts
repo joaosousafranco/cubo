@@ -73,6 +73,7 @@ function queriesFor(
     office.specChanges,
     mock<ConsoleBuild>({ id: () => buildId }),
     office.eventSources,
+    office.eventProposals,
   );
 }
 
@@ -129,6 +130,7 @@ describe('OfficeQueries', () => {
       designs: [],
       connectors: [],
       eventSources: [],
+      eventTriggerProposals: [],
       playbooks: [],
       agentTypeProposals: [],
       skillProposals: [],
@@ -901,7 +903,7 @@ describe('OfficeQueries', () => {
     });
   });
 
-  it.each(['floors', 'staff', 'agentTypes', 'harnesses'] as const)(
+  it.each(['floors', 'staff', 'agentTypes', 'harnesses', 'eventProposalRecords'] as const)(
     'fails when the %s cannot be read',
     async (store) => {
       // Arrange

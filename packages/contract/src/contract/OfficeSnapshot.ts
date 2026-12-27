@@ -29,7 +29,11 @@ import type {
 } from '../kernel/Connectors';
 import type { DepartmentColor } from '../kernel/DepartmentColor';
 import type { DesignKind, DesignVote, MockupLink } from '../kernel/Designs';
-import type { EventSourceView, EventTrigger } from '../kernel/EventSources';
+import type {
+  EventSourceView,
+  EventTrigger,
+  EventTriggerProposalView,
+} from '../kernel/EventSources';
 import type { FolderAccessQuestion } from '../kernel/FolderAccess';
 import type { FloorInterview } from '../kernel/Interview';
 import type { ScriptScope, ScriptSource } from '../kernel/KeptScripts';
@@ -615,6 +619,8 @@ export type OfficeSnapshot = {
   readonly connectors: readonly ConnectorView[];
   /** Where programs on this computer post events for the office, oldest first; never their secrets. */
   readonly eventSources: readonly EventSourceView[];
+  /** What agents proposed for automations that start on events, waiting for the user, oldest first. */
+  readonly eventTriggerProposals: readonly EventTriggerProposalView[];
   readonly skills: readonly SkillView[];
   /** The agent types tasks proposed, oldest first; none of them is in `agentTypes`. */
   readonly agentTypeProposals: readonly AgentTypeProposalView[];

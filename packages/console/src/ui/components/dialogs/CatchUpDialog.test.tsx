@@ -160,6 +160,29 @@ describe('CatchUpDialog', () => {
     });
   });
 
+  it('says an agent proposes a change to an automation, which waits for you', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [aTask({ id: 'loop', title: 'Watch the inbox' })],
+      eventTriggerProposals: [
+        {
+          id: 'p1',
+          taskId: 'loop',
+          kind: 'change',
+          runs: { instruction: 'New', everySeconds: 3600 },
+          requestedAt: RECENT,
+        },
+      ],
+    });
+
+    // Act
+    renderCatchUp('left', snapshot);
+    await settle();
+
+    // Assert
+    expect(linesOf('Waiting for you')).toEqual([expect.stringContaining('Watch the inbox')]);
+  });
+
   it('opens what a line names and closes', async () => {
     // Arrange
     const { user } = renderCatchUp();

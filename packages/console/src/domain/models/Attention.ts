@@ -5,6 +5,7 @@ import type {
   RuleView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
+import type { EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
 import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
 import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 
@@ -39,6 +40,13 @@ export type Decision =
       readonly since: string;
     }
   | {
+      readonly kind: 'proposal';
+      readonly key: string;
+      readonly task: TaskView;
+      readonly proposal: EventTriggerProposalView;
+      readonly since: string;
+    }
+  | {
       readonly kind: 'rule';
       readonly key: string;
       readonly rule: RuleView;
@@ -57,6 +65,7 @@ const HEALTH_KINDS: readonly Notice['kind'][] = [
   'taskFailed',
   'eventTriggerRemoved',
   'eventSourceRefused',
+  'eventSourceBadSignature',
   'eventSourcePaused',
 ];
 
@@ -90,7 +99,7 @@ export class Attention {
    * propose. Closed tasks never block anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
   decisions(
-    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'toolProposals'>,
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals'>,
   ): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
     const groups = new Map<string, Ask[]>();
@@ -117,6 +126,19 @@ export class Attention {
     const rules: Decision[] = snapshot.rules
       .filter((rule) => rule.suggested)
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
+    const proposals: Decision[] = snapshot.eventTriggerProposals.flatMap((proposal) => {
+      const task = open.find((each) => each.id === proposal.taskId);
+      if (!task) return [];
+      return [
+        {
+          kind: 'proposal',
+          key: `proposal:${proposal.id}`,
+          task,
+          proposal,
+          since: proposal.requestedAt,
+        },
+      ];
+    });
     const tools: Decision[] = snapshot.toolProposals
       .filter((proposal) => ['pending', 'cannot-install'].includes(proposal.state))
       .map((proposal) => ({
@@ -125,7 +147,14 @@ export class Attention {
         proposal,
         since: proposal.createdAt,
       }));
-    return this.newestFirst([...permissions, ...questions, ...failed, ...rules, ...tools]);
+    return this.newestFirst([
+      ...permissions,
+      ...questions,
+      ...failed,
+      ...proposals,
+      ...rules,
+      ...tools,
+    ]);
   }
 
   /**
@@ -145,7 +174,7 @@ export class Attention {
    * tasks. Proposed rules and tools wait in the bell alone.
    */
   floorDecisions(
-    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'toolProposals'>,
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals'>,
     floorId: string,
   ): readonly Decision[] {
     return this.newestFirst(

@@ -114,6 +114,24 @@ export class FakeOfficeClient implements OfficeClient {
     return this.commandResults[name] ?? Ok(name === 'apps.state' ? this.appState(input) : null);
   }
 
+  /** What the user decided about agents' proposals: the types only with an approval. */
+  readonly proposalDecisions: { readonly id: string; readonly types?: readonly string[] }[] = [];
+  /** What deciding a proposal answers. */
+  proposalResult: Result<void, OfficeFailure> = Ok(undefined);
+
+  async approveEventProposal(
+    proposalId: string,
+    types: readonly string[],
+  ): Promise<Result<void, OfficeFailure>> {
+    this.proposalDecisions.push({ id: proposalId, types });
+    return this.proposalResult;
+  }
+
+  async declineEventProposal(proposalId: string): Promise<Result<void, OfficeFailure>> {
+    this.proposalDecisions.push({ id: proposalId });
+    return this.proposalResult;
+  }
+
   private appState(input: unknown): string | null {
     const { appId, floorId } = COMMANDS['apps.state'].parse(input);
     return this.appStates[`${appId}@${floorId}`] ?? null;

@@ -11,6 +11,7 @@ import { ToolAccess } from '../../domain/ports/ToolAccess';
 import { AppsService } from '../../domain/services/apps-service/AppsService';
 import { ConnectorsService } from '../../domain/services/connectors-service/ConnectorsService';
 import { DesignStudio } from '../../domain/services/design-studio/DesignStudio';
+import { EventTriggerProposals } from '../../domain/services/event-trigger-proposals/EventTriggerProposals';
 import { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 import { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
 import { FloorTerminals } from '../../domain/services/floor-terminals/FloorTerminals';
@@ -61,6 +62,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   StaffRepository,
   TaskJournal,
   TaskRepeats,
+  EventTriggerProposals,
   TeamworkService,
 ];
 

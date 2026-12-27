@@ -31,18 +31,17 @@ import { Textarea } from '../../components/primitives/textarea';
 import { cn } from '../../components/primitives/utils';
 import { conditionsComplete, EventConditions } from '../../components/repeat/EventConditions';
 import { EventFields } from '../../components/repeat/EventFields';
-import { everyText, repeatStatusText } from '../../components/repeat/repeatText';
+import { LazyEventProposalCard } from '../../components/repeat/LazyEventProposalCard';
+import {
+  dayName,
+  hoursText,
+  repeatStatusText,
+  scheduleText,
+  WEEK,
+} from '../../components/repeat/repeatText';
 
 /** The week as the user reads it, Monday first; 0 is Sunday. */
-const WEEK = [1, 2, 3, 4, 5, 6, 0] as const;
 const WORKDAYS = [1, 2, 3, 4, 5];
-const SUNDAY = new Date(2026, 0, 4);
-
-const dayName = (day: number, language: string, weekday: 'short' | 'long' = 'short') =>
-  new Date(SUNDAY.getFullYear(), SUNDAY.getMonth(), SUNDAY.getDate() + day).toLocaleDateString(
-    language,
-    { weekday },
-  );
 
 const timeOf = (at: string, language: string) =>
   new Date(at).toLocaleString(language, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
@@ -526,31 +525,6 @@ function triggerText(
     : text;
 }
 
-function scheduleText(
-  repeat: RepeatView,
-  checkTitle: (ruleId: string) => string | undefined,
-  stepLabel: (appId: string, command: string) => string | undefined,
-  t: TFunction,
-): string {
-  const every = everyText(repeat.everySeconds, t);
-  const trigger = repeat.trigger;
-  if (trigger?.kind === 'app') {
-    return t('automations.onApp', {
-      step: stepLabel(trigger.appId, trigger.command) ?? t('automations.goneApp'),
-      every,
-    });
-  }
-  if (trigger?.kind === 'files')
-    return t('automations.onFiles', { paths: trigger.paths.join(', '), every });
-  if (trigger?.kind === 'failingCheck') {
-    return t('automations.onCheck', {
-      check: checkTitle(trigger.ruleId) ?? t('automations.goneCheck'),
-      every,
-    });
-  }
-  return t('automations.onSchedule', { every });
-}
-
 function roundText(
   tokenUsage: TokenUsage,
   round: AutomationRound,
@@ -653,13 +627,7 @@ function AutomationCard({ task, onOpen }: { task: TaskView; onOpen: (task: TaskV
           <p className="text-sm">{triggerText(repeat, checkTitle, stepLabel, sourceName, t)}</p>
           {hours && (
             <p className="text-xs text-muted-foreground">
-              {t('automations.hours', {
-                days: WEEK.filter((day) => hours.days.includes(day))
-                  .map((day) => dayName(day, i18n.language))
-                  .join(', '),
-                from: officeClock.clockText(hours.from),
-                to: officeClock.clockText(hours.to),
-              })}
+              {hoursText(hours, officeClock, i18n.language, t)}
             </p>
           )}
           <p className="truncate text-sm text-muted-foreground" title={repeat.instruction}>
@@ -762,6 +730,13 @@ export function AutomationsView({
           </Button>
         )}
       </div>
+      {snapshot.eventTriggerProposals
+        .filter((proposal) => automations.some((task) => task.id === proposal.taskId))
+        .map((proposal) => (
+          <div key={proposal.id} className="rounded-lg border border-l-2 border-l-warning p-4">
+            <LazyEventProposalCard proposal={proposal} />
+          </div>
+        ))}
       {adding && <AutomationForm floorId={floorId} onDone={() => setAdding(false)} />}
       {automations.length === 0 ? (
         !adding && <p className="text-sm text-muted-foreground">{t('automations.none')}</p>

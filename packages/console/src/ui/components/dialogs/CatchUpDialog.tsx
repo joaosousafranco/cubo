@@ -165,6 +165,12 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
           text: t('catchUp.question', { title: decision.task.title }),
           to: taskRoom(decision.task),
         };
+      case 'proposal':
+        return {
+          key: decision.key,
+          text: t('catchUp.proposal', { title: decision.task.title }),
+          to: taskRoom(decision.task),
+        };
       case 'rule': {
         const ruleFloor = decision.rule.floorId ?? firstFloor;
         return {

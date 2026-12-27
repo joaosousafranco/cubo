@@ -92,6 +92,27 @@ describe('Attention', () => {
     ]);
   });
 
+  it('lists what an agent proposes for an open automation, and none for a task that is not', () => {
+    // Arrange
+    const proposal = {
+      id: 'p1',
+      taskId: 't1',
+      kind: 'change' as const,
+      runs: { instruction: 'New', everySeconds: 3600 },
+      requestedAt: '2026-12-12T10:00:00.000Z',
+    };
+    const snapshot = aSnapshot({
+      tasks: [aTask({ id: 't1' })],
+      eventTriggerProposals: [proposal, { ...proposal, id: 'p2', taskId: 'gone' }],
+    });
+
+    // Act
+    const rows = attention.decisions(snapshot);
+
+    // Assert
+    expect(rows.map((row) => [row.kind, row.key])).toEqual([['proposal', 'proposal:p1']]);
+  });
+
   it('counts the people and tasks behind a request', () => {
     // Arrange
     const asks = [
