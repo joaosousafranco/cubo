@@ -50,7 +50,8 @@ const STRICTNESS: Readonly<Record<Decision['kind'], number>> = { none: 0, ask: 1
 /**
  * Checks a task's permission request against the rules written as sentences. It asks a model which of them the action
  * falls under and takes the strictest; a check that cannot be made says so and is never taken for "no rule applies".
- * "No rule applies" holds only for the rules as they stand: when they change while the model is asked, it is asked again.
+ * "No rule applies" and "ask" hold only for the rules as they stand: when they change while the model is asked, it is
+ * asked again. A block stands.
  * Checks of one task may run at once: each asks and counts against the task's budget on its own.
  */
 @Injectable()
@@ -78,7 +79,8 @@ export class RuleReviewer {
   ): Promise<RuleReviewVerdict> {
     if (row === 'plan' || request.question || UNREVIEWED_ROWS.includes(row)) return { kind: 'off' };
     const first = await this.underCurrentRules(task, request, row, signal);
-    if (!first.stale || first.verdict.kind !== 'none') return first.verdict;
+    const { kind } = first.verdict;
+    if (!first.stale || (kind !== 'none' && kind !== 'ask')) return first.verdict;
     const second = await this.underCurrentRules(task, request, row, signal);
     return second.stale ? this.failed('error', 0) : second.verdict;
   }

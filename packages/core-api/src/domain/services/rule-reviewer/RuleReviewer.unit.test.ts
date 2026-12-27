@@ -630,6 +630,43 @@ describe('RuleReviewer', () => {
       expect(askMeasured.mock.calls[1]![0].instruction).toContain(`r2 (block): ${BLOCK_RULE}`);
     });
 
+    it('asks again under the new rules before settling on asking the user', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      askMeasured
+        .mockImplementationOnce(async () => {
+          await addRule(BLOCK_RULE, 'block');
+          return answered(['r1']);
+        })
+        .mockResolvedValueOnce(answered(['r2']));
+
+      // Act
+      const verdict = await check();
+
+      // Assert
+      expect(verdict).toMatchObject({ kind: 'block', rule: { text: BLOCK_RULE } });
+    });
+
+    it('lets a block stand without asking again', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(BLOCK_RULE, 'block');
+      askMeasured.mockImplementationOnce(async () => {
+        await addRule(ASK_RULE);
+        return answered(['r1']);
+      });
+
+      // Act
+      const verdict = await check();
+
+      // Assert
+      expect({ kind: verdict.kind, calls: askMeasured.mock.calls.length }).toEqual({
+        kind: 'block',
+        calls: 1,
+      });
+    });
+
     it('fails when the rules change again while it asks again', async () => {
       // Arrange
       const { addRule, check, askMeasured } = await setup();
