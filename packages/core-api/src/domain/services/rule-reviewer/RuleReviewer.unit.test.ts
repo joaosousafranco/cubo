@@ -1384,6 +1384,7 @@ describe('RuleReviewer, a request with something hidden from the text sent', () 
   });
 });
 
+const EXTRA = { network: { enabled: true }, fileSystem: { write: ['/srv/data'] } };
 const EMPTY_FORM = { type: 'object', properties: {} };
 const FILLED_FORM = { type: 'object', properties: { table: { type: 'string' } } };
 /** A tool approval tied to no call: it names the server and a form, and none of the tool's arguments. */
@@ -1415,6 +1416,11 @@ describe('RuleReviewer, a request whose full text is missing', () => {
       'a folder and a description',
       { title: 'Run', input: { cwd: '/work/repo', description: 'Lists the files' } },
     ],
+    [
+      'a folder and extra permissions, with no command',
+      { title: 'Run', input: { cwd: '/work/repo', additionalPermissions: EXTRA } },
+    ],
+    ['extra permissions alone', { title: 'Run', input: { additionalPermissions: EXTRA } }],
     ['a server and an empty form, with no arguments', anApprovalOf({ schema: EMPTY_FORM })],
     ['a server and no form, with no arguments', anApprovalOf({ schema: null })],
   ])('asks no model and keeps nothing for a request with %s', async (_case, input) => {
@@ -1482,6 +1488,27 @@ describe('RuleReviewer, a request whose full text is missing', () => {
       kind: 'none',
       calls: 1,
     });
+  });
+});
+
+describe('RuleReviewer, a command that asks for extra permissions', () => {
+  it('judges it, with the permissions in the text the model reads', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    const input: ReviewInput = {
+      title: 'Run',
+      input: { command: 'ls', cwd: '/work', additionalPermissions: EXTRA },
+    };
+
+    // Act
+    await check(aRequest(), undefined, input);
+
+    // Assert
+    const sent = askMeasured.mock.calls.map(([asked]) => asked.instruction);
+    expect(sent).toEqual([
+      expect.stringContaining(`"additionalPermissions":${JSON.stringify(EXTRA)}`),
+    ]);
   });
 });
 

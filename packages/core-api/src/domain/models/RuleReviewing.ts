@@ -16,6 +16,7 @@ import {
   MAX_REVIEW_REASON,
   MAX_REVIEW_REPLY,
   PLACE_KEYS,
+  REACH_KEYS,
 } from './RuleReviewPolicy';
 import { UnreadableReviewFailure } from './UnreadableReviewFailure';
 
@@ -100,9 +101,9 @@ export class RuleReviewing {
   }
 
   /**
-   * Whether the full text shows what would happen: something a tool is given besides words about the call and the folder
-   * it runs in, or a change to a file. Switches, and lists, objects and texts with nothing in them, say nothing. Nor does
-   * an approval that names a server and a form to fill, with none of the tool's arguments.
+   * Whether the full text shows what would happen: something a tool is given besides words about the call, the folder it
+   * runs in and what else it may reach, or a change to a file. Switches, and lists, objects and texts with nothing in
+   * them, say nothing. Nor does an approval that names a server and a form to fill, with none of the tool's arguments.
    */
   saysWhatRuns({ input, content }: ReviewInput): boolean {
     const given = this.isRecord(input) ? this.argumentsOf(input) : [input];
@@ -281,7 +282,8 @@ export class RuleReviewing {
   private argumentsOf(input: object): readonly unknown[] {
     const said = Object.entries(input).filter(([name]) => !DESCRIPTION_KEYS.includes(name));
     if (this.isBareApproval(said)) return [];
-    return said.filter(([name]) => !PLACE_KEYS.includes(name)).map(([, value]) => value);
+    const around = [...PLACE_KEYS, ...REACH_KEYS];
+    return said.filter(([name]) => !around.includes(name)).map(([, value]) => value);
   }
 
   /** A server's name and the form an approval is answered with, when the form asks for nothing. */
