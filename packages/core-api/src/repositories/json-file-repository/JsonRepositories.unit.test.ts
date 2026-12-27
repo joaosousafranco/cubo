@@ -287,6 +287,29 @@ describe('floor split JSON repositories', () => {
     },
   );
 
+  it('reads back a rule written as a sentence with its outcome', async () => {
+    // Arrange
+    await floorFolder('floor-1');
+    const folder = realFolder();
+    const rule: Rule = {
+      id: 'a',
+      kind: 'sentence',
+      title: 'Ask me before anything is published',
+      text: 'Ask me before anything is published',
+      outcome: 'ask',
+      floorId: 'floor-1',
+      builtIn: false,
+      createdAt: '2026-12-27T10:00:00.000Z',
+    };
+    await new JsonRulesRepository(folder, new FloorDataFiles(folder)).save(rule);
+
+    // Act
+    const [listed] = await new JsonRulesRepository(folder, new FloorDataFiles(folder)).list();
+
+    // Assert
+    expect(listed).toEqual([rule]);
+  });
+
   it('moves an app that becomes global out of its floor file', async () => {
     // Arrange
     await floorFolder('floor-1');

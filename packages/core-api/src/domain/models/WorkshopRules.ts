@@ -32,6 +32,12 @@ import type { PermissionRequest } from './Task';
 import { DRAFT_FILES, type RuleDraft } from './Workshop';
 
 /** The words of a list as prose: `a, b or c`. */
+/** The kinds a workshop drafts: a rule written as a sentence is not drafted as a RULE.md. */
+const DRAFTED_KINDS = RULE_KINDS.filter(
+  (kind): kind is Exclude<RuleKind, 'sentence'> => kind !== 'sentence',
+);
+type DraftedKind = (typeof DRAFTED_KINDS)[number];
+
 const either = (words: readonly string[]) => words.join(', ').replace(/, (?=[^,]*$)/, ' or ');
 
 /** How a connection or a harness keeps its secrets out of the draft. */
@@ -199,8 +205,8 @@ export class WorkshopRules {
     return this.permissionPolicy.readOnlyDecision({ ...request, toolKind: 'read' });
   }
 
-  private isRuleKind(value: string): value is RuleKind {
-    return RULE_KINDS.some((kind) => kind === value);
+  private isRuleKind(value: string): value is DraftedKind {
+    return DRAFTED_KINDS.some((kind) => kind === value);
   }
 
   private isLimitTarget(value: string): value is LimitTarget {
@@ -219,7 +225,7 @@ export class WorkshopRules {
     const fields = this.skillFiles.frontmatter(lines.slice(1, end));
     const kind = fields.get('kind') ?? '';
     if (!this.isRuleKind(kind))
-      return Fail(new InvalidRuleFailure(`kind is one of ${RULE_KINDS.join(', ')}.`));
+      return Fail(new InvalidRuleFailure(`kind is one of ${DRAFTED_KINDS.join(', ')}.`));
     const title = fields.get('title') ?? '';
     const body = lines
       .slice(end + 1)

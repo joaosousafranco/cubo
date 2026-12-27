@@ -1,4 +1,4 @@
-import type { LimitTarget, RuleKind } from '@cubo/contract/kernel/Rules';
+import type { LimitTarget, RuleKind, SentenceOutcome } from '@cubo/contract/kernel/Rules';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
@@ -6,6 +6,8 @@ import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
 import type { PermissionRequest } from './Task';
 
 const MAX_TITLE = 80;
+/** A shorter sentence says too little for a reviewer to judge a request by. */
+const MIN_SENTENCE = 10;
 
 const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
   limit: 400,
@@ -24,16 +26,36 @@ export class RuleMatching {
     return BUILT_IN_RULES.some((rule) => rule.id === ruleId);
   }
 
-  /** A rule's title and text, trimmed and within their limits; a limit says what it stops. */
+  /** The title of a sentence rule given none: the sentence on one line, cut to a title's length. */
+  sentenceTitle(sentence: string): string {
+    const line = sentence.trim().replace(/\s+/g, ' ');
+    if (line.length <= MAX_TITLE) return line;
+    // Never half of a character written as two code units.
+    return `${line.slice(0, MAX_TITLE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
+  }
+
+  /**
+   * A rule's title and text, trimmed and within their limits; a limit says what it stops, a sentence rule what it does.
+   */
   ruleText(input: {
     readonly kind: RuleKind;
     readonly title: string;
     readonly text: string;
     readonly limitOn?: LimitTarget;
+    readonly outcome?: SentenceOutcome;
   }): Result<{ readonly title: string; readonly text: string }, InvalidRuleFailure> {
-    const title = input.title.trim();
+    const sentence = input.kind === 'sentence';
     const text = input.text.trim();
+    const title = input.title.trim() || (sentence ? this.sentenceTitle(text) : '');
     const max = MAX_TEXT[input.kind];
+    if (sentence && text.length < MIN_SENTENCE) {
+      return Fail(new InvalidRuleFailure('Write the rule as a full sentence.'));
+    }
+    if (sentence && text.length > max) {
+      return Fail(
+        new InvalidRuleFailure(`A rule in your own words has at most ${max} characters.`),
+      );
+    }
     if (title.length === 0 || title.length > MAX_TITLE) {
       return Fail(new InvalidRuleFailure(`A rule's title has 1 to ${MAX_TITLE} characters.`));
     }
@@ -44,6 +66,14 @@ export class RuleMatching {
       return Fail(
         new InvalidRuleFailure('A limit says whether it stops edits to paths or commands.'),
       );
+    }
+    if (sentence && !input.outcome) {
+      return Fail(
+        new InvalidRuleFailure('A rule in your own words says what happens: block or ask.'),
+      );
+    }
+    if (!sentence && input.outcome) {
+      return Fail(new InvalidRuleFailure('Only a rule in your own words has an outcome.'));
     }
     return Ok({ title, text });
   }

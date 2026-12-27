@@ -42,6 +42,39 @@ function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()]) {
 
 const own = (service: RulesService) => service.list().filter((rule) => !rule.builtIn);
 
+/** An office that checks rules written as sentences, so it takes them. */
+class EnforcingRulesService extends RulesService {
+  protected override readonly sentenceRulesEnforced = true;
+}
+
+const SENTENCE = 'Ask me before anything is published';
+
+function aSentence(overrides: Partial<Rule> = {}): Rule {
+  return aRule({ kind: 'sentence', title: SENTENCE, text: SENTENCE, outcome: 'ask', ...overrides });
+}
+
+function sentences(count: number, overrides: Partial<Rule> = {}, prefix = 's'): Rule[] {
+  return Array.from({ length: count }, (_, i) => aSentence({ id: `${prefix}${i}`, ...overrides }));
+}
+
+async function enforcing(rules: Rule[] = []) {
+  const repository = new InMemoryRepository<Rule>(rules);
+  const floors = new InMemoryRepository<Floor>([aFloor(), aFloor({ id: 'floor-2' })]);
+  const service = new EnforcingRulesService(
+    repository,
+    floors,
+    new RecordingEvents(),
+    new SequentialIds(),
+    new FixedClock(),
+    models.ruleMatching,
+    models.taskLifecycle,
+  );
+  await service.load();
+  return { repository, service };
+}
+
+const TOO_MANY = new InvalidRuleFailure('A floor has at most 50 rules in your own words.');
+
 describe('RulesService', () => {
   describe('loading', () => {
     it('lists the built-in rules first, with their switches, then its own oldest first', async () => {
@@ -407,6 +440,221 @@ describe('RulesService', () => {
         new InvalidRuleFailure("A rule's title has 1 to 80 characters."),
         new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
       ]);
+    });
+  });
+
+  describe('rules written as sentences, before the office checks them', () => {
+    const unchecked = new InvalidRuleFailure(
+      'The office can’t check rules written in your own words yet, so it doesn’t save them.',
+    );
+
+    it('refuses to add, change or accept one, and keeps nothing', async () => {
+      // Arrange
+      const kept = [aSentence({ id: 'on' }), aSentence({ id: 'waiting', suggested: true })];
+      const { service } = setup(kept);
+      await service.load();
+
+      // Act
+      const failures = [
+        (await service.add({ kind: 'sentence', title: '', text: SENTENCE, outcome: 'ask' }))[1],
+        service.update('on', { outcome: 'block' })[1],
+        service.accept('waiting')[1],
+      ];
+
+      // Assert
+      expect({ failures, rules: own(service) }).toEqual({
+        failures: [unchecked, unchecked, unchecked],
+        rules: kept,
+      });
+    });
+
+    it('still removes one', async () => {
+      // Arrange
+      const { service } = setup([aSentence({ id: 'on' })]);
+      await service.load();
+
+      // Act
+      const [, failure] = service.remove('on');
+
+      // Assert
+      expect({ failure, rules: own(service) }).toEqual({ failure: undefined, rules: [] });
+    });
+  });
+
+  describe('rules written as sentences', () => {
+    it('keeps the outcome of a rule it adds and changes', async () => {
+      // Arrange
+      const { service, repository } = await enforcing();
+
+      // Act
+      await service.add({
+        kind: 'sentence',
+        title: '',
+        text: SENTENCE,
+        outcome: 'ask',
+        floorId: 'floor-1',
+      });
+      service.update('rule-1', { outcome: 'block' });
+      const [kept] = await repository.get('rule-1');
+
+      // Assert
+      expect(kept).toEqual({
+        id: 'rule-1',
+        kind: 'sentence',
+        title: SENTENCE,
+        text: SENTENCE,
+        outcome: 'block',
+        floorId: 'floor-1',
+        builtIn: false,
+        createdAt: TEST_NOW,
+      });
+    });
+
+    it('accepts a proposed one with its outcome', async () => {
+      // Arrange
+      const { service } = await enforcing([aSentence({ id: 'waiting', suggested: true })]);
+
+      // Act
+      service.accept('waiting');
+
+      // Assert
+      expect(own(service)).toEqual([aSentence({ id: 'waiting' })]);
+    });
+
+    it.each([
+      [
+        'its title follows a new sentence',
+        SENTENCE,
+        'Block anything that is published',
+        'Block anything that is published',
+      ],
+      ['a title of its own stays', 'Publishing', 'Block anything that is published', 'Publishing'],
+    ])('when its text changes, %s', async (_case, title, text, expected) => {
+      // Arrange
+      const { service } = await enforcing([aSentence({ id: 'one', title })]);
+
+      // Act
+      service.update('one', { text });
+
+      // Assert
+      expect(own(service)[0]?.title).toBe(expected);
+    });
+
+    it.each([
+      ['on the floor', sentences(50, { floorId: 'floor-1' }), 'floor-1'],
+      [
+        'off or waiting for your OK',
+        [...sentences(25, { off: true }), ...sentences(25, { suggested: true }, 'w')],
+        'floor-1',
+      ],
+      [
+        'for the office and an agent type together',
+        [...sentences(30), ...sentences(20, { floorId: 'floor-1', agentTypeId: 'tester' }, 't')],
+        'floor-1',
+      ],
+      ['on one floor, for a rule of every floor', sentences(50, { floorId: 'floor-2' }), undefined],
+      ['for every floor', sentences(50), undefined],
+    ])('refuses the 51st when 50 are %s', async (_case, rules, floorId) => {
+      // Arrange
+      const { service } = await enforcing(rules);
+
+      // Act
+      const [, failure] = await service.add({
+        kind: 'sentence',
+        title: '',
+        text: SENTENCE,
+        outcome: 'ask',
+        ...(floorId ? { floorId } : {}),
+      });
+
+      // Assert
+      expect(failure).toEqual(TOO_MANY);
+    });
+
+    it('takes the 50th, and counts only the floors a rule reaches', async () => {
+      // Arrange
+      const { service } = await enforcing([
+        ...sentences(49, { floorId: 'floor-1' }),
+        ...sentences(50, { floorId: 'floor-2' }, 'o'),
+      ]);
+
+      // Act
+      const [added] = await service.add({
+        kind: 'sentence',
+        title: '',
+        text: SENTENCE,
+        outcome: 'ask',
+        floorId: 'floor-1',
+      });
+
+      // Assert
+      expect(added?.id).toBe('rule-1');
+    });
+
+    it.each([
+      ['to a full floor', { floorId: 'floor-2' }],
+      ['to every floor, past a full one', { floorId: null }],
+    ])('refuses to move a rule %s', async (_case, change) => {
+      // Arrange
+      const { service } = await enforcing([
+        aSentence({ id: 'mine', floorId: 'floor-1' }),
+        ...sentences(50, { floorId: 'floor-2' }),
+      ]);
+
+      // Act
+      const [, failure] = service.update('mine', change);
+
+      // Assert
+      expect(failure).toEqual(TOO_MANY);
+    });
+
+    it('changes a rule of a full floor where it is', async () => {
+      // Arrange
+      const { service } = await enforcing(sentences(50, { floorId: 'floor-1' }));
+
+      // Act
+      const [, failure] = service.update('s0', { floorId: 'floor-1', off: true });
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
+    it('gives a task the sentence rules that are on, accepted and cover it', async () => {
+      // Arrange
+      const { service } = await enforcing([
+        aSentence({ id: 'office' }),
+        aSentence({ id: 'here', floorId: 'floor-1', agentTypeId: 'software-engineer' }),
+        aSentence({ id: 'off', off: true }),
+        aSentence({ id: 'waiting', suggested: true }),
+        aSentence({ id: 'elsewhere', floorId: 'floor-2' }),
+        aSentence({ id: 'other-type', agentTypeId: 'tester' }),
+        aRule({ id: 'instruction' }),
+      ]);
+
+      // Act
+      const rules = service.sentenceRulesFor({
+        floorId: 'floor-1',
+        agentTypeId: 'software-engineer',
+      });
+
+      // Assert
+      expect(rules.map((rule) => rule.id)).toEqual(['office', 'here']);
+    });
+
+    it('counts a new version on every add, change and removal', async () => {
+      // Arrange
+      const { service } = await enforcing();
+      const before = service.version;
+
+      // Act
+      await service.add({ kind: 'sentence', title: '', text: SENTENCE, outcome: 'ask' });
+      const added = service.version;
+      service.update('rule-1', { off: true });
+      const changed = service.version;
+      service.remove('rule-1');
+
+      // Assert
+      expect([added, changed, service.version]).toEqual([before + 1, before + 2, before + 3]);
     });
   });
 
