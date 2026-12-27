@@ -150,5 +150,32 @@ describe('PlainTexts', () => {
       // Assert
       expect(found).toBe(false);
     });
+
+    describe('in a browser without the `v` flag, such as Safari 16.4', () => {
+      const flag = Object.getOwnPropertyDescriptor(RegExp.prototype, 'unicodeSets')!;
+
+      beforeEach(() => {
+        Reflect.deleteProperty(RegExp.prototype, 'unicodeSets');
+      });
+
+      afterEach(() => {
+        Object.defineProperty(RegExp.prototype, 'unicodeSets', flag);
+      });
+
+      it('still finds what hides, and warns on a joined emoji rather than miss anything', () => {
+        // Arrange
+        const older = new PlainTexts();
+
+        // Act
+        const found = [
+          older.hidesInWords('Close\u200b them'),
+          older.hidesInWords('\u{1f468}\u200d\u{1f469}\u200d\u{1f467}'),
+          older.hidesInWords('Ship it \u{1f389}\r\n'),
+        ];
+
+        // Assert
+        expect(found).toEqual([true, true, false]);
+      });
+    });
   });
 });

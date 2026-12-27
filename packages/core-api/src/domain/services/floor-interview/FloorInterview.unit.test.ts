@@ -487,6 +487,21 @@ describe('FloorInterview', () => {
         ]);
       });
 
+      it('starts no loop for an instruction made only of what would not show', async () => {
+        // Arrange
+        const { service, created, scheduled } = interview();
+
+        // Act
+        const [, failure] = await service.setUp('floor-9', {
+          hires: [],
+          autonomy: { preset: 'balanced', reason: '' },
+          loop: { instruction: '\u200b\u202e', everyMinutes: 30, reason: '' },
+        });
+
+        // Assert
+        expect([failure, created, scheduled]).toEqual([undefined, [], []]);
+      });
+
       it('proposes the first spec’s requirements switched on, one capability for each name, to wait for you', async () => {
         // Arrange
         const { service, office } = interview();

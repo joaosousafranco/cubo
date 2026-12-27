@@ -218,9 +218,9 @@ export class FloorInterview {
       if (isFailure(InvalidSpecFailure)(specFailure)) continue;
       if (specFailure) return Fail(specFailure);
     }
-    if (team.loop) {
-      // An agent wrote it: it is kept and run without what would not show.
-      const instruction = this.texts.clean(team.loop.instruction);
+    // An agent wrote it: it is kept and run without what would not show, and with nothing left there is no loop.
+    const instruction = this.texts.clean(team.loop?.instruction ?? '');
+    if (team.loop && instruction) {
       const [looping, loopFailure] = await this.tasks.create({
         floorId,
         prompt: instruction,
