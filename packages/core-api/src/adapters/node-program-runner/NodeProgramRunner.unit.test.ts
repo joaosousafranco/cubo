@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import {
   chmod,
   mkdir,
@@ -17,7 +18,14 @@ import { mock } from '@jsfsi-core/ts-crossplatform';
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
 import { SystemPrograms } from '../../domain/models/SystemPrograms';
-import { type Done, type Launch, NodeProgramRunner } from './NodeProgramRunner';
+import {
+  type Done,
+  INSTALL_DRAIN_MS,
+  type InstallChild,
+  type InstallLaunch,
+  type Launch,
+  NodeProgramRunner,
+} from './NodeProgramRunner';
 
 const LIMITS = { timeoutMs: 2000, maxBytes: 1024 };
 
@@ -269,6 +277,304 @@ describe('NodeProgramRunner', () => {
       // Assert
       expect(failure?.reason).toBe('not-allowed');
       expect(runner.launched).toEqual([]);
+    });
+  });
+
+  describe('runInstall', () => {
+    const CHANGE = { timeoutMs: 1000, maxBytes: 8, canStop: true };
+
+    class FakeChild extends EventEmitter {
+      readonly stdout = new EventEmitter();
+      readonly stderr = new EventEmitter();
+      readonly kill = vi.fn(() => true);
+      constructor(readonly pid: number | undefined) {
+        super();
+      }
+    }
+
+    class Installing extends NodeProgramRunner {
+      readonly child: FakeChild;
+      readonly launched: InstallLaunch[] = [];
+      readonly groupsKilled: number[] = [];
+      /** Resolves once the program was started. */
+      readonly started: Promise<void>;
+      private begun: () => void = () => {};
+
+      constructor(
+        protected override readonly platform: NodeJS.Platform = 'linux',
+        private readonly options: { pid?: number | undefined; throws?: boolean } = {},
+      ) {
+        super(new SystemPrograms(), new ProgramEnvironment(), dataUnder(root));
+        this.child = new FakeChild('pid' in options ? options.pid : 42);
+        this.started = new Promise((resolve) => {
+          this.begun = resolve;
+        });
+      }
+      protected override readonly env: Env = { HOME: '/home/ada', LD_PRELOAD: '/tmp/evil.so' };
+      protected override spawnInstall(launch: InstallLaunch): InstallChild {
+        this.launched.push(launch);
+        this.begun();
+        if (this.options.throws) throw new TypeError('null byte');
+        return this.child;
+      }
+      protected override killGroup(pid: number): void {
+        this.groupsKilled.push(pid);
+      }
+      protected override async isFile(path: string): Promise<boolean> {
+        return path === '/usr/bin/pkexec';
+      }
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const begin = async (runner: Installing, limits = CHANGE) => {
+      const settled = vi.fn();
+      const running = runner.runInstall('pkexec', ['true'], limits).then((result) => {
+        settled(result);
+        return result;
+      });
+      await runner.started;
+      return { running, settled };
+    };
+
+    it('starts a system program from its fixed place with the system’s environment, and gives the end of what it printed', async () => {
+      // Arrange
+      const runner = new Installing();
+      const { running } = await begin(runner);
+
+      // Act
+      runner.child.stdout.emit('data', Buffer.from('downloading '));
+      runner.child.stdout.emit('data', Buffer.from('the end'));
+      runner.child.stderr.emit('data', Buffer.from('warning'));
+      runner.child.emit('exit', 0);
+      runner.child.emit('close', 0);
+      const [output, failure] = await running;
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(output).toEqual({ stdout: ' the end', stderr: 'warning', code: 0 });
+      expect(runner.launched).toEqual([
+        {
+          file: '/usr/bin/pkexec',
+          args: ['true'],
+          detached: true,
+          env: {
+            HOME: '/home/ada',
+            LANG: 'C',
+            HOMEBREW_NO_AUTO_UPDATE: '1',
+            DEBIAN_FRONTEND: 'noninteractive',
+            PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          },
+          cwd: toolFolderOf(root),
+        },
+      ]);
+    });
+
+    it.each([
+      ['its own exit code', 100, 100],
+      ['-1 when a signal ended it', null, -1],
+    ])('answers with %s', async (_case, code, expected) => {
+      // Arrange
+      const runner = new Installing();
+      const { running } = await begin(runner);
+
+      // Act
+      runner.child.emit('exit', code);
+      runner.child.emit('close', code);
+      const [output] = await running;
+
+      // Assert
+      expect(output?.code).toBe(expected);
+    });
+
+    it('answers a while after the program ended even if something it left behind still holds the pipes', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runner = new Installing();
+      const { running, settled } = await begin(runner);
+
+      // Act
+      runner.child.emit('exit', 0);
+      await vi.advanceTimersByTimeAsync(INSTALL_DRAIN_MS - 1);
+      const before = settled.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(1);
+      const [output] = await running;
+
+      // Assert
+      expect(before).toBe(0);
+      expect(output?.code).toBe(0);
+      expect(runner.groupsKilled).toEqual([]);
+    });
+
+    it('kills the whole process group of a run it may stop, at the time limit and not before', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runner = new Installing();
+      const { running, settled } = await begin(runner);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs - 1);
+      const before = settled.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(1);
+      const [, failure] = await running;
+
+      // Assert
+      expect(before).toBe(0);
+      expect(failure?.reason).toBe('timeout');
+      expect(runner.groupsKilled).toEqual([42]);
+    });
+
+    it.each([
+      ['on Windows, where there is no group', 'win32', 42],
+      ['when the system gave no process id', 'linux', undefined],
+    ] as const)('kills the program itself %s', async (_case, platform, pid) => {
+      // Arrange
+      vi.useFakeTimers();
+      class Winget extends Installing {
+        protected override async isFile(): Promise<boolean> {
+          return true;
+        }
+      }
+      const runner = new Winget(platform, { pid });
+      const running = runner.runInstall(platform === 'win32' ? 'reg' : 'pkexec', [], CHANGE);
+      await runner.started;
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs);
+      const [, failure] = await running;
+
+      // Assert
+      expect(failure?.reason).toBe('timeout');
+      expect(runner.child.kill).toHaveBeenCalledWith('SIGKILL');
+      expect(runner.groupsKilled).toEqual([]);
+      expect(runner.launched[0]?.detached).toBe(platform !== 'win32');
+    });
+
+    it('leaves a run it may not stop running, says so at the time limit and keeps reading its output', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runner = new Installing();
+      const { running } = await begin(runner, { ...CHANGE, canStop: false });
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CHANGE.timeoutMs);
+      const [, failure] = await running;
+
+      // Assert
+      expect(failure?.reason).toBe('still-running');
+      expect(runner.groupsKilled).toEqual([]);
+      expect(runner.child.kill).not.toHaveBeenCalled();
+      expect(runner.child.stdout.listenerCount('data')).toBe(1);
+    });
+
+    it.each([
+      ['reports that it did not start', {}],
+      ['cannot even be set up', { throws: true }],
+    ])('fails when the program %s', async (_case, options) => {
+      // Arrange
+      const runner = new Installing('linux', options);
+      const { running } = await begin(runner);
+
+      // Act
+      if (!('throws' in options)) runner.child.emit('error', new Error('ENOENT'));
+      const [, failure] = await running;
+
+      // Assert
+      expect(failure?.reason).toBe('could-not-start');
+    });
+
+    it('refuses a program that is not at its fixed place, and starts nothing', async () => {
+      // Arrange
+      const runner = new Installing();
+
+      // Act
+      const [, failure] = await runner.runInstall('brew', ['install'], CHANGE);
+
+      // Assert
+      expect(failure?.reason).toBe('not-allowed');
+      expect(runner.launched).toEqual([]);
+    });
+
+    it('starts nothing when its folder cannot be made', async () => {
+      // Arrange
+      await writeFile(join(root, 'global'), 'x');
+      const runner = new Installing();
+
+      // Act
+      const [, failure] = await runner.runInstall('pkexec', ['true'], CHANGE);
+
+      // Assert
+      expect(failure?.reason).toBe('could-not-start');
+      expect(runner.launched).toEqual([]);
+    });
+  });
+
+  describe('runInstall against a real process', () => {
+    class RealInstall extends NodeProgramRunner {
+      child: InstallChild | undefined;
+      /** Resolves once the program was started. */
+      readonly started: Promise<void>;
+      private begun: () => void = () => {};
+      protected override readonly env: Env = { SystemRoot: process.env.SystemRoot };
+
+      constructor() {
+        super(
+          mock<SystemPrograms>({ locate: async () => process.execPath }),
+          new ProgramEnvironment(),
+          dataUnder(root),
+        );
+        this.started = new Promise((resolve) => {
+          this.begun = resolve;
+        });
+      }
+      protected override spawnInstall(launch: InstallLaunch): InstallChild {
+        this.child = super.spawnInstall(launch);
+        this.begun();
+        return this.child;
+      }
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('gives the program a closed stdin and keeps its output', async () => {
+      // Arrange
+      const script =
+        "process.stdin.on('end', () => process.stdout.write('closed')); process.stdin.resume();";
+
+      // Act
+      const [output] = await new RealInstall().runInstall('brew', ['-e', script], {
+        timeoutMs: 60_000,
+        maxBytes: 4096,
+        canStop: true,
+      });
+
+      // Assert
+      expect(output).toEqual({ stdout: 'closed', stderr: '', code: 0 });
+    });
+
+    it('really ends a program it may stop at the time limit', async () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const runner = new RealInstall();
+      const running = runner.runInstall('brew', ['-e', 'setInterval(() => {}, 1000)'], {
+        timeoutMs: 60_000,
+        maxBytes: 4096,
+        canStop: true,
+      });
+      await runner.started;
+      const ended = new Promise((resolve) => runner.child?.on('exit', resolve));
+
+      // Act
+      await vi.advanceTimersByTimeAsync(60_000);
+      const [, failure] = await running;
+
+      // Assert
+      expect(failure?.reason).toBe('timeout');
+      await expect(ended).resolves.toBeNull();
     });
   });
 

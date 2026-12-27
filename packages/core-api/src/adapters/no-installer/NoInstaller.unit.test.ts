@@ -15,6 +15,19 @@ describe('NoInstaller', () => {
     expect(failure?.ids).toEqual({ brew: 'jq', apt: 'jq', winget: 'jqlang.jq' });
   });
 
+  it('runs nothing and records nothing installed', async () => {
+    // Arrange
+    const subject = new NoInstaller();
+
+    // Act
+    const [, failure] = await subject.install();
+    const version = await subject.installedVersion();
+
+    // Assert
+    expect(failure?.why).toBe('you-run-it');
+    expect(version).toBeUndefined();
+  });
+
   it('lists the ids an agent named for another tool', async () => {
     // Act
     const [, failure] = await new NoInstaller().resolve({ tool: 'foo', ids: { apt: 'foo-bin' } });

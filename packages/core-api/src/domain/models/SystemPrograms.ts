@@ -15,6 +15,7 @@ const POSIX_PLACES: Readonly<Record<string, Places>> = {
     linux: ['/home/linuxbrew/.linuxbrew/bin/brew'],
   },
   pkexec: { linux: ['/usr/bin/pkexec'] },
+  pkaction: { linux: ['/usr/bin/pkaction'] },
   'apt-get': { linux: ['/usr/bin/apt-get'] },
   'apt-cache': { linux: ['/usr/bin/apt-cache'] },
   'dpkg-query': { linux: ['/usr/bin/dpkg-query'] },

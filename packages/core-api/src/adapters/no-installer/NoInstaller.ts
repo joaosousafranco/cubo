@@ -1,6 +1,7 @@
 import { Fail, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
+import { InstallFailure } from '../../domain/models/InstallFailure';
 import type { PackageRequest } from '../../domain/models/PackageRequest';
 import type { ResolvedInstall } from '../../domain/models/ResolvedInstall';
 import { ResolveFailure } from '../../domain/models/ResolveFailure';
@@ -9,6 +10,14 @@ import type { Installer } from '../../domain/ports/Installer';
 /** For a system with no package manager the office can use: it lists the package ids and builds no command. */
 @Injectable()
 export class NoInstaller implements Installer {
+  async install(): Promise<Result<true, InstallFailure>> {
+    return Fail(new InstallFailure('you-run-it'));
+  }
+
+  async installedVersion(): Promise<string | undefined> {
+    return undefined;
+  }
+
   async resolve(request: PackageRequest): Promise<Result<ResolvedInstall, ResolveFailure>> {
     return Fail(
       new ResolveFailure(

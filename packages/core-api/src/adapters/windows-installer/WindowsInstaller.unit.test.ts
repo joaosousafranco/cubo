@@ -1,9 +1,11 @@
 import { FakePrograms } from '../../../test/FakePrograms';
 import { InstallPlans } from '../../domain/models/InstallPlans';
 import { PackageIds } from '../../domain/models/PackageIds';
+import type { ResolvedInstall } from '../../domain/models/ResolvedInstall';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
+import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
-import { WindowsInstaller } from './WindowsInstaller';
+import { WINGET_CANCELLED, WindowsInstaller } from './WindowsInstaller';
 
 const jq = new ToolCatalogue().find('jq')!;
 const SHOW =
@@ -26,10 +28,139 @@ const installer = (answers: ConstructorParameters<typeof FakePrograms>[0]) => {
   const runner = new FakePrograms(answers);
   const ids = new PackageIds();
   return {
-    installer: new WindowsInstaller(new PackageProbes(runner, ids), new InstallPlans(ids)),
+    installer: new WindowsInstaller(
+      new PackageProbes(runner, ids),
+      new InstallPlans(ids),
+      new PackageInstalls(runner),
+    ),
     runner,
   };
 };
+
+const [PLAN] = new InstallPlans(new PackageIds()).build({
+  method: 'winget',
+  packageId: 'jqlang.jq',
+  version: '1.7.1',
+});
+const INSTALL = `winget ${PLAN!.argv.join(' ')}`;
+const LIST =
+  'winget list --id jqlang.jq --exact --source winget --accept-source-agreements --disable-interactivity';
+
+/** The plan the person approved, as `resolve` made it. */
+const approved = (changes: Partial<ResolvedInstall> = {}): ResolvedInstall => ({
+  plan: PLAN!,
+  source: 'winget',
+  publisher: 'jqlang',
+  publisherVerified: true,
+  scope: 'user',
+  elevation: 'none',
+  command: PLAN!.display,
+  known: true,
+  managerSays: {},
+  ...changes,
+});
+
+describe('WindowsInstaller install', () => {
+  it.each([
+    ['a run with no rights, which it may stop', 'none', true],
+    ['a run Windows may ask about, which it may not', 'os-prompt', false],
+  ] as const)(
+    'asks winget about the package again and then runs the approved arguments: %s',
+    async (_case, elevation, canStop) => {
+      // Arrange
+      const { installer: subject, runner } = installer({
+        [SHOW]: { stdout: shown() },
+        [INSTALL]: {},
+      });
+
+      // Act
+      const [done, failure] = await subject.install(approved({ elevation }));
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(done).toBe(true);
+      expect(runner.runs.map((run) => [run.program, ...run.args])).toEqual([SHOW.split(' ')]);
+      expect(runner.changes.map((run) => [run.program, ...run.args, run.limits.canStop])).toEqual([
+        [...INSTALL.split(' '), canStop],
+      ]);
+    },
+  );
+
+  it('calls it cancelled when winget says the person refused', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [SHOW]: { stdout: shown() },
+      [INSTALL]: { code: WINGET_CANCELLED },
+    });
+
+    // Act
+    const [, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure?.why).toBe('cancelled');
+  });
+
+  it.each([
+    ['now names another publisher', { stdout: shown({ Publisher: 'other' }) }, 'source-changed'],
+    ['now names no publisher', { stdout: shown({ Publisher: '' }) }, 'source-changed'],
+    ['now comes from another source', { stdout: shown({ Source: 'msstore' }) }, 'source-changed'],
+    [
+      'answers with another package',
+      { stdout: shown().replace('jqlang.jq', 'evil.jq') },
+      'source-changed',
+    ],
+    ['is gone', { code: 1, stdout: 'No package found' }, 'source-changed'],
+    ['cannot be asked about', 'timeout', 'unchecked'],
+    ['gets an error from winget', { code: 1, stderr: 'boom' }, 'unchecked'],
+    ['gets an answer it cannot read', { stdout: 'nonsense' }, 'unchecked'],
+  ] as const)('runs nothing when the package %s', async (_case, answer, why) => {
+    // Arrange
+    const { installer: subject, runner } = installer({ [SHOW]: answer, [INSTALL]: {} });
+
+    // Act
+    const [, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure?.why).toBe(why);
+    expect(runner.changes).toEqual([]);
+  });
+
+  it.each([
+    ['is one the person runs', { elevation: 'you-run-it' }],
+    ['is another manager’s', { plan: { ...PLAN!, method: 'brew' } }],
+  ] as const)('runs nothing when the plan %s', async (_case, changes) => {
+    // Arrange
+    const { installer: subject, runner } = installer({ [SHOW]: { stdout: shown() } });
+
+    // Act
+    const [, failure] = await subject.install(approved(changes));
+
+    // Assert
+    expect(failure?.why).toBe('you-run-it');
+    expect([...runner.runs, ...runner.changes]).toEqual([]);
+  });
+
+  const table = (version: string) =>
+    `Name Id        Version Source\n------------------------------\njq   jqlang.jq ${version}   winget\n`;
+
+  it.each([
+    ['the version in its table', { stdout: table('1.7.1') }, '1.7.1'],
+    ['nothing when it is not listed', { code: 1 }, undefined],
+    ['nothing when winget cannot be asked', 'missing', undefined],
+    ['nothing when no line names the package', { stdout: 'Name Id Version\n' }, undefined],
+    ['nothing when the version is not known', { stdout: table('Unknown') }, undefined],
+  ] as const)('reads from winget’s record %s', async (_case, answer, expected) => {
+    // Arrange
+    const { installer: subject, runner } = installer({ [LIST]: answer });
+
+    // Act
+    const version = await subject.installedVersion(PLAN!);
+
+    // Assert
+    expect(version).toBe(expected);
+    expect(runner.changes).toEqual([]);
+  });
+});
 
 describe('WindowsInstaller', () => {
   it('plans winget’s install of a catalogue tool whose publisher is the pinned one, for the user', async () => {

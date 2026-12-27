@@ -2,12 +2,16 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
+import { InstallFailure } from '../../domain/models/InstallFailure';
+import type { InstallPlan } from '../../domain/models/InstallPlan';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { InstallPlans } from '../../domain/models/InstallPlans';
 import type { PackageRequest } from '../../domain/models/PackageRequest';
 import type { ResolvedInstall } from '../../domain/models/ResolvedInstall';
 import { ResolveFailure } from '../../domain/models/ResolveFailure';
 import type { Installer } from '../../domain/ports/Installer';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 
@@ -32,21 +36,53 @@ export class MacInstaller implements Installer {
   constructor(
     private readonly probes: PackageProbes,
     private readonly plans: InstallPlans,
+    private readonly installs: PackageInstalls,
   ) {}
+
+  /** Homebrew installs whatever is current, so the version may move on since the plan; the tap and the name may not. */
+  async install(approved: ResolvedInstall): Promise<Result<true, InstallFailure>> {
+    const { plan, elevation } = approved;
+    if (plan.method !== 'brew' || elevation === 'you-run-it') {
+      return Fail(new InstallFailure('you-run-it'));
+    }
+    const [output, askFailure] = await this.info(plan.packageId);
+    if (askFailure) return Fail(new InstallFailure('unchecked'));
+    if (output.code !== 0) {
+      return Fail(
+        new InstallFailure(this.isNoFormula(output.stderr) ? 'source-changed' : 'unchecked'),
+      );
+    }
+    const formula = this.formulaOf(output.stdout);
+    if (!formula) return Fail(new InstallFailure('unchecked'));
+    if (formula.name !== plan.packageId || formula.tap !== CORE_TAP) {
+      return Fail(new InstallFailure('source-changed'));
+    }
+    return this.installs.run({ program: plan.program, args: plan.argv, canStop: true });
+  }
+
+  async installedVersion(plan: InstallPlan): Promise<string | undefined> {
+    const [output] = await this.probes.ask('brew', ['list', '--versions', plan.packageId]);
+    if (output?.code !== 0) return undefined;
+    // `jq 1.6 1.7.1`: the name, then every version that is installed, the newest last.
+    return this.probes.version(output.stdout.trim().split(/\s+/).slice(1).at(-1));
+  }
+
+  private info(id: string) {
+    return this.probes.ask('brew', ['info', '--json=v2', '--formula', id]);
+  }
+
+  private isNoFormula(stderr: string): boolean {
+    return /No available formula|No formulae found/i.test(stderr);
+  }
 
   async resolve(request: PackageRequest): Promise<Result<ResolvedInstall, ResolveFailure>> {
     const [id, idFailure] = this.probes.idFor('brew', request);
     if (idFailure) return Fail(idFailure);
-    const [output, askFailure] = await this.probes.ask('brew', [
-      'info',
-      '--json=v2',
-      '--formula',
-      id,
-    ]);
+    const [output, askFailure] = await this.info(id);
     if (askFailure) return Fail(askFailure);
     if (output.code !== 0) {
       return Fail(
-        /No available formula|No formulae found/i.test(output.stderr)
+        this.isNoFormula(output.stderr)
           ? await this.probes.notFound('brew', request, id, {
               program: 'brew',
               args: ['search', '--formula', id],

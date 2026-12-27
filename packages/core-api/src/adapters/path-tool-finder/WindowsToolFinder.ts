@@ -2,7 +2,17 @@ import { win32 } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
 
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { PathToolFinder } from './PathToolFinder';
+
+/** Where Windows keeps the `PATH` a new program starts with: the machine's, then the user's. */
+const REGISTRY_KEYS = [
+  'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
+  'HKCU\\Environment',
+] as const;
+
+const REGISTRY_LIMITS = { timeoutMs: 5000, maxBytes: 64 * 1024 };
 
 const DEFAULT_EXTENSIONS = '.COM;.EXE';
 /**
@@ -17,8 +27,37 @@ export class WindowsToolFinder extends PathToolFinder {
   override readonly platform: NodeJS.Platform = 'win32';
   protected override readonly paths: typeof win32 = win32;
 
+  /** What the registry's `PATH` held when it was last read; nothing until then. */
+  private registered: readonly string[] = [];
+
+  constructor(private readonly runner: ProgramRunner) {
+    super();
+  }
+
+  /** The office's own `PATH` is from when it started: an installer changes only the registry's. */
+  override async refresh(): Promise<void> {
+    const entries: string[] = [];
+    for (const key of REGISTRY_KEYS) {
+      const [output] = await this.runner.runSystem(
+        'reg',
+        ['query', key, '/v', 'Path'],
+        REGISTRY_LIMITS,
+      );
+      const value = /^\s+Path\s+REG(?:_EXPAND)?_SZ\s+(.*)$/im.exec(
+        output?.code === 0 ? output.stdout : '',
+      )?.[1];
+      if (value) entries.push(...this.expand(value.trim()).split(';'));
+    }
+    this.registered = entries;
+  }
+
   protected pathEntries(): readonly string[] {
-    return (this.variable('PATH') ?? '').split(';');
+    return [...(this.variable('PATH') ?? '').split(';'), ...this.registered];
+  }
+
+  /** `%NAME%` as Windows expands it; a name that is not set stays, and its folder is then not an absolute one. */
+  private expand(value: string): string {
+    return value.replace(/%([^%;]+)%/g, (text, name: string) => this.variable(name) ?? text);
   }
 
   protected extraFolders(): readonly string[] {

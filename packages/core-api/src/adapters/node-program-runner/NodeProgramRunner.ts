@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { lstat, mkdir, stat } from 'node:fs/promises';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
@@ -15,7 +15,32 @@ import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
 import { ProgramFailure } from '../../domain/models/ProgramFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SystemPrograms } from '../../domain/models/SystemPrograms';
-import type { ProgramLimits, ProgramOutput, ProgramRunner } from '../../domain/ports/ProgramRunner';
+import type {
+  InstallLimits,
+  ProgramLimits,
+  ProgramOutput,
+  ProgramRunner,
+} from '../../domain/ports/ProgramRunner';
+
+/** How long an ended program's output is waited for when something it left behind still holds the pipes. */
+export const INSTALL_DRAIN_MS = 2000;
+
+/** A run that changes the system: its program, whether it gets a group of its own to be ended with, and where it runs. */
+export type InstallLaunch = Pick<Launch, 'file' | 'args' | 'env' | 'cwd'> & {
+  readonly detached: boolean;
+};
+
+type Stream = { on(event: 'data', listener: (chunk: Buffer) => void): unknown };
+
+/** What the office needs of a started install. */
+export type InstallChild = {
+  readonly pid?: number | undefined;
+  readonly stdout: Stream | null;
+  readonly stderr: Stream | null;
+  on(event: 'exit' | 'close', listener: (code: number | null) => void): unknown;
+  on(event: 'error', listener: (error: Error) => void): unknown;
+  kill(signal: NodeJS.Signals): boolean;
+};
 
 /** One program to start: the file, its arguments, its limits and the whole of its environment. */
 export type Launch = {
@@ -78,6 +103,103 @@ export class NodeProgramRunner implements ProgramRunner {
       limits,
       this.environment.forSystemProgram(this.env, this.platform),
     );
+  }
+
+  async runInstall(
+    program: string,
+    args: readonly string[],
+    limits: InstallLimits,
+  ): Promise<Result<ProgramOutput, ProgramFailure>> {
+    const file = await this.programs.locate(program, this.platform, this.env, (path) =>
+      this.isFile(path),
+    );
+    if (!file) return Fail(new ProgramFailure('not-allowed', program));
+    const cwd = await this.workFolder();
+    if (!cwd) return Fail(new ProgramFailure('could-not-start', file));
+    const env = this.environment.forSystemProgram(this.env, this.platform);
+    // A group of its own, so it can be ended with all it started, and no terminal of the office's to ask anything on.
+    const detached = this.platform !== 'win32';
+    return this.follow({ file, args, env, cwd, detached }, limits);
+  }
+
+  /** Starts an install and waits for it, keeping the end of what it prints. */
+  private follow(
+    launch: InstallLaunch,
+    limits: InstallLimits,
+  ): Promise<Result<ProgramOutput, ProgramFailure>> {
+    return new Promise((resolve) => {
+      const failed = (reason: ProgramFailure['reason']) =>
+        resolve(Fail(new ProgramFailure(reason, launch.file)));
+      let child: InstallChild;
+      try {
+        child = this.spawnInstall(launch);
+      } catch {
+        failed('could-not-start');
+        return;
+      }
+      const stdout = this.tailOf(child.stdout, limits.maxBytes);
+      const stderr = this.tailOf(child.stderr, limits.maxBytes);
+      let draining: NodeJS.Timeout | undefined;
+      const limit = setTimeout(() => {
+        // A run that is not ended keeps its pipes, and they are still read: closing them could break it half way.
+        if (limits.canStop) this.end(child, launch.detached);
+        failed(limits.canStop ? 'timeout' : 'still-running');
+      }, limits.timeoutMs);
+      const settle = () => {
+        clearTimeout(limit);
+        clearTimeout(draining);
+      };
+      const answer = (code: number | null) => {
+        settle();
+        resolve(Ok({ stdout: stdout(), stderr: stderr(), code: code ?? -1 }));
+      };
+      child.on('error', () => {
+        settle();
+        failed('could-not-start');
+      });
+      child.on('exit', (code) => {
+        // It has ended: the time limit is for the program, not for whatever it left holding the pipes.
+        clearTimeout(limit);
+        draining = setTimeout(() => answer(code), INSTALL_DRAIN_MS);
+      });
+      child.on('close', answer);
+    });
+  }
+
+  /** Reads a stream to its end and keeps its last `maxBytes`. */
+  private tailOf(stream: Stream | null, maxBytes: number): () => string {
+    let tail: Buffer = Buffer.alloc(0);
+    stream?.on('data', (chunk) => {
+      tail = Buffer.concat([tail, chunk]).subarray(-maxBytes);
+    });
+    return () => tail.toString('utf8');
+  }
+
+  /** Ends an install and, where it has a group of its own, all it started. */
+  private end(child: InstallChild, detached: boolean): void {
+    if (detached && child.pid !== undefined) this.killGroup(child.pid);
+    else child.kill('SIGKILL');
+  }
+
+  /** The one place that starts an install: no interpreter, no window and a closed stdin. */
+  protected spawnInstall(launch: InstallLaunch): InstallChild {
+    return spawn(launch.file, [...launch.args], {
+      env: { ...launch.env },
+      cwd: launch.cwd,
+      detached: launch.detached,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false,
+      windowsHide: true,
+    });
+  }
+
+  /** Kills every process of a group. A group that has already ended is nothing to do. */
+  protected killGroup(pid: number): void {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // It ended on its own in the meantime.
+    }
   }
 
   /**

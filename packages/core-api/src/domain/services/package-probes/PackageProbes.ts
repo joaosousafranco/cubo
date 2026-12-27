@@ -13,6 +13,9 @@ import { ProgramRunner } from '../../ports/ProgramRunner';
 /** How long a read-only question to a package manager may take, and how much of its answer is kept. */
 export const PROBE_LIMITS: ProgramLimits = { timeoutMs: 20_000, maxBytes: 1_000_000 };
 
+/** The longest version taken from a manager's record. */
+const VERSION_MAX = 40;
+
 /** Near names offered when a package is not found. */
 export const NEAR_NAMES_MAX = 5;
 
@@ -59,6 +62,12 @@ export class PackageProbes {
     }
     const [checked, failure] = this.packageIds.check(manager, id);
     return failure ? Fail(new ResolveFailure('invalid', failure.message)) : Ok(checked);
+  }
+
+  /** A version a manager recorded, only when it has the shape of one: it is shown to people and told to agents. */
+  version(text: string | undefined): string | undefined {
+    if (!text || text.length > VERSION_MAX || !/\d/.test(text)) return undefined;
+    return this.packageIds.checkVersion(text)[0];
   }
 
   /** Runs a system program from its fixed place; a program that did not answer, or answered more than was kept, is a failure. */

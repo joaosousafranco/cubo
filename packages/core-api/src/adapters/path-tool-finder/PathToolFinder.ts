@@ -37,6 +37,9 @@ export abstract class PathToolFinder implements ToolFinder {
     return presence;
   }
 
+  /** The package managers here install into folders that are looked in already. */
+  async refresh(): Promise<void> {}
+
   async locate(command: string): Promise<string | undefined> {
     return (await this.search(command))[0];
   }

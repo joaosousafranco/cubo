@@ -1,6 +1,8 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
+import { InstallFailure } from '../../domain/models/InstallFailure';
+import type { InstallPlan } from '../../domain/models/InstallPlan';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { InstallPlans } from '../../domain/models/InstallPlans';
 import type { PackageRequest } from '../../domain/models/PackageRequest';
@@ -9,6 +11,8 @@ import { ResolveFailure } from '../../domain/models/ResolveFailure';
 import type { Installer } from '../../domain/ports/Installer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { InstallHost } from '../../domain/ports/InstallHost';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -41,6 +45,15 @@ const ARCHIVES: Readonly<
   },
 };
 
+/** `apt-get` for `pkexec`, which would otherwise look it up itself. */
+const APT_GET = '/usr/bin/apt-get';
+
+/** The polkit action `pkexec` asks about when a program has no action of its own. */
+const PKEXEC_ACTION = 'org.freedesktop.policykit.exec';
+
+/** How `pkexec` exits when the person closes its dialog. */
+const PKEXEC_DISMISSED = 126;
+
 /** A line of the version table that opens a version: `1.7.1-3 500`, or `*** 1.6-2 100` for the installed one. */
 const VERSION_LINE = /^\s*(?:\*\*\*\s+)?(\S+)\s+\d+\s*$/;
 
@@ -66,7 +79,59 @@ export class DebianInstaller implements Installer {
     private readonly plans: InstallPlans,
     private readonly host: InstallHost,
     private readonly osRelease: OsRelease,
+    private readonly installs: PackageInstalls,
   ) {}
+
+  /**
+   * The approved version is pinned in the arguments, so it must still be offered, and only by the system's own archive.
+   * apt runs as root through `pkexec`, whose dialog is the person's last word; the office cannot end it once started.
+   * `pkexec` never asks on a terminal here: with no dialog to show, it fails.
+   */
+  async install(approved: ResolvedInstall): Promise<Result<true, InstallFailure>> {
+    const { plan, elevation } = approved;
+    if (plan.method !== 'apt' || elevation !== 'os-prompt') {
+      return Fail(new InstallFailure('you-run-it'));
+    }
+    const archive = this.osRelease.parse((await this.host.osRelease()) ?? '').archive;
+    if (!archive) return Fail(new InstallFailure('unchecked'));
+    const [policy] = await this.probes.ask('apt-cache', ['policy', plan.packageId]);
+    const [files] = await this.probes.ask('apt-cache', ['policy']);
+    if (policy?.code !== 0 || !files) return Fail(new InstallFailure('unchecked'));
+    const [, originFailure] = await this.officialOrigin(
+      archive,
+      this.sourcesOf(policy.stdout, plan.version),
+      this.packageFiles(files.stdout),
+    );
+    if (originFailure) return Fail(new InstallFailure('source-changed'));
+    if (!(await this.asksAtTheScreen())) return Fail(new InstallFailure('you-run-it'));
+    return this.installs.run({
+      program: 'pkexec',
+      args: ['--disable-internal-agent', APT_GET, ...plan.argv],
+      canStop: false,
+      cancelCodes: [PKEXEC_DISMISSED],
+    });
+  }
+
+  async installedVersion(plan: InstallPlan): Promise<string | undefined> {
+    const [output] = await this.probes.ask('dpkg-query', [
+      '-W',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: dpkg-query's own field syntax
+      '-f=${Version}',
+      plan.packageId,
+    ]);
+    return output?.code === 0 ? this.probes.version(output.stdout.trim()) : undefined;
+  }
+
+  /**
+   * Whether the system's dialog will be shown, and every time: there is a desktop session, `pkexec` is there, and polkit
+   * asks for the administrator's password without keeping it. A kept login (`auth_admin_keep`) would let the next
+   * `pkexec`, an agent's own, become root unasked.
+   */
+  private async asksAtTheScreen(): Promise<boolean> {
+    if (!(await this.host.hasProgram('pkexec')) || !this.host.hasDesktopSession()) return false;
+    const [output] = await this.probes.ask('pkaction', ['--action-id', PKEXEC_ACTION, '--verbose']);
+    return output?.code === 0 && /^\s*implicit active:\s*auth_admin\s*$/m.test(output.stdout);
+  }
 
   async resolve(request: PackageRequest): Promise<Result<ResolvedInstall, ResolveFailure>> {
     const [id, idFailure] = this.probes.idFor('apt', request);
@@ -111,7 +176,7 @@ export class DebianInstaller implements Installer {
       version: candidate,
     });
     if (planFailure) return Fail(new ResolveFailure('invalid', planFailure.message));
-    const asked = (await this.host.hasProgram('pkexec')) && this.host.hasDesktopSession();
+    const asked = await this.asksAtTheScreen();
     return Ok({
       plan,
       source: origin,

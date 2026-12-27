@@ -1,8 +1,10 @@
 import { FakePrograms } from '../../../test/FakePrograms';
 import { InstallPlans } from '../../domain/models/InstallPlans';
 import { PackageIds } from '../../domain/models/PackageIds';
+import type { ResolvedInstall } from '../../domain/models/ResolvedInstall';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
 import { InstallHost } from '../../domain/ports/InstallHost';
+import { PackageInstalls } from '../../domain/services/package-installs/PackageInstalls';
 import { PackageProbes } from '../../domain/services/package-probes/PackageProbes';
 import { OsRelease } from '../os-release/OsRelease';
 import { DebianInstaller } from './DebianInstaller';
@@ -79,7 +81,7 @@ const installer = (
   answers: ConstructorParameters<typeof FakePrograms>[0],
   host: ConstructorParameters<typeof FakeHost>[0] = {},
 ) => {
-  const runner = new FakePrograms(answers);
+  const runner = new FakePrograms({ [PKACTION]: polkit('auth_admin'), ...answers });
   const ids = new PackageIds();
   return {
     installer: new DebianInstaller(
@@ -87,12 +89,197 @@ const installer = (
       new InstallPlans(ids),
       new FakeHost(host),
       new OsRelease(),
+      new PackageInstalls(runner),
     ),
     runner,
   };
 };
 
 const POLICY = 'apt-cache policy jq';
+const PKACTION = 'pkaction --action-id org.freedesktop.policykit.exec --verbose';
+const INSTALL =
+  'pkexec --disable-internal-agent /usr/bin/apt-get install --yes --no-install-recommends jq=1.7.1-3build1';
+
+/** What `pkaction --verbose` prints of an action, with what the distribution asks of someone at the screen. */
+const polkit = (active: string) => ({
+  stdout: `org.freedesktop.policykit.exec:\n  description:       Run a program as another user\n  implicit any:      auth_admin\n  implicit inactive: auth_admin\n  implicit active:   ${active}\n`,
+});
+
+/** The plan the person approved, as `resolve` made it. */
+const approved = (changes: Partial<ResolvedInstall> = {}): ResolvedInstall => {
+  const [plan] = new InstallPlans(new PackageIds()).build({
+    method: 'apt',
+    packageId: 'jq',
+    version: '1.7.1-3build1',
+  });
+  return {
+    plan: plan!,
+    source: 'Ubuntu noble main',
+    publisherVerified: false,
+    scope: 'machine',
+    elevation: 'os-prompt',
+    command: `pkexec ${plan!.display}`,
+    known: true,
+    managerSays: {},
+    ...changes,
+  };
+};
+
+const OFFICIAL_ANSWERS = () => ({
+  [POLICY]: { stdout: policy() },
+  'apt-cache policy': { stdout: OFFICIAL },
+});
+
+describe('DebianInstaller install', () => {
+  it('checks the archive and the system’s dialog again, then runs apt through pkexec, which the office cannot stop (SC-20)', async () => {
+    // Arrange
+    const { installer: subject, runner } = installer({ ...OFFICIAL_ANSWERS(), [INSTALL]: {} });
+
+    // Act
+    const [done, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure).toBeUndefined();
+    expect(done).toBe(true);
+    expect(runner.runs.map((run) => [run.program, ...run.args].join(' '))).toEqual([
+      POLICY,
+      'apt-cache policy',
+      PKACTION,
+    ]);
+    expect(runner.changes.map((run) => [run.program, ...run.args, run.limits.canStop])).toEqual([
+      [...INSTALL.split(' '), false],
+    ]);
+  });
+
+  it('runs the approved version even when the archive now offers a newer one', async () => {
+    // Arrange
+    const newer = policy({ candidate: '1.8-1' });
+    const { installer: subject } = installer({
+      [POLICY]: {
+        stdout: `${newer}\n     1.7.1-3build1 500\n        500 ${ARCHIVE} noble/main amd64 Packages`,
+      },
+      'apt-cache policy': { stdout: OFFICIAL },
+      [INSTALL]: {},
+    });
+
+    // Act
+    const [done] = await subject.install(approved());
+
+    // Assert
+    expect(done).toBe(true);
+  });
+
+  it('calls it cancelled when the person closes the dialog', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      ...OFFICIAL_ANSWERS(),
+      [INSTALL]: { code: 126 },
+    });
+
+    // Act
+    const [, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure?.why).toBe('cancelled');
+  });
+
+  it.each([
+    [
+      'the approved version is not offered any more',
+      { [POLICY]: { stdout: policy({ candidate: '1.8-1' }) } },
+      {},
+      'source-changed',
+    ],
+    [
+      'it now comes from another archive',
+      {
+        [POLICY]: {
+          stdout: policy({ sources: ['500 http://evil.example/u noble/main amd64 Packages'] }),
+        },
+      },
+      {},
+      'source-changed',
+    ],
+    ['apt cannot be asked about it', { [POLICY]: 'timeout' }, {}, 'unchecked'],
+    ['apt answers with an error', { [POLICY]: { code: 100 } }, {}, 'unchecked'],
+    ['the package files cannot be listed', { 'apt-cache policy': 'timeout' }, {}, 'unchecked'],
+    ['the system is not one it installs on', {}, { osRelease: 'ID=fedora\n' }, 'unchecked'],
+    ['the system says nothing of itself', {}, { osRelease: undefined }, 'unchecked'],
+    ['there is no desktop session any more', {}, { desktop: false }, 'you-run-it'],
+    ['pkexec is gone', {}, { pkexec: false }, 'you-run-it'],
+    [
+      'polkit keeps the admin login (SC-23)',
+      { [PKACTION]: polkit('auth_admin_keep') },
+      {},
+      'you-run-it',
+    ],
+    ['polkit asks nothing', { [PKACTION]: polkit('yes') }, {}, 'you-run-it'],
+    ['polkit cannot be asked', { [PKACTION]: 'missing' }, {}, 'you-run-it'],
+    ['polkit does not know the action', { [PKACTION]: { code: 1 } }, {}, 'you-run-it'],
+  ] as const)('runs nothing when %s', async (_case, answers, host, why) => {
+    // Arrange
+    const { installer: subject, runner } = installer(
+      { ...OFFICIAL_ANSWERS(), [INSTALL]: {}, ...answers },
+      host,
+    );
+
+    // Act
+    const [, failure] = await subject.install(approved());
+
+    // Assert
+    expect(failure?.why).toBe(why);
+    expect(runner.changes).toEqual([]);
+  });
+
+  it.each([
+    ['is one the person runs', { elevation: 'you-run-it' }],
+    ['is another manager’s', { plan: { ...approved().plan, method: 'brew' } }],
+  ] as const)('runs nothing when the plan %s', async (_case, changes) => {
+    // Arrange
+    const { installer: subject, runner } = installer(OFFICIAL_ANSWERS());
+
+    // Act
+    const [, failure] = await subject.install(approved(changes));
+
+    // Assert
+    expect(failure?.why).toBe('you-run-it');
+    expect([...runner.runs, ...runner.changes]).toEqual([]);
+  });
+
+  it('leaves it to the person when planning finds polkit keeps the admin login (SC-23)', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      ...OFFICIAL_ANSWERS(),
+      [PKACTION]: polkit('auth_admin_keep'),
+    });
+
+    // Act
+    const [resolved] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(resolved?.elevation).toBe('you-run-it');
+    expect(resolved?.command).toMatch(/^sudo apt-get /);
+  });
+
+  it.each([
+    ['the version dpkg records', { stdout: '1.7.1-3build1' }, '1.7.1-3build1'],
+    ['nothing when it is not installed', { code: 1 }, undefined],
+    ['nothing when dpkg cannot be asked', 'missing', undefined],
+    ['nothing when dpkg records no version', { stdout: '' }, undefined],
+  ] as const)('reads %s', async (_case, answer, expected) => {
+    // Arrange
+    const { installer: subject, runner } = installer({
+      'dpkg-query -W -f=${Version} jq': answer,
+    });
+
+    // Act
+    const version = await subject.installedVersion(approved().plan);
+
+    // Assert
+    expect(version).toBe(expected);
+    expect(runner.changes).toEqual([]);
+  });
+});
 
 describe('DebianInstaller', () => {
   it('plans apt’s install of the candidate pinned by version, from the distribution’s own archive, through the system’s dialog', async () => {
@@ -127,6 +314,7 @@ describe('DebianInstaller', () => {
     expect(runner.runs.map((run) => [run.program, ...run.args])).toEqual([
       ['apt-cache', 'policy', 'jq'],
       ['apt-cache', 'policy'],
+      PKACTION.split(' '),
     ]);
   });
 
