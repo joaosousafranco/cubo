@@ -1,6 +1,6 @@
 import { TOOL_INSTALL_ENDS, type ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aSnapshot, aTask, aToolProposal } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
@@ -1002,5 +1002,50 @@ describe('ToolProposalCard: how it looks once answered', () => {
 
     // Assert
     expect(screen.getByText(heading)).toHaveClass('font-medium', tone);
+  });
+});
+
+describe('ToolProposalCard: answers once', () => {
+  const answers = [
+    ['Approve install', 'toolProposals.approve'],
+    ['Use what’s installed', 'toolProposals.skip'],
+    ['Decline', 'toolProposals.decline'],
+  ] as const;
+
+  // A refusal keeps the button on screen and focused, where a second press would send again.
+  function refusing(command: (typeof answers)[number][1]) {
+    const client = new FakeOfficeClient();
+    client.commandResults[command] = Fail(
+      new OfficeFailure({ name: 'ProposalRefusal', why: 'digest', message: 'x' }),
+    );
+    return render(aToolProposal({ approveOffered: true }), client);
+  }
+
+  // Each press is its own event, so the office's refusal lands between the two, as it can in a browser.
+  it.each(answers)('sends %s once for a double-click', async (name, command) => {
+    // Arrange
+    const { client } = refusing(command);
+    const button = screen.getByRole('button', { name });
+
+    // Act
+    await act(async () => void fireEvent.click(button, { detail: 1 }));
+    await act(async () => void fireEvent.click(button, { detail: 2 }));
+
+    // Assert
+    expect(client.commands.map((sentOne) => sentOne.name)).toEqual([command]);
+  });
+
+  it.each(answers)('lets a held key press %s only once', (name, command) => {
+    // Arrange
+    refusing(command);
+    const button = screen.getByRole('button', { name });
+
+    // Act
+    const allowed = [false, true].map((repeat) =>
+      fireEvent.keyDown(button, { key: 'Enter', repeat }),
+    );
+
+    // Assert: a browser presses the button for a keydown that is not prevented.
+    expect(allowed).toEqual([true, false]);
   });
 });

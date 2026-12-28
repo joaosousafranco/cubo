@@ -12,6 +12,7 @@ import { usePairingPrompt } from '../pairing/usePairingPrompt';
 import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
+import { singlePress } from './singlePress';
 import { InstallerWords, ToolInstallStanding } from './ToolInstallReport';
 
 /** What the person decides on a card: what is installed, for this task only, or no for the floor. */
@@ -320,7 +321,7 @@ export function ToolProposalCard({
               className={BUSY}
               aria-disabled={deciding}
               aria-describedby={unpaired ? pairFirst : undefined}
-              onClick={() => void approve(plan.digest)}
+              {...singlePress(() => void approve(plan.digest))}
             >
               <Download aria-hidden />
               {state === 'pending' ? t('toolProposals.approve') : t('toolProposals.approveAgain')}
@@ -335,7 +336,7 @@ export function ToolProposalCard({
                 className={BUSY}
                 aria-disabled={deciding}
                 aria-describedby={copies ? ranIt : undefined}
-                onClick={() => void decide('skipped')}
+                {...singlePress(() => void decide('skipped'))}
               >
                 {t('toolProposals.skip')}
               </Button>
@@ -344,7 +345,7 @@ export function ToolProposalCard({
                 variant="outline"
                 className={BUSY}
                 aria-disabled={deciding}
-                onClick={() => void decide('declined')}
+                {...singlePress(() => void decide('declined'))}
               >
                 {t('toolProposals.decline')}
               </Button>
