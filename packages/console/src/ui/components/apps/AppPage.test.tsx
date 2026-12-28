@@ -374,6 +374,20 @@ describe('AppPage', () => {
       expect(range()).toEqual(['369', '460']);
     });
 
+    it('leaves the gap between the page and its commands out of its room', async () => {
+      // Arrange
+      screenOfHeight(600);
+      const styles = document.head.appendChild(document.createElement('style'));
+      styles.textContent = 'div { row-gap: 12px; }';
+
+      // Act
+      const { range } = await slider('dialog');
+      styles.remove();
+
+      // Assert
+      expect(range()).toEqual(['384', '476']);
+    });
+
     it('never grows the page when asked to shrink it, where it opens under the usual least', async () => {
       // Arrange
       screenOfHeight(562);
