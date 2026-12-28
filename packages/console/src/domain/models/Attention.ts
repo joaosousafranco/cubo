@@ -142,8 +142,10 @@ export class Attention {
     }
     const permissions: Decision[] = [...groups].map(([key, asks]) => {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
-      const { title, titleCut, detail, detailCut, partlyUnread, otherTitle } = asks[0]!.request;
-      const { linkAddress, formAddress, pageAddress, pageUnread } = asks[0]!.request;
+      // A request rules were not fully checked for holds all of its text: the row is allowed with it, so it shows it.
+      const { request } = asks.find((ask) => ask.request.review?.unchecked) ?? asks[0]!;
+      const { title, titleCut, detail, detailCut, partlyUnread, otherTitle } = request;
+      const { linkAddress, formAddress, pageAddress, pageUnread } = request;
       return {
         kind: 'permission',
         key,
