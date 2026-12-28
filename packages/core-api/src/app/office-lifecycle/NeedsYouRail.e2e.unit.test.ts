@@ -5,6 +5,7 @@ import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { z } from 'zod';
 import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
+import { RecordingScrub } from '../../../test/RecordingScrub';
 import { GitCommand } from '../../adapters/git-command/GitCommand';
 
 const created = z.object({ id: z.string() });
@@ -62,7 +63,7 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
 
   afterAll(async () => {
     const file = process.env.CUBO_RECORD_RAIL;
-    if (file) await writeFile(file, JSON.stringify({ ...recordings, terminalStream }, null, 2));
+    if (file) await writeFile(file, new RecordingScrub().json({ ...recordings, terminalStream }));
   });
 
   /** A git floor on the fake agent with four careful people (they ask before they run anything) and one in yolo. */
