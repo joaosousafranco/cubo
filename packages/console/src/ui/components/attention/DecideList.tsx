@@ -190,6 +190,20 @@ function Waiting({ since }: { since: string }) {
   return <>{minutes === 0 ? t('attention.waitingNow') : t('attention.waiting', { minutes })}</>;
 }
 
+/**
+ * What is typed in a row's note. `trim` reads it as it is now, not as it was drawn, so an answer held back for a second
+ * confirmation takes the words typed meanwhile.
+ */
+function useNote() {
+  const [value, setValue] = useState('');
+  const latest = useRef(value);
+  const write = (text: string) => {
+    latest.current = text;
+    setValue(text);
+  };
+  return { value, write, trim: () => latest.current.trim() };
+}
+
 /** Identical requests as one row: answer them all, allow them for good on their floor, or one by one. A note reaches each. */
 function PermissionRow({
   decision,
@@ -206,7 +220,7 @@ function PermissionRow({
   const names = useOfficeView((snapshot) =>
     decision.asks.map((ask) => selectors.personById(snapshot, ask.task.staffId)?.name),
   );
-  const [note, setNote] = useState('');
+  const note = useNote();
   const [picked, setPicked] = useState<boolean>();
   const { people, tasks } = attention.askers(decision.asks);
   const single = decision.asks.length === 1;
@@ -246,7 +260,7 @@ function PermissionRow({
         });
     }
     if (words && attention.soundsStanding(words)) onStanding(words, first.task.floorId);
-    setNote('');
+    note.write('');
   };
   const always = async () => {
     // The card may show the title cut: the office makes each rule from the request it holds.
@@ -312,9 +326,9 @@ function PermissionRow({
         data-action="reply"
         aria-label={single ? t('attention.note', { name: nameOf(first) }) : t('attention.noteAll')}
         placeholder={t('attention.notePlaceholder')}
-        value={note}
+        value={note.value}
         maxLength={4000}
-        onChange={(event) => setNote(event.target.value)}
+        onChange={(event) => note.write(event.target.value)}
         className="h-8 text-sm"
       />
       {mustChoose && <p className="text-xs text-muted-foreground">{t('attention.chooseOnCard')}</p>}
