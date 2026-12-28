@@ -260,6 +260,8 @@ export const en = {
   },
   drawer: {
     decline: 'Decline',
+    cut_one: '… (cut: {{count}} more character)',
+    cut_other: '… (cut: {{count}} more characters)',
     compaction: {
       sized: 'Cubo compacted the context: {{before}} → {{after}}',
       done: 'Cubo compacted the context',

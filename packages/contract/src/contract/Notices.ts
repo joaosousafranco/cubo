@@ -49,6 +49,8 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     title: z.string(),
     staffId: z.string().optional(),
     question: z.string(),
+    /** How many more characters the whole question has than the one here. */
+    questionCut: z.number().optional(),
   }),
   z.object({
     kind: z.literal('delegated'),
@@ -75,6 +77,8 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     staffId: z.string().optional(),
     /** What went ahead, as the agent named it. */
     action: z.string(),
+    /** How many more characters the whole action has than the one here. */
+    actionCut: z.number().optional(),
     actionKind: z.enum(ACTION_KINDS),
     /** How many times the person went ahead on the task while this notice was unread, the latest named; 1 when left out. */
     count: z.number().optional(),

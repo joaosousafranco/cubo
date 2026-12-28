@@ -391,6 +391,17 @@ describe('DecideList', () => {
     });
   });
 
+  it('says where a request’s title was cut, and by how much', () => {
+    // Arrange
+    const request = aRequest({ title: 'echo', titleCut: 5 });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText('echo… (cut: 5 more characters)').tagName).toBe('P');
+  });
+
   it('says the office keeps its limits on a request allowed for good', () => {
     // Act
     render({ tasks: [asking('task-1', 'staff-1')] });

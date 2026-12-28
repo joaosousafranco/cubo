@@ -166,6 +166,21 @@ describe('NoticeBoard', () => {
       expect(outlet.ofType('task.changed')).toHaveLength(5);
     });
 
+    it('tells how much of a cut question was left off', () => {
+      // Arrange
+      const { hub, outlet } = aBoard();
+      const waiting = aTask({
+        status: 'waiting',
+        pendingPermission: { ...PERMISSION, titleCut: 7 },
+      });
+
+      // Act
+      hub.publish({ type: 'task.changed', task: waiting });
+
+      // Assert
+      expect(outlet.notices).toEqual([expect.objectContaining({ questionCut: 7 })]);
+    });
+
     it('tells once when a turn ends asking the user, with its first question', () => {
       // Arrange
       const { hub, outlet } = aBoard();

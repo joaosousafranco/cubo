@@ -161,6 +161,31 @@ describe('CatchUpDialog', () => {
     });
   });
 
+  it.each([
+    ['en', 'Waiting for you', 'echo… (cut: 5 more characters): one person asks'],
+    ['pt-PT', 'À sua espera', 'echo… (cortado: mais 5 caracteres): uma pessoa pede'],
+  ])('says in %s how much of a request’s title was cut', async (language, region, line) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({
+          status: 'waiting',
+          pendingPermission: { ...REQUEST, title: 'echo', titleCut: 5 },
+        }),
+      ],
+    });
+
+    // Act
+    renderCatchUp('left', snapshot);
+    await settle();
+    const lines = linesOf(region);
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(lines).toEqual([line]);
+  });
+
   it('says an agent proposes a change to an automation, which waits for you', async () => {
     // Arrange
     const snapshot = aSnapshot({

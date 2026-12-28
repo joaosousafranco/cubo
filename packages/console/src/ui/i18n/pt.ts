@@ -263,6 +263,8 @@ export const pt: Dictionary = {
   },
   drawer: {
     decline: 'Recusar',
+    cut_one: '… (cortado: mais {{count}} carácter)',
+    cut_other: '… (cortado: mais {{count}} caracteres)',
     compaction: {
       sized: 'O Cubo compactou o contexto: {{before}} → {{after}}',
       done: 'O Cubo compactou o contexto',

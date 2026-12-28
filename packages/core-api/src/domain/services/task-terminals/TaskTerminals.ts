@@ -63,6 +63,7 @@ export class TaskTerminals {
           env: run.env,
           cwd,
           taskFolder: owner.cwd,
+          ...(run.words.caretless ? { caretless: run.words.caretless } : {}),
         };
         const [level, notAllowed] = await this.permissions.commandToStart(owner.taskId, toStart);
         if (notAllowed) return Fail(notAllowed);

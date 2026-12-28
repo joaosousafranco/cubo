@@ -125,6 +125,8 @@ export type CommandToStart = {
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
   readonly taskFolder: string;
+  /** On Windows, the command's lines as `cmd.exe` runs them, for the dial to read too. */
+  readonly caretless?: readonly string[];
 };
 
 /** An action that went ahead: on its own (go), on its own and told (tell), or because you allowed it (ask). */
@@ -133,7 +135,11 @@ export type GoneAhead = {
   readonly kind: ActionKind | 'plan';
   readonly level: AutonomyLevel;
   readonly title: string;
+  /** How many characters the title leaves out. */
+  readonly titleCut?: number;
   readonly detail?: string;
+  /** How many characters the text leaves out. */
+  readonly detailCut?: number;
 };
 
 /** Knows the limits a task may not break: the one a request breaks, if any. */
@@ -190,7 +196,7 @@ export class PermissionDesk {
    */
   async ask(
     taskId: string,
-    request: Omit<PermissionRequest, 'requestedAt'> &
+    request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
       CommandWords & { readonly starts?: AskedCommand },
     _reviewInput?: ReviewInput,
   ): Promise<DeskDecision> {
@@ -200,8 +206,16 @@ export class PermissionDesk {
       return CANCELLED;
     }
     // What the limits match against goes no further than them: not to the console, the journal or the director.
-    const { command, commandContext, commandLabel, otherShell, caretless, starts, ...asked } =
-      request;
+    const {
+      command,
+      commandContext,
+      commandLabel,
+      otherShell,
+      caretless,
+      commandParts,
+      starts,
+      ...asked
+    } = request;
     const full: PermissionRequest = {
       ...asked,
       // The office names each card itself, so no harness chooses what an answer settles.
@@ -229,12 +243,12 @@ export class PermissionDesk {
     if (refusal) {
       this.journal.addEntry(taskId, {
         kind: 'permission',
-        title: this.listedAs(full.title, CARD_TITLE_MAX),
+        ...this.entryTitle(full.title),
         outcome: 'auto-denied',
       });
       return refusal;
     }
-    const ruled = await this.ruled(taskId, full);
+    const ruled = await this.ruled(taskId, full, { commandParts, caretless });
     // Stopped while the rules were read, or gone.
     if (!ruled || this.halted.has(taskId)) return CANCELLED;
     const { standing, dial } = ruled;
@@ -243,7 +257,7 @@ export class PermissionDesk {
       const option = full.options.find((o) => o.id === optionId);
       this.journal.addEntry(taskId, {
         kind: 'permission',
-        title: this.listedAs(full.title, CARD_TITLE_MAX),
+        ...this.entryTitle(full.title),
         outcome: 'auto-allowed',
         optionName: option!.name,
         ...(standing ? { rule: standing.title } : {}),
@@ -276,7 +290,11 @@ export class PermissionDesk {
    * What a standing rule and the task's dial say of a request. The task is read again once the rules are, as its mode or
    * the automation that holds it may have changed meanwhile.
    */
-  private async ruled(taskId: string, request: PermissionRequest) {
+  private async ruled(
+    taskId: string,
+    request: PermissionRequest,
+    words: Pick<CommandWords, 'commandParts' | 'caretless'>,
+  ) {
     const found = await this.limits.allowed(this.journal.get(taskId)!, request);
     const task = this.journal.get(taskId);
     if (!task) return undefined;
@@ -286,7 +304,7 @@ export class PermissionDesk {
       found && this.permissionPolicy.standingCovers(pin, request) ? found : undefined;
     const dial = this.permissionPolicy.dialDecision(
       standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
-      request,
+      { ...request, ...words },
     );
     return { task, standing, dial };
   }
@@ -316,7 +334,7 @@ export class PermissionDesk {
       options: this.terminalOptions('terminal'),
       requestedAt: this.clock.now(),
     };
-    const ruled = await this.ruled(taskId, request);
+    const ruled = await this.ruled(taskId, request, this.dialWordsOf(run));
     if (!ruled) return Fail(new TaskNotFoundFailure(taskId));
     // Stopped while the rules were read.
     if (this.ended(ruled.task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
@@ -358,7 +376,10 @@ export class PermissionDesk {
       options: [],
       requestedAt: this.clock.now(),
     };
-    const kind = this.permissionPolicy.actionKindOf({ ...request, detail: undefined }, false);
+    const kind = this.permissionPolicy.actionKindOf(
+      { ...request, detail: undefined, ...this.dialWordsOf(run) },
+      false,
+    );
     // A command is never on the plan's row: only leaving plan mode is.
     if (kind === 'plan' || this.useListing(taskId, run, kind)) return;
     if (this.isHeard(kind, level)) this.tellGoneAhead(task, kind, level, request);
@@ -406,8 +427,17 @@ export class PermissionDesk {
     return true;
   }
 
-  private lineOf({ command, args }: CommandToStart): string {
-    return [command, ...args].join(' ');
+  private lineOf(run: CommandToStart): string {
+    return this.wordsOf(run).join(' ');
+  }
+
+  private wordsOf({ command, args }: CommandToStart): readonly string[] {
+    return [command, ...args];
+  }
+
+  /** What the dial reads of a command to start: its words still apart. */
+  private dialWordsOf(run: CommandToStart): Pick<CommandWords, 'commandParts' | 'caretless'> {
+    return { commandParts: [this.wordsOf(run)], caretless: run.caretless };
   }
 
   /** A card may show its command line between backticks. */
@@ -511,21 +541,21 @@ export class PermissionDesk {
       options: [],
       requestedAt: this.clock.now(),
     };
-    const noted = title.slice(0, TERMINAL_TITLE_MAX);
     if (!Object.keys(env).every((name) => this.isVariableName(name))) {
-      this.noteRefused(taskId, noted, VARIABLE_NAME_REFUSAL);
+      this.noteRefused(taskId, title, VARIABLE_NAME_REFUSAL, TERMINAL_TITLE_MAX);
       return Fail(new VariableNameRefusedFailure());
     }
     if (this.reachesOffice(request, words.caretless)) {
-      this.noteRefused(taskId, noted, OFFICE_ADDRESS_REFUSAL);
+      this.noteRefused(taskId, title, OFFICE_ADDRESS_REFUSAL, TERMINAL_TITLE_MAX);
       return Fail(new OfficeAddressRefusedFailure());
     }
-    const limit = await this.limitOn(task, request, words, noted);
+    const limit = await this.limitOn(task, request, words, TERMINAL_TITLE_MAX);
     if (limit) return Fail(new LimitRefusedFailure(limit));
     for (const [variable, value] of Object.entries(env)) {
       const broken = this.limits.brokenByValue(task, value);
       if (!broken) continue;
-      this.noteRefused(taskId, noted, `${broken.title} (${this.writtenOut(variable)})`);
+      const rule = `${broken.title} (${this.writtenOut(variable)})`;
+      this.noteRefused(taskId, title, rule, TERMINAL_TITLE_MAX);
       return Fail(new LimitRefusedFailure(broken.title, variable));
     }
     return Ok(undefined);
@@ -540,19 +570,19 @@ export class PermissionDesk {
     task: Task,
     request: PermissionRequest,
     words: CommandWords,
-    noted: string = request.title,
+    titleMax?: number,
   ): Promise<string | undefined> {
     const limit = await this.limits.broken(task, { ...request, ...words });
     if (!limit) return undefined;
-    this.noteRefused(task.id, noted, limit.title);
+    this.noteRefused(task.id, request.title, limit.title, titleMax);
     return limit.title;
   }
 
   /** Notes in the task a request the office refused on its own, and why. */
-  private noteRefused(taskId: string, title: string, rule: string): void {
+  private noteRefused(taskId: string, title: string, rule: string, titleMax?: number): void {
     this.journal.addEntry(taskId, {
       kind: 'permission',
-      title: this.listedAs(title, CARD_TITLE_MAX),
+      ...this.entryTitle(title, titleMax),
       outcome: 'auto-denied',
       rule,
     });
@@ -628,33 +658,35 @@ export class PermissionDesk {
   }
 
   /**
-   * A request as its card shows it: the characters that cannot be read written out, and a long title cut and said to
-   * be, with the whole of it in the card's text. A question is read whole. What the desk keeps is the request as asked.
+   * A request as its card shows it: the characters that cannot be read written out, and a long title cut, with how much
+   * was left out for the card to say, and the whole of it in the card's text. A question is read whole. What the desk
+   * keeps is the request as asked.
    */
   private onCard({ request, ofTerminal }: Waiting): PermissionRequest {
     const { title, detail, question } = request;
-    const shown = question ? title : this.cut(title, CARD_TITLE_MAX);
+    const { shown, more } = question ? { shown: title, more: 0 } : this.cut(title, CARD_TITLE_MAX);
     // A terminal's card already holds the whole command in its text.
     const text =
-      shown === title || ofTerminal
-        ? detail
-        : [title, detail].filter((part) => part !== undefined).join('\n\n');
+      more && !ofTerminal
+        ? [title, detail].filter((part) => part !== undefined).join('\n\n')
+        : detail;
     return {
       ...request,
       title: this.writtenOut(shown),
+      ...(more ? { titleCut: more } : {}),
       ...(text === undefined ? {} : { detail: this.writtenOut(text) }),
     };
   }
 
-  private cut(text: string, max: number): string {
-    return text.length <= max
-      ? text
-      : `${text.slice(0, max)}… (cut: ${text.length - max} more characters)`;
+  /** A text no longer than `max`, and how many of its characters that leaves out. */
+  private cut(text: string, max: number): { readonly shown: string; readonly more: number } {
+    return { shown: text.slice(0, max), more: Math.max(0, text.length - max) };
   }
 
-  /** A text as the journal and what was done as you keep it: cut, and said to be, then written out. */
-  private listedAs(text: string, max: number): string {
-    return this.writtenOut(this.cut(text, max));
+  /** A request's title as the journal keeps it: cut, then written out. */
+  private entryTitle(title: string, max = CARD_TITLE_MAX) {
+    const { shown, more } = this.cut(title, max);
+    return { title: this.writtenOut(shown), ...(more ? { titleCut: more } : {}) };
   }
 
   private writtenOut(text: string): string {
@@ -798,7 +830,7 @@ export class PermissionDesk {
     const outcome = option.kind.startsWith('allow') ? 'allowed' : 'denied';
     this.journal.addEntry(taskId, {
       kind: 'permission',
-      title: this.listedAs(pending.request.title, CARD_TITLE_MAX),
+      ...this.entryTitle(pending.request.title),
       outcome,
       optionName: option.name,
       ...(answeredBy ? { answeredBy } : {}),
@@ -828,15 +860,18 @@ export class PermissionDesk {
   ): void {
     const title = this.cut(request.title, CARD_TITLE_MAX);
     // A title that is cut is kept whole in the text, as on its card.
-    const text = (title === request.title ? [request.detail] : [request.title, request.detail])
+    const whole = (title.more ? [request.title, request.detail] : [request.detail])
       .filter(Boolean)
       .join('\n\n');
+    const text = this.cut(whole, ACTED_DETAIL_MAX);
     this.watcher.goneAhead({
       task,
       kind,
       level,
-      title: this.writtenOut(title),
-      ...(text ? { detail: this.listedAs(text, ACTED_DETAIL_MAX) } : {}),
+      title: this.writtenOut(title.shown),
+      ...(title.more ? { titleCut: title.more } : {}),
+      ...(whole ? { detail: this.writtenOut(text.shown) } : {}),
+      ...(text.more ? { detailCut: text.more } : {}),
     });
   }
 
@@ -858,7 +893,7 @@ export class PermissionDesk {
     this.waiting.delete(taskId);
     this.journal.addEntry(taskId, {
       kind: 'permission',
-      title: this.listedAs(pending.request.title, CARD_TITLE_MAX),
+      ...this.entryTitle(pending.request.title),
       outcome: 'cancelled',
     });
     pending.resolve(CANCELLED);

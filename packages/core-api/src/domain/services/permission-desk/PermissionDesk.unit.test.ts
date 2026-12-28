@@ -604,7 +604,9 @@ describe('PermissionDesk', () => {
       // Assert
       expect({ refused, entries: (await journal.transcript('task-1'))[0] }).toEqual({
         refused: new LimitRefusedFailure('Never force-push'),
-        entries: [expect.objectContaining({ title: title.slice(0, 80) })],
+        entries: [
+          expect.objectContaining({ title: title.slice(0, 80), titleCut: title.length - 80 }),
+        ],
       });
     });
 
@@ -634,6 +636,7 @@ describe('PermissionDesk', () => {
           expect.objectContaining({
             kind: 'permission',
             title: title.slice(0, 80),
+            titleCut: title.length - 80,
             outcome: 'auto-denied',
             rule: OFFICE_ADDRESS_REFUSAL,
           }),
@@ -2782,6 +2785,25 @@ describe('PermissionDesk', () => {
       });
     });
 
+    it('notes a long title refused from a full line cut, with how much was left off', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
+        void permissions.ask('task-1', REQUEST);
+      await flush();
+      const title = 'a'.repeat(CARD_TITLE_MAX + 4);
+
+      // Act
+      void permissions.ask('task-1', { ...REQUEST, title });
+      await flush();
+      const [transcript] = await journal.transcript('task-1');
+
+      // Assert
+      expect(transcript).toEqual([
+        expect.objectContaining({ title: title.slice(0, CARD_TITLE_MAX), titleCut: 4 }),
+      ]);
+    });
+
     it('declines a question that finds the line full', async () => {
       // Arrange
       const { permissions } = await working();
@@ -2832,7 +2854,8 @@ describe('PermissionDesk', () => {
       // Assert
       expect(pendingOf(journal)).toEqual(
         expect.objectContaining({
-          title: `${title.slice(0, CARD_TITLE_MAX)}… (cut: 5 more characters)`,
+          title: title.slice(0, CARD_TITLE_MAX),
+          titleCut: 5,
           detail: `${title}\n\nwhy`,
         }),
       );
@@ -2857,6 +2880,83 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect(goneAhead).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for a push given in parts, and tells and lists it as a commit', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const, run: 'go' as const };
+      const { journal, permissions } = await working({ levels }, { goneAhead });
+
+      // Act
+      void permissions.ask('task-1', {
+        ...REQUEST,
+        title: 'Run command',
+        commandParts: [['git', 'push']],
+      });
+      await flush();
+      const card = pendingOf(journal);
+      permissions.answer('task-1', cardOf(journal), 'ok');
+
+      // Assert
+      expect([card?.title, goneAhead.mock.calls[0]?.[0].kind, card]).toEqual([
+        'Run command',
+        'commit',
+        expect.not.objectContaining({ commandParts: expect.anything() }),
+      ]);
+    });
+
+    it('asks for a push a terminal starts in parts, and tells it as a commit', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const, run: 'go' as const };
+      const { journal, permissions } = await working({ levels }, { goneAhead });
+      const run = { ...START, command: 'git', args: ['push'] };
+
+      // Act
+      const starting = permissions.commandToStart('task-1', run);
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'allow:terminal-1');
+      const [level] = await starting;
+      permissions.commandStarted('task-1', run, level!);
+
+      // Assert
+      expect([level, goneAhead.mock.calls[0]?.[0].kind]).toEqual(['ask', 'commit']);
+    });
+
+    it('asks for a push a terminal starts in a folder with a space in its name', async () => {
+      // Arrange
+      const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const, run: 'go' as const };
+      const { journal, permissions } = await working({ levels });
+
+      // Act
+      void permissions.commandToStart('task-1', {
+        ...START,
+        command: 'git',
+        args: ['-C', '/my dir', 'push'],
+      });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)).toBeDefined();
+    });
+
+    it('asks for a terminal start by the line a Windows shell would run', async () => {
+      // Arrange
+      const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const, run: 'go' as const };
+      const { journal, permissions } = await working({ levels });
+
+      // Act
+      void permissions.commandToStart('task-1', {
+        ...START,
+        command: 'g^it',
+        args: ['push'],
+        caretless: ['git push'],
+      });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)).toBeDefined();
     });
 
     it('shows long variable names whole, so two that differ at the end are told apart', async () => {
@@ -2944,8 +3044,10 @@ describe('PermissionDesk', () => {
       // Assert
       expect(goneAhead).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: `git push \\u202e${'a'.repeat(CARD_TITLE_MAX - 10)}… (cut: 10 more characters)`,
-          detail: `git push \\u202e${'a'.repeat(CARD_TITLE_MAX)}\n\n\\u200b${'d'.repeat(kept)}… (cut: ${ACTED_DETAIL_MAX - kept} more characters)`,
+          title: `git push \\u202e${'a'.repeat(CARD_TITLE_MAX - 10)}`,
+          titleCut: 10,
+          detail: `git push \\u202e${'a'.repeat(CARD_TITLE_MAX)}\n\n\\u200b${'d'.repeat(kept)}`,
+          detailCut: ACTED_DETAIL_MAX - kept,
         }),
       );
     });
@@ -2987,7 +3089,8 @@ describe('PermissionDesk', () => {
       expect(transcript).toEqual([
         expect.objectContaining({
           outcome,
-          title: `a\\u200b${'b'.repeat(CARD_TITLE_MAX - 2)}… (cut: 2 more characters)`,
+          title: `a\\u200b${'b'.repeat(CARD_TITLE_MAX - 2)}`,
+          titleCut: 2,
         }),
       ]);
     });

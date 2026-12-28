@@ -146,7 +146,15 @@ export class NoticeBoard {
     };
     const posted: Notice[] = [];
     if (permission && before?.permissionId !== permission.id) {
-      posted.push(this.post({ kind: 'needsYou', ...about, question: permission.title }));
+      const { title: question, titleCut: questionCut } = permission;
+      posted.push(
+        this.post({
+          kind: 'needsYou',
+          ...about,
+          question,
+          ...(questionCut ? { questionCut } : {}),
+        }),
+      );
     }
     if (question && !before?.asks) {
       posted.push(this.post({ kind: 'needsYou', ...about, question: question.text }));

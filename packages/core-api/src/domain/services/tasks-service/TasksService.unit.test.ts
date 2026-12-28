@@ -27,6 +27,7 @@ import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { TaskStartCancelledFailure } from '../../models/TaskStartCancelledFailure';
 import { CARRY_ON_LEAD } from '../../models/Teamwork';
 import { TriageFailure } from '../../models/TriageFailure';
+import { CARD_TITLE_MAX } from '../permission-desk/PermissionDesk';
 import { CONTINUE_PROMPT } from '../task-prompts/TaskPrompts';
 import { STEER_PREFIX } from '../task-runner/TaskRunner';
 import type { NewTaskInput } from './TasksService';
@@ -1277,6 +1278,31 @@ Who: software-engineer
 
       expect(failure).toBeUndefined();
       expect(await decision).toEqual({ outcome: 'selected', optionId: 'ok' });
+    });
+
+    it('marks a cut title as cut in the note passed on with the answer', async () => {
+      // Arrange
+      const office = await loaded();
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+      const title = 'a'.repeat(CARD_TITLE_MAX + 1);
+      void office.runtime.lastSession.requestPermission({
+        id: 'p1',
+        title,
+        toolKind: 'execute',
+        options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+      });
+      await flush();
+      const card = office.journal.get('task-1')!.pendingPermission!.id;
+
+      // Act
+      office.tasksService.answer('task-1', card, 'ok', 'fine');
+      await flush();
+
+      // Assert
+      expect(office.journal.get('task-1')!.queuedMessages).toEqual([
+        `[A note with my answer to “${title.slice(0, CARD_TITLE_MAX)}…”] fine`,
+      ]);
     });
 
     it('passes a note given with the answer on as the person’s next message', async () => {

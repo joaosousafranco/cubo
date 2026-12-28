@@ -273,8 +273,30 @@ export class ACPTranslation {
       ...(detail ? { detail } : {}),
       ...(paths.length > 0 ? { paths } : {}),
       ...this.commandWordsOf(toolCall),
+      ...this.commandPartsOf(toolCall),
       ...this.startsOf(toolCall, detail),
     };
+  }
+
+  /** The command and its arguments as words still apart, for the dial: a list keeps its own. */
+  private commandPartsOf({ rawInput }: acp.ToolCallUpdate): Pick<CommandWords, 'commandParts'> {
+    const record = inputRecord.safeParse(rawInput);
+    if (!record.success) return {};
+    const values = record.data;
+    const key = this.commandKeyIn(values);
+    if (key === undefined) return {};
+    const listed = wordList.safeParse(values[key]);
+    const head = listed.success ? listed.data : [commandValue.parse(values[key])];
+    const tails = this.argumentsIn(values, key);
+    const parts = (tails.length > 0 ? tails : [[]]).map((tail) => [...head, ...tail]);
+    // Each field alone and all of them in the order sent are often the same words.
+    return {
+      commandParts: [...new Map(parts.map((words) => [JSON.stringify(words), words])).values()],
+    };
+  }
+
+  private commandKeyIn(values: Readonly<Record<string, unknown>>): string | undefined {
+    return ['command', 'cmd'].find((field) => commandValue.safeParse(values[field]).success);
   }
 
   /**
@@ -339,7 +361,7 @@ export class ACPTranslation {
     const shell = claudeMeta.safeParse(_meta).data?.claudeCode.toolName ?? name;
     const record = inputRecord.safeParse(rawInput);
     const values = record.success ? record.data : { input: rawInput };
-    const key = ['command', 'cmd'].find((field) => commandValue.safeParse(values[field]).success);
+    const key = this.commandKeyIn(values);
     const command = key === undefined ? undefined : commandValue.parse(values[key]);
     const listed = key !== undefined && Array.isArray(values[key]);
     const skipped = this.editsAFile(values)
@@ -396,15 +418,26 @@ export class ACPTranslation {
     commandKey: string | undefined,
     values: Readonly<Record<string, unknown>>,
   ): readonly string[] {
+    const wholes = this.argumentsIn(values, commandKey).map((words) =>
+      [command, ...words].join(' '),
+    );
+    return [...new Set(wholes)];
+  }
+
+  /**
+   * The words of each field of arguments, and those of every field in the order sent, the command's own and the
+   * descriptions apart. Nothing where no field holds arguments.
+   */
+  private argumentsIn(
+    values: Readonly<Record<string, unknown>>,
+    commandKey: string | undefined,
+  ): readonly (readonly string[])[] {
     if (!this.hasArguments(values)) return [];
     const each = ARGUMENT_KEYS.map((field) => this.wordsIn(values[field]));
     const sent = Object.entries(values)
       .filter(([field]) => field !== commandKey && !DESCRIPTION_KEYS.includes(field))
       .flatMap(([, value]) => this.wordsIn(value));
-    const wholes = [...each, sent]
-      .filter((words) => words.length > 0)
-      .map((words) => [command, ...words].join(' '));
-    return [...new Set(wholes)];
+    return [...each, sent].filter((words) => words.length > 0);
   }
 
   /**

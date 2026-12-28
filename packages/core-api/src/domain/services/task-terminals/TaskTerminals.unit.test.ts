@@ -267,6 +267,21 @@ describe('TaskTerminals', () => {
     ]);
   });
 
+  it('hands the desk the lines a Windows shell would run, for the dial', async () => {
+    // Arrange
+    const commandStarted = vi.fn();
+    const { agent } = setup(undefined, undefined, commandStarted);
+    const words = { caretless: ['git push'] };
+
+    // Act
+    await agent.create({ command: 'g^it', args: ['push'], env: {}, words });
+
+    // Assert
+    expect(commandStarted.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ caretless: ['git push'] }),
+    );
+  });
+
   it('says so when the tab cannot open, and when the user closed it before reading', async () => {
     // Arrange
     const { terminals, permissions } = setup();

@@ -32,6 +32,7 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
+import { cutText } from '../drawer/cutText';
 import { DecidedNote, type DecidedSay, type Said } from '../drawer/DecidedNote';
 import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
@@ -178,6 +179,7 @@ function PermissionRow({
   const single = decision.asks.length === 1;
   const first = decision.asks[0]!;
   const nameOf = (ask: Ask) => names[decision.asks.indexOf(ask)] ?? t('toast.someone');
+  const shownTitle = cutText(t, decision.title, decision.titleCut);
 
   const answer = async (asks: readonly Ask[], reply: Answer) => {
     const words = note.trim();
@@ -206,10 +208,10 @@ function PermissionRow({
   return (
     <Row icon={<ShieldQuestion />} tone="warning" task={first.task}>
       <StateTag tone="warning">
-        {t('state.needsYou')} · {t('need.approve', { title: decision.title })}
+        {t('state.needsYou')} · {t('need.approve', { title: shownTitle })}
       </StateTag>
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <p className="font-medium break-words">{decision.title}</p>
+        <p className="font-medium break-words">{shownTitle}</p>
         <p className="text-xs text-muted-foreground">
           {single
             ? t('attention.asks', { name: nameOf(first), task: first.task.title })

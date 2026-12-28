@@ -315,6 +315,8 @@ export type TaskStatusView =
 export type PermissionRequestView = {
   readonly id: string;
   readonly title: string;
+  /** How many more characters the whole title has than the one here. */
+  readonly titleCut?: number;
   readonly toolKind?: ToolKind;
   readonly detail?: string;
   readonly options: readonly {
@@ -570,7 +572,11 @@ export type ActingView = {
   readonly staffId?: string;
   readonly kind: ActionKind;
   readonly title: string;
+  /** How many more characters the whole title has than the one here. */
+  readonly titleCut?: number;
   readonly detail?: string;
+  /** How many more characters the whole text has than the one here. */
+  readonly detailCut?: number;
   readonly level: AutonomyLevel;
   readonly at: string;
 };
