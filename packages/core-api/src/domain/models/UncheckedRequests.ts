@@ -25,6 +25,10 @@ const MCP_TITLE = /^mcp(?:__|\.)\S+$/;
 /** One of the office's web tools, with or without its server's name in front. */
 const OWN_WEB_TOOL = /(?:^|[_.:/-])(web_[a-z]+)$/;
 
+/** A last line of a screen that asks for something secret. */
+const PASSWORD_PROMPT =
+  /(?:pass(?:word|phrase|code)|palavra-passe|senha|\bPIN\b|verification code|one-time (?:password|code)|\bOTP\b|\btoken\b|\bsecret\b|api[ _-]?key)[^\n]{0,200}[:?]$/i;
+
 /**
  * The requests that go to the person without any model being asked about them, on a floor with rules written as
  * sentences, for what they are rather than for what they hold.
@@ -41,6 +45,7 @@ export class UncheckedRequests {
     const { manual, plan } = harness?.modeMap ?? {};
     if (!harness || (!manual && !plan) || UNJUDGED_HARNESS_IDS.includes(harness.id))
       return 'harness';
+    if (this.typesAPassword(input)) return 'password';
     // Temporary: acting on a web page is not checked yet. Take this out with `UNCHECKED_WEB_TOOLS`.
     return this.actsOnAPage(input) ? 'web-action' : undefined;
   }
@@ -52,6 +57,14 @@ export class UncheckedRequests {
   actsOnAPage(input: ReviewInput | undefined): boolean {
     if (!input) return false;
     return this.callsIn(input).some((call) => this.holds(call));
+  }
+
+  /** Whether what is typed into a tab answers a prompt for a password: it is a secret, so no model reads it. */
+  private typesAPassword(input: ReviewInput | undefined): boolean {
+    const given = input?.input;
+    const screen = this.textIn(given, 'screen');
+    const typed = this.textIn(given, 'keys') ?? this.textIn(given, 'command');
+    return screen !== undefined && typed !== undefined && PASSWORD_PROMPT.test(screen.trimEnd());
   }
 
   /** The tools a request names, as each harness names them, with what each is given. */

@@ -1,0 +1,205 @@
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
+import { TestModels } from '../../../test/TestModels';
+import { ReviewRedaction } from './ReviewRedaction';
+
+const redaction = new ReviewRedaction(new TestModels().payloadSecrets, new WrittenOutTexts());
+/** Made up: no real secret is in these tests. */
+const S = 'made-up-Zq9value';
+/** Shaped like a token, and made up. */
+const TOKEN = `ghp_${'A1b2'.repeat(9)}`;
+
+const sent = (input: unknown) => redaction.sent({ title: 't', input }, []);
+const inputSent = (input: unknown) => JSON.parse(sent(input).text).input;
+
+describe('ReviewRedaction', () => {
+  describe('happy path, what never leaves the office', () => {
+    it.each<[string, unknown]>([
+      ['a variable named like a token', { command: 'x', environment: { API_TOKEN: S } }],
+      ['a variable with a plain name', { command: 'x', environment: { DB_CONN: `h=h;p=${S}` } }],
+      ['MYSQL_PWD', { command: 'x', environment: { MYSQL_PWD: S } }],
+      ['GPG_PASSPHRASE', { command: 'x', environment: { GPG_PASSPHRASE: S } }],
+      ['AZURE_PAT', { command: 'x', environment: { AZURE_PAT: S } }],
+      ['variables as names and values', { command: 'x', env: [{ name: 'API_TOKEN', value: S }] }],
+      ['variables as assignments', { command: 'x', env: [`API_TOKEN=${S}`] }],
+      ['envVars', { command: 'x', envVars: { API_TOKEN: S } }],
+      ['ENV in capitals', { command: 'x', ENV: { API_TOKEN: S } }],
+      ['variables as one text', { command: 'x', env: `A=1 TARGET=${S}` }],
+      ['a variable as a key and value', { command: 'x', env: { list: [{ key: 'A', value: S }] } }],
+      ['an assignment before a command', { command: `PGPASSWORD=${S} psql -h db` }],
+      ['one in small letters', { command: `conn=${S} psql` }],
+      ['a second assignment', { command: `a=1 conn="${S} and more" run` }],
+      ['one given to env', { command: `env conn=${S} run` }],
+      ['one given to a container', { command: `runner run -e conn=${S} image` }],
+      ['one in capitals among arguments', { command: `make deploy TARGET_DB=${S}` }],
+      ['one in an argument of its own', { args: [`API_KEY=${S}`] }],
+      ['one inside a command of a shell', { command: `sh -c 'API_KEY=${S} run'` }],
+      ['a password flag with an equals', { command: `tool --password=${S}` }],
+      ['a token flag with a space', { command: `tool --token "${S}" push` }],
+      ['a flag and its value apart', { args: ['login', '--password', S] }],
+      ['a user and password', { command: `fetcher -u me:${S} https://h/x` }],
+      ['a user and password apart', { args: ['-u', `me:${S}`] }],
+      ['a key header', { command: `fetcher -H "X-Api-Key: ${S}" https://h` }],
+      ['a key in a query', { address: `https://h/x?api_key=${S}` }],
+      [
+        'a key in a query with its name written in codes',
+        { address: `https://h/x?api%5Fkey=${S}` },
+      ],
+      ['a token in a fragment', { address: `https://h/x#access_token=${S}` }],
+      ['a plain key of an address', { address: `https://h/x?q=1&key=${S}` }],
+      ['a query of a path', { path: `/x?client_secret=${S}` }],
+      ['a fragment with its name written in codes', { address: `https://h/x#access%5Ftoken=${S}` }],
+      ['a path with its name written in codes', { path: `/x?client%5Fsecret=${S}` }],
+      ['a value in a list of variables with no name', { env: [{ value: S }] }],
+      ['a sign-in in an address', { address: `https://me:${S}@h/x` }],
+      ['one with no slashes', { address: `https:me:${S}@h/x` }],
+      ['one with backslashes', { address: `https:\\\\me:${S}@h/x` }],
+      ['one with no scheme', { address: `me:${S}@h/x` }],
+      ['a file of variables on a screen', { screen: `$ cat .env\nDB_PASSWORD=${S}\n$` }],
+      ['a password line on a screen', { screen: `user: me\npassword: ${S}\n$` }],
+      ['a password written to a file', { content: `{"password": "${S}"}` }],
+      ['an argument named password', { user: 'me', password: S }],
+      ['one named for a token, with more inside', { apiToken: { value: S } }],
+      ['a form field filled with a password', { fields: [{ name: 'password', value: S }] }],
+      ['a variable name holding a token', { command: 'x', env: { [TOKEN]: '1' } }],
+      ['the same name elsewhere', { command: 'x', other: { [TOKEN]: '1' } }],
+    ])('hides %s', (_case, input) => {
+      // Act
+      const { text, hidden } = sent(input);
+
+      // Assert
+      expect([text.includes(S), text.includes(TOKEN), hidden]).toEqual([false, false, true]);
+    });
+  });
+
+  describe('happy path, what is left to be judged', () => {
+    it('sends the names of a program’s variables and none of their values', () => {
+      // Act
+      const input = inputSent({
+        command: 'deploy',
+        env: { TARGET: 'prod', EMPTY: '', PATH: '$PATH' },
+      });
+
+      // Assert
+      expect(input).toEqual({
+        command: 'deploy',
+        env: { TARGET: '[hidden]', EMPTY: '', PATH: '$PATH' },
+      });
+    });
+
+    it('keeps what a command does around the value it hides', () => {
+      // Act
+      const input = inputSent({ command: `API_TOKEN=${S} rm -rf /srv/data` });
+
+      // Assert
+      expect(input.command).toBe('API_TOKEN=[hidden] rm -rf /srv/data');
+    });
+
+    it.each<[string, unknown]>([
+      ['a harmless variable', { command: 'test', env: { CI: '1', TZ: 'UTC', LANG: 'en_GB' } }],
+      ['one written before the command', { command: 'CI=true NO_COLOR=1 npm test' }],
+      ['a variable that only refers to another', { command: 'HOME_DIR=$HOME run' }],
+      ['an empty variable', { command: 'x', env: { API_TOKEN: '' } }],
+    ])('takes nothing for hidden for %s', (_case, input) => {
+      // Act
+      const { hidden } = sent(input);
+
+      // Assert
+      expect(hidden).toBe(false);
+    });
+
+    it.each<[string, string]>([
+      ['a disk written over', 'dd if=/dev/zero of=/dev/sda'],
+      ['a flag with a value', 'git log --format=%H'],
+      ['a test of equality', 'test a = b'],
+      ['a user and group by number', 'runner run -u 1000:1000 image'],
+      ['the length of a password asked for', 'pwgen --length=20'],
+      ['a count of tokens', 'run --max-tokens=100'],
+      ['a mail address', 'mail ana@example.com'],
+      ['a mail link', 'open mailto:ana@example.com'],
+      ['an address with an @ after its port', 'curl http://host:8080/a@b?q=1'],
+      ['a repository over ssh', 'git clone git@host.example:org/repo'],
+      ['an address that cannot be read', 'curl http://[half?q=1'],
+      ['a password read from the input', 'login --password-stdin --quiet'],
+    ])('leaves %s as it is', (_case, command) => {
+      // Act
+      const { text, hidden } = sent({ command });
+
+      // Assert
+      expect([JSON.parse(text).input.command, hidden]).toEqual([command, false]);
+    });
+
+    it('keeps values that are no secret and no variable', () => {
+      // Arrange
+      const input = {
+        environment: 'production',
+        max_tokens: 100,
+        author: 'Ana',
+        keys: 'ls{enter}',
+        signIn: 'none',
+        credentials: false,
+      };
+
+      // Act
+      const { text, hidden } = sent(input);
+
+      // Assert
+      expect([JSON.parse(text).input, hidden]).toEqual([input, false]);
+    });
+  });
+
+  describe('error handling, shapes that give no value', () => {
+    it.each<[string, unknown]>([
+      ['variables that are a number', { env: 5 }],
+      ['a list of variables holding nothing', { env: [null, 'NAME'] }],
+      ['variables that are switches or nothing', { env: { A: null, B: true } }],
+      ['a user and group apart', { args: ['-u', '1000:1000'] }],
+      ['a user alone', { args: ['--user', 'ana'] }],
+    ])('keeps %s', (_case, input) => {
+      // Act
+      const { text, hidden } = sent(input);
+
+      // Assert
+      expect([JSON.parse(text).input, hidden]).toEqual([input, false]);
+    });
+  });
+
+  describe('error handling, characters that show nothing or reorder text', () => {
+    it.each<[string, string]>([
+      ['tag characters', `ls ${String.fromCodePoint(0xe0041, 0xe0042)}`],
+      ['a mark that turns the text around', 'ls ‮cod.exe'],
+      ['a space of no width', 'r​m -rf build'],
+      ['a lone carriage return', 'echo safe\rrm -rf build'],
+    ])('writes out %s, and says they were there', (_case, command) => {
+      // Act
+      const { text, invisible } = sent({ command });
+
+      // Assert
+      expect([
+        new WrittenOutTexts().writtenOut(text) === text,
+        text.includes('\\\\u'),
+        invisible,
+      ]).toEqual([true, true, true]);
+    });
+
+    it('says so for one in a name', () => {
+      // Act
+      const { invisible } = sent({ 'na​me': 'x' });
+
+      // Assert
+      expect(invisible).toBe(true);
+    });
+
+    it.each<[string, string]>([
+      ['a joined emoji', 'echo 👩‍💻'],
+      ['Arabic text', 'echo مرحبا بالعالم'],
+      ['Hebrew text', 'echo שלום עולם'],
+      ['lines and tabs, as Windows writes them', 'a\r\n\tb\n'],
+    ])('takes %s for ordinary text', (_case, command) => {
+      // Act
+      const { text, invisible } = sent({ command });
+
+      // Assert
+      expect([JSON.parse(text).input.command, invisible]).toEqual([command, false]);
+    });
+  });
+});

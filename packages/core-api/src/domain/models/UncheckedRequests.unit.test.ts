@@ -163,4 +163,40 @@ describe('UncheckedRequests', () => {
       expect(cause).toBeUndefined();
     });
   });
+
+  describe('happy path, keys typed where a password is asked for', () => {
+    const typed = (screen: string, parts: object = { keys: 'made-up-Zq9value' }): ReviewInput => ({
+      title: 'Type',
+      tool: 'terminal_send_keys',
+      input: { folder: '/work', screen, ...parts },
+      onceOnly: true,
+    });
+
+    it.each<[string, ReviewInput]>([
+      ['a password prompt', typed('$ login\nPassword: ')],
+      ['a prompt that names the user', typed('$ apply\n[apply] password for ana:\n\n')],
+      ['a passphrase prompt', typed("Enter passphrase for key '/home/ana/.ssh/id':")],
+      ['a token prompt', typed('Paste your token: ')],
+      ['a prompt in Portuguese', typed('Palavra-passe: ')],
+      ['a line run at the prompt', typed('Password: ', { command: 'made-up-Zq9value' })],
+    ])('does not check what is typed at %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBe('password');
+    });
+
+    it.each<[string, ReviewInput]>([
+      ['a shell prompt', typed('$ ', { keys: 'ls' })],
+      ['a password asked for earlier', typed('Password: \nWelcome\n$ ', { keys: 'ls' })],
+      ['a screen with nothing typed', typed('Password: ', {})],
+    ])('checks %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBeUndefined();
+    });
+  });
 });

@@ -19,7 +19,6 @@ import {
   FILE_ADDRESS_REFUSAL,
   OFFICE_ADDRESS_REFUSAL,
 } from '../../../domain/models/OfficeAddresses';
-import { RuleReviewing } from '../../../domain/models/RuleReviewing';
 import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 import type { StaffMember } from '../../../domain/models/StaffMember';
 import type { OfficeSecrets } from '../../../domain/ports/OfficeSecrets';
@@ -1431,7 +1430,7 @@ describe('WebTools, what the rule reviewer is given', () => {
         ],
         version: 1,
       }),
-      new RuleReviewing(models.payloadSecrets),
+      models.ruleReviewing,
       mock<OfficeOracle>({ askMeasured }),
       new FixedSettings(),
       mock<OfficeSecrets>({ list: async () => Ok([]) }),

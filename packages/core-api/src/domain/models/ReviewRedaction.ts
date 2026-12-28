@@ -1,0 +1,283 @@
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
+import { Injectable } from '@nestjs/common';
+
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PayloadSecrets } from './PayloadSecrets';
+import { HARMLESS_VARIABLES } from './RuleReviewPolicy';
+
+const HIDDEN = '[hidden]';
+
+/** A name after which a value is a secret: of an argument, a flag, a header, a parameter or a line of a screen. */
+const SECRET = String.raw`(?:pass(?:word|wd|phrase|code)?(?![a-z])|pwd|secret|token(?!s(?![a-z])|izer)|api[_-]?key|(?:access|private|secret|client|ssh|signing|master|account|subscription|encryption|auth)[_-]?key|authorization|auth(?![a-z])|cookie|credentials?|session[_-]?(?:id|token|key)|jwt|bearer|signature|(?<![a-z])pat(?![a-z]))`;
+const SECRET_NAME = new RegExp(SECRET, 'i');
+/** What an address may also call one. */
+const ADDRESS_NAME = new RegExp(`${SECRET}|^(?:key|sig|sid|code|pass)$`, 'i');
+
+/** Where a program's variables are given. */
+const VARIABLES_KEY = /^(?:env|envs|env_?vars|env_?variables|environment|environment_?variables)$/i;
+
+/** A value as a shell writes it: quoted parts, a substitution and bare characters, run together. */
+const WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\$\((?:[^()]|\([^()]{0,500}\)){0,2000}\)|[^\s;&|<>"'\x60)])+`;
+/** `NAME=value` where a word can start. */
+const ASSIGNMENT = new RegExp(String.raw`(?<=^|[\s;&|({\x60"'])([A-Za-z_]\w*)=(${WORD})`, 'g');
+/** What stands before an assignment to a program's variable: a command starts, or takes variables. */
+const BEFORE_ASSIGNMENT =
+  /(?:^|[\n;&|({`]|["']|(?:^|\s)(?:env|export|set|declare|-e|--env|--build-arg))[ \t]*$/;
+/** A name a shell's variables are usually given. */
+const CAPITALS = /^[A-Z_][A-Z0-9_]+$/;
+/** Nothing, or another variable's name: no value of its own. */
+const REFERENCE = /^(?:""|''|"?\$\{?\w+\}?"?)$/;
+
+const FLAG = new RegExp(
+  String.raw`((?:^|[\s"'\x60])--?[\w-]{0,64}?${SECRET}[\w-]{0,64}(?:=|[ \t]+))(?!-)("[^"]*"|'[^']*'|[^\s"'\x60;&|]+)`,
+  'gi',
+);
+const SECRET_FLAG = new RegExp(`^--?[\\w-]{0,64}?${SECRET}[\\w-]{0,64}$`, 'i');
+const USER_FLAG = /((?:^|\s)(?:-u|--user)(?:=|[ \t]+)["']?[^\s"':]+:)([^\s"']+)/g;
+const USER_AND_PASSWORD = /^([^\s:]+:)(\S+)$/;
+const NUMBERS = /^\d+:\d+$/;
+/** A header, or a line of a screen or a file: `Name: value`. */
+const LABELLED = new RegExp(
+  String.raw`((?:^|[\n"'{,;]|\s-H)[ \t]*[\w-]{0,64}?${SECRET}[\w-]{0,64}["']?[ \t]*:[ \t]*)(?!//)("(?:\\.|[^"\\\n])*"|'[^'\n]*'|[^\n"']+)`,
+  'gi',
+);
+const ASSIGNED = new RegExp(
+  String.raw`((?:^|[?&#;\s"'\x60{,])[\w.-]{0,64}?${SECRET}[\w.-]{0,64}=)("[^"]*"|'[^']*'|[^\s&#"'\x60;|]+)`,
+  'gi',
+);
+
+/**
+ * A user name or password written into an address. A password may hold any character but a space, so all up to the last
+ * `@` of the run is hidden, unless what follows `://` reads as a host and port with a path or a query after it: a parser
+ * gives up on such a password. Hiding too much only asks the person. Bounded, so a long run of addresses stays quick.
+ */
+const ADDRESS_SIGN_IN =
+  /\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?![^\s/?#@:]{0,300}(?::\d{0,5})?[/?#])\S{0,4096}@/gi;
+/** A run that may be an address: it names a user, or has a query or a fragment with a value. */
+const ADDRESS_RUN = /[^\s"'<>\x60]+/g;
+const WITH_SCHEME = /^(?:[a-z][a-z0-9+.-]*:(?:\/\/|\\\\)|(?:https?|ftps?|wss?):)/i;
+const WITH_PASSWORD = /^(?!mailto:)[^/@:?#]+:[^@]+@/i;
+const ASKS = /[?#][^=?#]*=/;
+/** Stands where a value was while an address is written again, as it takes no brackets. */
+const MARK = 'CUBO-HIDDEN-VALUE';
+
+/** A request as the reviewer is sent it. */
+export type SentAction = {
+  readonly text: string;
+  /** Every text it holds as it came, and the whole as sent: for telling a reason that quotes one. */
+  readonly words: readonly string[];
+  /** Something was kept from the model, so that it finds no rule says nothing. */
+  readonly hidden: boolean;
+  /** It held characters that show nothing or reorder text, written out. */
+  readonly invisible: boolean;
+};
+
+/** What was found while one request was written out. */
+type Found = { hidden: boolean; invisible: boolean };
+
+/**
+ * What the rule reviewer is sent of a request: the names of a program's variables and none of their values, nothing that
+ * follows a name like a secret's, no sign-in of an address, and every character that does not show written out.
+ */
+@Injectable()
+export class ReviewRedaction {
+  constructor(
+    private readonly secrets: PayloadSecrets,
+    private readonly written: WrittenOutTexts,
+  ) {}
+
+  sent(value: object, officeSecrets: readonly string[]): SentAction {
+    const words: string[] = [];
+    const found: Found = { hidden: false, invisible: false };
+    const shown = (text: string) => {
+      words.push(text);
+      return this.shown(text, officeSecrets, found);
+    };
+    const replaced = (key: string, part: unknown): unknown => {
+      if (VARIABLES_KEY.test(key)) return this.variables(part, shown, found);
+      if (key && SECRET_NAME.test(key)) return this.withheld(part, found);
+      if (typeof part === 'string') return shown(part);
+      if (Array.isArray(part)) return this.afterFlags(part, found);
+      if (!this.isRecord(part)) return part;
+      const names = Object.keys(part);
+      // A name with something to hide cannot stay a name: two could become one and drop a value. Written as pairs,
+      // each name is hidden like any other text and all are kept.
+      if (names.some((name) => shown(name) !== name)) return Object.entries(part);
+      return this.namedValue(part, found);
+    };
+    const text = JSON.stringify(value, replaced);
+    return { text, words: [...words, text], ...found };
+  }
+
+  /** One text, with what goes to no model hidden. */
+  private shown(text: string, officeSecrets: readonly string[], found: Found): string {
+    if (text === HIDDEN) return text;
+    const known = this.secrets.hideKnown(text, officeSecrets);
+    found.hidden ||= known !== text;
+    const result = this.addresses(this.named(this.assignments(known, found), found), found);
+    const written = this.written.writtenOut(result);
+    found.invisible ||= written !== result;
+    return written;
+  }
+
+  /** The value of every variable written before a command, or anywhere under a name in capitals. */
+  private assignments(text: string, found: Found): string {
+    let end = -1;
+    return text.replace(ASSIGNMENT, (all, name: string, value: string, at: number) => {
+      const before = text.slice(Math.max(0, at - 16), at);
+      const follows = end >= 0 && at - end <= 16 && text.slice(end, at).trim() === '';
+      if (!CAPITALS.test(name) && !follows && !BEFORE_ASSIGNMENT.test(before)) return all;
+      end = at + all.length;
+      if (REFERENCE.test(value) || value === HIDDEN) return all;
+      found.hidden ||= !HARMLESS_VARIABLES.includes(name);
+      return `${name}=${HIDDEN}`;
+    });
+  }
+
+  /** What follows a name like a secret’s: a flag, a header, a line or a parameter. */
+  private named(text: string, found: Found): string {
+    const hide = (all: string, before: string, value: string) => {
+      if (REFERENCE.test(value) || value.startsWith(HIDDEN)) return all;
+      found.hidden = true;
+      return `${before}${HIDDEN}`;
+    };
+    return text
+      .replace(FLAG, hide)
+      .replace(USER_FLAG, (all, before: string, value: string) =>
+        NUMBERS.test(`${before.split(/[\s=]+/).at(-1)}${value}`) ? all : hide(all, before, value),
+      )
+      .replace(LABELLED, hide)
+      .replace(ASSIGNED, hide);
+  }
+
+  /** The sign-in of an address and the values of its secret parameters, as a browser would read it. */
+  private addresses(text: string, found: Found): string {
+    const signedOut = text.replace(ADDRESS_SIGN_IN, `$1${HIDDEN}@`);
+    found.hidden ||= signedOut !== text;
+    return signedOut.replace(ADDRESS_RUN, (run) => {
+      const read = this.addressShown(run);
+      found.hidden ||= read !== undefined;
+      return read ?? run;
+    });
+  }
+
+  /** An address written again without what it may not say; none where there is nothing to take out. */
+  private addressShown(run: string): string | undefined {
+    const bare = !WITH_SCHEME.test(run);
+    if (bare && !WITH_PASSWORD.test(run) && !ASKS.test(run)) return undefined;
+    if (!run.includes('@') && !ASKS.test(run)) return undefined;
+    const path = run.startsWith('/');
+    const given = bare ? `http://${path ? 'path.invalid' : ''}${run}` : run;
+    if (!URL.canParse(given)) return undefined;
+    const address = new URL(given);
+    let taken = false;
+    // With no scheme, a name alone is a mail address or a repository; with a password it is a sign-in.
+    if (address.username || address.password) {
+      const signIn = !bare || address.password !== '';
+      if (signIn && address.username !== encodeURIComponent(HIDDEN)) {
+        address.username = MARK;
+        address.password = '';
+        taken = true;
+      }
+    }
+    const query = this.withoutSecrets(address.searchParams);
+    const fragment = new URLSearchParams(address.hash.slice(1));
+    const inFragment = this.withoutSecrets(fragment);
+    if (inFragment) address.hash = fragment.toString();
+    if (!taken && !query && !inFragment) return undefined;
+    const href = address.href.replaceAll(MARK, HIDDEN);
+    return bare ? href.replace(path ? 'http://path.invalid' : 'http://', '') : href;
+  }
+
+  private withoutSecrets(parameters: URLSearchParams): boolean {
+    const names = [...parameters]
+      .filter(
+        ([name, value]) =>
+          ADDRESS_NAME.test(name) && value !== '' && value !== HIDDEN && !REFERENCE.test(value),
+      )
+      .map(([name]) => name);
+    for (const name of names) parameters.set(name, MARK);
+    return names.length > 0;
+  }
+
+  /** The variables of a program, whatever shape they come in: their names, and no value. */
+  private variables(value: unknown, shown: (text: string) => string, found: Found): unknown {
+    if (typeof value === 'string') return this.variableText(value, found);
+    if (Array.isArray(value))
+      return value.map((item) =>
+        typeof item === 'string' ? this.variableText(item, found) : this.variable(item, found),
+      );
+    if (!this.isRecord(value)) return value;
+    const entries = Object.entries(value).map(([name, held]) => [
+      name,
+      Array.isArray(held) ? this.variables(held, shown, found) : this.valueOf(name, held, found),
+    ]);
+    const unfit = Object.keys(value).some((name) => shown(name) !== name);
+    return unfit ? entries : Object.fromEntries(entries);
+  }
+
+  /** `NAME=value`, once or several times over; a text with no `=` gives no variable a value. */
+  private variableText(text: string, found: Found): string {
+    const at = text.indexOf('=');
+    if (at < 0) return text;
+    const name = text.slice(0, at);
+    const held = text.slice(at + 1);
+    return `${name}=${this.valueOf(name, held, found)}`;
+  }
+
+  /** A variable given as its name and its value. */
+  private variable(item: unknown, found: Found): unknown {
+    if (!this.isRecord(item)) return item;
+    const name = this.nameIn(item);
+    const entries = Object.entries(item).map(([key, held]) =>
+      key === 'value' ? [key, this.valueOf(name ?? key, held, found)] : [key, held],
+    );
+    return Object.fromEntries(entries);
+  }
+
+  private valueOf(name: string, held: unknown, found: Found): unknown {
+    if (held === null || typeof held === 'boolean') return held;
+    if (typeof held === 'string' && (held === HIDDEN || held === '' || REFERENCE.test(held)))
+      return held;
+    found.hidden ||= !HARMLESS_VARIABLES.includes(name);
+    return HIDDEN;
+  }
+
+  /** What is held under a name like a secret's. */
+  private withheld(value: unknown, found: Found): unknown {
+    if (value === null || typeof value === 'boolean' || value === '' || value === HIDDEN)
+      return value;
+    found.hidden = true;
+    return HIDDEN;
+  }
+
+  /** `{ name: "password", value }`, as a form or a list of settings gives one. */
+  private namedValue(record: object, found: Found): object {
+    const name = this.nameIn(record);
+    if (name === undefined || !SECRET_NAME.test(name) || !('value' in record)) return record;
+    return { ...record, value: this.withheld(record.value, found) };
+  }
+
+  private nameIn(record: object): string | undefined {
+    if ('name' in record && typeof record.name === 'string') return record.name;
+    return 'key' in record && typeof record.key === 'string' ? record.key : undefined;
+  }
+
+  /** The arguments of a program: the one after a flag named like a secret's is its value. */
+  private afterFlags(items: readonly unknown[], found: Found): readonly unknown[] {
+    return items.map((item, index) => {
+      const flag = items[index - 1];
+      if (typeof item !== 'string' || typeof flag !== 'string' || item.startsWith('-')) return item;
+      if (SECRET_FLAG.test(flag)) return this.withheld(item, found);
+      if (flag !== '-u' && flag !== '--user') return item;
+      if (NUMBERS.test(item) || !USER_AND_PASSWORD.test(item)) return item;
+      found.hidden = true;
+      return item.replace(USER_AND_PASSWORD, `$1${HIDDEN}`);
+    });
+  }
+
+  private isRecord(value: unknown): value is object {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  }
+}

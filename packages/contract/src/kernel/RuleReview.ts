@@ -25,6 +25,10 @@ export const REVIEW_FAILURE_CAUSES = [
   'changed',
   // The reviewer could not tell what the action does.
   'unclear',
+  // No rule applied, and the request holds characters that show nothing or reorder text.
+  'invisible',
+  // Keys typed where a password is asked for: they are a secret, so no model is asked.
+  'password',
 ] as const;
 
 export type ReviewFailureCause = (typeof REVIEW_FAILURE_CAUSES)[number];

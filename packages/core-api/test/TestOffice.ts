@@ -26,7 +26,6 @@ import { OfficeAddresses } from '../src/domain/models/OfficeAddresses';
 import { DEFAULT_SETTINGS, type OfficeSettings } from '../src/domain/models/OfficeSettings';
 import type { Playbook } from '../src/domain/models/Playbook';
 import type { Rule } from '../src/domain/models/Rule';
-import { RuleReviewing } from '../src/domain/models/RuleReviewing';
 import type { Skill } from '../src/domain/models/Skill';
 import type { SkillSource } from '../src/domain/models/SkillSource';
 import type { SpecCapability } from '../src/domain/models/SpecCapability';
@@ -334,7 +333,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.requestKinds,
     new RuleReviewer(
       rules,
-      new RuleReviewing(models.payloadSecrets),
+      models.ruleReviewing,
       oracle,
       settingsProvider,
       officeSecrets,

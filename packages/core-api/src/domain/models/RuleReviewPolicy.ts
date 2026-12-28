@@ -93,6 +93,21 @@ export const DESTINATION_KEYS: readonly string[] = [
 export const MOVE_DESTINATION_KEYS: readonly string[] = ['to', 'target'];
 /** Keys of a tool's input that hold the command of a request that runs one. */
 export const COMMAND_KEYS: readonly string[] = ['command', 'cmd', 'script', 'code'];
+/**
+ * Variables of a program whose value no rule is likely to be about: keeping one from the model does not send the request
+ * to the person.
+ */
+export const HARMLESS_VARIABLES: readonly string[] = [
+  'CI',
+  'COLUMNS',
+  'FORCE_COLOR',
+  'LANG',
+  'LC_ALL',
+  'LINES',
+  'NO_COLOR',
+  'TERM',
+  'TZ',
+];
 /** The same request of a task, under the same rules, is decided as it was. */
 export const REUSE_DECISIONS = true;
 /**

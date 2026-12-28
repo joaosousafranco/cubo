@@ -24,7 +24,6 @@ import { OfficeAddresses } from '../../models/OfficeAddresses';
 import { OracleFailure } from '../../models/OracleFailure';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type { Rule } from '../../models/Rule';
-import { RuleReviewing } from '../../models/RuleReviewing';
 import {
   MAX_REVIEW_INPUT,
   MAX_REVIEW_NESTING,
@@ -156,7 +155,7 @@ async function setup({
   const askMeasured = vi.fn<OfficeOracle['askMeasured']>(async () => answered([]));
   const reviewer = new RuleReviewer(
     rules,
-    new RuleReviewing(models.payloadSecrets),
+    models.ruleReviewing,
     oracle ?? mock<OfficeOracle>({ askMeasured }),
     new FixedSettings(),
     mock<OfficeSecrets>({ list: listSecrets }),
@@ -2002,5 +2001,43 @@ describe('RuleReviewer, a model that cannot tell what an action does', () => {
 
     // Assert
     expect(verdict.kind).toBe('block');
+  });
+});
+
+describe('RuleReviewer, a request with characters that do not show', () => {
+  const hiding: ReviewInput = { title: 'List', input: { command: 'ls \u202egpj.exe' } };
+
+  it('takes no “no rule applies” for it, and tells the model they were there', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    const verdict = await check(aRequest(), new AbortController().signal, hiding);
+
+    // Assert
+    expect([
+      verdict,
+      askMeasured.mock.calls[0]![0].instruction.includes('wrote each out as'),
+    ]).toEqual([
+      expect.objectContaining({
+        kind: 'failed',
+        review: expect.objectContaining({ cause: 'invisible' }),
+      }),
+      true,
+    ]);
+  });
+
+  it('lets an asking verdict stand', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(answered(['r1']));
+
+    // Act
+    const verdict = await check(aRequest(), new AbortController().signal, hiding);
+
+    // Assert
+    expect(verdict.kind).toBe('ask');
   });
 });

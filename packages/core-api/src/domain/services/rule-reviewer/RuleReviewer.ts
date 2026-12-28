@@ -148,8 +148,10 @@ export class RuleReviewer {
 
   /** A block stands whatever the rules become; "no rule applies", hidden or not, and "ask" do not. */
   private holdsOnlyForItsRules(verdict: RuleReviewVerdict): boolean {
-    if (verdict.kind === 'failed')
-      return verdict.review.cause === 'hidden' || verdict.review.cause === 'unclear';
+    if (verdict.kind === 'failed') {
+      const { cause } = verdict.review;
+      return cause === 'hidden' || cause === 'invisible' || cause === 'unclear';
+    }
     return verdict.kind === 'none' || verdict.kind === 'ask';
   }
 
@@ -294,6 +296,7 @@ export class RuleReviewer {
           row,
           action: sent.text,
           nonce: this.ids.newId('review'),
+          invisible: sent.invisible,
         }),
         harnessId,
         scratchOnly: true,
@@ -321,6 +324,8 @@ export class RuleReviewer {
       const blocks = aliased.some((rule) => rule.outcome === 'block');
       if (said.unclear && verdict !== 'block' && (verdict === 'none' || blocks))
         return failed('unclear', cost);
+      // What does not show may say something else to whoever runs it.
+      if (verdict === 'none' && sent.invisible) return failed('invisible', cost);
       // What was hidden may be what a rule is about, so finding none says nothing.
       if (verdict === 'none' && sent.hidden) return failed('hidden', cost);
       const review = {
