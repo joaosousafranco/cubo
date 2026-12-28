@@ -47,6 +47,7 @@ class ChromePage implements BrowserPage {
   /** The last look for the office's world; the next one waits for it. */
   private looking: Promise<unknown> = Promise.resolve();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
+  private focusHeld = false;
   closing = false;
 
   constructor(
@@ -54,19 +55,26 @@ class ChromePage implements BrowserPage {
     private readonly fields: CdpFields,
     readonly id: string,
     private readonly sessionId: string,
+    /** A page of a followed browser, the person's own: where its focus is stays as they have it. */
+    private readonly followed: boolean,
   ) {}
 
   private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
     return this.cdp.send(method, params, this.sessionId);
   }
 
-  /**
-   * Turns on the page's events. With `ownFocus` the page also has the focus at all times, as one a person is using does:
-   * a page without it hears of no field getting the focus from a script.
-   */
-  async prepare(ownFocus: boolean): Promise<void> {
+  /** Turns on the page's events. */
+  async prepare(): Promise<void> {
     await this.send('Page.enable');
-    if (ownFocus) await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  }
+
+  /** Kept on once turned on: turning it off blurs what has the focus, and closes the lists open on it. */
+  async holdFocus(): Promise<Result<void, BrowserFailure>> {
+    if (this.followed || this.focusHeld) return Ok(undefined);
+    const [, failure] = await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    if (failure) return Fail(failure);
+    this.focusHeld = true;
+    return Ok(undefined);
   }
 
   /** A script world was made in the page: the office's own in the main frame, which has the target's id, is kept. */
@@ -377,10 +385,10 @@ class ChromeEngine implements BrowserEngine {
       this.fields,
       targetId,
       this.fields.text(attached, 'sessionId'),
+      this.followed,
     );
     this.pages.set(targetId, page);
-    // A followed browser is the person's own: where its focus is stays as they have it.
-    await page.prepare(!this.followed);
+    await page.prepare();
     return Ok(page);
   }
 

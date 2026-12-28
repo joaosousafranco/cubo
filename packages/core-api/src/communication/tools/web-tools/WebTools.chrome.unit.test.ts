@@ -751,6 +751,29 @@ for (const name of ['focus', 'input'])
     expect(heard).toEqual(['focus', 'input']);
   });
 
+  it('gives a tab the focus only once something is typed or chosen in it', async () => {
+    // Arrange: a tab behind another has no focus.
+    await call('web_open', { url: 'data:text/html,<input aria-label="Name">' });
+    const tab = browsers.list('floor-1').at(-1)!.number;
+    await call('web_open');
+    const behind = browsers.numbered('floor-1', tab)!;
+    const focused = async () => (await browsers.evaluate(behind.id, 'document.hasFocus()'))[0];
+    const found = await call('web_find', { text: 'Name', tab });
+    const ref = Number(/\[ref=(\d+)\]/.exec(JSON.stringify(found))?.[1]);
+    await call('web_read', { tab });
+    const read = await focused();
+
+    // Act
+    await call('web_type', { ref, text: 'Ada', tab });
+    const typed = await focused();
+    for (const extra of browsers.list('floor-1').slice(1)) {
+      await call('web_close', { tab: extra.number });
+    }
+
+    // Assert
+    expect([read, typed]).toEqual([false, true]);
+  });
+
   it('types into a text area after what it holds, and empties it', async () => {
     // Arrange
     await show(`<textarea id="f" aria-label="Note"></textarea>`);

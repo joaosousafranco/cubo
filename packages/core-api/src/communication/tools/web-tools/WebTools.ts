@@ -436,6 +436,8 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { ref: at, text, append, submit, tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
+          const [, unheld] = await this.focusHeld(open);
+          if (unheld) return Fail(unheld);
           const [point, missing] = await this.pointed(open, at, { act: true });
           if (missing) return Fail(missing);
           const card = (on: Point, title: string) =>
@@ -545,6 +547,8 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { ref: at, values, tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
+          const [, unheld] = await this.focusHeld(open);
+          if (unheld) return Fail(unheld);
           const [point, missing] = await this.pointed(open, at, { act: true });
           if (missing) return Fail(missing);
           const card = (on: Point, again: string) =>
@@ -996,6 +1000,12 @@ export class WebTools extends ToolFamily {
     if (answer.outcome !== 'changed') return Fail(this.pageSilent());
     const [now, unusable] = this.usable(answer.now, at);
     return unusable ? Fail(unusable) : Ok({ read: now });
+  }
+
+  /** A tab an agent types or chooses in has the focus from then on; one it only reads or clicks is left as it is. */
+  private async focusHeld(open: BrowserTab): Promise<Result<void, ToolRefusal>> {
+    const [, failure] = await this.browsers.holdFocus(open.id);
+    return failure ? Fail(this.refused(failure)) : Ok(undefined);
   }
 
   private nothingTyped(label: string): ToolRefusal {

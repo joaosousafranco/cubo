@@ -80,6 +80,10 @@ export class FakeBrowserPage implements BrowserPage {
     return Ok(this.answer ? this.answer(expression) : this.evaluated);
   }
 
+  async holdFocus() {
+    return this.act('holdFocus');
+  }
+
   async screenshot(): Promise<Result<string, BrowserFailure>> {
     const [, failure] = this.act('screenshot');
     return failure ? Fail(failure) : Ok('cG5n');

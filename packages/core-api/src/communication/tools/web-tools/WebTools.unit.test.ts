@@ -971,6 +971,42 @@ describe('WebTools', () => {
     });
   });
 
+  describe('focus', () => {
+    it('keeps the focus in a tab from the first typing or choosing in it, not for reading or clicking', async () => {
+      // Arrange
+      const { call, userTab } = setup();
+      const { page } = await userTab({ point: BUTTON, snapshot: { ...PAGE, text: '' } });
+      const held = () => page.calls.filter((made) => made === 'holdFocus').length;
+
+      // Act
+      await call('web_snapshot');
+      await call('web_click', { ref: 3 });
+      const before = held();
+      await call('web_type', { ref: 3, text: 'a' });
+      const typing = held();
+      await call('web_select', { ref: 3, values: ['a'] });
+
+      // Assert
+      expect([before, typing, held()]).toEqual([0, 1, 2]);
+    });
+
+    it.each<[string, object]>([
+      ['web_type', { ref: 3, text: 'a' }],
+      ['web_select', { ref: 3, values: ['a'] }],
+    ])('asks nothing for %s when the tab cannot be given the focus', async (name, input) => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({ point: BUTTON });
+      page.failing = 'Target closed';
+
+      // Act
+      const reply = await call(name, input);
+
+      // Assert
+      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
+    });
+  });
+
   describe('press', () => {
     it('asks first, then presses the key where the page has its focus', async () => {
       // Arrange
