@@ -1907,6 +1907,67 @@ describe('WebTools, what an action lands on', () => {
 
   const SELECT = { ...PAY, label: '- combobox "Status" [ref=3]' };
 
+  it.each<[string, object, string]>([
+    [
+      'a disabled option',
+      { outcome: 'done', disabled: ['eu'] },
+      'eu is disabled in - combobox "Status" [ref=3], so nothing was chosen.',
+    ],
+    [
+      'a disabled drop-down',
+      { outcome: 'uneditable' },
+      '- combobox "Status" [ref=3] is disabled, so nothing was chosen.',
+    ],
+  ])('chooses nothing in %s', async (_case, answer, why) => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: SELECT, select: answer });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['eu'] });
+
+    // Assert
+    expect(reply).toEqual(refused(why));
+  });
+
+  it.each<[string[], string]>([
+    [['Sold out'], 'Sold out'],
+    [[], 'nothing'],
+  ])('says the page changed the choice, to %j', async (chosen, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: SELECT, select: { outcome: 'done', chosen, undone: true } });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['eu'] });
+
+    // Assert
+    expect(reply).toEqual(
+      ok(
+        `The page changed the choice in - combobox "Status" [ref=3] as it was made; chosen now: ${said}.`,
+      ),
+    );
+  });
+
+  it('answers with the label of the drop-down the second card was about', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const now = { ...SELECT, label: '- combobox "Region" [ref=3]', fingerprint: 'b' };
+    await userTab({
+      point: { ...SELECT, fingerprint: 'a' },
+      select: (command: { fingerprint?: unknown }) =>
+        command.fingerprint === 'b'
+          ? { outcome: 'done', chosen: ['eu'] }
+          : { outcome: 'changed', now },
+    });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['eu'] });
+
+    // Assert
+    expect(reply).toEqual(ok('Chosen in - combobox "Region" [ref=3]: eu.'));
+  });
+
   it('asks again before choosing when the list changed', async () => {
     // Arrange
     const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
@@ -2070,6 +2131,113 @@ describe('WebTools, what an action lands on', () => {
 
     // Assert
     expect([reply.isError, keys(page)]).toEqual([false, ['keyDown Enter', 'keyUp Enter']]);
+  });
+
+  const HELD_PLAIN = { ...PLAIN, focused: true, identity: 'one' };
+  const PARTLY = 'Press Enter in browser tab 1: the field doesn’t hold all of the text';
+  const SHORT =
+    'the field does not hold all of the text: a limit on its length, or the kind of value it takes, may have ' +
+    'kept some out.';
+
+  it.each<[string, object, string]>([
+    ['text', { held: false }, `Typed into - textbox "Search" [ref=3], but ${SHORT}`],
+    [
+      'a password',
+      { held: false, secret: true },
+      'Typed into - textbox "Search" [ref=3], but not all of it went in.',
+    ],
+  ])('says when not all of %s is in the field', async (_case, answer, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', ...answer } });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect(reply).toEqual(ok(said));
+  });
+
+  it('asks again before Enter when not all of the text is in, and presses it once allowed', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', held: false } });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([asked.map(({ title }) => title), keys(page)]).toEqual([
+      ['Type in browser tab 1', PARTLY],
+      ['keyDown Enter', 'keyUp Enter'],
+    ]);
+    expect(reply.text).toContain(`and pressed Enter. Note that ${SHORT} Now at tab 1`);
+  });
+
+  it.each<[string, object, string]>([
+    [
+      'the user refuses',
+      HELD_PLAIN,
+      'The user did not allow it. Do not try again unless they ask.',
+    ],
+    [
+      'the focus has left the field',
+      { ...HELD_PLAIN, focused: false },
+      'The focus moved after typing, so Enter would not go to - textbox "Search" [ref=3]. Take a new web_snapshot.',
+    ],
+  ])('presses no Enter on part of a text when %s', async (_case, after, why) => {
+    // Arrange
+    const { call, userTab } = setup({ approve: (title) => title !== PARTLY });
+    const { page } = await userTab({
+      point: looks(HELD_PLAIN, after),
+      fill: { outcome: 'done', held: false },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply, keys(page)]).toEqual([
+      refused(`Typed, but Enter was not pressed. Also, ${SHORT} ${why}`),
+      [],
+    ]);
+  });
+
+  it('says nothing was typed, and presses no Enter, when the browser takes none of the text', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: HELD_PLAIN, fill: { outcome: 'nothing' } });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply, keys(page)]).toEqual([
+      refused(
+        'Nothing was typed into - textbox "Search" [ref=3]: the browser did not take the text. It may already ' +
+          'be as full as it allows.',
+      ),
+      [],
+    ]);
+  });
+
+  it('asks again before Enter when another element is in the field’s place', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({
+      point: looks(HELD_PLAIN, { ...HELD_PLAIN, identity: 'two' }),
+      fill: { outcome: 'done' },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply.isError, asked.map(({ title }) => title), keys(page)]).toEqual([
+      true,
+      ['Type in browser tab 1', `Press Enter in browser tab 1${CHANGED}`],
+      [],
+    ]);
   });
 
   const DRAFT = { url: URL_NOW, label: '- textbox "Draft" [ref=2]' };

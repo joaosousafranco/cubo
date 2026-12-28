@@ -557,6 +557,34 @@ export class PageScripts {
       (element instanceof HTMLInputElement && FILLED.includes(element.type));
 
     /**
+     * Puts the selection back in a focused field, wherever the page has left the document's: over all it holds, or with
+     * the caret after it. Email and number fields set no caret, so theirs is moved off the end of a whole selection.
+     */
+    const place = (field: HTMLInputElement | HTMLTextAreaElement, all: boolean) => {
+      field.select();
+      if (all) return;
+      if (field.selectionStart === null) {
+        const selection: { modify?: (...how: string[]) => void } | null = document.getSelection();
+        selection?.modify?.('move', 'forward', 'character');
+      } else field.setSelectionRange(field.value.length, field.value.length);
+    };
+
+    /**
+     * Whether a field holds the text asked for. A password must be exactly it. Elsewhere a field may reformat: spaces,
+     * case, and signs the text does not have, such as a currency's, may differ; a character of the text may not be lost.
+     */
+    const holds = (held: string, wanted: string, exact: boolean): boolean => {
+      if (exact) return held === wanted;
+      const bare = (text: string) => text.toLowerCase().replace(/\s+/g, '');
+      const asked = bare(wanted);
+      if (!asked) return !/[\p{L}\p{N}]/u.test(held);
+      const signs = new Set(asked);
+      return bare(held)
+        .replace(/[^\p{L}\p{N}]/gu, (sign) => (signs.has(sign) ? sign : ''))
+        .includes(asked);
+    };
+
+    /**
      * All that makes an element the one a card was made from: which element it is, what was read of it, the form that
      * owns it and, for a drop-down, every option, the unseen ones and their values too.
      */
@@ -631,7 +659,7 @@ export class PageScripts {
       return {
         found: true as const,
         ...read,
-        ...(how.act ? { fingerprint: fingerprint(element, read) } : {}),
+        ...(how.act ? { fingerprint: fingerprint(element, read), identity: known(element) } : {}),
         ...(how.act && fillable(element) ? { fillable: true } : {}),
         ...(blocked ? { blocked: true } : {}),
         ...(landed ? { landed: true } : {}),
@@ -713,7 +741,6 @@ export class PageScripts {
         if (fillable(field)) {
           if (field.readOnly || field.disabled) return { outcome: 'uneditable' };
           field.focus();
-          if (command.clear) field.select();
         }
         const now = point(command.ref, { act: true });
         if (!fillable(field) || !now.found || !now.visible) return { outcome: 'changed', now };
@@ -722,10 +749,32 @@ export class PageScripts {
         // The browser's editing command types where the focus is: the page's focus handler may have passed it on.
         if (deepFocus() !== field) return { outcome: 'unfocused' };
         if (now.fingerprint !== command.fingerprint) return { outcome: 'changed', now };
-        // Into the field as typing would go: within maxlength, with the browser's own input event.
-        if (command.text) document.execCommand('insertText', false, command.text);
-        else document.execCommand('delete');
-        return { outcome: 'done' };
+        const wanted = `${command.clear ? '' : field.value}${command.text}`;
+        const exact = field.type === 'password';
+        let nothing = false;
+        // Nothing to add to what stays: a delete at the caret would take a character away.
+        if (command.text || command.clear) {
+          place(field, command.clear);
+          const before = field.value;
+          let heard = false;
+          const hear = () => {
+            heard = true;
+          };
+          field.addEventListener('input', hear, true);
+          // Into the field as typing would go: within maxlength, with the browser's own input event.
+          const taken = command.text
+            ? document.execCommand('insertText', false, command.text)
+            : document.execCommand('delete');
+          field.removeEventListener('input', hear, true);
+          // The browser refuses to delete from a field with nothing in it, which is empty all the same. Into a full
+          // field it says it typed, though no input follows and nothing changes.
+          nothing = command.text
+            ? !taken || (!heard && field.value === before)
+            : !taken && field.value !== '';
+        }
+        if (holds(field.value, wanted, exact)) return { outcome: 'done' };
+        if (nothing) return { outcome: 'nothing' };
+        return { outcome: 'done', held: false, ...(exact ? { secret: true } : {}) };
       }
       case 'select': {
         const element = byRef(command.ref);
@@ -734,6 +783,7 @@ export class PageScripts {
           return { outcome: 'changed', now };
         if (!(element instanceof HTMLSelectElement))
           return { outcome: 'done', chosen: [], missing: command.values };
+        if (element.matches(':disabled')) return { outcome: 'uneditable' };
         const options = Array.from(element.options);
         // The text shown is what was chosen; a value that is another option's makes the choice read two ways.
         const choices = command.values.map((value) => {
@@ -748,15 +798,30 @@ export class PageScripts {
         const split = choices.filter((choice) => choice.split).map((choice) => choice.value);
         if (split.length > 0) return { outcome: 'done', chosen: [], missing: [], split };
         const matched = choices.map((choice) => choice.option);
+        const disabled = choices
+          .filter((choice) => choice.option?.matches(':disabled'))
+          .map((choice) => choice.value);
+        if (disabled.length > 0) return { outcome: 'done', chosen: [], missing: [], disabled };
+        // A list that takes one keeps the last of those named.
+        const taken = matched.filter((option) => option !== undefined);
+        const wanted = (element.multiple ? taken : taken.slice(-1)).map((option) =>
+          squash(option.text),
+        );
         if (!element.multiple && matched.some(Boolean))
           for (const option of options) option.selected = false;
         for (const option of matched) if (option) option.selected = true;
         element.dispatchEvent(new Event('input', { bubbles: true }));
         element.dispatchEvent(new Event('change', { bubbles: true }));
+        // The page's handlers have run: the list is read again, the one now in its place if they replaced it.
+        const after = element.isConnected ? element : byRef(command.ref);
+        const chosen = Array.from((after instanceof HTMLSelectElement ? after : element).options)
+          .filter((option) => option.selected)
+          .map((option) => squash(option.text));
         return {
           outcome: 'done',
-          chosen: options.filter((option) => option.selected).map((option) => squash(option.text)),
+          chosen,
           missing: command.values.filter((_, index) => !matched[index]),
+          ...(wanted.every((text) => chosen.includes(text)) ? {} : { undone: true }),
         };
       }
       case 'focused': {

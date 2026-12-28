@@ -49,6 +49,8 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   let whileAsked: (() => Promise<unknown>) | undefined;
   /** The titles the person says no to. */
   let refusing: RegExp | undefined;
+  /** A script a test asked to run before the act, that has not run. */
+  let unrun: string | undefined;
 
   /** Opens a page in the file's one tab, outlines it, and forgets what was asked on the way. */
   const show = async (html: string) => {
@@ -75,11 +77,13 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
    * comes between the last thing read and the act, made certain.
    */
   const justBefore = (script: string) => {
+    unrun = script;
     let pending = true;
     const first = async () => {
       if (!pending) return;
       pending = false;
-      await change(script)();
+      const [, failure] = await change(script)();
+      if (!failure) unrun = undefined;
     };
     const inspect = browsers.inspect.bind(browsers);
     const input = browsers.input.bind(browsers);
@@ -150,6 +154,9 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    const missed = unrun;
+    unrun = undefined;
+    expect(missed, 'the script meant to run before the act').toBeUndefined();
   });
 
   afterAll(async () => {
@@ -678,7 +685,7 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
     expect(read).toEqual(Array(3).fill({ isError: false, text: '- button "Here" [ref=1]' }));
   });
 
-  it('fills no date field, as before: its parts are typed key by key', async () => {
+  it('leaves a date field to the browser’s own typing, which puts no date in it', async () => {
     // Arrange
     await show(`<input id="d" type="date" aria-label="Day">`);
     const ref = await refOf('Day');
@@ -764,6 +771,216 @@ for (const name of ['focus', 'input'])
     expect(held).toEqual(['one', 'one two', '']);
   });
 
+  it('appends after what a field holds, though nothing has put the caret there', async () => {
+    // Arrange
+    const kinds = ['text', 'password', 'email', 'number', 'search', 'tel', 'url'];
+    await show(
+      `${kinds.map((type) => `<input type="${type}" aria-label="The ${type}" value="1">`).join('')}
+<textarea aria-label="The area">1</textarea>`,
+    );
+    const replies: unknown[] = [];
+
+    // Act
+    for (const kind of [...kinds, 'area']) {
+      replies.push(
+        await call('web_type', { ref: await refOf(`The ${kind}`), text: '2', append: true }),
+      );
+    }
+    const [held] = await change(
+      `[...document.querySelectorAll('input, textarea')].map((f) => f.value)`,
+    )();
+
+    // Assert
+    expect(replies).toEqual(Array(8).fill(expect.objectContaining({ isError: false })));
+    expect(held).toEqual(Array(8).fill('12'));
+  });
+
+  it.each(['text', 'email', 'number'])(
+    'appends to a focused %s field though the page has cleared its selection',
+    async (type) => {
+      // Arrange
+      await show(`<input id="f" type="${type}" aria-label="Field" value="1">`);
+      const ref = await refOf('Field');
+      justBefore('f.focus(); getSelection().removeAllRanges()');
+
+      // Act
+      const typed = await call('web_type', { ref, text: '2', append: true });
+      const [held] = await change('f.value')();
+
+      // Assert
+      expect([typed, held]).toMatchObject([{ isError: false }, '12']);
+    },
+  );
+
+  it('types into a focused field though the page’s selection is elsewhere', async () => {
+    // Arrange
+    await show(`<input id="f" aria-label="Field" value="1"><p id="p">words</p>`);
+    const ref = await refOf('Field');
+    justBefore('f.focus(); getSelection().selectAllChildren(p)');
+
+    // Act
+    const typed = await call('web_type', { ref, text: '2', append: true });
+    const [held] = await change('f.value + p.textContent')();
+
+    // Assert
+    expect([typed, held]).toMatchObject([{ isError: false }, '12words']);
+  });
+
+  it.each<[string, string, string]>([
+    ['a full field takes no more', 'value="abc" maxlength="3"', 'd'],
+    ['a number field takes no letters', 'type="number"', 'abc'],
+  ])('says nothing was typed, and presses no Enter, when %s', async (_case, attributes, text) => {
+    // Arrange
+    await show(`<form onsubmit="out.textContent = 'sent'; return false">
+<input id="f" aria-label="Code" ${attributes}></form><p id="out"></p>`);
+    const ref = await refOf('Code');
+
+    // Act
+    const typed = await call('web_type', { ref, text, append: true, submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out]).toEqual([expect.stringContaining('Nothing was typed'), '']);
+  });
+
+  it('empties a field that already holds nothing', async () => {
+    // Arrange
+    await show(`<input id="f" aria-label="Field">`);
+    const ref = await refOf('Field');
+
+    // Act
+    const typed = await call('web_type', { ref, text: '' });
+
+    // Assert
+    expect(typed).toMatchObject({ isError: false });
+  });
+
+  it.each<[string, string, string]>([
+    ['text is cut at its maxlength', 'maxlength="3"', 'abcdef'],
+    ['letters follow the digits in a number field', 'type="number"', '12abc'],
+    ['a filter drops a character', `oninput="this.value = this.value.replace('.', '')"`, '12.50'],
+  ])('asks again before Enter when %s', async (_case, attributes, text) => {
+    // Arrange
+    await show(`<form onsubmit="out.textContent = 'sent'; return false">
+<input id="f" aria-label="Field" ${attributes}></form><p id="out"></p>`);
+    const ref = await refOf('Field');
+    refusing = /all of the text$/;
+
+    // Act
+    const typed = await call('web_type', { ref, text, submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out, asked.map(({ title }) => title)]).toEqual([
+      expect.stringContaining('the field does not hold all of the text'),
+      '',
+      [
+        'Type in browser tab 1',
+        'Press Enter in browser tab 1: the field doesn’t hold all of the text',
+      ],
+    ]);
+  });
+
+  it.each<[string, string, string]>([
+    [
+      'spaces a card number',
+      `this.value = this.value.replace(/\\s/g, '').replace(/(.{4})(?=.)/g, '$1 ')`,
+      '4111111111111111',
+    ],
+    [
+      'writes an amount as currency',
+      `this.value = '$' + Number(this.value).toLocaleString('en-US', { minimumFractionDigits: 2 })`,
+      '1234',
+    ],
+    ['writes in capitals', 'this.value = this.value.toUpperCase()', 'ab12 cd'],
+    [
+      'brackets a phone number',
+      `this.value = this.value.replace(/(\\d{3})(\\d{3})(\\d{4})/, '($1) $2-$3')`,
+      '5551234567',
+    ],
+  ])('asks once when the field %s as it is typed in', async (_case, format, text) => {
+    // Arrange
+    await show(`<form onsubmit="out.textContent = 'sent'; return false">
+<input id="f" aria-label="Field" oninput="${format}"></form><p id="out"></p>`);
+    const ref = await refOf('Field');
+
+    // Act
+    const typed = await call('web_type', { ref, text, submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out, asked.length]).toMatchObject([{ isError: false }, 'sent', 1]);
+  });
+
+  it('says not all of a password went in, and nothing of it', async () => {
+    // Arrange
+    await show(`<input type="password" aria-label="Secret" maxlength="3">`);
+    const ref = await refOf('Secret');
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'hunter2' });
+
+    // Assert
+    expect(typed).toEqual({
+      isError: false,
+      text: expect.stringMatching(/^Typed into .*, but not all of it went in\.$/),
+    });
+    expect(JSON.stringify(typed)).not.toContain('hun');
+  });
+
+  it('asks again before Enter when the field was replaced by one that looks the same', async () => {
+    // Arrange
+    await show(`<form onsubmit="out.textContent = 'sent'; return false">
+<input id="f" aria-label="Query"></form><p id="out"></p><script>
+f.addEventListener('input', () => {
+  const copy = f.cloneNode();
+  copy.value = f.value;
+  f.replaceWith(copy);
+  copy.focus();
+});
+</script>`);
+    const ref = await refOf('Query');
+    refusing = / \(the page changed\)$/;
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'shoes', submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out]).toEqual([expect.stringContaining('Enter was not pressed'), '']);
+  });
+
+  it.each<[string, string, string]>([
+    ['the drop-down is disabled', '<select id="s" aria-label="Size" disabled>', 'L'],
+    ['the option is disabled', '<select id="s" aria-label="Size">', 'XL'],
+  ])('chooses nothing when %s', async (_case, open, value) => {
+    // Arrange
+    await show(`${open}<option>S</option><option>L</option><option disabled>XL</option></select>`);
+    const ref = await refOf('Size');
+
+    // Act
+    const chosen = await call('web_select', { ref, values: [value] });
+    const [held] = await change('s.value')();
+
+    // Assert
+    expect([chosen, held]).toEqual([expect.stringContaining('disabled'), 'S']);
+  });
+
+  it('says what is chosen after the page has had its say', async () => {
+    // Arrange
+    await show(`<select id="s" aria-label="Size" onchange="this.innerHTML = '<option>Sold out</option>'">
+<option>S</option><option>L</option></select>`);
+    const ref = await refOf('Size');
+
+    // Act
+    const chosen = await call('web_select', { ref, values: ['L'] });
+
+    // Assert
+    expect(chosen).toMatchObject({
+      text: expect.stringMatching(/^The page changed the choice .*; chosen now: Sold out\.$/),
+    });
+  });
+
   it('types with the text in the field as it sends a form with Enter', async () => {
     // Arrange
     await show(`<form onsubmit="out.textContent = 'sent ' + q.value; return false">
@@ -807,7 +1024,6 @@ for (const name of ['focus', 'input'])
     // Arrange
     await show(ELSEWHERE);
     const ref = await refOf('Search');
-    // The page may come with the field focused already, and then no focus event would follow.
     // The page may come with the field focused already, and then no focus event would follow.
     justBefore(`f.blur(); f.addEventListener('focus', () => other.focus())`);
 

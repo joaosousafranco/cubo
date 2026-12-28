@@ -104,6 +104,8 @@ const pointShape = z.union([
     fingerprint: z.string().optional(),
     /** A plain field: one script can put the text in it. */
     fillable: z.boolean().optional(),
+    /** Given with the fingerprint: the same element answers the same, and no other does. */
+    identity: z.string().optional(),
     ...seenShape,
   }),
 ]);
@@ -122,7 +124,16 @@ const actedShape = z.discriminatedUnion('outcome', [
     missing: z.array(z.string()).default([]),
     /** Choices that show as one option and are the value of another. */
     split: z.array(z.string()).optional(),
+    /** Choices that are disabled options. */
+    disabled: z.array(z.string()).optional(),
+    /** The page changed the choice as it was made. */
+    undone: z.boolean().optional(),
+    /** After typing: the field holds the text asked for. */
+    held: z.boolean().default(true),
+    /** The field that does not is a password's. */
+    secret: z.boolean().optional(),
   }),
+  z.object({ outcome: z.literal('nothing') }),
   z.object({ outcome: z.literal('changed'), now: pointShape }),
   z.object({ outcome: z.literal('unfocused') }),
   z.object({ outcome: z.literal('uneditable') }),
@@ -146,19 +157,26 @@ type Point = Read & {
   readonly landed?: boolean | undefined;
   readonly fingerprint?: string | undefined;
   readonly fillable?: boolean | undefined;
+  readonly identity?: string | undefined;
 };
 
 /**
  * How far typing got with a field: its text is in, it has the focus and waits for the text the browser's way, or it is not
- * what was approved.
+ * what was approved. `partly` marks a field that does not hold all of the text.
  */
-type Typing = { readonly read: Point; readonly how: 'approved' | 'typed' | 'focused' | 'changed' };
-
-/** A drop-down as last read, and what was chosen in it; nothing is while it is not what was approved. */
-type Choice = {
+type Typing = {
   readonly read: Point;
-  readonly done?: Extract<z.output<typeof actedShape>, { outcome: 'done' }>;
+  readonly how: 'approved' | 'typed' | 'focused' | 'changed';
+  readonly partly?: 'password' | 'text';
 };
+
+/** A drop-down as last read, and what was chosen in it. */
+type Chosen = {
+  readonly read: Point;
+  readonly done: Extract<z.output<typeof actedShape>, { outcome: 'done' }>;
+};
+/** A drop-down with nothing chosen in it: it is not what was approved, or not asked yet. */
+type Choice = Chosen | { readonly read: Point; readonly done?: never };
 
 /**
  * How a click ended: as usual, with something over the element that came there as it was pressed, or with something over
@@ -445,27 +463,27 @@ export class WebTools extends ToolFamily {
             ({ read }) => card(read, `Type in browser tab ${open.number}${CHANGED}`),
           );
           if (unready) return Fail(unready);
-          const { read: field, how } = typing;
+          const { read: field, how, partly } = typing;
           // What a script cannot fill takes the text from the browser, wherever its focus is by then.
           if (how === 'focused') {
             const typed: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
             const [, failure] = await this.inputs(open, typed);
             if (failure) return Fail(failure);
           }
-          if (!submit) return Ok(`Typed into ${field.label}.`);
-          // Enter is an action of its own: what the field now holds has changed, but not where it may send it.
-          const [, held] = await this.landed(
-            field,
-            () => this.stillHolding(open, at),
-            (on, now) => this.sameRoute(on, now),
-            (on) => card(on, `Press Enter in browser tab ${open.number}${CHANGED}`),
-          );
-          if (held)
-            return Fail(new ToolRefusal(`Typed, but Enter was not pressed. ${held.message}`));
-          const [, unsent] = await this.inputs(open, this.keys.enter);
-          return unsent
-            ? Fail(unsent)
-            : Ok(`Typed into ${field.label} and pressed Enter. ${await this.settled(open)}`);
+          const short = partly ? ` ${this.shortfall(partly)}` : '';
+          if (!submit)
+            return Ok(
+              partly ? `Typed into ${field.label}, but${short}` : `Typed into ${field.label}.`,
+            );
+          const [, unsent] = await this.entered(open, at, field, card, partly);
+          if (unsent) return Fail(unsent);
+          const [, failed] = await this.inputs(open, this.keys.enter);
+          return failed
+            ? Fail(failed)
+            : Ok(
+                `Typed into ${field.label} and pressed Enter.${partly ? ` Note that${short}` : ''} ` +
+                  (await this.settled(open)),
+              );
         },
       }),
       this.define({
@@ -547,29 +565,41 @@ export class WebTools extends ToolFamily {
             );
           const [, denied] = await card(point, '');
           if (denied) return Fail(denied);
-          const [choice, moved] = await this.landed<Choice>(
+          const [choice, moved] = await this.landed<Choice, Chosen>(
             { read: point },
             ({ read }) => this.choose(open, at, read, values),
-            (_, { done }) => done !== undefined,
+            (_, now): now is Chosen => now.done !== undefined,
             ({ read }) => card(read, CHANGED),
           );
           if (moved) return Fail(moved);
-          const chosen = choice.done!;
+          const { done: chosen, read } = choice;
+          if (chosen.disabled?.length) {
+            return Fail(
+              new ToolRefusal(
+                `${chosen.disabled.join(', ')} is disabled in ${read.label}, so nothing was chosen.`,
+              ),
+            );
+          }
           if (chosen.split?.length) {
             return Fail(
               new ToolRefusal(
-                `${chosen.split.join(', ')} shows as one option of ${point.label} and is the value of another, so ` +
+                `${chosen.split.join(', ')} shows as one option of ${read.label} and is the value of another, so ` +
                   'nothing was chosen. Give the value of the option you mean.',
               ),
             );
           }
           if (chosen.chosen.length === 0 && chosen.missing.length === values.length) {
             return Fail(
-              new ToolRefusal(`${point.label} has none of those options, or is not a drop-down.`),
+              new ToolRefusal(`${read.label} has none of those options, or is not a drop-down.`),
             );
           }
           const left = chosen.missing.length > 0 ? ` Not found: ${chosen.missing.join(', ')}.` : '';
-          return Ok(`Chosen in ${point.label}: ${chosen.chosen.join(', ')}.${left}`);
+          const now = chosen.chosen.join(', ') || 'nothing';
+          return Ok(
+            chosen.undone
+              ? `The page changed the choice in ${read.label} as it was made; chosen now: ${now}.${left}`
+              : `Chosen in ${read.label}: ${now}.${left}`,
+          );
         },
       }),
       this.define({
@@ -824,6 +854,18 @@ export class WebTools extends ToolFamily {
    * An approved action is judged again as it lands: what it acts on is read once more and, when that is not what was
    * approved, asked about again, a few times at most. Answers what it was last read to be, to act on.
    */
+  private landed<T, S extends T>(
+    approved: T,
+    read: (on: T) => Promise<Result<T, ToolRefusal>>,
+    same: (on: T, now: T) => now is S,
+    askAgain: (now: T) => Promise<Result<void, ToolRefusal>>,
+  ): Promise<Result<S, ToolRefusal>>;
+  private landed<T>(
+    approved: T,
+    read: (on: T) => Promise<Result<T, ToolRefusal>>,
+    same: (on: T, now: T) => boolean,
+    askAgain: (now: T) => Promise<Result<void, ToolRefusal>>,
+  ): Promise<Result<T, ToolRefusal>>;
   private async landed<T>(
     approved: T,
     read: (on: T) => Promise<Result<T, ToolRefusal>>,
@@ -912,7 +954,11 @@ export class WebTools extends ToolFamily {
       actedShape,
     );
     if (failure) return Fail(failure);
-    if (answer.outcome === 'done') return Ok({ read, how: 'typed' });
+    if (answer.outcome === 'done') {
+      if (answer.held) return Ok({ read, how: 'typed' });
+      return Ok({ read, how: 'typed', partly: answer.secret ? 'password' : 'text' });
+    }
+    if (answer.outcome === 'nothing') return Fail(this.nothingTyped(read.label));
     if (answer.outcome === 'unfocused') return Fail(this.unfocused(read.label));
     if (answer.outcome === 'uneditable') return Fail(this.notAField(read.label));
     const [now, unusable] = this.usable(answer.now, at);
@@ -945,9 +991,61 @@ export class WebTools extends ToolFamily {
     );
     if (failure) return Fail(failure);
     if (answer.outcome === 'done') return Ok({ read, done: answer });
+    if (answer.outcome === 'uneditable')
+      return Fail(new ToolRefusal(`${read.label} is disabled, so nothing was chosen.`));
     if (answer.outcome !== 'changed') return Fail(this.pageSilent());
     const [now, unusable] = this.usable(answer.now, at);
     return unusable ? Fail(unusable) : Ok({ read: now });
+  }
+
+  private nothingTyped(label: string): ToolRefusal {
+    return new ToolRefusal(
+      `Nothing was typed into ${label}: the browser did not take the text. It may already be as full as it allows.`,
+    );
+  }
+
+  private shortfall(partly: 'password' | 'text'): string {
+    return partly === 'password'
+      ? 'not all of it went in.'
+      : 'the field does not hold all of the text: a limit on its length, or the kind of value it takes, may have ' +
+          'kept some out.';
+  }
+
+  /**
+   * Asks what Enter after typing needs: it is an action of its own, on the same element, going where it did; the field
+   * holds something else by now. A field that does not hold all of the text is asked about before anything else.
+   */
+  private async entered(
+    open: BrowserTab,
+    at: number,
+    field: Point,
+    card: (on: Point, title: string) => Promise<Result<void, ToolRefusal>>,
+    partly: 'password' | 'text' | undefined,
+  ): Promise<Result<void, ToolRefusal>> {
+    const notPressed = (why: ToolRefusal) =>
+      Fail(
+        new ToolRefusal(
+          `Typed, but Enter was not pressed. ${partly ? `Also, ${this.shortfall(partly)} ` : ''}${why.message}`,
+        ),
+      );
+    let approved = field;
+    if (partly) {
+      const [now, gone] = await this.stillHolding(open, at);
+      if (gone) return notPressed(gone);
+      const [, denied] = await card(
+        now,
+        `Press Enter in browser tab ${open.number}: the field doesn’t hold all of the text`,
+      );
+      if (denied) return notPressed(denied);
+      approved = now;
+    }
+    const [, held] = await this.landed(
+      approved,
+      () => this.stillHolding(open, at),
+      (on, now) => on.identity === now.identity && this.sameRoute(on, now),
+      (on) => card(on, `Press Enter in browser tab ${open.number}${CHANGED}`),
+    );
+    return held ? notPressed(held) : Ok(undefined);
   }
 
   private unfocused(label: string): ToolRefusal {
@@ -977,7 +1075,7 @@ export class WebTools extends ToolFamily {
 
   /** As `holding`, once the text is in: what is left to say is about Enter. */
   private async stillHolding(open: BrowserTab, at: number): Promise<Result<Point, ToolRefusal>> {
-    const [now, missing] = await this.pointed(open, at);
+    const [now, missing] = await this.pointed(open, at, { act: true });
     if (missing) return Fail(missing);
     return now.focused
       ? Ok(now)
