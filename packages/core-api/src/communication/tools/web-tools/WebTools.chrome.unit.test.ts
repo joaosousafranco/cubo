@@ -850,9 +850,9 @@ for (const name of ['focus', 'input'])
   });
 
   it.each<[string, string, string]>([
-    ['a full field takes no more', 'value="abc" maxlength="3"', 'd'],
-    ['a number field takes no letters', 'type="number"', 'abc'],
-  ])('says nothing was typed, and presses no Enter, when %s', async (_case, attributes, text) => {
+    ['a full field takes no more', 'value="abc" maxlength="3"', 'd', 'as full as it allows'],
+    ['a number field takes no letters', 'type="number"', 'abc', 'takes numbers only'],
+  ])('says nothing was typed, and presses no Enter, when %s', async (_case, attributes, text, why) => {
     // Arrange
     await show(`<form onsubmit="out.textContent = 'sent'; return false">
 <input id="f" aria-label="Code" ${attributes}></form><p id="out"></p>`);
@@ -863,7 +863,7 @@ for (const name of ['focus', 'input'])
     const [out] = await change('out.textContent')();
 
     // Assert
-    expect([typed, out]).toEqual([expect.stringContaining('Nothing was typed'), '']);
+    expect([typed, out]).toEqual([expect.stringMatching(`Nothing was typed.*${why}`), '']);
   });
 
   it('types over a field the text it already holds, though it takes no more', async () => {
@@ -904,7 +904,7 @@ lines</textarea>`);
     await show(`<form onsubmit="out.textContent = 'sent'; return false">
 <input id="f" aria-label="Field" ${attributes}></form><p id="out"></p>`);
     const ref = await refOf('Field');
-    refusing = /all of the text$/;
+    refusing = /different from the text$/;
 
     // Act
     const typed = await call('web_type', { ref, text, submit: true });
@@ -912,11 +912,11 @@ lines</textarea>`);
 
     // Assert
     expect([typed, out, asked.map(({ title }) => title)]).toEqual([
-      expect.stringContaining('the field does not hold all of the text'),
+      expect.stringContaining('the field holds something different from the text'),
       '',
       [
         'Type in browser tab 1',
-        'Press Enter in browser tab 1: the field doesn’t hold all of the text',
+        'Press Enter in browser tab 1: the field holds something different from the text',
       ],
     ]);
   });
@@ -952,7 +952,7 @@ lines</textarea>`);
     expect([typed, out, asked.length]).toMatchObject([{ isError: false }, 'sent', 1]);
   });
 
-  it('says not all of a password went in, and nothing of it', async () => {
+  it('says a password field holds something different, and nothing of it', async () => {
     // Arrange
     await show(`<input type="password" aria-label="Secret" maxlength="3">`);
     const ref = await refOf('Secret');
@@ -963,9 +963,25 @@ lines</textarea>`);
     // Assert
     expect(typed).toEqual({
       isError: false,
-      text: expect.stringMatching(/^Typed into .*, but not all of it went in\.$/),
+      text: expect.stringMatching(/^Typed into .*, but the field holds something different from the text\.$/),
     });
     expect(JSON.stringify(typed)).not.toContain('hun');
+  });
+
+  it('says an emptied field that keeps its prefix holds something different', async () => {
+    // Arrange
+    await show(`<input id="f" aria-label="Phone" value="+351 912"
+  oninput="if (!this.value.startsWith('+351 ')) this.value = '+351 '">`);
+    const ref = await refOf('Phone');
+
+    // Act
+    const typed = await call('web_type', { ref, text: '' });
+
+    // Assert
+    expect(typed).toEqual({
+      isError: false,
+      text: expect.stringMatching(/^Typed into .*, but the field holds something different from the text\.$/),
+    });
   });
 
   it('asks again before Enter when the field was replaced by one that looks the same', async () => {

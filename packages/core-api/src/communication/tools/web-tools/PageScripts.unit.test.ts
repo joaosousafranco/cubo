@@ -642,7 +642,7 @@ describe('onPage', () => {
         'password',
         'ab c',
         'abc',
-        { outcome: 'done', held: false, secret: true },
+        { outcome: 'done', held: false },
       ],
       ['a password left as typed', 'password', 'ab c', 'ab c', { outcome: 'done' }],
       ['a point put between digits', 'text', '100', '1.00', { outcome: 'done', held: false }],
@@ -693,6 +693,18 @@ describe('onPage', () => {
 
       // Assert
       expect(answer).toEqual(expected);
+    });
+
+    it('tells that a number field took none of the text', () => {
+      // Arrange
+      marked('<input type="number" value="1">');
+      editing(() => false);
+
+      // Act
+      const answer = fill(1, 'abc', false);
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'nothing', number: true });
     });
 
     it('says nothing was typed when a full field takes no space after it', () => {

@@ -766,8 +766,8 @@ export class PageScripts {
         if (deepFocus() !== field) return { outcome: 'unfocused' };
         if (now.fingerprint !== command.fingerprint) return { outcome: 'changed', now };
         const wanted = `${command.clear ? '' : field.value}${command.text}`;
-        const secret = field.type === 'password';
-        const exact = secret || field.type === 'number';
+        const numeric = field.type === 'number';
+        const exact = numeric || field.type === 'password';
         let nothing = false;
         const before = field.value;
         // Nothing to add to what stays: a delete at the caret would take a character away.
@@ -789,9 +789,9 @@ export class PageScripts {
             ? !taken || (!heard && field.value === before)
             : !taken && field.value !== '';
         }
-        if (nothing) return { outcome: 'nothing' };
+        if (nothing) return { outcome: 'nothing', ...(numeric ? { number: true } : {}) };
         if (holds(field.value, wanted, exact, field.value === before)) return { outcome: 'done' };
-        return { outcome: 'done', held: false, ...(secret ? { secret: true } : {}) };
+        return { outcome: 'done', held: false };
       }
       case 'select': {
         const element = byRef(command.ref);

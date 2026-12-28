@@ -46,6 +46,8 @@ const NOT_COMPLETED =
 const COVERED = 'covered:';
 const KEPT_CHANGING =
   'The page kept changing what this would act on, so it was not done. Do not try this action again; tell the user.';
+/** What is said of a field that, after typing, does not hold what was approved. */
+const DIFFERS = 'the field holds something different from the text';
 /** A click's reads: a form's address is said only when what is clicked sends it. */
 const CLICK = { click: true } as const;
 /** Off the page: the button let go there clicks nothing. */
@@ -132,10 +134,8 @@ const actedShape = z.discriminatedUnion('outcome', [
     unconfirmed: z.boolean().optional(),
     /** After typing: the field holds the text asked for. */
     held: z.boolean().default(true),
-    /** The field that does not is a password's. */
-    secret: z.boolean().optional(),
   }),
-  z.object({ outcome: z.literal('nothing') }),
+  z.object({ outcome: z.literal('nothing'), number: z.boolean().optional() }),
   z.object({ outcome: z.literal('changed'), now: pointShape }),
   z.object({ outcome: z.literal('unfocused') }),
   z.object({ outcome: z.literal('uneditable') }),
@@ -164,12 +164,12 @@ type Point = Read & {
 
 /**
  * How far typing got with a field: its text is in, it has the focus and waits for the text the browser's way, or it is not
- * what was approved. `partly` marks a field that does not hold all of the text.
+ * what was approved. `differs` marks a field that holds something different from the text.
  */
 type Typing = {
   readonly read: Point;
   readonly how: 'approved' | 'typed' | 'focused' | 'changed';
-  readonly partly?: 'password' | 'text';
+  readonly differs?: boolean;
 };
 
 /** A drop-down as last read, and what was chosen in it. */
@@ -467,25 +467,24 @@ export class WebTools extends ToolFamily {
             ({ read }) => card(read, `Type in browser tab ${open.number}${CHANGED}`),
           );
           if (unready) return Fail(unready);
-          const { read: field, how, partly } = typing;
+          const { read: field, how, differs } = typing;
           // What a script cannot fill takes the text from the browser, wherever its focus is by then.
           if (how === 'focused') {
             const typed: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
             const [, failure] = await this.inputs(open, typed);
             if (failure) return Fail(failure);
           }
-          const short = partly ? ` ${this.shortfall(partly)}` : '';
           if (!submit)
             return Ok(
-              partly ? `Typed into ${field.label}, but${short}` : `Typed into ${field.label}.`,
+              differs ? `Typed into ${field.label}, but ${DIFFERS}.` : `Typed into ${field.label}.`,
             );
-          const [, unsent] = await this.entered(open, at, field, card, partly);
+          const [, unsent] = await this.entered(open, at, field, card, differs);
           if (unsent) return Fail(unsent);
           const [, failed] = await this.inputs(open, this.keys.enter);
           return failed
             ? Fail(failed)
             : Ok(
-                `Typed into ${field.label} and pressed Enter.${partly ? ` Note that${short}` : ''} ` +
+                `Typed into ${field.label} and pressed Enter.${differs ? ` Note that ${DIFFERS}.` : ''} ` +
                   (await this.settled(open)),
               );
         },
@@ -968,9 +967,9 @@ export class WebTools extends ToolFamily {
     if (failure) return Fail(failure);
     if (answer.outcome === 'done') {
       if (answer.held) return Ok({ read, how: 'typed' });
-      return Ok({ read, how: 'typed', partly: answer.secret ? 'password' : 'text' });
+      return Ok({ read, how: 'typed', differs: true });
     }
-    if (answer.outcome === 'nothing') return Fail(this.nothingTyped(read.label));
+    if (answer.outcome === 'nothing') return Fail(this.nothingTyped(read.label, answer.number));
     if (answer.outcome === 'unfocused') return Fail(this.unfocused(read.label));
     if (answer.outcome === 'uneditable') return Fail(this.notAField(read.label));
     const [now, unusable] = this.usable(answer.now, at);
@@ -1016,43 +1015,40 @@ export class WebTools extends ToolFamily {
     return failure ? Fail(this.refused(failure)) : Ok(undefined);
   }
 
-  private nothingTyped(label: string): ToolRefusal {
+  private nothingTyped(label: string, number: boolean | undefined): ToolRefusal {
+    const why = number
+      ? 'It is a number field, which takes numbers only.'
+      : 'It may already be as full as it allows.';
     return new ToolRefusal(
-      `Nothing was typed into ${label}: the browser did not take the text. It may already be as full as it allows.`,
+      `Nothing was typed into ${label}: the browser did not take the text. ${why}`,
     );
-  }
-
-  private shortfall(partly: 'password' | 'text'): string {
-    return partly === 'password'
-      ? 'not all of it went in.'
-      : 'the field does not hold all of the text: a limit on its length, or the kind of value it takes, may have ' +
-          'kept some out.';
   }
 
   /**
    * Asks what Enter after typing needs: it is an action of its own, on the same element, going where it did; the field
-   * holds something else by now. A field that does not hold all of the text is asked about before anything else.
+   * holds something else by now. A field that holds something different from the text is asked about before anything
+   * else.
    */
   private async entered(
     open: BrowserTab,
     at: number,
     field: Point,
     card: (on: Point, title: string) => Promise<Result<void, ToolRefusal>>,
-    partly: 'password' | 'text' | undefined,
+    differs: boolean | undefined,
   ): Promise<Result<void, ToolRefusal>> {
     const notPressed = (why: ToolRefusal) =>
       Fail(
         new ToolRefusal(
-          `Typed, but Enter was not pressed. ${partly ? `Also, ${this.shortfall(partly)} ` : ''}${why.message}`,
+          `Typed, but Enter was not pressed. ${differs ? `Also, ${DIFFERS}. ` : ''}${why.message}`,
         ),
       );
     let approved = field;
-    if (partly) {
+    if (differs) {
       const [now, gone] = await this.stillHolding(open, at);
       if (gone) return notPressed(gone);
       const [, denied] = await card(
         now,
-        `Press Enter in browser tab ${open.number}: the field doesn’t hold all of the text`,
+        `Press Enter in browser tab ${open.number}: ${DIFFERS}`,
       );
       if (denied) return notPressed(denied);
       approved = now;

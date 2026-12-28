@@ -2170,31 +2170,39 @@ describe('WebTools, what an action lands on', () => {
   });
 
   const HELD_PLAIN = { ...PLAIN, focused: true, identity: 'one' };
-  const PARTLY = 'Press Enter in browser tab 1: the field doesn’t hold all of the text';
-  const SHORT =
-    'the field does not hold all of the text: a limit on its length, or the kind of value it takes, may have ' +
-    'kept some out.';
+  const PARTLY = 'Press Enter in browser tab 1: the field holds something different from the text';
+  const SHORT = 'the field holds something different from the text.';
 
-  it.each<[string, object, string]>([
-    ['text', { held: false }, `Typed into - textbox "Search" [ref=3], but ${SHORT}`],
-    [
-      'a password',
-      { held: false, secret: true },
-      'Typed into - textbox "Search" [ref=3], but not all of it went in.',
-    ],
-  ])('says when not all of %s is in the field', async (_case, answer, said) => {
+  it.each(['shoes', ''])('says the field holds something different from the text “%s”', async (text) => {
     // Arrange
     const { call, userTab } = setup();
-    await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', ...answer } });
+    await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', held: false } });
 
     // Act
-    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+    const reply = await call('web_type', { ref: 3, text });
 
     // Assert
-    expect(reply).toEqual(ok(said));
+    expect(reply).toEqual(ok(`Typed into - textbox "Search" [ref=3], but ${SHORT}`));
   });
 
-  it('asks again before Enter when not all of the text is in, and presses it once allowed', async () => {
+  it('says a number field takes numbers only when it took none of the text', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: HELD_PLAIN, fill: { outcome: 'nothing', number: true } });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'abc' });
+
+    // Assert
+    expect(reply).toEqual(
+      refused(
+        'Nothing was typed into - textbox "Search" [ref=3]: the browser did not take the text. It is a number ' +
+          'field, which takes numbers only.',
+      ),
+    );
+  });
+
+  it('asks again before Enter when the field holds something else, and presses it once allowed', async () => {
     // Arrange
     const { call, asked, userTab } = setup();
     const { page } = await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', held: false } });
@@ -2221,7 +2229,7 @@ describe('WebTools, what an action lands on', () => {
       { ...HELD_PLAIN, focused: false },
       'The focus moved after typing, so Enter would not go to - textbox "Search" [ref=3]. Take a new web_snapshot.',
     ],
-  ])('presses no Enter on part of a text when %s', async (_case, after, why) => {
+  ])('presses no Enter on a different text when %s', async (_case, after, why) => {
     // Arrange
     const { call, userTab } = setup({ approve: (title) => title !== PARTLY });
     const { page } = await userTab({
