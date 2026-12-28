@@ -74,15 +74,21 @@ const SHELL_VARIABLE =
 
 /** One argument as it is typed. */
 const ARGUMENT = String.raw`("[^"\n]*"|'[^'\n]*'|[^\s;|&"']+)`;
+/** One word as a shell reads it: quoted parts, which may hold anything, and bare characters, run together. */
+const SHELL_WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\\n]){0,1000}"|'[^'\n]{0,1000}'|[^\s|;&"']){1,200}`;
+/** What may stand between a program and its flag: all of one command, its quoted parts whole. */
+const SAME_COMMAND = String.raw`(?:"(?:\\[\s\S]|[^"\\\n]){0,200}"|'[^'\n]{0,200}'|[^\n;|&"']){0,200}?`;
 /** Clients that take a password on their command line. */
 const PASSWORD_ARGUMENTS: readonly RegExp[] = [
-  String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b[^\n;|&]{0,200}?[ \t]-p)`,
+  String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b${SAME_COMMAND}[ \t]-p)`,
   String.raw`(\bsshpass[ \t]{1,8}-p[ \t]{0,8})`,
-  String.raw`(\bredis-cli\b[^\n;|&]{0,200}?[ \t]-a[ \t]{1,8})`,
+  String.raw`(\bredis-cli\b${SAME_COMMAND}[ \t]-a[ \t]{1,8})`,
 ].map((before) => new RegExp(`${before}${ARGUMENT}`, 'g'));
 /** What is written out for a command that reads a secret from what is piped to it. */
-const PIPED =
-  /(\b(?:echo|printf)(?:[ \t]{1,8}(?:-[neE]{1,3}|'%s(?:\\n)?'|"%s(?:\\n)?"))*[ \t]{1,8})([^|;&\n]{0,1000}?[^\s|;&])(?=[ \t]*\|[^|\n;&]{0,200}?(?:--password-stdin|--token-stdin|--with-token|\bsudo[ \t]+-S\b|\bchpasswd\b))/g;
+const PIPED = new RegExp(
+  String.raw`(\b(?:echo|printf)(?:[ \t]{1,8}(?:-[neE]{1,3}|'%s(?:\\n)?'|"%s(?:\\n)?"))*[ \t]{1,8})(${SHELL_WORD}(?:[ \t]{1,8}${SHELL_WORD}){0,20})(?=[ \t]{0,8}\|[^|\n;&]{0,200}?(?:--password-stdin|--token-stdin|--with-token|\bsudo[ \t]+-S\b|\bchpasswd\b))`,
+  'g',
+);
 
 /**
  * A user name or password written into an address. A password may hold any character but a space, so all up to the last
@@ -286,7 +292,8 @@ export class ReviewRedaction {
   private variables(value: unknown, shown: (text: string) => string, found: Found): unknown {
     // A text returned for a key is not walked again, so it is read here as any other.
     if (typeof value === 'string') return shown(this.variableText(value, found));
-    if (Array.isArray(value)) return value.map((item) => this.listed(item, found));
+    if (Array.isArray(value))
+      return value.map((item, index) => this.listed(item, value[index - 1], found));
     if (!this.isRecord(value)) return value;
     const entries = Object.entries(value).map(([name, held]) => [
       name,
@@ -319,13 +326,22 @@ export class ReviewRedaction {
    * One variable of a list: `NAME=value`, a name alone, or a record of the two. Anything else is a form the office does
    * not know, and is kept whole from the model.
    */
-  private listed(item: unknown, found: Found): unknown {
+  private listed(item: unknown, before: unknown, found: Found): unknown {
     if (typeof item === 'string') {
       if (item.includes('=')) return this.variableText(item, found);
       // A name passed on as it is; any other text alone may be a value.
-      if (CAPITALS.test(item) || REFERENCE.test(item)) return item;
+      if (REFERENCE.test(item) || this.passedOn(item, before)) return item;
     }
     return this.isRecord(item) ? this.variable(item, found) : this.withheld(item, found);
+  }
+
+  /**
+   * Whether a text alone in a list is the name of a variable: written as one is, and not what a list of names and values
+   * would hold after a secret’s name, or as a key with its digits.
+   */
+  private passedOn(item: string, before: unknown): boolean {
+    if (!CAPITALS.test(item) || (/\d/.test(item) && !item.includes('_'))) return false;
+    return typeof before !== 'string' || before.includes('=') || !SECRET_NAME.test(before);
   }
 
   /** A variable given as a record: the name it gives is kept, and everything else is taken for its value. */

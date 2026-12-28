@@ -28,10 +28,12 @@ export const WEB_ADDRESS_KEYS: Readonly<Record<string, readonly string[]>> = {
 };
 /** What `web_go` takes in place of an address: each runs the page again, and whatever it was sent. */
 export const PAGE_STEPS: readonly string[] = ['back', 'forward', 'reload'];
+/** Names that servers and tools that drive a browser, or the whole screen, go by. */
+const BROWSERS =
+  'playwright|puppeteer|selenium|webdriver|chrome|stagehand|devtools|firefox|safari|computer[-_]?use';
 /** A server, or a tool, named like one that drives a browser: all of it is held, as the office knows none of them. */
-export const BROWSER_SERVER =
-  /browser|playwright|puppeteer|selenium|webdriver|chrome|stagehand|devtools|firefox|safari|computer[-_]?use|(?:^|[_.:/-])cdp(?![a-z])/i;
-export const BROWSER_TOOL = /(?:^|[_.:/-])(?:browser|puppeteer|playwright)[_-]/i;
+export const BROWSER_SERVER = new RegExp(`browser|${BROWSERS}|(?:^|[_.:/-])cdp(?![a-z])`, 'i');
+export const BROWSER_TOOL = new RegExp(`(?:^|[_.:/-])(?:browser|cdp|${BROWSERS})[_-]`, 'i');
 /** An address that only shows a page. Any other, `javascript:` among them, can act on the one that is open. */
 export const PAGE_ADDRESS = /^(https?:|about:blank$)/i;
 /** Harnesses that send too little of what they ask (a title or names alone) for it to be judged. */

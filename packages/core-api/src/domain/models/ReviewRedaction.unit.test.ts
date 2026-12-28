@@ -385,3 +385,38 @@ describe('ReviewRedaction, what is no secret and is shown', () => {
     expect(hidden).toBe(true);
   });
 });
+
+describe('ReviewRedaction, a secret behind quotes and lists', () => {
+  it.each<[string, unknown]>([
+    [
+      'one with an ampersand piped to a sign-in',
+      { command: `echo '${S}&x' | runner login --password-stdin` },
+    ],
+    ['one with a semicolon piped', { command: `echo "${S};x" | runner login --password-stdin` }],
+    ['one with a bar piped', { command: `printf '%s' '${S}|x' | runner login --token-stdin` }],
+    [
+      'one after a statement that ends in a semicolon',
+      { command: `mysql -e "select 1;" -p${S} db` },
+    ],
+    ['one after a quoted bar', { command: `redis-cli -n 'a|b' -a ${S} ping` }],
+    ['one after a secret’s name in a flat list', { env: ['API_TOKEN', 'AB12CD34EF'] }],
+    ['one shaped like a name, in a flat list', { env: ['DB', 'AB12CD34EF'] }],
+  ])('hides %s', (_case, input) => {
+    // Act
+    const { text, hidden } = sent(input);
+
+    // Assert
+    expect([text.includes(S), text.includes('AB12CD34EF'), hidden]).toEqual([false, false, true]);
+  });
+
+  it.each(['mysql "', "mysql '", "echo '", 'echo "a" ', 'redis-cli "a" '])(
+    'reads a long run of %j',
+    (part) => {
+      // Act
+      const { text } = sent({ command: part.repeat(Math.ceil(60_000 / part.length)) });
+
+      // Assert
+      expect(text.length).toBeGreaterThan(0);
+    },
+  );
+});

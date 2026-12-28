@@ -11,6 +11,14 @@ const MIN_SECRET = 8;
 const WEB_TOKENS = 'web-tokens';
 type Shape = RegExp | MixedRunShape | typeof WEB_TOKENS;
 
+/** Tokens known by how they start, as long as the real ones. */
+const PREFIXED_TOKENS: readonly Shape[] = [
+  /\bnpm_[A-Za-z0-9]{36,}/g,
+  /\bglpat-[A-Za-z0-9_-]{20,}/g,
+  /\bAIza[0-9A-Za-z_-]{35,}/g,
+  /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g,
+];
+
 const SHAPES: readonly Shape[] = [
   /\bBearer(?:\s|\\[tnr])+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bAuthorization\s*:\s*Basic(?:\s|\\[tnr])+[A-Za-z0-9+/=._~-]{4,}/gi,
@@ -22,6 +30,7 @@ const SHAPES: readonly Shape[] = [
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bev[sk]_[A-Za-z0-9_-]+/g,
+  ...PREFIXED_TOKENS,
 ];
 
 /** Between two lines of a key: white space, or a line end as it is written inside a text. */
@@ -52,10 +61,7 @@ const FIXED_SHAPES: readonly Shape[] = [
   new MixedRunShape(/\bgithub_pat_([A-Za-z0-9_]{36,})/g, [/\d/, /[A-Z]/]),
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   new MixedRunShape(/\bxox[abprs]-([A-Za-z0-9-]{20,})/g, [/\d/]),
-  /\bnpm_[A-Za-z0-9]{36,}/g,
-  /\bglpat-[A-Za-z0-9_-]{20,}/g,
-  /\bAIza[0-9A-Za-z_-]{35,}/g,
-  /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g,
+  ...PREFIXED_TOKENS,
   // The office's own event secrets and signing keys: 32 random bytes.
   /\bev[sk]_[A-Za-z0-9_-]{43,}/g,
 ];

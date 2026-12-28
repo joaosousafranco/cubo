@@ -115,6 +115,10 @@ describe('UncheckedRequests', () => {
       ['another of them', asked('mcp__chrome-devtools__fill')],
       ['a browser tool under a server of another name', asked('mcp__qa__browser_type')],
       ['a browser tool with no server', asked('puppeteer_click')],
+      ...['devtools', 'firefox', 'safari', 'cdp', 'computer_use', 'chrome', 'selenium'].map(
+        (name): [string, ReviewInput] => [`a ${name} tool with no server`, asked(`${name}_click`)],
+      ),
+      ['such a tool under a neutral server', asked('mcp__qa__webdriver_open')],
       ['one only its title names', { title: 'mcp.playwright.click' }],
       [
         'one Codex describes by server and tool',
