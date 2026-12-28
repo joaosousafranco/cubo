@@ -941,6 +941,21 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       ]);
     });
 
+    it('says which model was asked where a password is asked for by the next look', async () => {
+      // Arrange
+      const first = review({ model: 'small-1', ms: 700 });
+      const desked = await office({ verdict: { kind: 'none', review: first } });
+      const prompt: ReviewInput = { title: 'Send', input: { screen: 'Password:', keys: 'typed' } };
+
+      // Act
+      await desked.outcome(
+        desked.permissions.ask('task-1', REQUEST, screen('a'), () => prompt),
+      );
+
+      // Assert
+      expect(desked.unjudged.mock.calls.map((call) => call.slice(1))).toEqual([['password', first]]);
+    });
+
     it.each<[string, ReviewInput, string]>([
       [
         'asks for a password',

@@ -483,10 +483,12 @@ export class PermissionDesk {
   ): Promise<RuleReviewVerdict> {
     const [harness] = await this.harnesses.get(task.harnessId);
     let looked = reviewInput;
+    // What an earlier look asked, for a later one that gives up to say.
+    let asked: PermissionReview | undefined;
     for (let again = 0; ; again += 1) {
       // Asked of every look: what is there now may be something no model is to be sent.
       const cause = this.uncheckedRequests.causeFor(harness, looked);
-      if (cause) return this.reviewer.unjudged(task, cause);
+      if (cause) return this.reviewer.unjudged(task, cause, asked);
       const verdict = await this.reviewer.check(
         task,
         request,
@@ -500,6 +502,7 @@ export class PermissionDesk {
       if (isDeepStrictEqual(now, looked)) return verdict;
       if (again === MAX_REVIEW_LOOKS_AGAIN)
         return this.reviewer.unjudged(task, 'changed', verdict.review);
+      asked = verdict.review;
       looked = now;
     }
   }
