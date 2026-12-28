@@ -564,7 +564,7 @@ describe('PayloadSecrets', () => {
 });
 
 describe('PayloadSecrets, keys told from names by what they hold', () => {
-  it('looks for both through MixedRunShape, which reads each run once', () => {
+  it('looks for them through MixedRunShape, which reads each run once', () => {
     // Arrange
     const replaced = vi.spyOn(MixedRunShape.prototype, 'replaced');
     const apiKey = `sk-${'Ab1x'.repeat(10)}`;
@@ -575,6 +575,8 @@ describe('PayloadSecrets, keys told from names by what they hold', () => {
 
     // Assert
     expect(replaced.mock.results.map(({ value }) => value)).toEqual([
+      `[hidden] ${chatToken}`,
+      // The fine-grained GitHub token's pass finds none here.
       `[hidden] ${chatToken}`,
       '[hidden] [hidden]',
     ]);
@@ -589,5 +591,18 @@ describe('PayloadSecrets, keys told from names by what they hold', () => {
 
     // Assert
     expect(shown).toBe('push --token [hidden] origin');
+  });
+
+  describe('text that must keep all the rest', () => {
+    it.each([
+      ['with no digit', 'github_pat_Migration_Guide_for_the_whole_engineering_team'],
+      ['with no capital', 'github_pat_rotation_runbook_2026_for_every_service_account'],
+    ])('leaves alone a name %s that starts like a fine-grained GitHub token', (_case, name) => {
+      // Arrange & Act
+      const result = secrets.hideKnown(name, []);
+
+      // Assert
+      expect(result).toBe(name);
+    });
   });
 });
