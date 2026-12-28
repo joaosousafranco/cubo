@@ -446,7 +446,7 @@ export const en = {
       worktreeInPlace:
         'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
       workshopWriteRefused:
-        'Cubo refused a change the agent asked for: a workshop only lets it write a file that Cubo can see is in the workshop’s own folder.',
+        'Cubo refused a change the agent asked for: a workshop only lets it write its draft file, and never move a file.',
       workshopWriteRefusedSize:
         'Cubo refused a change the agent asked for: it was too large for Cubo to read in full.',
       accessCancelled:

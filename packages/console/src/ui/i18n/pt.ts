@@ -449,7 +449,7 @@ export const pt: Dictionary = {
       worktreeInPlace:
         'O Cubo não pode criar a pasta própria desta tarefa ao lado da do piso: esta tarefa trabalha diretamente na pasta do piso, ao lado das outras.',
       workshopWriteRefused:
-        'O Cubo recusou uma alteração que o agente pediu: num workshop, ele só pode escrever um ficheiro que o Cubo veja que está na pasta do próprio workshop.',
+        'O Cubo recusou uma alteração que o agente pediu: num workshop, ele só pode escrever o ficheiro do rascunho, e nunca mover um ficheiro.',
       workshopWriteRefusedSize:
         'O Cubo recusou uma alteração que o agente pediu: era demasiado grande para o Cubo a ler por inteiro.',
       accessCancelled:
