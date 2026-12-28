@@ -733,6 +733,7 @@ export const pt: Dictionary = {
     officeHarness: 'O escritório pergunta através de',
     officeHarnessHint:
       'O harness que o escritório usa para escolher o tipo de agente de uma tarefa, dar-lhe nome e sentar novas contratações. Só responde; nunca altera nada.',
+    officeHarnessRulesHint: 'Também verifica as suas regras nas suas palavras.',
   },
   living: {
     wall: 'A parede',

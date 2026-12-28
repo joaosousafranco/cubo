@@ -719,6 +719,7 @@ export const en = {
     officeHarness: 'The office asks through',
     officeHarnessHint:
       'The harness the office uses to pick the agent type for a task, name it and seat new hires. It only answers; it never changes anything.',
+    officeHarnessRulesHint: 'It also checks your rules in your own words.',
   },
   living: {
     wall: 'The wall',
