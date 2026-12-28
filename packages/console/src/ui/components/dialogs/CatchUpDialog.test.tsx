@@ -1,6 +1,6 @@
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
   aFloor,
@@ -14,6 +14,7 @@ import {
 import { LEFT_AT_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
+import i18n from '../../i18n/i18n';
 import { CatchUpDialog } from './CatchUpDialog';
 
 const RECENT = new Date(Date.now() - 60_000).toISOString();
@@ -158,6 +159,31 @@ describe('CatchUpDialog', () => {
       }),
       request: [{ period: 'week', by: 'day' }],
     });
+  });
+
+  it.each([
+    ['en', 'Waiting for you', 'echo… (cut: 5 more characters): one person asks'],
+    ['pt-PT', 'À sua espera', 'echo… (cortado: mais 5 caracteres): uma pessoa pede'],
+  ])('says in %s how much of a request’s title was cut', async (language, region, line) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({
+          status: 'waiting',
+          pendingPermission: { ...REQUEST, title: 'echo', titleCut: 5 },
+        }),
+      ],
+    });
+
+    // Act
+    renderCatchUp('left', snapshot);
+    await settle();
+    const lines = linesOf(region);
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(lines).toEqual([line]);
   });
 
   it('says an agent proposes a change to an automation, which waits for you', async () => {

@@ -16,6 +16,7 @@ import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
 import { useSnapshot } from '../../app/OfficeHooks';
+import { cutText } from '../drawer/cutText';
 import { Badge } from '../primitives/badge';
 import {
   Dialog,
@@ -156,7 +157,10 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
       case 'permission':
         return {
           key: decision.key,
-          text: t('catchUp.permission', { title: decision.title, count: decision.asks.length }),
+          text: t('catchUp.permission', {
+            title: cutText(t, decision.title, decision.titleCut),
+            count: decision.asks.length,
+          }),
           to: taskRoom(decision.asks[0]!.task),
         };
       case 'question':
