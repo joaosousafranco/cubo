@@ -393,6 +393,10 @@ describe('WebTools', () => {
       ['javascript:q://steal(1),a@b', 'javascript:q://steal(1),a@b'],
       ['data:text/plain,a@b.com', 'data:text/plain,a@b.com'],
       ['mailto:ada@example.com', 'mailto:ada@example.com'],
+      ['postgres://ada:secret@db.example.com/a', 'postgres://db.example.com/a'],
+      ['ada:se=cr(e)t;@example.com', 'example.com'],
+      ['ada:p@ss@example.com:8080/a', 'example.com:8080/a'],
+      ['find https://ada:secret@example.com', 'find https://example.com'],
     ])('keeps them off the card of web_go to %s, and goes where it says', async (typed, shown) => {
       // Arrange
       const { call, asked, live, userTab } = setup();

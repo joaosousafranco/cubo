@@ -52,12 +52,13 @@ const CLICK = { click: true } as const;
 /** Off the page: the button let go there clicks nothing. */
 const AWAY = { x: -1, y: -1 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
-const LOGIN = /([a-z][a-z\d+.-]*:\/\/)[^\s/?#\\"]*@/gi;
+const LOGIN = /(:\/\/)[^\s/?#\\"]*@/g;
 /** The addresses whose login the browser takes apart from the rest: only that of these is left out of a typed one. */
 const WEB_SCHEMES = ['http:', 'https:', 'ftp:', 'ws:', 'wss:'];
-/** `user:password@host`, typed with no scheme; anything that runs or is read as written is left alone. */
-const TYPED_LOGIN =
-  /^(?!(?:javascript|data|mailto|tel|blob|about|file):)[^\s/?#@]+:[^\s/?#@()=;,"]*@(?=[a-z\d.-]+(?::\d+)?(?:[/?#]|$))/i;
+/** What runs, or is read as written: a card shows it whole. */
+const AS_WRITTEN = /^(?:javascript|data|mailto|tel|blob|about|file):/i;
+/** `user:password@host`, typed with no scheme. */
+const TYPED_LOGIN = /^[^\s/?#@:]+:[^\s/?#]*@(?=[a-z\d.-]+(?::\d+)?(?:[/?#]|$))/i;
 /** A label with no name, as the page script writes it: `- role [ref=N]` and what follows. */
 const NAMELESS = /^(- [a-z]+)(?= \[ref=\d+\])/;
 /** The name, in its quotes, of a label that has one. */
@@ -676,7 +677,8 @@ export class WebTools extends ToolFamily {
       url.password = '';
       return `${viewed}${url.href}`;
     }
-    return `${viewed}${rest.replace(TYPED_LOGIN, '')}`;
+    if (AS_WRITTEN.test(rest)) return typed;
+    return `${viewed}${rest.replace(LOGIN, '$1').replace(TYPED_LOGIN, '')}`;
   }
 
   private where(open: BrowserTab): string {

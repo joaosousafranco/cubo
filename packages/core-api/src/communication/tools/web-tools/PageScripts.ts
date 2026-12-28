@@ -93,7 +93,8 @@ export class PageScripts {
     const escaped = (text: string) => text.replace(/["\\]/g, '\\$&');
     const quoted = (text: string) => `"${escaped(text)}"`;
     /** What a card may show of a line with an address in it: never a username or password. */
-    const unsigned = (text: string) => text.replace(/([a-z][a-z\d+.-]*:\/\/)[^\s/?#\\"]*@/gi, '$1');
+    // Looked for from the "://": a search from each letter of a scheme takes far too long on a long run of letters.
+    const unsigned = (text: string) => text.replace(/(:\/\/)[^\s/?#\\"]*@/g, '$1');
     const page = { title: document.title, url: location.href };
 
     /** Whether the page shows nothing of an element to a person looking. */
