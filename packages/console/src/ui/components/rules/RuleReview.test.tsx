@@ -1,4 +1,8 @@
-import type { OfficeSnapshot, PermissionRequestView } from '@cubo/contract/contract/OfficeSnapshot';
+import type {
+  OfficeSnapshot,
+  PermissionRequestView,
+  TaskView,
+} from '@cubo/contract/contract/OfficeSnapshot';
 import {
   type PermissionReview,
   REVIEW_FAILURE_CAUSES,
@@ -14,6 +18,8 @@ import i18n from '../../i18n/i18n';
 import { RequestCard } from '../drawer/PermissionCard';
 import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
 import { PersonCard } from '../people/PersonCard';
+import { CheckingRules } from './CheckingRules';
+import { CHECKING_SETTLE_MS } from './CheckingRulesAnnouncer';
 
 const ON = aSnapshot({ sentenceRules: true });
 const RULE = 'Ask me before anything is pushed or published';
@@ -491,19 +497,63 @@ describe('what the rule reviewer said', () => {
   });
 
   describe('while it checks', () => {
-    const render = (snapshot: Partial<OfficeSnapshot>) => {
-      const task = aTask({ checkingRules: true });
-      return renderWithOffice(<PersonCard person={aPerson()} />, {
-        snapshot: aSnapshot({ tasks: [task], ...snapshot }),
+    const CHECKING = 'Checking your rules…';
+    const checking = aTask({ checkingRules: true });
+    const render = (snapshot: Partial<OfficeSnapshot>) =>
+      renderWithOffice(<PersonCard person={aPerson()} />, {
+        snapshot: aSnapshot({ tasks: [checking], ...snapshot }),
       });
-    };
+    const announced = () =>
+      screen.queryAllByRole('status').filter((each) => each.textContent === CHECKING);
 
     it('says so where a permission card would show', () => {
       // Act
       render({ sentenceRules: true });
 
       // Assert
-      expect(screen.getByRole('status')).toHaveTextContent('Checking your rules…');
+      expect(
+        screen.getAllByText(CHECKING).filter((each) => !announced().includes(each)),
+      ).toHaveLength(1);
+    });
+
+    it('announces it once, however many places show it', () => {
+      // Act
+      renderWithOffice(
+        <>
+          <CheckingRules task={checking} />
+          <CheckingRules task={checking} />
+        </>,
+        { snapshot: aSnapshot({ sentenceRules: true, tasks: [checking] }) },
+      );
+
+      // Assert
+      expect(announced()).toHaveLength(1);
+    });
+
+    it('keeps the announcement over requests that follow closely, and drops it after', () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { client } = render({ sentenceRules: true });
+      const emit = (task: TaskView) =>
+        act(() => {
+          client.emit({
+            type: 'snapshot',
+            snapshot: aSnapshot({ sentenceRules: true, tasks: [task] }),
+          });
+        });
+
+      // Act
+      emit(aTask());
+      act(() => vi.advanceTimersByTime(CHECKING_SETTLE_MS - 1));
+      const between = announced().length;
+      emit(checking);
+      emit(aTask());
+      act(() => vi.advanceTimersByTime(CHECKING_SETTLE_MS - 1));
+      const again = announced().length;
+      act(() => vi.advanceTimersByTime(1));
+
+      // Assert
+      expect([between, again, announced().length]).toEqual([1, 1, 0]);
     });
 
     it('says nothing while the switch is off', () => {
@@ -511,7 +561,7 @@ describe('what the rule reviewer said', () => {
       render({});
 
       // Assert
-      expect(screen.queryByText('Checking your rules…')).not.toBeInTheDocument();
+      expect(screen.queryByText(CHECKING)).not.toBeInTheDocument();
     });
   });
 });
