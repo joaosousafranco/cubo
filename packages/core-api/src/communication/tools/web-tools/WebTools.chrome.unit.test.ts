@@ -25,7 +25,6 @@ import type {
   TaskTerminalAccess,
 } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { OfficeTool } from '../office-tool/OfficeTool';
-import { Countdowns } from './Countdowns';
 import { PageScripts } from './PageScripts';
 import { WebKeys } from './WebKeys';
 import { WebTools } from './WebTools';
@@ -114,7 +113,6 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         new WebKeys(),
         listeningOffice(),
         models.browser,
-        new Countdowns(),
       )
         .tools()
         .map((tool): [string, OfficeTool] => [tool.name, tool]),
@@ -616,22 +614,6 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
 
     // Assert
     expect(read).toEqual(Array(3).fill({ isError: false, text: '- button "Here" [ref=1]' }));
-  });
-
-  it.each<[string, string, number]>([
-    ['a countdown a second on', 'Resend 00:58', 1],
-    ['a time of day', 'Resend 00:08', 2],
-  ])('asks about %s %i time(s)', async (_case, after, cards) => {
-    // Arrange
-    await show('<button id="b">Resend 00:59</button>');
-    const ref = await refOf('Resend');
-    whileAsked = change(`b.textContent = '${after}'`);
-
-    // Act
-    await call('web_click', { ref });
-
-    // Assert
-    expect(asked).toHaveLength(cards);
   });
 
   it('pictures the page', async () => {
