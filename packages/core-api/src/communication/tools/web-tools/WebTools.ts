@@ -45,8 +45,10 @@ const KEPT_CHANGING =
 const CLICK = { click: true } as const;
 /** Off the page: the button let go there clicks nothing. */
 const AWAY = { x: -1, y: -1 };
-/** A label with no name, as the page script writes it: `- role [ref=N]`. */
-const NAMELESS = /^- [a-z]+ \[ref=\d+\]/;
+/** A label with no name, as the page script writes it: `- role [ref=N]` and what follows. */
+const NAMELESS = /^(- [a-z]+)(?= \[ref=\d+\])/;
+/** The name, in its quotes, of a label that has one. */
+const NAME = /^- [a-z]+ ("(?:[^"\\]|\\.)*") \[ref=\d+\]/;
 
 const tab = z
   .number()
@@ -779,11 +781,15 @@ export class WebTools extends ToolFamily {
       : Ok(now);
   }
 
-  /** A read with the name the element had at first, when the pointer over it took the name away. */
+  /**
+   * A read with the name the element had at first, when the pointer over it took the name away: only the name, and the
+   * rest as it is now.
+   */
   private named(now: Point, first: Point): Point {
-    return NAMELESS.test(now.label) && !NAMELESS.test(first.label)
-      ? { ...now, label: first.label }
-      : now;
+    const name = NAME.exec(first.label)?.[1];
+    return name === undefined
+      ? now
+      : { ...now, label: now.label.replace(NAMELESS, (start) => `${start} ${name}`) };
   }
 
   /** An element that holds the focus, so what is typed goes to it. */

@@ -2098,6 +2098,34 @@ describe('WebTools, what a click lands on', () => {
     expect(asked.map(({ detail }) => detail)).toEqual([DELETE.label]);
   });
 
+  it('keeps only the name first read, and the rest as it is now', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const was = { ...PAY, label: '- link "Say \\"hi\\"" [ref=3] → http://localhost:3000/a' };
+    const now = { ...PAY, label: '- link [ref=3] → http://localhost:3000/b [disabled]' };
+    await userTab({ point: looks(was, now) });
+
+    // Act
+    await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(asked.map(({ detail }) => detail)).toEqual([
+      '- link "Say \\"hi\\"" [ref=3] → http://localhost:3000/b [disabled]',
+    ]);
+  });
+
+  it('asks about an element that never had a name as it is', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    await userTab({ point: { ...PAY, label: '- button [ref=3]' } });
+
+    // Act
+    await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(asked.map(({ detail }) => detail)).toEqual(['- button [ref=3]']);
+  });
+
   it('keeps the name first read when the pointer takes it away', async () => {
     // Arrange
     const { call, asked, live, userTab } = setup();

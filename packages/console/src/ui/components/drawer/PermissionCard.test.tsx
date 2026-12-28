@@ -592,6 +592,32 @@ describe('RequestCard, a request that acts on an element of a page', () => {
     },
   );
 
+  it('keeps the host of a very long address in sight, whatever stands before it', () => {
+    // Arrange
+    const long = `https://bank.example${'a'.repeat(ADDRESS_MAX)}@evil.example/pay`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/evil\.example/).textContent).toBe(
+      `https://evil.example/pay… (cut: ${long.length - 'https://evil.example/pay'.length} more characters)`,
+    );
+  });
+
+  it('cuts a very long address that names no host where it stands', () => {
+    // Arrange
+    const long = `data:text/html,${'a'.repeat(ADDRESS_MAX)}`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/data:text/).textContent).toBe(
+      `${long.slice(0, ADDRESS_MAX)}… (cut: 15 more characters)`,
+    );
+  });
+
   it('cuts a very long address, and says how much was left off', () => {
     // Arrange
     const long = `https://example.com/${'a'.repeat(ADDRESS_MAX)}`;
