@@ -3,6 +3,7 @@ import { TestModels } from '../../../test/TestModels';
 import { BUILT_IN_RULES, type Rule } from '../../domain/models/Rule';
 import type { AgentPermissionRequest } from '../../domain/models/Task';
 
+import { MAX_NAMED_VALUES } from '../acp-nested-input/NestedInput';
 import { ACPTranslation } from './ACPTranslation';
 
 const models = new TestModels();
@@ -641,6 +642,75 @@ describe('ACPTranslation', () => {
       // Assert
       expect(kept).toBe(digest);
     });
+
+    it.each<[string, unknown, readonly string[], readonly string[] | undefined]>([
+      [
+        'a list of edits',
+        { edits: [{ path: '/w/a' }, { file_path: '/w/b' }] },
+        ['/w/a', '/w/b'],
+        undefined,
+      ],
+      ['an input that is a list', [{ path: '/w/a' }], ['/w/a'], undefined],
+      ['a group', { change: { target: { paths: ['/w/a', '/w/b'] } } }, ['/w/a', '/w/b'], undefined],
+      ['a nested move', { moves: [{ path: '/w/a', new_path: '/w/b' }] }, ['/w/a'], ['/w/b']],
+    ])('takes the paths named inside %s', (_case, rawInput, paths, destinations) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', rawInput },
+        options: [],
+      });
+
+      // Assert
+      expect({ paths: request.paths, destinations: request.destinations }).toEqual({
+        paths,
+        destinations,
+      });
+    });
+
+    it('reads no path inside a text', () => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          rawInput: { edits: '[{"path":"/w/a"}]', changes: ['path: /w/b'] },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toBeUndefined();
+    });
+
+    it.each([
+      ['edit', MAX_NAMED_VALUES, true],
+      ['delete', MAX_NAMED_VALUES, true],
+      ['move', MAX_NAMED_VALUES, true],
+      ['edit', MAX_NAMED_VALUES - 3, undefined],
+      ['execute', MAX_NAMED_VALUES, undefined],
+    ] as const)(
+      'marks an %s request whose input holds %i more values than the paths it names: %s',
+      (kind, more, partlyUnread) => {
+        // Act: the input, its path, its list and the list's values.
+        const request = translation.permissionRequestFrom({
+          sessionId: 's1',
+          toolCall: {
+            toolCallId: 't1',
+            kind,
+            rawInput: { path: '/w/a', lines: Array.from({ length: more }, () => 1) },
+          },
+          options: [],
+        });
+
+        // Assert
+        expect({ paths: request.paths, partlyUnread: request.partlyUnread }).toEqual({
+          paths: ['/w/a'],
+          partlyUnread,
+        });
+      },
+    );
 
     it('takes no path from an input key that names none', () => {
       // Act

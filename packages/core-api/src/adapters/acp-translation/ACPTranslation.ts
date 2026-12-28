@@ -285,7 +285,9 @@ export class ACPTranslation {
       asked.command !== undefined || unchanged
         ? full.commandContext
         : [...(full.commandContext ?? []), read];
-    const deep = new NestedInput(filled.rawInput).tooDeep();
+    const unsearched =
+      new NestedInput(filled.rawInput).tooDeep() ||
+      this.namesUnread(full.toolKind ?? reportedKind, filled.rawInput);
     return {
       ...full,
       ...(context === undefined ? {} : { commandContext: context }),
@@ -298,7 +300,7 @@ export class ACPTranslation {
           }
         : {}),
       ...(reportedKind ? { reportedKind } : {}),
-      ...(tooLong || deep ? { partlyUnread: true as const } : {}),
+      ...(tooLong || unsearched ? { partlyUnread: true as const } : {}),
     };
   }
 
@@ -351,13 +353,23 @@ export class ACPTranslation {
     return [...new Set(paths)];
   }
 
-  /** The paths the input gives under these keys, one or a list of them. */
+  /**
+   * The paths the input gives under these keys, one or a list of them: at its top, however large it is, and inside its
+   * lists and objects as far as they are searched.
+   */
   private namedUnder(keys: readonly string[], { rawInput }: acp.ToolCallUpdate): readonly string[] {
     const record = inputRecord.safeParse(rawInput);
-    if (!record.success) return [];
-    return keys
-      .flatMap((key) => [record.data[key]].flat())
-      .filter((path): path is string => typeof path === 'string' && path !== '');
+    const top = record.success ? keys.flatMap((key) => [record.data[key]].flat()) : [];
+    const named = [...top, ...new NestedInput(rawInput).under(keys)].filter(
+      (path): path is string => typeof path === 'string' && path !== '',
+    );
+    return [...new Set(named)];
+  }
+
+  /** Whether an edit holds more than is searched for the files it names, so some file it touches may be missed. */
+  private namesUnread(kind: acp.ToolKind | null | undefined, rawInput: unknown): boolean {
+    const edits = !kind || kind === 'edit' || kind === 'delete' || kind === 'move';
+    return edits && new NestedInput(rawInput).tooMany();
   }
 
   /** The command and its arguments as words still apart, for the dial: a list keeps its own. */
