@@ -40,8 +40,24 @@ export type PermissionOption = {
 };
 
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
-export type AgentPermissionRequest = Omit<PermissionRequest, 'requestedAt' | 'actionKind'> &
-  CommandWords;
+export type AgentPermissionRequest = Omit<
+  PermissionRequest,
+  'requestedAt' | 'actionKind' | 'titleCut'
+> &
+  CommandWords & { readonly starts?: AskedCommand };
+
+/**
+ * The command a permission request names apart from its arguments, folder and environment, to tell it again when the
+ * harness starts it in a terminal. Like the command's words, it is never stored or sent anywhere: it may hold secrets.
+ */
+export type AskedCommand = {
+  readonly command: string;
+  readonly args: readonly string[];
+  /** Left out when the request names no folder. */
+  readonly cwd?: string;
+  /** Left out when the request names no environment. */
+  readonly env?: Readonly<Record<string, string>>;
+};
 
 /**
  * What a request would run, as its harness says it. It is for matching against limits only: it is never stored, sent to
@@ -57,6 +73,11 @@ export type CommandWords = {
    * `commandContext` holds them for the limits.
    */
   readonly caretless?: readonly string[];
+  /**
+   * The command with its arguments, as the words the harness gave, still apart: the autonomy dial reads them as the line
+   * they make. Not part of what the limits read.
+   */
+  readonly commandParts?: readonly (readonly string[])[];
   /** A title that only names a search or a read: the limits you wrote match it, the built-in ones do not. */
   readonly commandLabel?: string;
   /** The command is not a POSIX shell line: another shell runs it, or it was sent as a list. */
@@ -66,6 +87,8 @@ export type CommandWords = {
 export type PermissionRequest = {
   readonly id: string;
   readonly title: string;
+  /** How many characters a card's title leaves out; set by the office as it puts the request on a card. */
+  readonly titleCut?: number;
   readonly toolKind?: ToolKind;
   /**
    * The dial's row, when the office itself knows it: a connector write acts outside the office as the user. Set only by

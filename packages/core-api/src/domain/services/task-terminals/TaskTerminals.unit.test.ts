@@ -4,6 +4,7 @@ import { FakePseudoTerminals } from '../../../../test/FakePseudoTerminals';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/TestSystem';
+import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
@@ -26,7 +27,11 @@ class UnbatchedTerminals extends FloorTerminals {
   protected override readonly batchMs = 0;
 }
 
-function setup(checkCommand: PermissionDesk['checkCommand'] = async () => Ok(undefined)) {
+function setup(
+  checkCommand: PermissionDesk['checkCommand'] = async () => Ok(undefined),
+  commandToStart: PermissionDesk['commandToStart'] = async () => Ok('go'),
+  commandStarted: PermissionDesk['commandStarted'] = () => undefined,
+) {
   const ptys = new FakePseudoTerminals();
   const floors = new InMemoryRepository<Floor>([aFloor()]);
   const terminals = new UnbatchedTerminals(
@@ -37,7 +42,7 @@ function setup(checkCommand: PermissionDesk['checkCommand'] = async () => Ok(und
     new FixedClock(),
     models.terminal,
   );
-  const permissions = mock<PermissionDesk>({ checkCommand });
+  const permissions = mock<PermissionDesk>({ checkCommand, commandToStart, commandStarted });
   const tasks = new TaskTerminals(terminals, permissions);
   return { ptys, terminals, tasks, permissions, agent: tasks.forTask(OWNER) };
 }
@@ -194,12 +199,87 @@ describe('TaskTerminals', () => {
       asked: [
         [
           'task-1',
-          { title: 'git push --force', command: 'git', commandContext: ['git push --force'] },
+          {
+            title: 'git push --force',
+            command: 'git',
+            commandContext: ['git push --force'],
+            env: {},
+          },
         ],
       ],
       tabs: [],
       spawned: [],
     });
+  });
+
+  it('starts a command only once it may, asking about the folder and environment it would run with', async () => {
+    // Arrange
+    const commandToStart = vi.fn<PermissionDesk['commandToStart']>(async () =>
+      Fail(new CommandNotAllowedFailure('denied')),
+    );
+    const { ptys, agent } = setup(undefined, commandToStart);
+
+    // Act
+    const [, failure] = await agent.create({
+      command: 'npm',
+      args: ['test'],
+      env: { CI: '1' },
+      words: {},
+    });
+
+    // Assert
+    expect({ failure, asked: commandToStart.mock.calls, spawned: ptys.spawned }).toEqual({
+      failure: new CommandNotAllowedFailure('denied'),
+      asked: [
+        [
+          'task-1',
+          {
+            command: 'npm',
+            args: ['test'],
+            env: { CI: '1' },
+            cwd: OWNER.cwd,
+            taskFolder: OWNER.cwd,
+          },
+        ],
+      ],
+      spawned: [],
+    });
+  });
+
+  it('tells the desk of a command once it has started, and of none that did not', async () => {
+    // Arrange
+    const commandStarted = vi.fn();
+    const { terminals, permissions, agent } = setup(undefined, undefined, commandStarted);
+    const lost = new TaskTerminals(terminals, permissions).forTask({ ...OWNER, floorId: 'gone' });
+    const run = { command: 'git', args: ['push'], env: {}, words: {} };
+
+    // Act
+    await lost.create(run);
+    await agent.create(run);
+
+    // Assert
+    expect(commandStarted.mock.calls).toEqual([
+      [
+        'task-1',
+        { command: 'git', args: ['push'], env: {}, cwd: OWNER.cwd, taskFolder: OWNER.cwd },
+        'go',
+      ],
+    ]);
+  });
+
+  it('hands the desk the lines a Windows shell would run, for the dial', async () => {
+    // Arrange
+    const commandStarted = vi.fn();
+    const { agent } = setup(undefined, undefined, commandStarted);
+    const words = { caretless: ['git push'] };
+
+    // Act
+    await agent.create({ command: 'g^it', args: ['push'], env: {}, words });
+
+    // Assert
+    expect(commandStarted.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ caretless: ['git push'] }),
+    );
   });
 
   it('says so when the tab cannot open, and when the user closed it before reading', async () => {

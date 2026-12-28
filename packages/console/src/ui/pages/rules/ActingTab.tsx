@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
+import { cutText } from '../../components/drawer/cutText';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 
@@ -30,7 +31,9 @@ export function ActingTab({ floor }: { floor: FloorView }) {
             return (
               <li key={act.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
                 <div className="flex min-w-48 flex-1 flex-col gap-0.5">
-                  <span className="font-mono text-sm break-all">{act.title}</span>
+                  <span className="font-mono text-sm break-all">
+                    {cutText(t, act.title, act.titleCut)}
+                  </span>
                   <span className="text-xs text-muted-foreground">
                     {t(`autonomy.kinds.${act.kind}`)} · {person ? `${person.name} ` : ''}
                     {t('acting.on', { task: act.taskTitle })}

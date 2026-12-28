@@ -23,8 +23,6 @@ export type InstallRun = {
   readonly canStop: boolean;
   /** Why the run did not finish, for the exit codes by which the program says so; any other one is `exited`. */
   readonly failureCodes?: Readonly<Record<number, InstallWhy>>;
-  /** Exit codes other than 0 by which the program says the package is there, or will be after a restart. */
-  readonly doneCodes?: readonly number[];
   /** Exit codes by which the program says the package will be there after a restart. */
   readonly restartCodes?: readonly number[];
 };
@@ -52,7 +50,7 @@ export class PackageInstalls {
     output: ProgramOutput,
   ): Result<InstallDone, InstallFailure> {
     if (install.restartCodes?.includes(output.code)) return Ok('restart-pending');
-    if (output.code === 0 || install.doneCodes?.includes(output.code)) return Ok(true);
+    if (output.code === 0) return Ok(true);
     const why = install.failureCodes?.[output.code] ?? 'exited';
     return Fail(new InstallFailure(why, [output.stdout, output.stderr].filter(Boolean).join('\n')));
   }

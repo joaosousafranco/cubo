@@ -74,6 +74,8 @@ export type TranscriptEntry =
       readonly kind: 'permission';
       readonly id: string;
       readonly title: string;
+      /** How many more characters the whole title has than the one here. */
+      readonly titleCut?: number;
       readonly outcome: PermissionOutcome;
       readonly optionName?: string;
       /** The limit the office refused it under. */

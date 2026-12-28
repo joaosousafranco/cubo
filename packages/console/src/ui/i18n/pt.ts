@@ -263,6 +263,8 @@ export const pt: Dictionary = {
   },
   drawer: {
     decline: 'Recusar',
+    cut_one: '… (cortado: mais {{count}} carácter)',
+    cut_other: '… (cortado: mais {{count}} caracteres)',
     compaction: {
       sized: 'O Cubo compactou o contexto: {{before}} → {{after}}',
       done: 'O Cubo compactou o contexto',
@@ -1225,8 +1227,10 @@ export const pt: Dictionary = {
     publisher: 'Editor',
     publisherVerified: 'Editor confirmado com a lista do Cubo',
     publisherUnchecked: 'Indicado pelo gestor de pacotes, não verificado',
-    notInstalling: 'O escritório ainda não instala ferramentas: é você que corre este comando.',
+    notInstalling: 'O escritório não corre esta instalação aqui: é você que corre o comando.',
     decided: {
+      cleared: '{{tool}}: retirada da lista.',
+      approved: '{{tool}}: aprovada. A tarefa mostra como corre a instalação.',
       skipped: '{{tool}}: o agente procura-a e, se não estiver lá, segue sem ela.',
       declined: '{{tool}} recusada neste piso.',
     },
@@ -1250,13 +1254,74 @@ export const pt: Dictionary = {
     youRunIt:
       'Corra este comando no seu próprio terminal, não num separador de terminal do escritório. Antes de carregar em Enter, confirme que a linha que colou é a que aparece aqui.',
     skip: 'Usar o que está instalado',
+    clear: 'Retirar da lista',
     ranCommand:
       'Já correu o comando? Escolha Usar o que está instalado e o agente procura a ferramenta.',
     decline: 'Recusar',
     copy: 'Copiar comando',
     copied: 'Copiado',
-    approved:
-      'Aprovada. O escritório ainda não instala, por isso nada foi instalado: isso chega numa versão futura do Cubo.',
+    approved: 'Aprovada. À espera da sua vez: o escritório instala uma ferramenta de cada vez.',
+    approve: 'Aprovar instalação',
+    approveAgain: 'Aprovar de novo',
+    morePackages:
+      'O gestor de pacotes pode também instalar ou atualizar outros pacotes de que este precisa, das suas fontes oficiais.',
+    passwordWindow:
+      'Durante a instalação abre-se uma janela de palavra-passe. Nomeia apenas o programa de instalação do sistema, não a ferramenta. Conte com uma só e cancele qualquer outra.',
+    pairFirst:
+      'Para aprovar, este navegador tem de estar emparelhado como a sua consola. Abra o Cubo a partir do menu da área de notificação, ou prima Enter no terminal onde o Cubo corre.',
+    planChanged:
+      'O plano mudou enquanto este cartão estava aberto. Leia-o de novo antes de aprovar.',
+    noTaskWaits: 'Já nenhuma tarefa está à espera desta ferramenta.',
+    expiresAt: 'Se não começar até {{at}}, a aprovação expira.',
+    overdue:
+      'Ainda a instalar, para lá do tempo limite: as outras instalações esperam que termine. Se houver uma janela de permissão aberta, responda-lhe ou feche-a.',
+    unconfirmed:
+      'A instalação terminou sem erro, mas o escritório não a conseguiu confirmar. Verifique que a ferramenta funciona antes de contar com ela.',
+    installedOther:
+      'Instalada. Aprovada a versão {{approved}}; este computador tem a versão {{installed}}.',
+    installedVersion: 'Instalada a versão {{installed}}.',
+    installedUnknown: 'Instalada, versão desconhecida.',
+    restartPending:
+      'Reinicie este computador para terminar: a ferramenta pode não funcionar até lá.',
+    stillRunning: 'Sem confirmação: o instalador pode ainda estar a correr.',
+    approvedInstalled: 'Aprovada a versão {{approved}}, instalada a versão {{installed}}.',
+    recorded: 'O gestor de pacotes regista a versão {{installed}}.',
+    installerSays: 'Palavras do próprio instalador',
+    refused: {
+      newer: 'Uma proposta mais recente desta ferramenta substituiu esta.',
+      declined: 'Este pacote foi recusado neste piso.',
+    },
+    end: {
+      'source-changed': 'O pacote já não vem da fonte indicada no cartão, por isso nada correu.',
+      'would-remove': 'Instalá-lo removeria outro pacote, por isso nada correu.',
+      'plan-changed': 'O plano já não é o que aprovou, por isso nada correu.',
+      unchecked:
+        'O escritório não conseguiu verificar o pacote com o gestor de pacotes, por isso nada correu.',
+      'you-run-it': 'O escritório não pode correr isto aqui: é você que corre o comando.',
+      'not-offered': 'O escritório já não corre instalações aqui, por isso nada correu.',
+      exited:
+        'O gestor de pacotes terminou com um erro. A ferramenta pode ter ficado instalada só em parte: verifique antes de a usar.',
+      cancelled: 'A janela de permissão do sistema foi fechada ou recusada.',
+      'restart-needed':
+        'Este computador tem de reiniciar antes de o gestor de pacotes a poder instalar.',
+      'timed-out':
+        'Demorou demasiado e foi terminada. A ferramenta pode ter ficado instalada só em parte: verifique antes de a usar.',
+      'still-running':
+        'Passou o tempo limite e não foi possível terminá-la. Verifique este computador antes de aprovar de novo.',
+      'could-not-start': 'Não foi possível iniciar o gestor de pacotes.',
+      'other-version': 'Está instalada uma versão diferente da que aprovou.',
+      'missing-after': 'O gestor de pacotes terminou sem erro mas não regista o pacote.',
+      'office-stopped':
+        'O Cubo parou antes de a instalação terminar. Verifique se a ferramenta existe antes de aprovar de novo.',
+      declined: 'O pacote foi recusado antes de a instalação começar.',
+      'not-started': 'O Cubo parou antes de a instalação começar, por isso nada correu.',
+      'approval-expired': 'A instalação não começou no prazo de um dia após a sua aprovação.',
+      'task-closed': 'Todas as tarefas que a pediram fecharam antes de a instalação começar.',
+      'office-error':
+        'O escritório falhou ao correr a instalação. Verifique se a ferramenta existe antes de aprovar de novo.',
+      'not-recorded':
+        'O Cubo não conseguiu registar que a instalação ia começar, por isso nada foi executado.',
+    },
     cannotInstall: 'O escritório não consegue instalar isto aqui: {{message}}',
     cannotInstallIds: 'Ids de pacote que pode instalar à sua maneira: {{ids}}',
     state: {
@@ -1264,7 +1329,7 @@ export const pt: Dictionary = {
         'Escolheu o que está instalado: o agente procura a ferramenta e, se não estiver lá, segue sem ela.',
       declined: 'Recusada neste piso: os agentes não voltam a propô-la.',
       'cannot-install': 'O escritório não consegue instalar isto aqui.',
-      installing: 'A instalar…',
+      installing: 'A instalar… Pode demorar alguns minutos.',
       installed: 'Instalada.',
       failed: 'A instalação falhou.',
       cancelled: 'A instalação foi cancelada.',
@@ -3044,6 +3109,7 @@ export const pt: Dictionary = {
     openReview: 'Abrir em Revisão',
     rule: '{{name}} propõe uma regra',
     tool: 'Um agente pede para instalar {{tool}}',
+    toolFailed: 'A instalação de {{tool}} não foi concluída',
     standing: 'Isso parece valer sempre. Torná-lo uma regra deste piso?',
     makeRule: 'Tornar regra',
     notNow: 'Agora não',
@@ -3061,8 +3127,10 @@ export const pt: Dictionary = {
       'A automação ou a sua fonte de eventos mudou depois de o agente pedir, por isso isto não correria o que o cartão mostra. Nada foi alterado. Recuse a proposta e volte a pedir ao agente.',
     ProposalRefusal: '{{message}}',
     ProposalRefusal_state: 'Nada mudou: esta proposta já não está à espera da sua decisão.',
+    ProposalRefusal_stale:
+      'Não foi aprovado: a proposta mudou desde que o cartão foi mostrado, por isso nada correu. Leia-a como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_digest:
-      'Não foi aprovado: o plano guardado já não corresponde a este cartão, por isso nada mudou. Recarregue a página e reveja-o.',
+      'Não foi aprovado: o plano mudou, por isso nada correu. Leia o cartão como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_key:
       'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
     SpecPicksNeededFailure:

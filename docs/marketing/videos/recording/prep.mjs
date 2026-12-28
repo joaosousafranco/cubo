@@ -11,7 +11,7 @@ const full = await snapshot();
 const ask = JSON.stringify(full.tasks.find((t) => t.id === waiting.id)).slice(0, 0);
 const opt = waiting.pendingPermission?.options?.find((o) => o.kind === 'allow_once') ?? { id: 'allow' };
 console.log('answering', waiting.id, JSON.stringify(Object.keys(waiting)).slice(0, 300));
-console.log(JSON.stringify(await cmd('tasks.answer', { taskId: waiting.id, optionId: opt.id })));
+console.log(JSON.stringify(await cmd('tasks.answer', { taskId: waiting.id, cardId: waiting.pendingPermission.id, optionId: opt.id })));
 await until((s) => s.tasks.find((t) => t.review), 'review packet');
 if (mode === 'attention') {
   await cmd('tasks.create', { floorId, prompt: 'Show how much more to spend for free shipping on the cart page', target: { kind: 'person', staffId: person('software-engineer').id } });

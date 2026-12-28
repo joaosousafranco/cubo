@@ -180,7 +180,11 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
               request={workshop.question}
               personName={t('workshops.agent')}
               onAnswer={(optionId) =>
-                void run('workshops.answer', { workshopId: workshop.id, optionId })
+                void run('workshops.answer', {
+                  workshopId: workshop.id,
+                  cardId: workshop.question!.id,
+                  optionId,
+                })
               }
             />
           )}

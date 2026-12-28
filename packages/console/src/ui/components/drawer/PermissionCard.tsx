@@ -10,7 +10,9 @@ import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 import { IntendedChange } from '../spec/IntendedChange';
 import { answerLabel } from './answerLabel';
+import { cutText } from './cutText';
 import { FolderAccessCard } from './FolderAccessCard';
+import { singlePress } from './singlePress';
 
 /** The question a task's agent is waiting on, with its own answers as buttons. */
 export function PermissionCard({
@@ -28,7 +30,7 @@ export function PermissionCard({
       request={request}
       personName={personName}
       aside={request.planApproval && <PlanSpecChange taskId={taskId} />}
-      onAnswer={(optionId) => void run('tasks.answer', { taskId, optionId })}
+      onAnswer={(optionId) => void run('tasks.answer', { taskId, cardId: request.id, optionId })}
     />
   );
 }
@@ -104,7 +106,9 @@ export function RequestCard({
         ? 'ghost'
         : 'outline';
   return (
+    // A card that replaces another is new on the page, so a key held on the one before answers nothing.
     <section
+      key={request.id}
       aria-label={heading}
       className={cn(
         'flex flex-col gap-3',
@@ -117,7 +121,7 @@ export function RequestCard({
           {heading}
         </h3>
       )}
-      <p className="text-sm font-medium">{request.title}</p>
+      <p className="text-sm font-medium">{cutText(t, request.title, request.titleCut)}</p>
       {request.detail && (
         <pre className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
           {request.detail}
@@ -131,7 +135,7 @@ export function RequestCard({
             size="sm"
             variant={variant(option.kind)}
             aria-describedby={option.recommended ? note : undefined}
-            onClick={() => onAnswer(option.id)}
+            {...singlePress(() => onAnswer(option.id))}
             className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
           >
             {/* One run of text, so a long label wraps inside the card with the star beside its first word. */}

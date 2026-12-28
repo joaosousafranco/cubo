@@ -93,6 +93,24 @@ describe('noticeView', () => {
     });
   });
 
+  it('says in Portuguese how much of a cut question was left off', () => {
+    // Arrange
+    const pt = i18n.getFixedT('pt-PT');
+    const notice = aNotice({
+      kind: 'needsYou',
+      taskId: 'task-1',
+      title: 'x',
+      question: 'echo',
+      questionCut: 5,
+    });
+
+    // Act
+    const view = noticeView(new OfficeSelectors(new TaskStates()), notice, aSnapshot(), pt);
+
+    // Assert
+    expect(view.detail).toBe('echo… (cortado: mais 5 caracteres)');
+  });
+
   it('tells of a hire in Portuguese with no article before the type, whoever was hired', () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -403,6 +421,29 @@ describe('noticeView', () => {
       'Ada went ahead 3 times; latest: git push',
       'Ada avançou 3 vezes; a última: git push',
     ]);
+  });
+
+  it.each([
+    ['en', 'Ada went ahead: git push… (cut: 5 more characters)'],
+    ['pt-PT', 'Ada avançou: git push… (cortado: mais 5 caracteres)'],
+  ])('says in %s how much of what someone went ahead with was cut', (language, expected) => {
+    // Arrange
+    const notice = aNotice({
+      kind: 'told',
+      taskId: 'task-1',
+      title: 'Fix',
+      staffId: 'staff-1',
+      action: 'git push',
+      actionCut: 5,
+      actionKind: 'commit',
+    });
+    const t = i18n.getFixedT(language);
+
+    // Act
+    const view = noticeView(new OfficeSelectors(new TaskStates()), notice, SNAPSHOT, t);
+
+    // Assert
+    expect(view.title).toBe(expected);
   });
 
   it('tells that the floor’s lead answered someone’s questions, and opens the task', () => {

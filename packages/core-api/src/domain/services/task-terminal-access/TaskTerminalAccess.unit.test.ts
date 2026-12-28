@@ -2,7 +2,12 @@ import { aStaffMember, aTask } from '../../../../test/builders';
 import { TestModels } from '../../../../test/TestModels';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { SequentialIds } from '../../../../test/TestSystem';
+import type { TaskJournal } from '../task-journal/TaskJournal';
 import { TaskTerminalAccess } from './TaskTerminalAccess';
+
+/** The id of the card on show. */
+const cardOf = (journal: TaskJournal, taskId = 'task-1'): string =>
+  journal.get(taskId)?.pendingPermission?.id ?? 'no-card';
 
 const models = new TestModels();
 
@@ -75,7 +80,7 @@ describe('TaskTerminalAccess', () => {
     const pending = office.journal.get('task-1')?.pendingPermission;
 
     // Act
-    office.permissions.answer('task-1', optionId);
+    office.permissions.answer('task-1', cardOf(office.journal), optionId);
 
     // Assert
     expect([await asking, pending?.title, pending?.detail, pending?.toolKind]).toEqual([
@@ -133,6 +138,21 @@ describe('TaskTerminalAccess', () => {
 
     // Assert
     expect(decided).toEqual({ allowed: false, limit: 'Never force-push (short flag)' });
+  });
+
+  it('passes on why nobody was asked, for the tool to say', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'manual' })]);
+    vi.spyOn(office.permissions, 'ask').mockResolvedValue({
+      outcome: 'cancelled',
+      unasked: 'Too many already wait.',
+    });
+
+    // Act
+    const decided = await access.decide('task-1', 'Run in terminal tab 1', 'npm test');
+
+    // Assert
+    expect(decided).toEqual({ allowed: false, unasked: 'Too many already wait.' });
   });
 
   it('gives the reviewer what a live tool would do, each part apart, as a one-off', async () => {

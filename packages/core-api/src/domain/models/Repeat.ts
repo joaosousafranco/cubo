@@ -47,6 +47,8 @@ export const MAX_MISSED_ROUNDS = 10;
 export const CHECK_PASSED = 'passed';
 /** What a failing-check trigger keeps before what its check printed. */
 export const CHECK_FAILED = 'failed\n';
+/** What a repeat keeps before why the office did not run its check: a NUL, taken off the front of what a check prints. */
+export const CHECK_REFUSED = '\0';
 
 type Repeating = Task & { readonly repeat: TaskRepeat };
 
@@ -415,6 +417,22 @@ export class Repeat {
           now,
         ),
         message: `${message}\n\nThese files changed since the last look:\n${paths.map((path) => `- ${path}`).join('\n')}`,
+      });
+    }
+    // Before the failing-check trigger's own message: a check the office did not run did not fail.
+    if (
+      checkResult?.startsWith(CHECK_REFUSED) &&
+      (trigger?.kind === 'failingCheck' || (!trigger && task.repeat.check))
+    ) {
+      const check = trigger ? "The floor's check" : `The check \`${task.repeat.check}\``;
+      return Ok({
+        task: this.changed(
+          task,
+          task.repeat,
+          { ...ran, checkLast: checkResult, quietRuns: 0 },
+          now,
+        ),
+        message: `${message}\n\n${check} did not run. ${checkResult.slice(CHECK_REFUSED.length)}`,
       });
     }
     if (checkResult !== undefined && trigger?.kind === 'failingCheck') {

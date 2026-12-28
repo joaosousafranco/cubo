@@ -7,6 +7,10 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 import { RulesRepository } from '../../../repositories/rules-repository/RulesRepository';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
 import {
   BUILT_IN_RULES,
   MAX_RULES,
@@ -23,6 +27,8 @@ import type { StorageFailure } from '../../models/StorageFailure';
 import type { CommandWords, PermissionRequest, Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HostPlatform } from '../../ports/HostPlatform';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -83,6 +89,8 @@ export class RulesService implements LimitKeeper {
     private readonly clock: Clock,
     private readonly ruleMatching: RuleMatching,
     private readonly taskLifecycle: TaskLifecycle,
+    private readonly platform: HostPlatform,
+    private readonly office: OfficeAddresses,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -176,6 +184,52 @@ export class RulesService implements LimitKeeper {
       rules,
       request,
       this.taskLifecycle.ownFolder(task) ?? floor?.path ?? '',
+    );
+  }
+
+  /**
+   * Why a line the office would run itself for an agent or an automation may not start, if it may not: it names the
+   * office's own address, as a command a harness starts may not, or a limit stops it.
+   */
+  lineRefusal(
+    place: RulePlace,
+    line: string,
+  ): OfficeAddressRefusedFailure | LimitRefusedFailure | undefined {
+    // On Windows `cmd` takes `^` off the line, so the address is read without it too.
+    const read = this.platform.isWindows() ? [line, line.replaceAll('^', '')] : [line];
+    if (this.office.named(read.join('\n'))) return new OfficeAddressRefusedFailure();
+    const limit = this.brokenByLine(place, line);
+    return limit ? new LimitRefusedFailure(limit.title) : undefined;
+  }
+
+  /**
+   * The limit that stops a line the office would run itself in the system shell, if any: an app's command or a repeat's
+   * check. It is read as a permission request naming that command is. On Windows `cmd` runs it, which takes `^` off it.
+   */
+  brokenByLine(place: RulePlace, line: string): Rule | undefined {
+    const windows = this.platform.isWindows();
+    return this.ruleMatching.brokenLimit(
+      this.forPlace(place),
+      {
+        toolKind: 'execute',
+        title: line,
+        command: line,
+        ...(windows ? { otherShell: true, commandContext: [line.replaceAll('^', '')] } : {}),
+      },
+      '',
+    );
+  }
+
+  /**
+   * The command limit that stops a value handed to a program in its environment, if any. A value is no shell line, so
+   * every limit reads it whole.
+   */
+  brokenByValue(place: RulePlace, value: string): Rule | undefined {
+    const commandContext = this.platform.isWindows() ? [value.replaceAll('^', '')] : [];
+    return this.ruleMatching.brokenLimit(
+      this.forPlace(place),
+      { toolKind: 'execute', title: value, command: value, otherShell: true, commandContext },
+      '',
     );
   }
 

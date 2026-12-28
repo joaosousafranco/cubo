@@ -91,12 +91,14 @@ function setup({
   approve,
   realAccess,
   limit,
+  unasked,
 }: {
   seated?: boolean;
   floorId?: string;
   approve?: (title: string) => boolean;
   realAccess?: TaskTerminalAccess;
   limit?: string;
+  unasked?: string;
 } = {}) {
   const floors = new InMemoryRepository<Floor>([aFloor()]);
   const engines = new FakeBrowserEngines();
@@ -116,6 +118,7 @@ function setup({
     decide: async (_taskId: string, title: string, detail: string, action?: LiveAction) => {
       live.push(action);
       asked.push({ title, detail });
+      if (unasked) return { allowed: false, unasked };
       return limit ? { allowed: false, limit } : { allowed: approve ? approve(title) : true };
     },
   });
@@ -304,6 +307,17 @@ describe('WebTools', () => {
         [{ title: 'Open a browser tab', detail: 'A blank page' }],
         20,
       ]);
+    });
+
+    it('says why nobody was asked, when that is why it opened nothing', async () => {
+      // Arrange
+      const { call, browsers } = setup({ unasked: 'Too many already wait.' });
+
+      // Act
+      const reply = await call('web_open', { url: 'example.com' });
+
+      // Assert
+      expect([reply, browsers.list()]).toEqual([refused('Too many already wait.'), []]);
     });
 
     it('opens nothing the user does not allow', async () => {

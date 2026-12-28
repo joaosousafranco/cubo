@@ -18,6 +18,7 @@ import type { PackageManager } from './ToolCatalogue';
  * - `plan`: what the manager found cannot be turned into a plan the office builds itself;
  * - `state`: the proposal is not where the move needs it to be;
  * - `digest`: the plan the user approved is not the one stored;
+ * - `stale`: the proposal was approved again, or ran, since the card the user approved from was shown;
  * - `key`: the office's proposal key cannot be read, so no digest can be checked;
  * or why the manager's own answer refused it.
  */
@@ -37,6 +38,7 @@ export type RefusalWhy =
   | 'plan'
   | 'state'
   | 'digest'
+  | 'stale'
   | 'key'
   | ResolveWhy;
 

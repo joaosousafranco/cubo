@@ -1343,7 +1343,9 @@ export class TaskRunner {
     } else {
       this.turnWatch.started(taskId);
       this.answered.delete(taskId);
+      this.permissions.turnStarted(taskId);
       result = await session.prompt(whole.content);
+      this.permissions.turnEnded(taskId);
       this.turnWatch.ended(taskId);
     }
     const [end, failure] = result;

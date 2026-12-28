@@ -30,6 +30,7 @@ import { TaskStartCancelledFailure } from '../../models/TaskStartCancelledFailur
 import { CARRY_ON_LEAD } from '../../models/Teamwork';
 import { TriageFailure } from '../../models/TriageFailure';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
+import { CARD_TITLE_MAX } from '../permission-desk/PermissionDesk';
 import { CONTINUE_PROMPT } from '../task-prompts/TaskPrompts';
 import { STEER_PREFIX } from '../task-runner/TaskRunner';
 import type { NewTaskInput } from './TasksService';
@@ -1275,10 +1276,37 @@ Who: software-engineer
       });
       await flush();
 
-      const [, failure] = office.tasksService.answer('task-1', 'ok');
+      const card = office.journal.get('task-1')!.pendingPermission!.id;
+
+      const [, failure] = office.tasksService.answer('task-1', card, 'ok');
 
       expect(failure).toBeUndefined();
       expect(await decision).toEqual({ outcome: 'selected', optionId: 'ok' });
+    });
+
+    it('marks a cut title as cut in the note passed on with the answer', async () => {
+      // Arrange
+      const office = await loaded();
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+      const title = 'a'.repeat(CARD_TITLE_MAX + 1);
+      void office.runtime.lastSession.requestPermission({
+        id: 'p1',
+        title,
+        toolKind: 'execute',
+        options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+      });
+      await flush();
+      const card = office.journal.get('task-1')!.pendingPermission!.id;
+
+      // Act
+      office.tasksService.answer('task-1', card, 'ok', 'fine');
+      await flush();
+
+      // Assert
+      expect(office.journal.get('task-1')!.queuedMessages).toEqual([
+        `[A note with my answer to “${title.slice(0, CARD_TITLE_MAX)}…”] fine`,
+      ]);
     });
 
     it('passes a note given with the answer on as the person’s next message', async () => {
@@ -1294,8 +1322,10 @@ Who: software-engineer
       });
       await flush();
 
+      const card = office.journal.get('task-1')!.pendingPermission!.id;
+
       // Act
-      office.tasksService.answer('task-1', 'ok', '  only the unit ones ');
+      office.tasksService.answer('task-1', card, 'ok', '  only the unit ones ');
       await flush();
 
       // Assert
@@ -2995,7 +3025,7 @@ Who: software-engineer
     it('refuses to answer when no hand is raised', async () => {
       const office = await loaded({ tasks: [aTask({ status: 'idle' })] });
 
-      const [, failure] = office.tasksService.answer('task-1', 'ok');
+      const [, failure] = office.tasksService.answer('task-1', 'card-gone', 'ok');
 
       expect(failure).toEqual(new NoPendingPermissionFailure('task-1'));
     });

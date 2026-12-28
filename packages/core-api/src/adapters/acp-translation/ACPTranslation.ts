@@ -17,7 +17,7 @@ import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
 import type { ReviewInput } from '../../domain/models/ReviewInput';
 import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from '../../domain/models/RuleReviewPolicy';
-import type { AgentPermissionRequest, CommandWords } from '../../domain/models/Task';
+import type { AgentPermissionRequest, AskedCommand, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
 
 const MAX_DETAIL = 2000;
@@ -54,6 +54,26 @@ const commandText = z.string().min(1);
 const commandValue = z
   .union([z.string(), z.array(z.string()).transform((words) => words.join(' '))])
   .pipe(commandText);
+
+const wordList = z.array(z.string());
+const namedValues = z.union([
+  z.record(z.string(), z.string()),
+  z
+    .array(z.object({ name: z.string(), value: z.string() }))
+    .transform((list) => Object.fromEntries(list.map(({ name, value }) => [name, value]))),
+]);
+/** A tool input that names a command a terminal could start: arguments under any other name are not read. */
+const askedInput = z.object({
+  command: z.union([z.string().min(1), z.tuple([z.string().min(1)], z.string())]),
+  args: wordList.optional(),
+  cwd: z.string().optional(),
+  env: namedValues.optional(),
+  arguments: z.undefined().optional(),
+  argv: z.undefined().optional(),
+  flags: z.undefined().optional(),
+  options: z.undefined().optional(),
+  subcommand: z.undefined().optional(),
+});
 
 /** What an editor tool sends as its `command`, and where it carries the text of the file. */
 const EDITOR_VERBS: ReadonlySet<unknown> = new Set([
@@ -253,7 +273,69 @@ export class ACPTranslation {
       ...(detail ? { detail } : {}),
       ...(paths.length > 0 ? { paths } : {}),
       ...this.commandWordsOf(toolCall),
+      ...this.commandPartsOf(toolCall),
+      ...this.startsOf(toolCall, detail),
     };
+  }
+
+  /** The command and its arguments as words still apart, for the dial: a list keeps its own. */
+  private commandPartsOf({ rawInput }: acp.ToolCallUpdate): Pick<CommandWords, 'commandParts'> {
+    const record = inputRecord.safeParse(rawInput);
+    if (!record.success) return {};
+    const values = record.data;
+    const key = this.commandKeyIn(values);
+    if (key === undefined) return {};
+    const listed = wordList.safeParse(values[key]);
+    const head = listed.success ? listed.data : [commandValue.parse(values[key])];
+    const tails = this.argumentsIn(values, key);
+    const parts = (tails.length > 0 ? tails : [[]]).map((tail) => [...head, ...tail]);
+    // Each field alone and all of them in the order sent are often the same words.
+    return {
+      commandParts: [...new Map(parts.map((words) => [JSON.stringify(words), words])).values()],
+    };
+  }
+
+  private commandKeyIn(values: Readonly<Record<string, unknown>>): string | undefined {
+    return ['command', 'cmd'].find((field) => commandValue.safeParse(values[field]).success);
+  }
+
+  /**
+   * The command a request names, apart from its arguments, folder and environment, as a terminal would be asked to start
+   * it. Nothing where the input holds any of these in a way that cannot be told apart, or where the card does not show
+   * it all, so that start is asked about.
+   */
+  private startsOf(
+    { rawInput, title }: acp.ToolCallUpdate,
+    detail: string,
+  ): { readonly starts?: AskedCommand } {
+    const parsed = askedInput.safeParse(rawInput);
+    if (!parsed.success) return {};
+    const { command, args, cwd, env } = parsed.data;
+    if (Array.isArray(command) && args) return {};
+    const [first, ...rest] = Array.isArray(command) ? command : [command, ...(args ?? [])];
+    // The input written out uncut shows all of it; otherwise the card's title or its whole text must be the line, with
+    // nothing else to hide.
+    const line = [first, ...rest].join(' ');
+    const shown =
+      detail === JSON.stringify(rawInput, null, 2) ||
+      (cwd === undefined &&
+        env === undefined &&
+        [title ?? '', detail].some((text) => this.unquoted(text) === line));
+    if (!shown) return {};
+    return {
+      starts: {
+        command: first,
+        args: rest,
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(env === undefined ? {} : { env }),
+      },
+    };
+  }
+
+  /** A card's title or text without the backticks a harness may write a command in. */
+  private unquoted(text: string): string {
+    const line = text.trim();
+    return line.length > 1 && line.startsWith('`') && line.endsWith('`') ? line.slice(1, -1) : line;
   }
 
   /** The whole of what a request would do, nothing cut, for the rule reviewer alone. */
@@ -279,7 +361,7 @@ export class ACPTranslation {
     const shell = claudeMeta.safeParse(_meta).data?.claudeCode.toolName ?? name;
     const record = inputRecord.safeParse(rawInput);
     const values = record.success ? record.data : { input: rawInput };
-    const key = ['command', 'cmd'].find((field) => commandValue.safeParse(values[field]).success);
+    const key = this.commandKeyIn(values);
     const command = key === undefined ? undefined : commandValue.parse(values[key]);
     const listed = key !== undefined && Array.isArray(values[key]);
     const skipped = this.editsAFile(values)
@@ -336,15 +418,26 @@ export class ACPTranslation {
     commandKey: string | undefined,
     values: Readonly<Record<string, unknown>>,
   ): readonly string[] {
+    const wholes = this.argumentsIn(values, commandKey).map((words) =>
+      [command, ...words].join(' '),
+    );
+    return [...new Set(wholes)];
+  }
+
+  /**
+   * The words of each field of arguments, and those of every field in the order sent, the command's own and the
+   * descriptions apart. Nothing where no field holds arguments.
+   */
+  private argumentsIn(
+    values: Readonly<Record<string, unknown>>,
+    commandKey: string | undefined,
+  ): readonly (readonly string[])[] {
     if (!this.hasArguments(values)) return [];
     const each = ARGUMENT_KEYS.map((field) => this.wordsIn(values[field]));
     const sent = Object.entries(values)
       .filter(([field]) => field !== commandKey && !DESCRIPTION_KEYS.includes(field))
       .flatMap(([, value]) => this.wordsIn(value));
-    const wholes = [...each, sent]
-      .filter((words) => words.length > 0)
-      .map((words) => [command, ...words].join(' '));
-    return [...new Set(wholes)];
+    return [...each, sent].filter((words) => words.length > 0);
   }
 
   /**
@@ -397,8 +490,13 @@ export class ACPTranslation {
     return this.platform === 'win32' || /^(?:powershell|pwsh)$/i.test(tool ?? '');
   }
 
-  permissionResponseFrom(decision: PermissionDecision): acp.RequestPermissionResponse {
-    return decision.outcome === 'selected'
+  /** An id two of the request's options share names neither, so the request is cancelled instead. */
+  permissionResponseFrom(
+    decision: PermissionDecision,
+    offered: readonly acp.PermissionOption[],
+  ): acp.RequestPermissionResponse {
+    return decision.outcome === 'selected' &&
+      offered.filter(({ optionId }) => optionId === decision.optionId).length < 2
       ? { outcome: { outcome: 'selected', optionId: decision.optionId } }
       : { outcome: { outcome: 'cancelled' } };
   }

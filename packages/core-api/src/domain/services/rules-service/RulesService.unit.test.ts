@@ -1,3 +1,5 @@
+import { mock } from '@jsfsi-core/ts-crossplatform';
+
 import { aFloor, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
@@ -5,12 +7,23 @@ import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../.
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
+import { OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
 import { BUILT_IN_RULES, MAX_RULES, type Rule, SECURITY_RULES } from '../../models/Rule';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { MachineAddresses } from '../../ports/MachineAddresses';
 import { RulesService } from './RulesService';
 
 const models = new TestModels();
+
+/** The office, listening where the tests' lines name it. */
+function listeningOffice(): OfficeAddresses {
+  const office = new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] }));
+  office.listening([4517], ['127.0.0.1']);
+  return office;
+}
 
 function aRule(overrides: Partial<Rule> = {}): Rule {
   return {
@@ -24,7 +37,7 @@ function aRule(overrides: Partial<Rule> = {}): Rule {
   };
 }
 
-function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()]) {
+function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()], windows = false) {
   const repository = new InMemoryRepository<Rule>(rules);
   const floorRecords = new InMemoryRepository<Floor>(floors);
   const events = new RecordingEvents();
@@ -36,6 +49,8 @@ function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()]) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => windows },
+    listeningOffice(),
   );
   return { repository, floorRecords, events, service };
 }
@@ -68,12 +83,172 @@ async function enforcing(rules: Rule[] = []) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => false },
+    listeningOffice(),
   );
   await service.load();
   return { repository, service };
 }
 
 const TOO_MANY = new InvalidRuleFailure('A floor has at most 50 rules in your own words.');
+
+describe('RulesService.brokenByLine', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const limit = (overrides: Partial<Rule> = {}) =>
+    aRule({ kind: 'limit', limitOn: 'command', title: 'No deploys', text: 'deploy', ...overrides });
+
+  async function loaded(rules: Rule[], windows = false) {
+    const { service } = setup(rules, [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('gives the limit of the floor or the agent type that stops a shell line, built-in ones too', async () => {
+      // Arrange
+      const service = await loaded([
+        limit({ floorId: 'floor-1' }),
+        limit({ id: 'r2', title: 'No releases', text: 'release', agentTypeId: 'writer' }),
+      ]);
+
+      // Act
+      const titles = [
+        service.brokenByLine(PLACE, 'npm run deploy'),
+        service.brokenByLine(PLACE, 'rm -rf dist'),
+        service.brokenByLine({ ...PLACE, agentTypeId: 'writer' }, 'npm run release'),
+        service.brokenByLine(PLACE, 'npm run release'),
+        service.brokenByLine({ ...PLACE, floorId: 'floor-2' }, 'npm run deploy'),
+      ].map((rule) => rule?.title);
+
+      // Assert
+      expect(titles).toEqual([
+        'No deploys',
+        expect.any(String),
+        'No releases',
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('also reads a line without its carets on Windows, where cmd takes them off', async () => {
+      // Arrange
+      const onWindows = await loaded([limit()], true);
+      const elsewhere = await loaded([limit()]);
+
+      // Act
+      const titles = [onWindows, elsewhere].map(
+        (service) => service.brokenByLine(PLACE, 'npm run de^ploy')?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', undefined]);
+    });
+  });
+});
+
+describe('RulesService.brokenByValue', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const limit = () =>
+    aRule({ kind: 'limit', limitOn: 'command', title: 'No deploys', text: 'deploy' });
+
+  async function loaded(rules: Rule[], windows = false) {
+    const { service } = setup(rules, [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('gives the limit whose text a value holds, and none for another value', async () => {
+      // Arrange
+      const service = await loaded([limit()]);
+
+      // Act
+      const titles = ['npm run deploy', 'echo "deploy"', 'production'].map(
+        (value) => service.brokenByValue(PLACE, value)?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', 'No deploys', undefined]);
+    });
+
+    it('also reads a value without its carets on Windows', async () => {
+      // Arrange
+      const onWindows = await loaded([limit()], true);
+      const elsewhere = await loaded([limit()]);
+
+      // Act
+      const titles = [onWindows, elsewhere].map(
+        (service) => service.brokenByValue(PLACE, 'de^ploy')?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', undefined]);
+    });
+  });
+});
+
+describe('RulesService.lineRefusal', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const NO_DEPLOYS = aRule({
+    kind: 'limit',
+    limitOn: 'command',
+    title: 'No deploys',
+    text: 'deploy',
+  });
+
+  async function loaded(windows = false) {
+    const { service } = setup([NO_DEPLOYS], [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('refuses nothing for a line that names no office address and breaks no limit', async () => {
+      // Arrange
+      const service = await loaded();
+
+      // Act
+      const refusal = service.lineRefusal(PLACE, 'curl http://127.0.0.1:3000/health');
+
+      // Assert
+      expect(refusal).toBeUndefined();
+    });
+  });
+
+  describe('error handling', () => {
+    it('refuses a line that names the office’s address, or that a limit stops', async () => {
+      // Arrange
+      const service = await loaded();
+
+      // Act
+      const refusals = [
+        service.lineRefusal(PLACE, 'curl http://127.0.0.1:4517/api/snapshot'),
+        service.lineRefusal(PLACE, 'nc localhost:4517'),
+        service.lineRefusal(PLACE, 'npm run deploy'),
+      ];
+
+      // Assert
+      expect(refusals).toEqual([
+        new OfficeAddressRefusedFailure(),
+        new OfficeAddressRefusedFailure(),
+        new LimitRefusedFailure('No deploys'),
+      ]);
+    });
+
+    it('also reads the address without its carets on Windows, where cmd takes them off', async () => {
+      // Arrange
+      const onWindows = await loaded(true);
+      const elsewhere = await loaded();
+      const line = 'curl http://127.0.0.1:45^17/';
+
+      // Act
+      const refusals = [onWindows, elsewhere].map((service) => service.lineRefusal(PLACE, line));
+
+      // Assert
+      expect(refusals).toEqual([new OfficeAddressRefusedFailure(), undefined]);
+    });
+  });
+});
 
 describe('RulesService', () => {
   describe('loading', () => {

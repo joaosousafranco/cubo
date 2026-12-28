@@ -188,13 +188,24 @@ export class NodeProgramRunner implements ProgramRunner {
     });
   }
 
-  /** Reads a stream to its end and keeps its last `maxBytes`. */
+  /**
+   * Reads a stream to its end and keeps its last `maxBytes`. Of a stream that was cut, the first line left is partial and is
+   * dropped: hiding secrets works on whole lines.
+   */
   private tailOf(stream: Stream | null, maxBytes: number): () => string {
     let tail: Buffer = Buffer.alloc(0);
+    let cut = false;
     stream?.on('data', (chunk) => {
-      tail = Buffer.concat([tail, chunk]).subarray(-maxBytes);
+      const all = Buffer.concat([tail, chunk]);
+      cut ||= all.length > maxBytes;
+      tail = all.subarray(-maxBytes);
     });
-    return () => tail.toString('utf8');
+    return () => (cut ? this.fromNextLine(tail.toString('utf8')) : tail.toString('utf8'));
+  }
+
+  private fromNextLine(text: string): string {
+    const at = text.search(/[\r\n]/);
+    return at === -1 ? '' : text.slice(at + 1);
   }
 
   /**

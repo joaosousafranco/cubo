@@ -166,7 +166,27 @@ describe('FolderAccessCard', () => {
 
     // Assert
     expect(client.commands).toEqual([
-      { name: 'tasks.answer', input: { taskId: 'task-1', optionId: ACCESS_OPTIONS.leaveOut } },
+      {
+        name: 'tasks.answer',
+        input: {
+          taskId: 'task-1',
+          cardId: 'folder-access-task-1-1',
+          optionId: ACCESS_OPTIONS.leaveOut,
+        },
+      },
     ]);
+  });
+});
+
+describe('a double press on a folder-access card', () => {
+  it('answers once, so the second press never lands on what came next', async () => {
+    // Arrange
+    const { user, client } = renderCard(LINUX);
+
+    // Act
+    await user.dblClick(screen.getByRole('button', { name: 'Leave them out of the copy' }));
+
+    // Assert
+    expect(client.commands).toHaveLength(1);
   });
 });

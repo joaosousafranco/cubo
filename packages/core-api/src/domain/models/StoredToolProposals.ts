@@ -47,6 +47,7 @@ const Install = z.object({
     .max(2 * MAX_INSTALL_DETAIL)
     .optional(),
   restartPending: z.literal(true).optional(),
+  unconfirmed: z.literal(true).optional(),
 });
 
 const Shown = z.object({ plan: z.object({ method: z.enum(PACKAGE_MANAGERS), packageId: Id }) });
@@ -159,13 +160,14 @@ export class StoredToolProposals {
 
   /** Zod's optional keys may be there with nothing: a record holds only what it has. */
   private record(data: z.output<typeof Install>): InstallRecord {
-    const { installedVersion, why, detail, restartPending, ...rest } = data;
+    const { installedVersion, why, detail, restartPending, unconfirmed, ...rest } = data;
     return {
       ...rest,
       ...(installedVersion === undefined ? {} : { installedVersion }),
       ...(why === undefined ? {} : { why }),
       ...(detail === undefined ? {} : { detail }),
       ...(restartPending === undefined ? {} : { restartPending }),
+      ...(unconfirmed === undefined ? {} : { unconfirmed }),
     };
   }
 

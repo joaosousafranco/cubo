@@ -784,9 +784,81 @@ describe('OfficeQueries', () => {
 
     // Assert
     expect(snapshot?.toolProposals).toEqual([
-      models.toolProposalViews.view({ ...stored, plan: sealed }),
+      models.toolProposalViews.view({ ...stored, plan: sealed }, false, 'system'),
     ]);
     expect(JSON.stringify(snapshot?.toolProposals)).not.toContain('argv');
+  });
+
+  it('tells the console which failed proposal a newer one replaced', async () => {
+    // Arrange
+    const failed: ToolProposal = {
+      id: 'old',
+      floorId: 'floor-1',
+      tool: 'jq',
+      ids: {},
+      why: 'To read JSON.',
+      taskIds: ['task-1'],
+      state: 'failed',
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: TEST_NOW,
+    };
+    const newer: ToolProposal = {
+      ...failed,
+      id: 'new',
+      state: 'skipped',
+      createdAt: '2025-01-02T00:00:00.000Z',
+    };
+    const office = testOffice({ toolProposals: [failed, newer] });
+    await office.toolProposals.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.toolProposals.map(({ id, replaced }) => [id, replaced])).toEqual([
+      ['old', true],
+      ['new', undefined],
+    ]);
+  });
+
+  it('tells the console that approving is offered, where installing is enabled', async () => {
+    // Arrange
+    const [plan] = models.installPlans.build({ method: 'brew', packageId: 'jq', version: '1.7.1' });
+    const [sealed] = models.proposedPlans.seal(
+      {
+        plan: plan!,
+        source: 'homebrew/core',
+        publisherVerified: false,
+        scope: 'user',
+        elevation: 'none',
+        command: plan!.display,
+        known: true,
+        managerSays: {},
+      },
+      [],
+      { floorId: 'floor-1', tool: 'jq', ids: {} },
+    );
+    const stored: ToolProposal = {
+      id: 'tool-proposal-1',
+      floorId: 'floor-1',
+      tool: 'jq',
+      ids: {},
+      why: 'To read JSON.',
+      taskIds: ['task-1'],
+      state: 'pending',
+      plan: sealed!,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+    const office = testOffice({ toolProposals: [stored] });
+    office.toolFinder.platform = 'darwin';
+    await office.toolProposals.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.toolProposals[0]?.approveOffered).toBe(true);
   });
 
   it('shows the kept scripts with their path and the proposals without their text', async () => {

@@ -35,6 +35,7 @@ describe('ProgramEnvironment', () => {
         'HOMEBREW_NO_AUTOREMOVE',
         'HOMEBREW_NO_AUTO_UPDATE',
         'HOMEBREW_NO_INSTALL_CLEANUP',
+        'HOMEBREW_NO_INSTALL_UPGRADE',
         'LANG',
         'PATH',
       ]);
@@ -65,6 +66,7 @@ describe('ProgramEnvironment', () => {
         HOMEBREW_NO_AUTO_UPDATE: '1',
         HOMEBREW_NO_INSTALL_CLEANUP: '1',
         HOMEBREW_NO_AUTOREMOVE: '1',
+        HOMEBREW_NO_INSTALL_UPGRADE: '1',
         DEBIAN_FRONTEND: 'noninteractive',
         PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
       });
@@ -79,6 +81,14 @@ describe('ProgramEnvironment', () => {
         HOMEBREW_NO_INSTALL_CLEANUP: '1',
         HOMEBREW_NO_AUTOREMOVE: '1',
       });
+    });
+
+    it('has Homebrew leave an installed tool that is out of date as it is', () => {
+      // Act
+      const passed = environment.forSystemProgram({ HOME: '/Users/ada' }, 'darwin');
+
+      // Assert
+      expect(passed.HOMEBREW_NO_INSTALL_UPGRADE).toBe('1');
     });
 
     it('gives Windows the system folders as PATH and the variables its programs need, whatever their case', () => {
@@ -103,6 +113,7 @@ describe('ProgramEnvironment', () => {
         HOMEBREW_NO_AUTO_UPDATE: '1',
         HOMEBREW_NO_INSTALL_CLEANUP: '1',
         HOMEBREW_NO_AUTOREMOVE: '1',
+        HOMEBREW_NO_INSTALL_UPGRADE: '1',
         DEBIAN_FRONTEND: 'noninteractive',
         PATH: 'C:\\Windows\\System32;C:\\Windows',
       });

@@ -25,7 +25,7 @@ describe('Attention', () => {
         aTask({
           id: 't1',
           status: 'waiting',
-          pendingPermission: request('Run  npm test', '2026-12-12T10:05:00.000Z'),
+          pendingPermission: request('run npm test', '2026-12-12T10:05:00.000Z'),
         }),
         aTask({
           id: 't2',
@@ -85,9 +85,9 @@ describe('Attention', () => {
       ]),
     ).toEqual([
       ['question', 'question:t5', '2026-12-12T10:04:00.000Z', undefined],
-      ['permission', 'permission:edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
+      ['permission', 'permission:["Edit a.ts",0,"diff"]', '2026-12-12T10:03:00.000Z', ['t3']],
       ['rule', 'rule:r1', '2026-12-12T10:02:00.000Z', undefined],
-      ['permission', 'permission:run npm test\n', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
+      ['permission', 'permission:["run npm test",0,""]', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
       ['failed', 'failed:t4', '2026-12-12T10:00:00.000Z', undefined],
     ]);
   });
@@ -134,13 +134,82 @@ describe('Attention', () => {
 
     // Act
     const facts = [
-      attention.askKey({ title: ' A  b ' }),
+      attention.askKey({ title: ' A  b ', detail: 'c' }),
       attention.minutesSince('2026-12-12T10:00:00.000Z', now),
       attention.minutesSince('2026-12-12T11:00:00.000Z', now),
     ];
 
     // Assert
-    expect(facts).toEqual(['permission:a b\n', 6, 0]);
+    expect(facts).toEqual(['permission:[" A  b ",0,"c"]', 6, 0]);
+  });
+
+  it.each([
+    ['upper and lower case', { title: 'rm a' }, { title: 'rm A' }],
+    ['spaces in the title', { title: 'rm "a b"' }, { title: 'rm "a  b"' }],
+    ['spaces in the text', { title: 'Run', detail: 'rm a b' }, { title: 'Run', detail: 'rm a  b' }],
+  ])('keeps apart two requests that differ only in %s', (_, one, other) => {
+    // Act
+    const keys = [attention.askKey(one), attention.askKey(other)];
+
+    // Assert
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  const whole = 'x'.repeat(300);
+  it('gives a request with a cut title its own row beside the one whose title ends at the cut', () => {
+    // Arrange
+    const at = '2026-12-12T10:00:00.000Z';
+    const uncut = request(whole, at, `${whole}; git push`);
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 't1', status: 'waiting', pendingPermission: uncut }),
+        aTask({ id: 't2', status: 'waiting', pendingPermission: { ...uncut, titleCut: 10 } }),
+      ],
+    });
+
+    // Act
+    const rows = attention.decisions(snapshot);
+
+    // Assert
+    expect(rows.map((row) => row.kind === 'permission' && row.asks.map((a) => a.task.id))).toEqual([
+      ['t1'],
+      ['t2'],
+    ]);
+  });
+
+  it.each([
+    [
+      'being cut or not',
+      { title: whole, titleCut: 10, detail: `${whole}; git push` },
+      { title: whole, detail: `${whole}; git push` },
+    ],
+    [
+      'how much of the title was cut',
+      { title: whole, titleCut: 1, detail: 'd' },
+      { title: whole, titleCut: 2, detail: 'd' },
+    ],
+    [
+      'where the title ends and the text starts',
+      { title: 'a\nb', detail: 'c' },
+      { title: 'a', detail: 'b\nc' },
+    ],
+  ])('keeps apart two requests that differ only in %s', (_, one, other) => {
+    // Act
+    const keys = [attention.askKey(one), attention.askKey(other)];
+
+    // Assert
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it.each([
+    ['cut', { title: whole, titleCut: 10, detail: `${whole}; git push` }],
+    ['not cut', { title: 'rm a', detail: 'b' }],
+  ])('keys two requests exactly alike, %s, as one', (_, alike) => {
+    // Act
+    const keys = [attention.askKey(alike), attention.askKey({ ...alike })];
+
+    // Assert
+    expect(new Set(keys).size).toBe(1);
   });
 
   it('tells health and decisions apart from the other notices', () => {
@@ -187,6 +256,35 @@ describe('Attention', () => {
 
     // Assert
     expect(standing).toEqual([true, true, false, true]);
+  });
+
+  it('keeps a failed install waiting since it was approved, until it is answered', () => {
+    // Arrange
+    const install = { approvedVersion: '1.7.1', approvedAt: '2026-12-12T11:00:00.000Z' };
+    const failed = aToolProposal({ id: 'a', state: 'failed', install });
+    const others = (['cancelled', 'expired', 'approved', 'installing', 'installed'] as const).map(
+      (state) => aToolProposal({ id: state, state, install }),
+    );
+
+    // Act
+    const decisions = attention.decisions(aSnapshot({ toolProposals: [failed, ...others] }));
+
+    // Assert
+    expect(decisions).toEqual([
+      { kind: 'tool', key: 'tool:a', proposal: failed, since: install.approvedAt },
+    ]);
+  });
+
+  it('does not wait on a failed install that a newer proposal replaced', () => {
+    // Arrange
+    const replaced = aToolProposal({ id: 'a', state: 'failed', replaced: true });
+
+    // Act
+    const decisions = attention.decisions(aSnapshot({ toolProposals: [replaced] }));
+
+    // Assert
+    expect(decisions).toEqual([]);
+    expect(attention.waitingTool(replaced)).toBe(false);
   });
 
   it('waits on a tool proposal that is pending or cannot be installed, and on no other', () => {
@@ -301,7 +399,7 @@ describe('Attention', () => {
 
     // Assert
     expect(shown).toEqual({
-      keys: ['permission:run tests?\n', 'question:desk-replied'],
+      keys: ['permission:["Run tests?",0,""]', 'question:desk-replied'],
       bell: { decisions: 2, tone: 'warning' },
     });
   });
@@ -528,7 +626,7 @@ describe('Attention', () => {
       ),
     ).toEqual([
       'question:here-question',
-      'permission:run npm test\n:here-ask@2026-12-12T10:04:00.000Z',
+      'permission:["Run npm test",0,""]:here-ask@2026-12-12T10:04:00.000Z',
       'failed:here-failed',
     ]);
   });

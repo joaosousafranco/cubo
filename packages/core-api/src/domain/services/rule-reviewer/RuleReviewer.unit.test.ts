@@ -20,6 +20,7 @@ import {
 import type { Floor } from '../../models/Floor';
 import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
+import { OfficeAddresses } from '../../models/OfficeAddresses';
 import { OracleFailure } from '../../models/OracleFailure';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type { Rule } from '../../models/Rule';
@@ -31,6 +32,7 @@ import {
 } from '../../models/RuleReviewPolicy';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
+import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { OfficeSecrets } from '../../ports/OfficeSecrets';
 import type { TextDigest } from '../../ports/System';
 import {
@@ -133,6 +135,8 @@ async function setup({
     clock,
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => false },
+    new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] })),
   );
   const journal = new TaskJournal(
     new InMemoryRepository<Task>([task, ...tasks]),

@@ -426,7 +426,12 @@ describe('WorkshopDialog', () => {
 
     // Assert
     expect({ sent: client.commands, writing: screen.queryByText('Writing…') }).toEqual({
-      sent: [{ name: 'workshops.answer', input: { workshopId: 'w-1', optionId: 'choice:0' } }],
+      sent: [
+        {
+          name: 'workshops.answer',
+          input: { workshopId: 'w-1', cardId: 'q', optionId: 'choice:0' },
+        },
+      ],
       writing: null,
     });
   });

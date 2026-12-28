@@ -30,6 +30,7 @@ import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { SentAttachments } from '../attachments/AttachmentChips';
 import { Markdown } from '../Markdown';
 import { cn } from '../primitives/utils';
+import { cutText } from './cutText';
 
 const TOOL_ICON: Partial<Record<ToolKind, typeof Wrench>> = {
   read: FileSearch,
@@ -305,7 +306,7 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
       return (
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
           <ShieldCheck className="size-3.5 shrink-0" />
-          <span className="truncate">{entry.title}</span>
+          <span className="truncate">{cutText(t, entry.title, entry.titleCut)}</span>
           <span className="ml-auto shrink-0 font-medium">
             {t(`drawer.permissionOutcome.${entry.outcome}`)}
             {entry.optionName ? ` · ${entry.optionName}` : ''}

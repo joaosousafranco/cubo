@@ -71,12 +71,13 @@ export class ScheduleTools extends ToolFamily {
             command &&
             !this.proposals.waitsForUser(taskId, { instruction, everySeconds, check: command })
           ) {
-            const { allowed, limit } = await this.access.decide(
+            const { allowed, limit, unasked } = await this.access.decide(
               taskId,
               'Run a check before each scheduled run',
               `${command}\n\nThe office runs this in the task’s folder before each run, and starts the run only when what it prints changed.`,
             );
             if (!allowed) {
+              if (unasked !== undefined) return this.refuse(`Not scheduled: ${unasked}`);
               return this.refuse(
                 limit === undefined
                   ? 'Not scheduled: the user did not allow the check. Schedule it without one, or ask them.'

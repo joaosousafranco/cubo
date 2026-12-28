@@ -229,11 +229,15 @@ export class Workshops {
   /** The user's pick for the question the workshop's agent asked. */
   answer(
     workshopId: string,
+    cardId: string,
     optionId: string,
   ): Result<void, WorkshopNotFoundFailure | WorkshopQuestionFailure> {
     if (!this.workshops.has(workshopId)) return Fail(new WorkshopNotFoundFailure(workshopId));
     const pending = this.questions.get(workshopId);
-    if (!pending?.question.options.some((option) => option.id === optionId)) {
+    if (
+      pending?.question.id !== cardId ||
+      !pending.question.options.some((option) => option.id === optionId)
+    ) {
       return Fail(new WorkshopQuestionFailure(workshopId, optionId));
     }
     this.answered(workshopId, { outcome: 'selected', optionId });
@@ -333,11 +337,12 @@ export class Workshops {
       commandLabel: _label,
       otherShell: _shell,
       caretless: _caretless,
+      commandParts: _parts,
       ...asked
     } = request;
     return new Promise((resolve) => {
       this.questions.set(workshopId, {
-        question: { ...asked, requestedAt: this.clock.now() },
+        question: { ...asked, id: this.ids.newId('permission'), requestedAt: this.clock.now() },
         resolve,
       });
       this.events.publish({ type: 'office.changed' });

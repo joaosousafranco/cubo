@@ -7,7 +7,10 @@ import type {
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
 import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
-import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
+import type {
+  ToolProposalView,
+  ToolProposalViewState,
+} from '@cubo/contract/kernel/ToolsForScripts';
 
 import type { OfficeSelectors } from './OfficeSelectors';
 import type { Review } from './Review';
@@ -19,6 +22,7 @@ export type Ask = { readonly task: TaskView; readonly request: PermissionRequest
 export type Decision =
   | {
       readonly kind: 'permission';
+      readonly titleCut?: number;
       readonly key: string;
       readonly title: string;
       readonly detail?: string;
@@ -72,6 +76,13 @@ const HEALTH_KINDS: readonly Notice['kind'][] = [
 /** Notices that need a decision: the toast shows only these. */
 const DECISION_KINDS: readonly Notice['kind'][] = ['needsYou', 'taskFailed'];
 
+/** The states of a tool proposal that wait for you: undecided, or approved and failed, until you answer it again. */
+const WAITING_TOOL_STATES: readonly ToolProposalViewState[] = [
+  'pending',
+  'cannot-install',
+  'failed',
+];
+
 const STANDING =
   /\b(always|never|from now on|every time|each time|whenever|in future|going forward|don'?t ever|do not ever)\b|\b(sempre|nunca|daqui para a frente|de agora em diante|sempre que|da próxima vez)\b/i;
 
@@ -88,9 +99,21 @@ export class Attention {
     private readonly review: Review,
   ) {}
 
-  /** The same request, whoever makes it: its words and its detail, whatever the spacing. */
-  askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
-    return `permission:${this.words(request.title).toLowerCase()}\n${this.words(request.detail ?? '')}`;
+  /**
+   * The same request, whoever makes it: its title, how much of it was cut and its detail, exactly, as `Rm a` is not
+   * `rm a`. Written as JSON, so that no text of one part reads as the start of the next.
+   */
+  askKey({
+    title,
+    titleCut,
+    detail,
+  }: Pick<PermissionRequestView, 'title' | 'titleCut' | 'detail'>): string {
+    return `permission:${JSON.stringify([title, titleCut ?? 0, detail ?? ''])}`;
+  }
+
+  /** Whether a tool proposal waits for you: a failed install does not once a newer proposal replaced it. */
+  waitingTool({ state, replaced }: Pick<ToolProposalView, 'state' | 'replaced'>): boolean {
+    return !replaced && WAITING_TOOL_STATES.includes(state);
   }
 
   /**
@@ -111,8 +134,16 @@ export class Attention {
     }
     const permissions: Decision[] = [...groups].map(([key, asks]) => {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
-      const { title, detail } = asks[0]!.request;
-      return { kind: 'permission', key, title, ...(detail ? { detail } : {}), asks, since };
+      const { title, titleCut, detail } = asks[0]!.request;
+      return {
+        kind: 'permission',
+        key,
+        title,
+        ...(titleCut ? { titleCut } : {}),
+        ...(detail ? { detail } : {}),
+        asks,
+        since,
+      };
     });
     const questions: Decision[] = open.flatMap((task) => {
       const display = this.selectors.displayStateOf(snapshot, task);
@@ -140,12 +171,12 @@ export class Attention {
       ];
     });
     const tools: Decision[] = snapshot.toolProposals
-      .filter((proposal) => ['pending', 'cannot-install'].includes(proposal.state))
+      .filter((proposal) => this.waitingTool(proposal))
       .map((proposal) => ({
         kind: 'tool',
         key: `tool:${proposal.id}`,
         proposal,
-        since: proposal.createdAt,
+        since: proposal.install?.approvedAt ?? proposal.createdAt,
       }));
     return this.newestFirst([
       ...permissions,
@@ -256,9 +287,5 @@ export class Attention {
   /** The one order the bell and the rail list decisions in: the newest first. */
   private newestFirst(decisions: readonly Decision[]): readonly Decision[] {
     return [...decisions].sort((a, b) => b.since.localeCompare(a.since));
-  }
-
-  private words(text: string): string {
-    return text.trim().replace(/\s+/g, ' ');
   }
 }
