@@ -384,13 +384,14 @@ export class PageScripts {
         const chain = hit ? chainOf(hit) : [];
         const covered = hit !== null && !chain.includes(element);
         const acted = hit !== null && !covered ? hit : element;
-        // Not all was read where anything between the hit and the element may hide what it does, or the hit is in a
-        // shadow whose text the element's does not hold.
+        // Not all was read where anything between the hit and the element may hide what it does, or where the hit is in a
+        // shadow, or the element is or holds one, whose text the element's does not hold.
         const unread =
           covered ||
           opaque(element) ||
           chain.slice(0, chain.indexOf(element) + 1).some(opaque) ||
-          acted.getRootNode() !== element.getRootNode();
+          acted.getRootNode() !== element.getRootNode() ||
+          [element, ...Array.from(element.querySelectorAll('*'))].some((each) => each.shadowRoot);
         return {
           found: true,
           label: described(element, role, command.ref),

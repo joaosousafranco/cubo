@@ -995,20 +995,20 @@ describe('onPage, what a browser says of an element', () => {
     expect(answer).toMatchObject({ text: 'Pay' });
   });
 
-  it('stays on an element whose open shadow has nothing at the point', () => {
+  it.each<[string, string]>([
+    ['is one itself', 'pay-box'],
+    ['holds one', 'button'],
+  ])('says not all was read of an element that %s with an open shadow', (_case, pointed) => {
     // Arrange
-    show('<pay-box data-xpo-ref="1"></pay-box>');
-    const host = document.querySelector('pay-box')!;
-    const shadow = host.attachShadow({ mode: 'open' });
-    Object.defineProperty(shadow, 'elementFromPoint', { value: () => null });
-    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => host });
+    show('<button><pay-box></pay-box></button>');
+    document.querySelector(pointed)!.setAttribute('data-xpo-ref', '1');
+    document.querySelector('pay-box')!.attachShadow({ mode: 'open' }).innerHTML = 'Delete';
 
     // Act
     const answer = onPage({ do: 'point', ref: 1 });
-    Reflect.deleteProperty(document, 'elementFromPoint');
 
     // Assert
-    expect(answer).not.toHaveProperty('unread');
+    expect(answer).toMatchObject({ unread: true });
   });
 });
 
