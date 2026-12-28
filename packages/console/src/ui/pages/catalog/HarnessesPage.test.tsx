@@ -288,7 +288,9 @@ describe('HarnessesPage', () => {
       error: vi.mocked(toast.error).mock.calls,
     }).toEqual({
       success: [],
-      error: [['The agent could not start: no npx']],
+      error: [
+        ['The agent could not start: no npx', { id: 'refusal::The agent could not start: no npx' }],
+      ],
     });
   });
 

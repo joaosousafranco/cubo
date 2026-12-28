@@ -48,9 +48,12 @@ describe('CommandRefusals', () => {
       await flushPromises();
 
       // Assert
-      expect({ commands: client.commands, notices: screen.queryAllByRole('listitem') }).toEqual({
+      expect({
+        commands: client.commands,
+        notice: screen.queryByText('That floor is gone.'),
+      }).toEqual({
         commands: [{ name: 'floors.close', input: { floorId: 'floor-1' } }],
-        notices: [],
+        notice: null,
       });
     });
   });
@@ -80,21 +83,27 @@ describe('CommandRefusals', () => {
         await user.click(screen.getByRole('button', { name: appId }));
         await flushPromises();
       };
-      const notices = () => screen.queryAllByRole('listitem').length;
+      // Counted by message: the notices of files that share this worker may still be listed.
+      const running = () => screen.queryAllByText('Refresh is running already.').length;
+      const lead = () => screen.queryAllByText('Say what the lead should do.').length;
 
       // Act
       await ask('app-1');
       await ask('app-1');
-      await eventually(() => expect(notices()).toBe(1));
-      const repeated = notices();
+      await eventually(() => expect(running()).toBe(1));
+      const repeated = running();
       await ask('app-2');
-      await eventually(() => expect(notices()).toBe(2));
+      await eventually(() => expect(running()).toBe(2));
       client.commandResults['apps.remove'] = refusing('Say what the lead should do.');
       await ask('app-2');
-      await eventually(() => expect(notices()).toBe(3));
+      await eventually(() => expect(lead()).toBe(1));
 
       // Assert
-      expect({ repeated, all: notices() }).toEqual({ repeated: 1, all: 3 });
+      expect({ repeated, both: running(), other: lead() }).toEqual({
+        repeated: 1,
+        both: 2,
+        other: 1,
+      });
     });
   });
 });
