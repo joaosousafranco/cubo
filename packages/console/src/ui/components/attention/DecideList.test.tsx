@@ -334,24 +334,13 @@ describe('DecideList', () => {
     });
   });
 
-  it('opens the card of each such request in a group, and answers the others', async () => {
-    // Arrange
-    const plain = aRequest({
-      id: 'card-plain',
-      options: [{ id: 'yes', name: 'Allow', kind: 'allow_once' }, TWO_WAYS.options[2]!],
-    });
-    const { user } = render({
-      tasks: [
-        asking('task-1', 'staff-1', { pendingPermission: TWO_WAYS }),
-        asking('task-2', 'staff-2', { pendingPermission: plain }),
-      ],
-    });
-    const together = screen.getAllByRole('button').map((button) => button.textContent);
-
-    // Act
-    await user.click(screen.getByRole('button', { name: 'One by one' }));
-    const rows = screen
-      .getAllByRole('listitem')
+  const PLAIN = aRequest({
+    id: 'card-plain',
+    options: [{ id: 'yes', name: 'Allow', kind: 'allow_once' }, TWO_WAYS.options[2]!],
+  });
+  const eachRowsButtons = () =>
+    screen
+      .queryAllByRole('listitem')
       .filter((item) => !item.hasAttribute('data-row'))
       .map((item) =>
         within(item)
@@ -359,14 +348,50 @@ describe('DecideList', () => {
           .map((button) => button.textContent),
       );
 
-    // Assert
-    expect({ together, rows }).toEqual({
-      together: ['Deny all', 'One by one'],
-      rows: [
-        ['Open task', 'Deny'],
-        ['Allow', 'Deny'],
+  it.each([
+    { language: 'en', open: 'Open task', allow: 'Allow', deny: 'Deny' },
+    { language: 'pt-PT', open: 'Abrir tarefa', allow: 'Autorizar', deny: 'Recusar' },
+  ])(
+    'starts a group holding such a request one by one, so its card can be opened ($language)',
+    async ({ language, open, allow, deny }) => {
+      // Arrange
+      render({
+        tasks: [
+          asking('task-1', 'staff-1', { pendingPermission: TWO_WAYS }),
+          asking('task-2', 'staff-2', { pendingPermission: PLAIN }),
+        ],
+      });
+
+      // Act
+      await act(() => i18n.changeLanguage(language));
+      const rows = eachRowsButtons();
+      await act(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(rows).toEqual([
+        [open, deny],
+        [allow, deny],
+      ]);
+    },
+  );
+
+  it('lets such a group be answered together, with no allow', async () => {
+    // Arrange
+    const { user } = render({
+      tasks: [
+        asking('task-1', 'staff-1', { pendingPermission: TWO_WAYS }),
+        asking('task-2', 'staff-2', { pendingPermission: PLAIN }),
       ],
     });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Together' }));
+
+    // Assert
+    expect({
+      rows: eachRowsButtons(),
+      offered: screen.getAllByRole('button').map((button) => button.textContent),
+    }).toEqual({ rows: [], offered: ['Deny all', 'One by one'] });
   });
 
   it('answers one by one with each request’s own options, and goes back to answering them together', async () => {

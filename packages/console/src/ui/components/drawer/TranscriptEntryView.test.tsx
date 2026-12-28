@@ -403,6 +403,36 @@ describe('TranscriptEntryView', () => {
     });
 
     it.each([
+      { language: 'en', says: 'Allowed · Per invoice · answered by Marta, the floor director' },
+      {
+        language: 'pt-PT',
+        says: 'Permitido · Per invoice · respondido por Marta, diretor do piso',
+      },
+    ])(
+      'reads an old answer by the floor director as a question’s ($language)',
+      async ({ language, says }) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+
+        // Act
+        render({
+          kind: 'permission',
+          id: 'e',
+          title: 'Which rounding?',
+          outcome: 'allowed',
+          optionName: 'Per invoice',
+          answeredBy: 'Marta',
+          at: NOW,
+        });
+        const line = screen.getByText(/^(Allowed|Permitido)/).textContent;
+        await act(() => i18n.changeLanguage('en'));
+
+        // Assert
+        expect(line).toBe(says);
+      },
+    );
+
+    it.each([
       ['allowed', 'Reject', 'Allowed · The agent calls it: Reject'],
       ['allowed', ' allow ', 'Allowed'],
       ['denied', 'Reject', 'Denied'],

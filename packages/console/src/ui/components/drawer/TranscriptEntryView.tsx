@@ -252,7 +252,9 @@ function DecidedLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'permi
   const { t } = useTranslation();
   const answer = entry.outcome.endsWith('allowed') ? 'allow' : 'deny';
   const name = entry.optionName ?? '';
-  const chosen = entry.question ? texts.writtenOut(name) : agentsName(t, texts, answer, name);
+  // The floor director only answers questions, so their name marks one an older entry did not.
+  const question = entry.question || Boolean(entry.answeredBy);
+  const chosen = question ? texts.writtenOut(name) : agentsName(t, texts, answer, name);
   return (
     <p className="flex items-center gap-2 text-xs text-muted-foreground">
       <ShieldCheck className="size-3.5 shrink-0" />
@@ -264,7 +266,7 @@ function DecidedLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'permi
         {chosen && (
           <>
             {' · '}
-            {!entry.question && `${t('drawer.calledByAgent')} `}
+            {!question && `${t('drawer.calledByAgent')} `}
             <bdi>{oneLine(chosen)}</bdi>
           </>
         )}

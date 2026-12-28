@@ -201,10 +201,12 @@ function PermissionRow({
     decision.asks.map((ask) => selectors.personById(snapshot, ask.task.staffId)?.name),
   );
   const [note, setNote] = useState('');
-  const [oneByOne, setOneByOne] = useState(false);
+  const [picked, setPicked] = useState<boolean>();
   const { people, tasks } = attention.askers(decision.asks);
   const single = decision.asks.length === 1;
   const mustChoose = decision.asks.some((ask) => needsChoice(ask.request));
+  // Such a group starts one by one: that is where the card to choose on is opened.
+  const oneByOne = !single && (picked ?? mustChoose);
   const first = decision.asks[0]!;
   const nameOf = (ask: Ask) => names[decision.asks.indexOf(ask)] ?? t('toast.someone');
   const shownTitle = cutText(t, decision.title, decision.titleCut);
@@ -343,7 +345,7 @@ function PermissionRow({
             size="sm"
             variant="ghost"
             aria-pressed={oneByOne}
-            onClick={() => setOneByOne((now) => !now)}
+            onClick={() => setPicked(!oneByOne)}
           >
             {oneByOne ? t('attention.together') : t('attention.oneByOne')}
           </Button>
