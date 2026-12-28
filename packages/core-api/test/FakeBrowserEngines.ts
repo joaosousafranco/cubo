@@ -66,8 +66,16 @@ export class FakeBrowserPage implements BrowserPage {
     return this.act(`input ${input.kind}`);
   }
 
-  async evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
-    const [, failure] = this.act(`evaluate ${expression}`);
+  evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    return this.ran('evaluate', expression);
+  }
+
+  inspect(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    return this.ran('inspect', expression);
+  }
+
+  private async ran(how: string, expression: string): Promise<Result<unknown, BrowserFailure>> {
+    const [, failure] = this.act(`${how} ${expression}`);
     if (failure) return Fail(failure);
     return Ok(this.answer ? this.answer(expression) : this.evaluated);
   }

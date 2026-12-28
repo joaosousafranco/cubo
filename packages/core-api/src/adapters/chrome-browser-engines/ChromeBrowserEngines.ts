@@ -32,6 +32,9 @@ const DEDICATED_WORKERS = ['worker'];
 /** Ports a web address leaves out: a request to one cannot be told by its port, so every request is held to be checked. */
 const DEFAULT_WEB_PORTS = [80, 443];
 
+/** The world the office's own page scripts run in, apart from the page's. */
+const OFFICE_WORLD = 'cubo';
+
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
 /** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
@@ -39,6 +42,10 @@ const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: t
 
 /** One page of Chrome, reached on its own DevTools session. */
 class ChromePage implements BrowserPage {
+  /** The unique id of each of the office's worlds in the page, by the number Chrome answers for it. */
+  private readonly worlds = new Map<number, string>();
+  /** The last look for the office's world; the next one waits for it. */
+  private looking: Promise<unknown> = Promise.resolve();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
   closing = false;
 
@@ -51,6 +58,27 @@ class ChromePage implements BrowserPage {
 
   private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
     return this.cdp.send(method, params, this.sessionId);
+  }
+
+  /** Turns on the page's events. */
+  async prepare(): Promise<void> {
+    await this.send('Page.enable');
+  }
+
+  /** A script world was made in the page: the office's own in the main frame, which has the target's id, is kept. */
+  worldMade(params: Fields): void {
+    const context = this.fields.record(params, 'context');
+    const about = this.fields.record(context, 'auxData');
+    if (
+      this.fields.text(context, 'name') === OFFICE_WORLD &&
+      this.fields.text(about, 'type') === 'isolated' &&
+      this.fields.text(about, 'frameId') === this.id
+    )
+      this.worlds.set(this.fields.number(context, 'id'), this.fields.text(context, 'uniqueId'));
+  }
+
+  worldsGone(): void {
+    this.worlds.clear();
   }
 
   async navigate(url: string): Promise<Result<void, BrowserFailure>> {
@@ -146,11 +174,53 @@ class ChromePage implements BrowserPage {
     }
   }
 
-  async evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
+  evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    return this.run(expression);
+  }
+
+  async inspect(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    // One look at a time: the end of one would stop another from hearing of its world.
+    const look = this.looking.then(() => this.officeWorld());
+    this.looking = look;
+    const [uniqueContextId, failure] = await look;
+    return failure ? Fail(failure) : this.run(expression, { uniqueContextId });
+  }
+
+  /**
+   * The unique id of the office's world, made if it is not there. Chrome tells of worlds only while Runtime is on, which
+   * also has it send all the page logs: it is on only for the look, with the logs kept so far discarded.
+   */
+  private async officeWorld(): Promise<Result<string, BrowserFailure>> {
+    this.worlds.clear();
+    await this.send('Runtime.discardConsoleEntries');
+    const [, deaf] = await this.send('Runtime.enable');
+    const found: Result<string, BrowserFailure> = deaf ? Fail(deaf) : await this.madeWorld();
+    await this.send('Runtime.disable');
+    return found;
+  }
+
+  private async madeWorld(): Promise<Result<string, BrowserFailure>> {
+    // Chrome gives the same world again for one name, until the page is left.
+    const [world, failure] = await this.send('Page.createIsolatedWorld', {
+      frameId: this.id,
+      worldName: OFFICE_WORLD,
+    });
+    if (failure) return Fail(failure);
+    // A world's number may be given to one of the page's own once the page is left; its unique id never is.
+    const uniqueContextId = this.worlds.get(this.fields.number(world, 'executionContextId'));
+    if (!uniqueContextId) return Fail(new BrowserFailure('The page changed while it was read.'));
+    return Ok(uniqueContextId);
+  }
+
+  private async run(
+    expression: string,
+    where: Fields = {},
+  ): Promise<Result<unknown, BrowserFailure>> {
     const [result, failure] = await this.send('Runtime.evaluate', {
       expression,
       returnByValue: true,
       awaitPromise: true,
+      ...where,
     });
     if (failure) return Fail(failure);
     const exception = this.fields.record(result, 'exceptionDetails');
@@ -276,6 +346,10 @@ class ChromeEngine implements BrowserEngine {
     await this.chrome.exited;
   }
 
+  private pageOn(sessionId: string | undefined): ChromePage | undefined {
+    return [...this.pages.values()].find((page) => page.sessionIdIs(sessionId));
+  }
+
   /** A page of a followed browser, shown once. */
   private async show(info: Fields): Promise<void> {
     const targetId = this.fields.text(info, 'targetId');
@@ -301,7 +375,7 @@ class ChromeEngine implements BrowserEngine {
       this.fields.text(attached, 'sessionId'),
     );
     this.pages.set(targetId, page);
-    await this.cdp.send('Page.enable', {}, this.fields.text(attached, 'sessionId'));
+    await page.prepare();
     return Ok(page);
   }
 
@@ -379,7 +453,15 @@ class ChromeEngine implements BrowserEngine {
       return;
     }
     if (method === 'Page.screencastFrame') {
-      [...this.pages.values()].find((page) => page.sessionIdIs(sessionId))?.framed(params);
+      this.pageOn(sessionId)?.framed(params);
+      return;
+    }
+    if (method === 'Runtime.executionContextCreated') {
+      this.pageOn(sessionId)?.worldMade(params);
+      return;
+    }
+    if (method === 'Runtime.executionContextsCleared') {
+      this.pageOn(sessionId)?.worldsGone();
       return;
     }
     const info = this.fields.record(params, 'targetInfo');

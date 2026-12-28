@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { ADDRESS_LOGIN } from '@cubo/contract/kernel/AddressLogin';
 import { Injectable } from '@nestjs/common';
 
 /** What the web tools ask a page to do; `onPage` does it inside the page. */
@@ -6,7 +7,16 @@ export type PageCommand =
   | { readonly do: 'snapshot'; readonly limit: number }
   | { readonly do: 'read'; readonly limit: number }
   | { readonly do: 'find'; readonly text: string; readonly limit: number }
-  | { readonly do: 'point'; readonly ref: number }
+  | {
+      readonly do: 'point';
+      readonly ref: number;
+      /** A click: a form's address is said only when what is clicked sends it. */
+      readonly click?: true;
+      /** Read what is at this point, as it is, without scrolling to the element. */
+      readonly at?: { readonly x: number; readonly y: number };
+    }
+  /** Forgets where the last press landed, so the next one is recorded. */
+  | { readonly do: 'arm' }
   | { readonly do: 'focus'; readonly ref: number; readonly clear: boolean }
   | { readonly do: 'select'; readonly ref: number; readonly values: readonly string[] }
   | { readonly do: 'contains'; readonly text: string }
@@ -18,7 +28,9 @@ export type PageCommand =
 export class PageScripts {
   /** The script that runs a command on a page: `onPage`'s own source, called with the command. */
   script(command: PageCommand): string {
-    return `(${this.onPage.toString()})(${JSON.stringify(command)})`;
+    // The page can import nothing, so what the script shares with the office is sent with the call.
+    const login = JSON.stringify(ADDRESS_LOGIN.source);
+    return `(${this.onPage.toString()})(${JSON.stringify(command)}, ${login})`;
   }
 
   /**
@@ -26,7 +38,7 @@ export class PageScripts {
    * no imports and no helpers of this module. Elements the agent may act on are marked with a number, `[ref=N]`, kept
    * on the element itself so a later command finds it again.
    */
-  readonly onPage = (command: PageCommand): unknown => {
+  readonly onPage = (command: PageCommand, login: string): unknown => {
     const REF = 'data-xpo-ref';
     const ACTIONABLE = [
       'link',
@@ -68,22 +80,39 @@ export class PageScripts {
       'section',
       'span',
     ];
+    /** The longest text of an element that is sent; a longer one is cut, and was not read whole. */
+    const SEEN_TEXT = 2000;
+    /** The most elements looked through for words CSS writes; a larger one was not read whole. */
+    const STYLED = 2000;
+    /** The elements that hold a document of their own, which takes the clicks made on it. */
+    const FRAMES = ['iframe', 'frame', 'fencedframe', 'object', 'embed'];
+    /** List markers that are only a sign. */
+    const MARKS = ['', 'none', 'disc', 'circle', 'square', 'disclosure-open', 'disclosure-closed'];
     const root = document.body ?? document.documentElement;
     const squash = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
     const clip = (text: string, limit: number) =>
       text.length > limit ? `${text.slice(0, limit)}\n[… cut at ${limit} characters]` : text;
+    // A page's words go inside quotes on the card: none of their own may end them.
+    const escaped = (text: string) => text.replace(/["\\]/g, '\\$&');
+    const quoted = (text: string) => `"${escaped(text)}"`;
+    /** What a card may show of a line with an address in it: never a username or password. */
+    // Looked for from the "://": a search from each letter of a scheme takes far too long on a long run of letters.
+    const unsigned = (text: string) => text.replace(/([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi, '$1');
     const page = { title: document.title, url: location.href };
 
-    const hidden = (element: Element): boolean => {
-      if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true')
-        return true;
+    /** Whether the page shows nothing of an element to a person looking. */
+    const unshown = (element: Element): boolean => {
+      if (element.hasAttribute('hidden')) return true;
       const style = getComputedStyle(element);
       return style.display === 'none' || style.visibility === 'hidden';
     };
+    const hidden = (element: Element): boolean =>
+      element.getAttribute('aria-hidden') === 'true' || unshown(element);
 
     const roleOf = (element: Element): string | undefined => {
-      const role = element.getAttribute('role');
-      if (role) return role;
+      // A role goes on the card outside any quotes, so only a plain word of the page's is taken: the first, as ARIA does.
+      const role = squash(element.getAttribute('role')).split(' ')[0]!.toLowerCase();
+      if (/^[a-z]+$/.test(role)) return role;
       const tag = element.tagName.toLowerCase();
       if (/^h[1-6]$/.test(tag)) return 'heading';
       if (element instanceof HTMLAnchorElement)
@@ -105,14 +134,26 @@ export class PageScripts {
       return editable === '' || editable === 'true' ? 'textbox' : undefined;
     };
 
-    const nameOf = (element: Element): string => {
-      const label = squash(element.getAttribute('aria-label'));
-      if (label) return label;
+    /** What the pictures in an element, or the picture it is, are called: all a button that is only a picture says. */
+    const pictured = (element: Element): string => {
+      const picture = 'img, input[type="image"], svg > title';
+      const own = Element.prototype.matches.call(element, picture) ? [element] : [];
+      const pictures = [...own, ...Array.from(element.querySelectorAll(picture))];
+      return squash(pictures.map((each) => each.getAttribute('alt') ?? each.textContent).join(' '));
+    };
+
+    /** The name the page gives an element apart from its content: `aria-label`, or what `aria-labelledby` points at. */
+    const ariaName = (element: Element): string => {
       const ids = squash(element.getAttribute('aria-labelledby')).split(' ').filter(Boolean);
-      const labelledBy = squash(
-        ids.map((id) => document.getElementById(id)?.textContent).join(' '),
+      return (
+        squash(element.getAttribute('aria-label')) ||
+        squash(ids.map((id) => document.getElementById(id)?.textContent).join(' '))
       );
-      if (labelledBy) return labelledBy;
+    };
+
+    const nameOf = (element: Element): string => {
+      const given = ariaName(element);
+      if (given) return given;
       const field =
         element instanceof HTMLInputElement ||
         element instanceof HTMLTextAreaElement ||
@@ -132,12 +173,14 @@ export class PageScripts {
       }
       if (element instanceof HTMLImageElement) return squash(element.alt);
       if (element instanceof HTMLSelectElement) return squash(element.getAttribute('title'));
-      return squash(element.textContent) || squash(element.getAttribute('title'));
+      return (
+        squash(element.textContent) || squash(element.getAttribute('title')) || pictured(element)
+      );
     };
 
     const described = (element: Element, role: string, ref: number): string => {
       const name = nameOf(element);
-      let line = `- ${role}${name ? ` "${name}"` : ''} [ref=${ref}]`;
+      let line = `- ${role}${name ? ` ${quoted(name)}` : ''} [ref=${ref}]`;
       if (
         element instanceof HTMLInputElement &&
         (element.type === 'checkbox' || element.type === 'radio')
@@ -148,20 +191,23 @@ export class PageScripts {
         element instanceof HTMLTextAreaElement
       ) {
         const secret = element instanceof HTMLInputElement && element.type === 'password';
-        if (element.value) line += ` value="${secret ? '••••' : squash(element.value)}"`;
+        if (element.value) line += ` value=${quoted(secret ? '••••' : squash(element.value))}`;
       } else if (element instanceof HTMLSelectElement) {
         const options = Array.from(element.options);
         const chosen = options
           .filter((option) => option.selected)
           .map((option) => squash(option.text));
         const all = options.slice(0, 20).map((option) => squash(option.text));
-        line += ` value="${chosen.join(', ')}" options: ${all.join(' | ')}${options.length > 20 ? ' | …' : ''}`;
-      } else if (element instanceof HTMLAnchorElement) {
-        line += ` → ${element.href}`;
+        line += ` value=${quoted(chosen.join(', '))} options: ${all.map(escaped).join(' | ')}${options.length > 20 ? ' | …' : ''}`;
       }
-      if (element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true')
-        line += ' [disabled]';
-      return line;
+      const disabled =
+        element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true';
+      // A link that runs or holds code or text is shown as it is.
+      const link =
+        element instanceof HTMLAnchorElement
+          ? ` → ${element.href.replace(new RegExp(login, 'i'), '$1')}`
+          : '';
+      return `${unsigned(line)}${link}${disabled ? ' [disabled]' : ''}`;
     };
 
     /**
@@ -193,12 +239,21 @@ export class PageScripts {
     };
     const visibleText = (element: Element): string => {
       if (element instanceof HTMLInputElement)
-        return ['button', 'submit', 'reset'].includes(element.type) ? squash(element.value) : '';
-      // What a field holds is in its label already.
+        return ['button', 'submit', 'reset'].includes(element.type)
+          ? squash(element.value)
+          : pictured(element);
+      // What a field holds is in its label already, as is a draft in an editor the page did not name.
       if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return '';
+      const editable = element.getAttribute('contenteditable');
+      if (
+        (editable === '' || editable === 'true') &&
+        !element.hasAttribute('aria-label') &&
+        !element.hasAttribute('aria-labelledby')
+      )
+        return '';
       // biome-ignore lint/performance/useDomNodeTextContent: innerText is what a reader sees of it
       const shown: unknown = element instanceof HTMLElement ? element.innerText : undefined;
-      return squash(typeof shown === 'string' ? shown : element.textContent);
+      return squash(typeof shown === 'string' ? shown : element.textContent) || pictured(element);
     };
 
     const isSubmitter = (element: Element): element is HTMLButtonElement | HTMLInputElement =>
@@ -206,7 +261,7 @@ export class PageScripts {
       (element instanceof HTMLInputElement && ['submit', 'image'].includes(element.type));
 
     /** The address the form of an element is sent to, when it sits in one. */
-    const sentTo = (element: Element): string | undefined => {
+    const sentTo = (element: Element, click: boolean): string | undefined => {
       // A click on what is inside a button, or on a label, acts on the control.
       const label = around(element, 'label');
       const control =
@@ -221,6 +276,12 @@ export class PageScripts {
           ? control.form
           : null;
       const form = owner ?? around(control, 'form');
+      // Only a control that submits, or a field Enter is pressed in, sends a form: in a text area Enter makes a line.
+      const field =
+        control instanceof HTMLSelectElement ||
+        (control instanceof HTMLInputElement &&
+          !['button', 'reset', 'submit', 'image'].includes(control.type));
+      if (!isSubmitter(control) && (click || !field)) return undefined;
       if (!(form instanceof HTMLFormElement)) return undefined;
       // Enter in a field presses the form's first submit button, which may send it elsewhere; it is looked for where the
       // form is, a shadow root included.
@@ -228,32 +289,154 @@ export class PageScripts {
       const buttons = Array.from(
         (tree instanceof ShadowRoot ? tree : document).querySelectorAll('button, input'),
       );
-      const field = control instanceof HTMLInputElement && !isSubmitter(control);
-      const presses = field
-        ? buttons.filter(isSubmitter).find((each) => each.form === form)
-        : control;
+      const presses =
+        control instanceof HTMLInputElement && field
+          ? buttons.filter(isSubmitter).find((each) => each.form === form)
+          : control;
       const written =
         presses?.getAttribute('formaction') ?? Element.prototype.getAttribute.call(form, 'action');
       // A form with no address is sent to the page itself.
       return written ? addressOf(written) : location.href;
     };
 
-    /**
-     * What an element shows and where it leads, apart from its label, which the page words as it likes: each is the
-     * page's own data, under a name of its own.
-     */
-    const seen = (element: Element, acted: Element = element) => {
-      const text = visibleText(element);
-      const anchor = around(acted, 'a, area');
-      const link =
+    /** The control a label acts on, when what is acted on is the label and not the control: what the click really does. */
+    const actsOn = (acted: Element): HTMLElement | undefined => {
+      const chain = chainOf(acted);
+      const label = around(acted, 'label');
+      if (!(label instanceof HTMLLabelElement) || !label.control) return undefined;
+      // A click on a link or another control inside the label is that one's own; what a browser would pass on to the
+      // label's control, such as an anchor that leads nowhere, is not one.
+      const within = chain.slice(0, chain.indexOf(label));
+      if (
+        chain.includes(label.control) ||
+        within.some((each) =>
+          each.matches('a[href], button, input:not([type="hidden"]), select, textarea'),
+        )
+      )
+        return undefined;
+      return label.control;
+    };
+
+    /** The control inside an element that a click on it lands on: what the click really does. */
+    const inside = (element: Element, acted: Element): Element | undefined => {
+      const chain = chainOf(acted);
+      return chain
+        .slice(0, Math.max(0, chain.indexOf(element)))
+        .find(
+          (each) =>
+            each.matches(
+              'a[href], area[href], button, input:not([type="hidden"]), select, textarea, summary',
+            ) || ACTIONABLE.includes(roleOf(each) ?? ''),
+        );
+    };
+
+    /** A control by what it is and calls itself, never by the label that is pressed for it. */
+    const controlName = (control: Element): string => {
+      const name =
+        ariaName(control) ||
+        visibleText(control) ||
+        squash(control.getAttribute('title') ?? control.getAttribute('name') ?? control.id);
+      return unsigned(`- ${roleOf(control)}${name ? ` ${quoted(name)}` : ''}`);
+    };
+
+    /** The link a click follows: the nearest anchor around it that leads somewhere. */
+    const linkAround = (element: Element): Element | null =>
+      chainOf(element).find((each) => {
+        if (!Element.prototype.matches.call(each, 'a, area')) return false;
+        const { link } = followed(each);
+        return link !== undefined;
+      }) ?? null;
+
+    /** Where a link goes: a drawing's, as its animations have taken it, which they may do again at any time. */
+    const followed = (anchor: Element | null) => {
+      const written =
         anchor?.getAttribute('href') ??
         anchor?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-      const form = sentTo(acted);
+      if (!(anchor instanceof SVGElement)) return { link: written ?? undefined, moving: false };
+      const href: unknown = Reflect.get(anchor, 'href');
+      const now: unknown = typeof href === 'object' && href ? Reflect.get(href, 'animVal') : '';
+      const top = anchor.getRootNode();
+      const moves = (top instanceof ShadowRoot ? top : document).querySelector(
+        '[attributeName="href"], [attributeName$=":href"]',
+      );
       return {
-        ...(text ? { text } : {}),
-        ...(typeof link === 'string' ? { link: addressOf(link) } : {}),
-        ...(form === undefined ? {} : { form }),
+        link: typeof now === 'string' && now ? now : (written ?? undefined),
+        moving: moves !== null,
       };
+    };
+
+    /**
+     * Words CSS writes by an element, which its text does not hold: before or after it, or as its marker in a list, the
+     * numbers it counts among them; a sign or an icon is no word.
+     */
+    const writesWords = (element: Element): boolean => {
+      const words = (text: string) => /[\p{L}\p{N}]/u.test(text);
+      const written = ['::before', '::after', '::marker'].some((side) => {
+        const content = getComputedStyle(element, side).content.replace(
+          /url\("(?:[^"\\]|\\.)*"\)/g,
+          '',
+        );
+        const quotes = /"(?:[^"\\]|\\.)*"/g;
+        return (
+          (content.match(quotes) ?? []).some(words) ||
+          /\bcounters?\(/.test(content.replace(quotes, ''))
+        );
+      });
+      if (written) return true;
+      const { display, listStyleType } = getComputedStyle(element);
+      if (!`${display}`.includes('list-item')) return false;
+      const marker = `${listStyleType}`;
+      return /^["']/.test(marker) ? words(marker) : !MARKS.includes(marker);
+    };
+    const styledUnread = (element: Element): boolean => {
+      const all = [element, ...Array.from(element.querySelectorAll('*'))];
+      return all.length > STYLED || all.some(writesWords);
+    };
+
+    /**
+     * What an element shows and where it leads, apart from its label, which the page words as it likes: each is the
+     * page's own data, under a name of its own. `unread` gives why not all of it could be read.
+     */
+    const seen = (element: Element, acted: Element = element, click = false) => {
+      const text = visibleText(element);
+      const { link, moving } = followed(linkAround(acted));
+      const form = sentTo(acted, click);
+      const within = actsOn(acted) ?? inside(element, acted);
+      const unread = [
+        ...(text.length > SEEN_TEXT ? ['cut'] : []),
+        ...(moving ? ['moving'] : []),
+        ...(styledUnread(element) || (within ? styledUnread(within) : false) ? ['css'] : []),
+        // A button with no words and no name is a picture: what it shows was not read.
+        ...(!text &&
+        roleOf(element) === 'button' &&
+        !(ariaName(element) || squash(element.getAttribute('title')) || pictured(element))
+          ? ['textless']
+          : []),
+      ];
+      return {
+        fields: {
+          ...(text
+            ? { text: text.length > SEEN_TEXT ? `${text.slice(0, SEEN_TEXT)}…` : text }
+            : {}),
+          ...(typeof link === 'string' ? { link: addressOf(link) } : {}),
+          ...(form === undefined ? {} : { form }),
+          ...(within ? { control: controlName(within) } : {}),
+        },
+        unread,
+      };
+    };
+
+    /**
+     * A name for an element that only the office's own world holds, so the same one is known again and no two are taken
+     * for each other.
+     */
+    const known = (element: Element): string => {
+      const kept: unknown = Reflect.get(globalThis, 'cuboKnown');
+      const names = kept instanceof WeakMap ? kept : new WeakMap();
+      Reflect.set(globalThis, 'cuboKnown', names);
+      const name: unknown = names.get(element) ?? Math.random().toString(36).slice(2);
+      names.set(element, name);
+      return `${name}`;
     };
 
     /** The deepest element a click at a point lands on, into the open shadow roots there. */
@@ -267,10 +450,10 @@ export class PageScripts {
       return found;
     };
 
-    /** Whether an element holds what cannot be read: another document, or a shadow that may be closed. */
-    const opaque = (element: Element): boolean =>
-      ['iframe', 'frame', 'object', 'embed'].includes(element.localName) ||
-      (element.localName.includes('-') && !element.shadowRoot);
+    /** Whether an element holds another document, or may hold a shadow that is closed: neither can be read. */
+    const framed = (element: Element): boolean => FRAMES.includes(element.localName);
+    const shadowed = (element: Element): boolean =>
+      element.localName.includes('-') && !element.shadowRoot;
 
     /** Focus on an element that cannot have it is focus inside a closed shadow of it. */
     const holdsFocusUnseen = (element: Element): boolean =>
@@ -303,15 +486,18 @@ export class PageScripts {
         return;
       }
       if (role === 'heading') {
-        const level =
-          node.getAttribute('aria-level') ??
-          (/^H[1-6]$/.test(node.tagName) ? node.tagName[1] : '2');
-        lines.push(`- heading "${nameOf(node)}" [level=${level}]`);
+        const written = node.getAttribute('aria-level') ?? '';
+        const level = /^\d+$/.test(written)
+          ? written
+          : /^H[1-6]$/.test(node.tagName)
+            ? node.tagName[1]
+            : '2';
+        lines.push(`- heading ${quoted(nameOf(node))} [level=${level}]`);
         return;
       }
       if (role === 'img') {
         const name = nameOf(node);
-        if (name) lines.push(`- img "${name}"`);
+        if (name) lines.push(`- img ${quoted(name)}`);
         return;
       }
       for (const child of Array.from(node.shadowRoot?.childNodes ?? [])) walk(child, lines);
@@ -325,7 +511,34 @@ export class PageScripts {
       return typeof text === 'string' ? text : `${root.textContent}`;
     };
 
+    /** The element the keys go to, into the open shadow roots around it. */
+    const deepFocus = (): Element | null => {
+      let element = document.activeElement;
+      while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+      return element;
+    };
+
+    /**
+     * Notes where each press the browser itself makes lands, in the office's own world; a page's scripts can neither
+     * see the note nor write it. A pointer press, since a page that takes it may keep the mouse's from following.
+     */
+    const listen = () => {
+      if (Reflect.get(globalThis, 'cuboListens') === true) return;
+      Reflect.set(globalThis, 'cuboListens', true);
+      addEventListener(
+        'pointerdown',
+        (event) => {
+          if (event.isTrusted) Reflect.set(globalThis, 'cuboPressed', event.composedPath()[0]);
+        },
+        true,
+      );
+    };
+
     switch (command.do) {
+      case 'arm':
+        listen();
+        Reflect.set(globalThis, 'cuboPressed', undefined);
+        return true;
       case 'snapshot': {
         for (const element of marked()) element.removeAttribute(REF);
         next = 1;
@@ -365,7 +578,7 @@ export class PageScripts {
           );
           if (own.toLowerCase().includes(wanted)) {
             lines.push(
-              `- ${element.tagName.toLowerCase()} "${clip(own, 200)}" [ref=${mark(element)}]`,
+              `- ${element.tagName.toLowerCase()} ${quoted(clip(own, 200))} [ref=${mark(element)}]`,
             );
           }
         }
@@ -375,33 +588,49 @@ export class PageScripts {
         const element = byRef(command.ref);
         if (!element) return { found: false };
         // At once, whatever the page says of its scrolling: the place is read as soon as this returns.
-        element.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'instant' });
+        if (!command.at)
+          element.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'instant' });
         const box = element.getBoundingClientRect();
         const role = roleOf(element) ?? element.tagName.toLowerCase();
-        const x = Math.round(box.left + box.width / 2);
-        const y = Math.round(box.top + box.height / 2);
+        const x = command.at?.x ?? Math.round(box.left + box.width / 2);
+        const y = command.at?.y ?? Math.round(box.top + box.height / 2);
         // A click goes to what is at that point: a link inside the element, or something lying over it.
         const hit = landsOn(x, y);
         const chain = hit ? chainOf(hit) : [];
         const covered = hit !== null && !chain.includes(element);
         const acted = hit !== null && !covered ? hit : element;
-        // Not all was read where nothing is at the point, as for a place outside the window, or where anything between the hit and the element may hide what it does, or where the hit is in a
-        // shadow, or the element is or holds one, whose text the element's does not hold.
-        const unread =
-          hit === null ||
-          covered ||
-          opaque(element) ||
-          chain.slice(0, chain.indexOf(element) + 1).some(opaque) ||
+        const blocked = chain.some(framed);
+        const between = chain.slice(0, chain.indexOf(element) + 1);
+        const { fields, unread } = seen(element, acted, command.click);
+        // Nothing at the point is a place outside the window.
+        if (hit === null) unread.push('nowhere');
+        if (hit !== null && covered) unread.push(`covered:${known(hit)}`);
+        if (blocked || [element, ...between].some(framed)) unread.push('frame');
+        // A shadow holds what the element's text does not, whether the hit is in one or the element is or holds one.
+        if (
+          [element, ...between].some(shadowed) ||
           acted.getRootNode() !== element.getRootNode() ||
-          [element, ...Array.from(element.querySelectorAll('*'))].some((each) => each.shadowRoot);
+          [element, ...Array.from(element.querySelectorAll('*'))].some((each) => each.shadowRoot)
+        )
+          unread.push('shadow');
+        const label = described(element, role, command.ref);
+        // Read at a point, under a press: whether that press landed on the element.
+        const pressed: unknown = command.at && Reflect.get(globalThis, 'cuboPressed');
+        const landed = pressed instanceof Element && chainOf(pressed).includes(element);
+        const focused = deepFocus();
         return {
           found: true,
-          label: described(element, role, command.ref),
-          ...seen(element, acted),
-          ...(unread ? { unread: true } : {}),
+          url: page.url,
+          label: fields.control ? `${label} acts on ${fields.control}` : label,
+          ...fields,
+          ...(unread.length > 0 ? { unread } : {}),
+          ...(blocked ? { blocked: true } : {}),
+          ...(landed ? { landed: true } : {}),
+          ...(focused && chainOf(focused).includes(element) ? { focused: true } : {}),
           x,
           y,
-          visible: box.width > 0 && box.height > 0 && !hidden(element),
+          // A menu hides all but itself from screen readers as it opens, its own button among them: still in sight.
+          visible: box.width > 0 && box.height > 0 && !(landed ? unshown : hidden)(element),
         };
       }
       case 'focus': {
@@ -422,9 +651,19 @@ export class PageScripts {
         if (!(element instanceof HTMLSelectElement))
           return { found: true, chosen: [], missing: command.values };
         const options = Array.from(element.options);
-        const matched = command.values.map((value) =>
-          options.find((option) => option.value === value || squash(option.text) === squash(value)),
-        );
+        // The text shown is what was chosen; a value that is another option's makes the choice read two ways.
+        const choices = command.values.map((value) => {
+          const shown = options.filter((option) => squash(option.text) === squash(value));
+          const named = options.find((option) => option.value === value);
+          return {
+            value,
+            split: named !== undefined && shown.length > 0 && !shown.includes(named),
+            option: shown.find((option) => option === named) ?? shown[0] ?? named,
+          };
+        });
+        const split = choices.filter((choice) => choice.split).map((choice) => choice.value);
+        if (split.length > 0) return { found: true, chosen: [], missing: [], split };
+        const matched = choices.map((choice) => choice.option);
         if (!element.multiple && matched.some(Boolean))
           for (const option of options) option.selected = false;
         for (const option of matched) if (option) option.selected = true;
@@ -437,27 +676,41 @@ export class PageScripts {
         };
       }
       case 'focused': {
-        let element = document.activeElement;
-        while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+        const element = deepFocus();
         if (!element || element === root || element === document.documentElement)
-          return { label: 'the page itself: nothing has focus' };
+          return { url: page.url, label: 'the page itself: nothing has focus' };
         // A focused editor's label holds all its text; one cut at the limit was not read whole.
         const labelled = (label: string) => ({
           label: clip(label, command.limit),
-          ...(label.length > command.limit ? { unread: true } : {}),
+          ...(label.length > command.limit ? { unread: ['cut'] } : {}),
         });
         // What has focus inside a frame is not read, so the keys may go anywhere in it.
         const kind = element.localName;
         if (kind === 'iframe' || kind === 'frame') {
           const name = squash(element.getAttribute('title') ?? element.getAttribute('name'));
+          const source = element.getAttribute('src');
           return {
-            ...labelled(`a frame: "${name}" ${element.getAttribute('src') ?? ''}`),
-            unread: true,
+            url: page.url,
+            ...labelled(
+              unsigned(`a frame: ${quoted(name)} ${source === null ? '' : addressOf(source)}`),
+            ),
+            unread: ['frame'],
           };
         }
         const role = roleOf(element) ?? element.tagName.toLowerCase();
-        const read = { ...labelled(described(element, role, mark(element))), ...seen(element) };
-        return opaque(element) || holdsFocusUnseen(element) ? { ...read, unread: true } : read;
+        const { fields, unread } = seen(element);
+        const read = {
+          url: page.url,
+          ...labelled(described(element, role, mark(element))),
+          ...fields,
+        };
+        const why = [
+          ...(read.unread ?? []),
+          ...unread,
+          ...(framed(element) ? ['frame'] : []),
+          ...(shadowed(element) || holdsFocusUnseen(element) ? ['shadow'] : []),
+        ];
+        return why.length > 0 ? { ...read, unread: [...new Set(why)] } : read;
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());

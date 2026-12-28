@@ -4,6 +4,7 @@ import { act, screen, within } from '@testing-library/react';
 import { aSnapshot, aSpecChange, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
+import { ADDRESS_MAX } from './PageAddresses';
 import { PermissionCard, RequestCard } from './PermissionCard';
 
 function aQuestion(names: string[], recommended?: string): PermissionRequestView {
@@ -537,5 +538,182 @@ describe('RequestCard, a request its own title does not stand for', () => {
     // Assert
     expect(screen.getByText(note)).toBeInTheDocument();
     await act(() => i18n.changeLanguage('en'));
+  });
+});
+
+describe('RequestCard, a request that would follow a link', () => {
+  const linked: PermissionRequestView = {
+    id: 'p1',
+    title: 'Click in browser tab 1',
+    detail: '- button "Help" [ref=1]',
+    linkAddress: 'https://example.com/\u202epay',
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    ['en', 'Link goes to: https://example.com/\\u202epay'],
+    ['pt-PT', 'A ligação vai para: https://example.com/\\u202epay'],
+  ])(
+    'says in %s where the link really goes, its unseen characters written out',
+    async (language, shown) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(linked);
+
+      // Assert
+      expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(shown);
+      await act(() => i18n.changeLanguage('en'));
+    },
+  );
+});
+
+describe('RequestCard, a request that would send a form', () => {
+  it.each([
+    ['en', 'Form is sent to: https://example.com/send'],
+    ['pt-PT', 'O formulário é enviado para: https://example.com/send'],
+  ])('says in %s where the form is sent', async (language, shown) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderCard({
+      id: 'p1',
+      title: 'Click in browser tab 1',
+      formAddress: 'https://example.com/send',
+      options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+      requestedAt: NOW,
+    });
+
+    // Assert
+    expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(shown);
+    await act(() => i18n.changeLanguage('en'));
+  });
+});
+
+describe('RequestCard, a request that acts on an element of a page', () => {
+  const acting: PermissionRequestView = {
+    id: 'p1',
+    title: 'Click in browser tab 1',
+    detail: '- button "Pay" [ref=1]',
+    pageAddress: 'https://example.com/shop',
+    pageUnread: true,
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    ['en', 'Page: https://example.com/shop', 'Part of this was not read.'],
+    ['pt-PT', 'Página: https://example.com/shop', 'Uma parte disto não foi lida.'],
+  ])(
+    'says in %s which page it is on, and that part of it was not read',
+    async (language, page, unread) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(acting);
+
+      // Assert
+      expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(page);
+      expect(screen.getByText(unread)).toBeInTheDocument();
+      await act(() => i18n.changeLanguage('en'));
+    },
+  );
+
+  it('keeps the host of a very long address in sight, whatever stands before it', () => {
+    // Arrange
+    const long = `https://bank.example${'a'.repeat(ADDRESS_MAX)}@evil.example/pay`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/evil\.example/).textContent).toBe('https://evil.example/pay');
+  });
+
+  it('shows no username or password of an address, short ones included', () => {
+    // Arrange
+    const signed = {
+      pageAddress: 'https://ada:secret@example.com/shop',
+      linkAddress: 'https://ada@example.com/go?to=a@b',
+      formAddress: 'ftp://:secret@files.example/in',
+      pageUnread: undefined,
+    };
+
+    // Act
+    renderCard({ ...acting, ...signed });
+
+    // Assert
+    expect(screen.getAllByText(/:\/\//).map((line) => line.textContent)).toEqual([
+      'https://example.com/shop',
+      'https://example.com/go?to=a@b',
+      'ftp://files.example/in',
+    ]);
+  });
+
+  it.each(['ssh', 'ftp', 'postgres', 'HTTPS', 'FtP'])(
+    'shows no login of a %s page, link or form address',
+    (scheme) => {
+      // Arrange
+      const address = `${scheme}://ada:secret@example.com/x`;
+
+      // Act
+      renderCard({
+        ...acting,
+        pageAddress: address,
+        linkAddress: address,
+        formAddress: address,
+        pageUnread: undefined,
+      });
+
+      // Assert
+      expect(screen.getAllByText(/:\/\//).map((line) => line.textContent)).toEqual(
+        Array(3).fill(`${scheme}://example.com/x`),
+      );
+    },
+  );
+
+  it.each([
+    "javascript://a@b%0Aalert('x')",
+    'javascript://%0aalert(1)//@x',
+    'https://example.com/?to=x://ada:secret@host',
+  ])('shows %s whole', (code) => {
+    // Arrange
+    const acted = { ...acting, linkAddress: code, pageAddress: undefined, pageUnread: undefined };
+
+    // Act
+    renderCard(acted);
+
+    // Assert
+    expect(screen.getByText(code).textContent).toBe(code);
+  });
+
+  it('cuts a very long address that names no host where it stands', () => {
+    // Arrange
+    const long = `data:text/html,${'a'.repeat(ADDRESS_MAX)}`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/data:text/).textContent).toBe(
+      `${long.slice(0, ADDRESS_MAX)}… (cut: 15 more characters)`,
+    );
+  });
+
+  it('cuts a very long address, and says how much was left off', () => {
+    // Arrange
+    const long = `https://example.com/${'a'.repeat(ADDRESS_MAX)}`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/example\.com/).textContent).toBe(
+      `${long.slice(0, ADDRESS_MAX)}… (cut: 20 more characters)`,
+    );
   });
 });
