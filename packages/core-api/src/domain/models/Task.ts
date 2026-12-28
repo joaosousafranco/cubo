@@ -43,7 +43,7 @@ export type PermissionOption = {
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
 export type AgentPermissionRequest = Omit<
   PermissionRequest,
-  'requestedAt' | 'actionKind' | 'titleCut' | 'always' | 'digest'
+  'requestedAt' | 'actionKind' | 'titleCut' | 'always' | 'digest' | 'review'
 > &
   CommandWords &
   Reported &

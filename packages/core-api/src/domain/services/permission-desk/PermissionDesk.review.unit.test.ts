@@ -24,7 +24,13 @@ import type { RuleReviewer } from '../rule-reviewer/RuleReviewer';
 import type { RulesService } from '../rules-service/RulesService';
 import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { TaskJournal } from '../task-journal/TaskJournal';
-import { type CommandToStart, PermissionDesk, RULE_REFUSAL_TOLD } from './PermissionDesk';
+import {
+  type CommandToStart,
+  MAX_QUEUED_CARDS,
+  PermissionDesk,
+  QUEUE_FULL_REFUSAL,
+  RULE_REFUSAL_TOLD,
+} from './PermissionDesk';
 
 const models = new TestModels();
 
@@ -102,7 +108,7 @@ type Given = {
   readonly standing?: Rule;
   readonly agentType?: AgentType;
   readonly allowed?: RulesService['allowed'];
-  readonly Desk?: typeof PermissionDesk;
+  readonly broken?: RulesService['broken'];
 };
 
 async function office({
@@ -114,7 +120,7 @@ async function office({
   standing,
   agentType,
   allowed = async () => standing,
-  Desk = PermissionDesk,
+  broken,
 }: Given = {}) {
   const clock = new FixedClock();
   const events = new RecordingEvents();
@@ -133,16 +139,19 @@ async function office({
   const forget = vi.fn<RuleReviewer['forget']>();
   const unjudged = vi.fn<RuleReviewer['unjudged']>((_task, cause) => failed(cause));
   const answerMidTurn = vi.fn<FloorLead['answerMidTurn']>(async () => ({ kind: 'user' }));
-  const permissions = new Desk(
+  const changes = { version: 0 };
+  const rules = mock<RulesService>({
+    brokenByValue: () => undefined,
+    broken: broken ?? (async () => limit),
+    allowed,
+  });
+  Object.defineProperty(rules, 'version', { get: () => changes.version });
+  const permissions = new PermissionDesk(
     journal,
     clock,
     new InMemoryRepository<AgentType>(agentType ? [agentType] : []),
     mock<ActingLog>({ goneAhead: () => undefined }),
-    mock<RulesService>({
-      brokenByValue: () => undefined,
-      broken: async () => limit,
-      allowed,
-    }),
+    rules,
     models.permissionPolicy,
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: async () => undefined }),
@@ -174,6 +183,10 @@ async function office({
     events,
     permissions,
     check,
+    /** A rule is added, changed or removed. */
+    changeRules: () => {
+      changes.version += 1;
+    },
     forget,
     unjudged,
     answerMidTurn,
@@ -310,13 +323,30 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
     it('does not check a plan', async () => {
       // Arrange
       const desked = await office({ task: taskAt('go', { planFirst: true }) });
+      const plan = { ...REQUEST, toolKind: 'switch_mode' as const, command: undefined };
 
       // Act
-      void desked.permissions.ask('task-1', { ...REQUEST, toolKind: 'switch_mode' }, INPUT);
+      void desked.permissions.ask('task-1', plan, { title: 'Plan', input: { plan: 'Ship it' } });
       await flush();
 
       // Assert
       expect(desked.check).not.toHaveBeenCalled();
+    });
+
+    it('checks a change of mode that holds a command, on the row of commands', async () => {
+      // Arrange
+      const desked = await office({ task: taskAt('go', { planFirst: true }), verdict: BLOCK });
+
+      // Act
+      const decided = await desked.outcome(
+        desked.permissions.ask('task-1', { ...REQUEST, toolKind: 'switch_mode' }, INPUT),
+      );
+
+      // Assert
+      expect([decided, desked.check.mock.calls.map((call) => call[2])]).toEqual([
+        { outcome: 'selected', optionId: 'no', unasked: RULE_REFUSAL_TOLD },
+        ['run'],
+      ]);
     });
 
     it('asks the person every time, and no model, for a task on Gemini CLI', async () => {
@@ -351,23 +381,6 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
         'web-action',
         [],
       ]);
-    });
-
-    it('can check only what the dial would let go', async () => {
-      // Arrange
-      class OnlyGoing extends PermissionDesk {
-        protected override readonly reviewOnlyGoing = true;
-      }
-      const waiting = await office({ task: taskAt('ask'), Desk: OnlyGoing });
-      const going = await office({ task: taskAt('go'), Desk: OnlyGoing });
-
-      // Act
-      void waiting.permissions.ask('task-1', REQUEST, INPUT);
-      await going.permissions.ask('task-1', REQUEST, INPUT);
-      await flush();
-
-      // Assert
-      expect([waiting.check.mock.calls.length, going.check.mock.calls.length]).toEqual([0, 1]);
     });
   });
 
@@ -828,6 +841,317 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
 
       // Assert
       expect(look).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('happy path, what the check leaves on a request that goes ahead or waits', () => {
+    const byTitle: RulesService['allowed'] = async (_task, { title, asAsked }) =>
+      asAsked && asAsked.title !== title ? undefined : { ...ALWAYS, kind: 'allow' };
+    const retitled = { ...REQUEST, asAsked: { title: 'npm publish' } };
+
+    it('keeps the check on the entry of a request allowed on its own', async () => {
+      // Arrange
+      const desked = await office();
+
+      // Act
+      await desked.permissions.ask('task-1', REQUEST, INPUT);
+
+      // Assert
+      expect(await desked.entries()).toEqual([
+        expect.objectContaining({ outcome: 'auto-allowed', review: review() }),
+      ]);
+    });
+
+    it.each<[string, RuleReviewVerdict, true | undefined]>([
+      ['offers “Always” where no rule applies', NONE, true],
+      ['offers no “Always” where a rule asks', ASK, undefined],
+      ['offers no “Always” where the check failed', failed('error'), undefined],
+    ])('%s', async (_case, verdict, always) => {
+      // Arrange
+      const desked = await office({ task: taskAt('ask'), verdict });
+
+      // Act
+      await desked.outcome(
+        desked.permissions.ask(
+          'task-1',
+          { ...REQUEST, title: 'ls' },
+          { title: 'ls', input: { command: 'ls' } },
+        ),
+      );
+
+      // Assert
+      expect(desked.card()?.always).toBe(always);
+    });
+
+    it.each<[string, RuleReviewVerdict, true | undefined]>([
+      ['says a rule covers it but for its title where no rule applies', NONE, true],
+      ['says nothing of a title where the check asks', ASK, undefined],
+    ])('%s', async (_case, verdict, otherTitle) => {
+      // Arrange
+      const desked = await office({ task: taskAt('ask'), verdict, allowed: byTitle });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', retitled, INPUT));
+
+      // Assert
+      expect(desked.card()?.otherTitle).toBe(otherTitle);
+    });
+
+    it('keeps the check on a refusal for a full line', async () => {
+      // Arrange
+      const desked = await office({ verdict: ASK });
+      for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
+        await desked.outcome(desked.permissions.ask('task-1', REQUEST, INPUT));
+
+      // Act
+      await desked.permissions.ask('task-1', REQUEST, INPUT);
+
+      // Assert
+      expect(await desked.entries()).toEqual([
+        expect.objectContaining({
+          outcome: 'auto-denied',
+          rule: QUEUE_FULL_REFUSAL,
+          review: ASK.kind === 'ask' ? ASK.review : undefined,
+        }),
+      ]);
+    });
+  });
+
+  describe('error handling, a turn that changes while a request of the earlier one is read', () => {
+    const changes: readonly [string, (desk: PermissionDesk) => void][] = [
+      ['a new turn starts', (desk) => desk.turnStarted('task-1')],
+      ['the turn ends', (desk) => desk.turnEnded('task-1')],
+      [
+        'it is cancelled and another starts',
+        (desk) => {
+          desk.cancel('task-1');
+          desk.turnStarted('task-1');
+        },
+      ],
+    ];
+
+    it.each(changes)('checks and shows nothing of it once %s', async (_case, change) => {
+      // Arrange
+      const slow = later<undefined>();
+      const desked = await office({ broken: () => slow.promise });
+      const asking = desked.permissions.ask('task-1', REQUEST, INPUT);
+      await flush();
+
+      // Act
+      change(desked.permissions);
+      slow.settle(undefined);
+
+      // Assert
+      expect([await asking, desked.check.mock.calls, desked.card()]).toEqual([
+        { outcome: 'cancelled' },
+        [],
+        undefined,
+      ]);
+    });
+
+    it.each(changes)(
+      'allows nothing of it once %s after its check, while the rules are read',
+      async (_case, change) => {
+        // Arrange
+        const slow = later<undefined>();
+        const desked = await office({ allowed: () => slow.promise });
+        const asking = desked.permissions.ask('task-1', REQUEST, INPUT);
+        await flush();
+
+        // Act
+        change(desked.permissions);
+        slow.settle(undefined);
+
+        // Assert
+        expect([await asking, desked.card()]).toEqual([{ outcome: 'cancelled' }, undefined]);
+      },
+    );
+
+    it.each(changes)('starts no command of it once %s', async (_case, change) => {
+      // Arrange
+      const slow = later<undefined>();
+      const desked = await office({ allowed: () => slow.promise });
+      const starting = desked.permissions.commandToStart('task-1', RUN);
+      await flush();
+
+      // Act
+      change(desked.permissions);
+      slow.settle(undefined);
+
+      // Assert
+      expect(await starting).toEqual(Fail(new CommandNotAllowedFailure('withdrawn')));
+    });
+
+    it('still shows it where no rule is written in the person’s own words', async () => {
+      // Arrange
+      const slow = later<undefined>();
+      const desked = await office({
+        task: taskAt('ask'),
+        noRules: true,
+        broken: () => slow.promise,
+      });
+      const asking = desked.permissions.ask('task-1', REQUEST, INPUT);
+      await flush();
+
+      // Act
+      desked.permissions.turnStarted('task-1');
+      slow.settle(undefined);
+
+      // Assert
+      expect(await desked.outcome(asking)).toBe('card');
+    });
+  });
+
+  describe('error handling, a task closed or removed while a request of it is checked', () => {
+    it('stops the check of a closed task, and lists it', async () => {
+      // Arrange
+      const slow = later<RuleReviewVerdict>();
+      const desked = await office();
+      desked.check.mockReturnValueOnce(slow.promise);
+      const asking = desked.permissions.ask('task-1', REQUEST, INPUT);
+      await flush();
+
+      // Act
+      desked.journal.save({ ...desked.now(), status: 'closed' });
+      const stopped = desked.check.mock.calls[0]![3].aborted;
+      slow.settle(failed('cancelled'));
+
+      // Assert
+      expect([stopped, await asking, desked.now().checkingRules]).toEqual([
+        true,
+        { outcome: 'cancelled' },
+        undefined,
+      ]);
+    });
+
+    it('answers a request of a removed task as cancelled', async () => {
+      // Arrange
+      const slow = later<RuleReviewVerdict>();
+      const desked = await office();
+      desked.check.mockReturnValueOnce(slow.promise);
+      const asking = desked.permissions.ask('task-1', REQUEST, INPUT);
+      await flush();
+
+      // Act
+      desked.journal.remove('task-1');
+      slow.settle(NONE);
+
+      // Assert
+      expect(await asking).toEqual({ outcome: 'cancelled' });
+    });
+
+    it('keeps what a stopped check cost on its entry', async () => {
+      // Arrange
+      const slow = later<RuleReviewVerdict>();
+      const desked = await office();
+      desked.check.mockReturnValueOnce(slow.promise);
+      const asking = desked.permissions.ask('task-1', REQUEST, INPUT);
+      await flush();
+      const cost = review({
+        verdict: 'failed',
+        cause: 'cancelled',
+        ms: 900,
+        checks: { used: 1, limit: 200 },
+      });
+
+      // Act
+      desked.permissions.cancel('task-1');
+      slow.settle({ kind: 'failed', review: cost });
+      await asking;
+
+      // Assert
+      expect(await desked.entries()).toEqual([
+        expect.objectContaining({ outcome: 'cancelled', review: cost }),
+      ]);
+    });
+  });
+
+  describe('error handling, a check stopped after the last rule went', () => {
+    it('lists the request with no check on its entry', async () => {
+      // Arrange
+      const slow = later<RuleReviewVerdict>();
+      const desked = await office();
+      desked.check.mockReturnValueOnce(slow.promise);
+      const asking = desked.permissions.ask('task-1', REQUEST, INPUT);
+      await flush();
+
+      // Act
+      desked.permissions.cancel('task-1');
+      slow.settle({ kind: 'off' });
+      await asking;
+
+      // Assert
+      expect(await desked.entries()).toEqual([
+        expect.not.objectContaining({ review: expect.anything() }),
+      ]);
+    });
+  });
+
+  describe('happy path, a pass to start a command once the rules change', () => {
+    const request = { ...REQUEST, starts: { command: 'npm', args: ['publish'] } };
+    const exact: Rule = { ...ALWAYS, kind: 'exact' };
+
+    it('checks again a start that “Always” passed under other rules', async () => {
+      // Arrange
+      const desked = await office({ standing: exact });
+      await desked.permissions.ask('task-1', request, INPUT);
+
+      // Act
+      desked.changeRules();
+      await desked.permissions.commandToStart('task-1', RUN);
+
+      // Assert
+      expect(desked.check).toHaveBeenCalledTimes(2);
+    });
+
+    it('checks again a start the person allowed before the rules changed', async () => {
+      // Arrange
+      const desked = await office({ verdict: ASK });
+      const asking = desked.permissions.ask('task-1', request, INPUT);
+      await flush();
+      desked.permissions.answer('task-1', desked.card()!.id, 'ok');
+      await asking;
+
+      // Act
+      desked.changeRules();
+      void desked.permissions.commandToStart('task-1', RUN);
+      await flush();
+
+      // Assert
+      expect([desked.check.mock.calls.length, desked.card()?.review?.verdict]).toEqual([2, 'ask']);
+    });
+
+    it('gives no pass under rules that changed while the request was checked', async () => {
+      // Arrange
+      const slow = later<undefined>();
+      const desked = await office({ allowed: () => slow.promise });
+      const asking = desked.permissions.ask('task-1', request, INPUT);
+      await flush();
+
+      // Act
+      desked.changeRules();
+      slow.settle(undefined);
+      await asking;
+      await desked.permissions.commandToStart('task-1', RUN);
+
+      // Assert
+      expect(desked.check).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the pass where no rule is written in the person’s own words', async () => {
+      // Arrange
+      const desked = await office({ task: taskAt('ask'), noRules: true });
+      const asking = desked.permissions.ask('task-1', request, INPUT);
+      await flush();
+      desked.permissions.answer('task-1', desked.card()!.id, 'ok');
+      await asking;
+
+      // Act
+      desked.changeRules();
+      const started = await desked.permissions.commandToStart('task-1', RUN);
+
+      // Assert
+      expect(started).toEqual(Ok('ask'));
     });
   });
 });

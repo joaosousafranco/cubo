@@ -12,7 +12,7 @@ import type { ModelTier } from '@cubo/contract/kernel/Models';
 export const REVIEW_TIMEOUT_MS = 30_000;
 /**
  * The office's own web tools that act on a page: their requests go to the person as not checked. Temporary, until what a
- * page is read by can be trusted; take this list and its one use in `RuleReviewer` out then.
+ * page is read by can be trusted; take this list and its one use in `UncheckedRequests` out then.
  */
 export const UNCHECKED_WEB_TOOLS: readonly string[] = [
   'web_click',
@@ -39,8 +39,6 @@ export const MAX_REVIEW_LOOKS_AGAIN = 2;
 export const REVIEW_TIER: ModelTier = 'standard';
 /** Rows never reviewed: reading changes nothing. */
 export const UNREVIEWED_ROWS: readonly ActionKind[] = ['read'];
-/** Review every row's requests, not only those the dial would let go: a block rule blocks on a row that asks too. */
-export const REVIEW_ONLY_GOING = false;
 /** Checks a task has before every further request just asks. */
 export const TASK_REVIEW_BUDGET = 200;
 /** Keys of a tool's input that only describe the call: they do not say what it does. */

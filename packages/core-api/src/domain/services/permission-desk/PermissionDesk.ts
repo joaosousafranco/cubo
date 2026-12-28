@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
+import type { PermissionReview } from '@cubo/contract/kernel/RuleReview';
 import type { RuleKind } from '@cubo/contract/kernel/Rules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
@@ -33,7 +34,6 @@ import type { RulePlace } from '../../models/Rule';
 import {
   COMMAND_KEYS,
   MAX_REVIEW_LOOKS_AGAIN,
-  REVIEW_ONLY_GOING,
   UNREVIEWED_ROWS,
 } from '../../models/RuleReviewPolicy';
 import type { RuleReviewVerdict } from '../../models/RuleReviewVerdict';
@@ -99,6 +99,9 @@ export const ACTED_DETAIL_MAX = 4000;
 /** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
 const UNFIT_NAME = /[=\p{Cc}]/u;
 
+/** A command that may start once without asking, and the version of the rules it was passed under. */
+type Pass = { readonly starts: AskedCommand; readonly rules: number };
+
 type Waiting = {
   readonly request: PermissionRequest;
   readonly kind: ActionKind | 'plan';
@@ -111,8 +114,8 @@ type Waiting = {
   readonly exact?: string;
 };
 
-/** A check under way: what stops it, and the title it is listed under if stopped. */
-type Checking = { readonly controller: AbortController; readonly title: string };
+/** A check under way: what stops it. */
+type Checking = { readonly controller: AbortController };
 
 /** A request told of, or listed as done under your name, kept so the program that does it is not told again. */
 type Listed = {
@@ -179,7 +182,7 @@ export class PermissionDesk {
   /** Who waits for a task to have no card left. */
   private readonly clearing = new Map<string, () => void>();
   /** The commands the person allowed in the turn running, each for one start. */
-  private readonly allowed = new Map<string, AskedCommand[]>();
+  private readonly allowed = new Map<string, Pass[]>();
   /** The requests told of or listed as done as you in the turn running, each covering one start. */
   private readonly listed = new Map<string, Listed[]>();
   /** Tasks whose turn was cancelled: nothing more of it starts. */
@@ -188,8 +191,8 @@ export class PermissionDesk {
   /** How many times each task has started, so a request of an earlier start is told from one of this. */
   private readonly starts = new Map<string, number>();
   private readonly checking = new Map<string, Set<Checking>>();
-  /** Whether only what the dial would let go is checked. */
-  protected readonly reviewOnlyGoing: boolean = REVIEW_ONLY_GOING;
+  /** How many turns of each task began, ended or were cancelled. */
+  private readonly turns = new Map<string, number>();
 
   constructor(
     private readonly journal: TaskJournal,
@@ -214,8 +217,11 @@ export class PermissionDesk {
     private readonly uncheckedRequests: UncheckedRequests,
     private readonly harnesses: HarnessesRepository,
   ) {
-    // Only for good: the reviewer keeps the budget a task shares with those still open.
-    journal.onClosed((task) => reviewer.forget(task.id));
+    journal.onClosed((task) => {
+      this.abortChecks(task.id);
+      // Only for good: the reviewer keeps the budget a task shares with those still open.
+      reviewer.forget(task.id);
+    });
   }
 
   /**
@@ -234,6 +240,7 @@ export class PermissionDesk {
   ): Promise<DeskDecision> {
     const reviewInput = fullText === 'none' ? undefined : fullText;
     const started = this.startsOf(taskId);
+    const turn = this.turnOf(taskId);
     const task = this.journal.get(taskId);
     // After a stop no card appears. A restarted task asks about its folder before its turn starts.
     if (!task || (this.halted.has(taskId) && !request.access)) {
@@ -306,16 +313,19 @@ export class PermissionDesk {
     const read = { ...full, ...reported };
     // Checked before “Always”, the dial and every pass: nothing below allows what the check leaves to the person.
     let verdict = UNREVIEWED;
+    const rules = this.limits.version;
+    // An access request waits before its turn starts.
+    const overtaken = () => !request.access && this.overtaken(task, turn);
     if (this.reviewer.applies(task)) {
-      // Stopped or started again while the limits were read: no model is asked about what is gone.
-      if (this.outdated(taskId, started)) return CANCELLED;
+      // Stopped, started again or in another turn since it was made: no model is asked about what is gone.
+      if (this.outdated(taskId, started) || overtaken()) return CANCELLED;
       const runs = command !== undefined || starts !== undefined || this.namesCommand(reviewInput);
       const checked = await this.checked(
         task,
         { ...kinded, ...reported },
         { words: { commandParts, caretless }, runs, reviewInput, lookAgain },
       );
-      if (!checked || this.outdated(taskId, started)) return CANCELLED;
+      if (!checked || this.outdated(taskId, started) || overtaken()) return CANCELLED;
       verdict = checked;
     }
     if (verdict.kind === 'block') {
@@ -330,7 +340,8 @@ export class PermissionDesk {
     const otherTitle = await this.coveredButForItsTitle(taskId, read, { commandParts, caretless });
     const ruled = await this.ruled(taskId, read, { commandParts, caretless }, exact);
     // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
-    if (!ruled || this.ended(ruled.task) || this.startsOf(taskId) !== started) return CANCELLED;
+    if (!ruled || this.ended(ruled.task) || this.startsOf(taskId) !== started || overtaken())
+      return CANCELLED;
     const { standing, dial } = ruled;
     const asks = verdict.kind === 'ask' || verdict.kind === 'failed';
     if (!asks && dial.decision?.outcome === 'selected') {
@@ -349,7 +360,7 @@ export class PermissionDesk {
       // An “Always” rule allowed this very request, so the start of its command is not asked about again. A rule typed
       // for a title says nothing of the command: its start is read on its own.
       if (standing?.kind === 'exact' && full.toolKind === 'execute' && starts) {
-        this.givePass(taskId, starts);
+        this.givePass(taskId, { starts, rules });
       }
       // A standing rule reads every request on an open dial: whether it approves a plan is the task's own dial's call.
       if (this.isPlan(task, full)) await this.approvePlan(task);
@@ -391,14 +402,17 @@ export class PermissionDesk {
   ): Promise<RuleReviewVerdict | undefined> {
     const autonomy = this.permissionPolicy.autonomyOf(task, this.pinOf(task));
     const dial = this.permissionPolicy.dialDecision(autonomy, { ...request, ...asked.words });
-    if (dial.kind === 'plan' || (this.reviewOnlyGoing && !dial.decision)) return UNREVIEWED;
-    if (UNREVIEWED_ROWS.includes(dial.kind) && !asked.runs) return UNREVIEWED;
-    const row = UNREVIEWED_ROWS.includes(dial.kind) ? 'run' : dial.kind;
-    const running: Checking = { controller: new AbortController(), title: request.title };
+    const unchecked = dial.kind === 'plan' || UNREVIEWED_ROWS.includes(dial.kind);
+    // A command is checked whatever row the dial puts it on.
+    if (unchecked && !asked.runs) return UNREVIEWED;
+    const row = dial.kind === 'plan' || unchecked ? 'run' : dial.kind;
+    const running: Checking = { controller: new AbortController() };
     this.hold(task.id, running);
     try {
       const verdict = await this.judged(task, request, row, running.controller.signal, asked);
-      return running.controller.signal.aborted ? undefined : verdict;
+      if (!running.controller.signal.aborted) return verdict;
+      this.noteStopped(task.id, request.title, verdict);
+      return undefined;
     } finally {
       this.letGo(task.id, running);
     }
@@ -452,26 +466,45 @@ export class PermissionDesk {
     const held = this.checking.get(taskId);
     if (!held) return;
     this.checking.delete(taskId);
-    for (const { controller, title } of held) {
-      controller.abort();
-      this.journal.addEntry(taskId, {
-        kind: 'permission',
-        ...this.entryTitle(title),
-        outcome: 'cancelled',
-      });
-    }
+    for (const { controller } of held) controller.abort();
     this.showChecking(taskId);
   }
 
+  /** Lists a request whose check was stopped, once the check has said what it cost. */
+  private noteStopped(taskId: string, title: string, verdict: RuleReviewVerdict): void {
+    this.journal.addEntry(taskId, {
+      kind: 'permission',
+      ...this.entryTitle(title),
+      outcome: 'cancelled',
+      ...(verdict.kind === 'off' ? {} : { review: verdict.review }),
+    });
+  }
+
   private showChecking(taskId: string): void {
-    // A task with a check is one the office holds.
-    const task = this.journal.get(taskId)!;
     const checking = this.checking.has(taskId);
-    this.journal.save(this.taskLifecycle.checkingRules(task, checking, this.clock.now()));
+    this.journal.change(taskId, (task) =>
+      this.taskLifecycle.checkingRules(task, checking, this.clock.now()),
+    );
   }
 
   private startsOf(taskId: string): number {
     return this.starts.get(taskId) ?? 0;
+  }
+
+  private turnOf(taskId: string): number {
+    return this.turns.get(taskId) ?? 0;
+  }
+
+  private countTurn(taskId: string): void {
+    this.turns.set(taskId, this.turnOf(taskId) + 1);
+  }
+
+  /**
+   * Whether a request checked against rules in the person’s own words belongs to a turn that is over: it is not carried
+   * into another.
+   */
+  private overtaken(task: Task, turn: number): boolean {
+    return this.turnOf(task.id) !== turn && this.reviewer.applies(task);
   }
 
   /** Whether the task ended, or started again, since a request of it was made. */
@@ -517,7 +550,10 @@ export class PermissionDesk {
   }
 
   /** The check as the journal keeps it, the rule's sentence beside it. */
-  private reviewOnEntry({ review }: PermissionRequest) {
+  private reviewOnEntry({ review }: PermissionRequest): {
+    review?: PermissionReview;
+    rule?: string;
+  } {
     if (!review) return {};
     const { rule, ...said } = review;
     return { review: said, ...(rule === undefined ? {} : { rule }) };
@@ -598,11 +634,12 @@ export class PermissionDesk {
     run: CommandToStart,
   ): Promise<Result<AutonomyLevel, CommandNotAllowedFailure | TaskNotFoundFailure>> {
     const started = this.startsOf(taskId);
+    const turn = this.turnOf(taskId);
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
     if (this.ended(task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
     // A pass is the person's, or an “Always” rule's for a request that was checked.
-    if (this.usePass(taskId, run)) return Ok('ask');
+    if (this.usePass(task, run)) return Ok('ask');
     const request: PermissionRequest = {
       id: 'terminal',
       title: this.lineOf(run),
@@ -617,7 +654,7 @@ export class PermissionDesk {
         runs: true,
         reviewInput: this.startInput(run),
       });
-      if (!checked || this.outdated(taskId, started))
+      if (!checked || this.outdated(taskId, started) || this.overtaken(task, turn))
         return Fail(new CommandNotAllowedFailure('withdrawn'));
       verdict = checked;
     }
@@ -630,7 +667,7 @@ export class PermissionDesk {
     const ruled = await this.ruled(taskId, request, this.dialWordsOf(run), exact, ['exact']);
     if (!ruled) return Fail(new TaskNotFoundFailure(taskId));
     // Stopped while the rules were read.
-    if (this.ended(ruled.task) || this.startsOf(taskId) !== started)
+    if (this.ended(ruled.task) || this.startsOf(taskId) !== started || this.overtaken(task, turn))
       return Fail(new CommandNotAllowedFailure('withdrawn'));
     const { dial } = ruled;
     const asks = verdict.kind === 'ask' || verdict.kind === 'failed';
@@ -768,9 +805,14 @@ export class PermissionDesk {
   }
 
   /** Spends the pass of a command the person allowed, if one says this very command. */
-  private usePass(taskId: string, run: CommandToStart): boolean {
-    const passes = this.allowed.get(taskId) ?? [];
-    const at = passes.findIndex((pass) => this.sameCommand(pass, run));
+  private usePass(task: Task, run: CommandToStart): boolean {
+    const passes = this.allowed.get(task.id) ?? [];
+    // With rules in the person’s own words, a pass holds only for the rules it was given under.
+    const current = this.reviewer.applies(task) ? this.limits.version : undefined;
+    const at = passes.findIndex(
+      ({ starts, rules }) =>
+        (current === undefined || rules === current) && this.sameCommand(starts, run),
+    );
     if (at < 0) return false;
     passes.splice(at, 1);
     return true;
@@ -793,8 +835,8 @@ export class PermissionDesk {
   }
 
   /** A command the person allowed, or an “Always” rule of theirs, may start once without asking. */
-  private givePass(taskId: string, starts: AskedCommand): void {
-    this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), starts]);
+  private givePass(taskId: string, pass: Pass): void {
+    this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), pass]);
   }
 
   /** A start of the task begins: what an earlier stop halted may ask again. */
@@ -811,6 +853,7 @@ export class PermissionDesk {
 
   /** A turn starts: nothing of an earlier one carries over. */
   turnStarted(taskId: string): void {
+    this.countTurn(taskId);
     this.halted.delete(taskId);
     this.allowed.delete(taskId);
     this.listed.delete(taskId);
@@ -818,6 +861,7 @@ export class PermissionDesk {
 
   /** The turn ended: what still waits is withdrawn and the passes it gave are gone. */
   turnEnded(taskId: string): void {
+    this.countTurn(taskId);
     this.withdraw(taskId);
     this.allowed.delete(taskId);
     this.listed.delete(taskId);
@@ -897,11 +941,19 @@ export class PermissionDesk {
   }
 
   /** Notes in the task a request the office refused on its own, and why. */
-  private noteRefused(taskId: string, title: string, rule: string, titleMax?: number): void {
+  private noteRefused(
+    taskId: string,
+    title: string,
+    rule: string,
+    titleMax?: number,
+    card?: PermissionRequest,
+  ): void {
     this.journal.addEntry(taskId, {
       kind: 'permission',
       ...this.entryTitle(title, titleMax),
       outcome: 'auto-denied',
+      // The entry’s rule is why it was refused, so the check’s own stays out.
+      ...(card ? { review: this.reviewOnEntry(card).review } : {}),
       rule,
     });
   }
@@ -933,7 +985,7 @@ export class PermissionDesk {
   ): Promise<PermissionDecision> | undefined {
     const inLine = this.queued.get(task.id) ?? [];
     if (inLine.length >= MAX_QUEUED_CARDS) {
-      this.noteRefused(task.id, asked.title, QUEUE_FULL_REFUSAL);
+      this.noteRefused(task.id, asked.title, QUEUE_FULL_REFUSAL, undefined, asked);
       return undefined;
     }
     // Only a top-level task records an intended change, so only its plan shows one to approve.
@@ -1165,7 +1217,9 @@ export class PermissionDesk {
       this.noteListed(taskId, pending.kind, 'ask', pending.request, pending.starts);
     }
     if (outcome === 'allowed' && pending.kind === 'plan') void this.approvePlan(settled!);
-    if (outcome === 'allowed' && pending.starts) this.givePass(taskId, pending.starts);
+    // The person’s answer is given under the rules as they are when they give it.
+    if (outcome === 'allowed' && pending.starts)
+      this.givePass(taskId, { starts: pending.starts, rules: this.limits.version });
     pending.resolve({ outcome: 'selected', optionId });
     this.showNext(taskId);
     this.tellCleared(taskId);
@@ -1200,6 +1254,7 @@ export class PermissionDesk {
 
   /** The task is stopped or interrupted: what waits is withdrawn, and nothing more of this turn starts. */
   cancel(taskId: string): void {
+    this.countTurn(taskId);
     this.halted.add(taskId);
     this.allowed.delete(taskId);
     this.listed.delete(taskId);
