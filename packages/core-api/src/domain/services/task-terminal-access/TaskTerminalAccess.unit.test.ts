@@ -207,4 +207,23 @@ describe('TaskTerminalAccess', () => {
       onceOnly: true,
     });
   });
+
+  it('gives the desk a way to read again what a live tool is about, as the same one-off', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const tool = 'terminal_send_keys';
+    const later = { tool, input: { screen: 'Sure? [y/N]' } };
+    const action = { tool, input: { screen: '$' }, again: () => later };
+
+    // Act
+    await access.decide('task-1', 'Type in terminal tab 1', 'y', action);
+
+    // Assert
+    const [, , given, lookAgain] = ask.mock.calls[0]!;
+    expect([given, lookAgain?.()]).toEqual([
+      { title: 'Type in terminal tab 1', tool, input: { screen: '$' }, onceOnly: true },
+      { title: 'Type in terminal tab 1', ...later, onceOnly: true },
+    ]);
+  });
 });

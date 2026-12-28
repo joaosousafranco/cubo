@@ -10,6 +10,7 @@ import type { CompactionRecord } from '@cubo/contract/kernel/Compaction';
 import type { FolderAccessQuestion } from '@cubo/contract/kernel/FolderAccess';
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import type { TaskRace, TurnCheckpoint } from '@cubo/contract/kernel/Rewind';
+import type { PermissionReview } from '@cubo/contract/kernel/RuleReview';
 import type { RunMode } from '@cubo/contract/kernel/RunMode';
 import type { PromptCache } from '@cubo/contract/kernel/Tokens';
 import type { Following, TaskOutcome, TaskReview } from './Review';
@@ -123,6 +124,11 @@ export type PermissionRequest = {
   readonly detailCut?: number;
   /** Part of what it would do was too long or too deeply nested to read: it is never judged as the whole. */
   readonly partlyUnread?: true;
+  /**
+   * The rule reviewer's check of the request, with the sentence of the rule it named. Set by the office, for the person
+   * alone: no agent and no floor director is told what is in it.
+   */
+  readonly review?: PermissionReview & { readonly rule?: string };
   /** A typed rule has the card's title, and does not cover it: the agent asked under another one. */
   readonly otherTitle?: true;
   /** The files it would touch, as the agent gave them. */
@@ -225,6 +231,8 @@ export type Task = {
   readonly operation?: string;
   /** The office is compacting its session's context. */
   readonly compacting?: true;
+  /** The rule reviewer is checking a request of the task's. */
+  readonly checkingRules?: true;
   /** The office's latest compactions of its context, the newest last. */
   readonly compactions?: readonly CompactionRecord[];
   /** Set when its person decided to repeat it: the office sends the instruction back after each turn. */

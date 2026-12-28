@@ -81,8 +81,13 @@ const NONE = new RegExp(
 
 const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 
-/** A user name or password written into an address: it goes to no model. */
-const ADDRESS_SIGN_IN = /\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/?#"'`<>\\]*@/gi;
+/**
+ * A user name or password written into an address: it goes to no model. A password may hold any character but a space,
+ * so all up to the last `@` of the run is hidden, unless what follows `://` reads as a host and port with a path or a
+ * query after it. Hiding too much only asks the person. Bounded, so a long run of addresses stays quick.
+ */
+const ADDRESS_SIGN_IN =
+  /\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?![^\s/?#@:]{0,300}(?::\d{0,5})?[/?#])\S{0,4096}@/gi;
 
 const RULES_KEY = /"rules"\s*:/g;
 const ESCAPED = /\\u([0-9a-fA-F]{4})/g;

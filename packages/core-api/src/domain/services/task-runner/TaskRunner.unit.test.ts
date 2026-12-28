@@ -39,6 +39,7 @@ import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
 import { DESK_TITLE } from '../../models/Task';
 import { STALLED_TURN } from '../../models/Teamwork';
+import { UncheckedRequests } from '../../models/UncheckedRequests';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import type { AgentRuntime, AgentTerminals, TurnFailure } from '../../ports/AgentRuntime';
 import type { Checkpoints } from '../../ports/Checkpoints';
@@ -52,6 +53,7 @@ import type { NotebookService } from '../notebook-service/NotebookService';
 import { PermissionDesk } from '../permission-desk/PermissionDesk';
 import type { PlaybookRunner } from '../playbook-runner/PlaybookRunner';
 import type { ReviewDesk } from '../review-desk/ReviewDesk';
+import type { RuleReviewer } from '../rule-reviewer/RuleReviewer';
 import type { RulesService } from '../rules-service/RulesService';
 import type { SidePaneTestBrowsers } from '../side-pane-test-browsers/SidePaneTestBrowsers';
 import type { SkillLibrary } from '../skill-library/SkillLibrary';
@@ -207,6 +209,9 @@ function setup(
     new WrittenOutTexts(),
     models.exactRequests,
     models.requestKinds,
+    mock<RuleReviewer>({ applies: () => false, forget: () => undefined }),
+    new UncheckedRequests(models.browser),
+    new InMemoryRepository<Harness>(),
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
   const staffer = new FakeStaffer(journal);
@@ -4709,6 +4714,21 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.status).toBe('stopped');
       expect(runtime.lastSession.closed).toBe(true);
       expect(runtime.lastSession.prompts).toEqual([]);
+    });
+
+    it('stops what the rule reviewer checks of a task stopped before its turn', async () => {
+      // Arrange
+      const { journal, runner, permissions } = setup();
+      await journal.load();
+      const abort = vi.spyOn(permissions, 'abortChecks');
+      const starting = runner.start('task-1', { kind: 'first' });
+
+      // Act
+      await runner.stop('task-1');
+      await starting;
+
+      // Assert
+      expect(abort).toHaveBeenCalledWith('task-1');
     });
 
     it('stops every active task on shutdown and closes sessions', async () => {

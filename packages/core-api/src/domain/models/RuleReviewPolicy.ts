@@ -21,6 +21,13 @@ export const UNCHECKED_WEB_TOOLS: readonly string[] = [
   'web_select',
   'web_eval',
 ];
+/** The office's web tools that go to an address, with the key of their input that holds it. */
+export const WEB_ADDRESS_KEYS: Readonly<Record<string, string>> = {
+  web_open: 'address',
+  web_go: 'to',
+};
+/** An address that only shows a page. Any other, `javascript:` among them, can act on the one that is open. */
+export const PAGE_ADDRESS = /^(https?:|about:blank$)/i;
 /** Harnesses that send too little of what they ask (a title or names alone) for it to be judged. */
 export const UNJUDGED_HARNESS_IDS: readonly string[] = ['gemini-cli'];
 /** A full text nested deeper than this, or holding more values than the next, is never judged. */

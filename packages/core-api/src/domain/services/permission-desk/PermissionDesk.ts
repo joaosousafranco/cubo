@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
 import type { RuleKind } from '@cubo/contract/kernel/Rules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -6,6 +7,8 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HarnessesRepository } from '../../../repositories/harnesses-repository/HarnessesRepository';
 import { AlwaysNotOfferedFailure } from '../../models/AlwaysNotOfferedFailure';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -27,6 +30,13 @@ import {
 import { RequestKinds } from '../../models/RequestKinds';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type { RulePlace } from '../../models/Rule';
+import {
+  COMMAND_KEYS,
+  MAX_REVIEW_LOOKS_AGAIN,
+  REVIEW_ONLY_GOING,
+  UNREVIEWED_ROWS,
+} from '../../models/RuleReviewPolicy';
+import type { RuleReviewVerdict } from '../../models/RuleReviewVerdict';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   AskedCommand,
@@ -42,6 +52,8 @@ import type {
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { TERMINAL_TITLE_MAX } from '../../models/Terminal';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { UncheckedRequests } from '../../models/UncheckedRequests';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 import {
   VARIABLE_NAME_MAX,
@@ -54,6 +66,8 @@ import { Clock, IdGenerator } from '../../ports/System';
 import { ActingLog } from '../acting-log/ActingLog';
 import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RuleReviewer } from '../rule-reviewer/RuleReviewer';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecChangeService } from '../spec-change-service/SpecChangeService';
@@ -65,6 +79,10 @@ const ONCE_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'reject_once'
 const NO_ONCE_ANSWER = 'The agent offered no one-time answer.';
 const SHARED_ANSWER_ID = 'The agent offered two answers under one id.';
 const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
+/** Where no rule written as a sentence has anything to check. */
+const UNREVIEWED: RuleReviewVerdict = { kind: 'off' };
+/** What the office's own tools tell an agent when a rule written as a sentence blocks: never the reviewer's words. */
+export const RULE_REFUSAL_TOLD = 'A rule of the user’s blocks this. Do not try to get around it.';
 
 /** How many of a task's requests may wait behind the one on its card. */
 export const MAX_QUEUED_CARDS = 20;
@@ -92,6 +110,9 @@ type Waiting = {
   /** What “Always” would keep of it; left out where it is not offered. */
   readonly exact?: string;
 };
+
+/** A check under way: what stops it, and the title it is listed under if stopped. */
+type Checking = { readonly controller: AbortController; readonly title: string };
 
 /** A request told of, or listed as done under your name, kept so the program that does it is not told again. */
 type Listed = {
@@ -146,8 +167,9 @@ export type LimitKeeper = {
 export type PermissionWatcher = { goneAhead(action: GoneAhead): void };
 
 /**
- * Answers what agents ask to do: the floor's limits, the agent type's abilities and the task's dial decide what goes ahead on
- * its own, and the rest waits for the user. What went ahead is told to the acting log.
+ * Answers what agents ask to do: the floor's limits and the agent type's abilities refuse first; rules written as
+ * sentences are checked next; then the “Always” rules and the task's dial decide what goes ahead on its own, and the rest
+ * waits for the user. What went ahead is told to the acting log.
  */
 @Injectable()
 export class PermissionDesk {
@@ -163,6 +185,11 @@ export class PermissionDesk {
   /** Tasks whose turn was cancelled: nothing more of it starts. */
   private readonly halted = new Set<string>();
   private terminalAsks = 0;
+  /** How many times each task has started, so a request of an earlier start is told from one of this. */
+  private readonly starts = new Map<string, number>();
+  private readonly checking = new Map<string, Set<Checking>>();
+  /** Whether only what the dial would let go is checked. */
+  protected readonly reviewOnlyGoing: boolean = REVIEW_ONLY_GOING;
 
   constructor(
     private readonly journal: TaskJournal,
@@ -183,11 +210,18 @@ export class PermissionDesk {
     /** When a request is the very one you allowed for good, or the very one another card holds. */
     private readonly exactRequests: ExactRequests,
     private readonly requestKinds: RequestKinds,
-  ) {}
+    private readonly reviewer: RuleReviewer,
+    private readonly uncheckedRequests: UncheckedRequests,
+    private readonly harnesses: HarnessesRepository,
+  ) {
+    // Only for good: the reviewer keeps the budget a task shares with those still open.
+    journal.onClosed((task) => reviewer.forget(task.id));
+  }
 
   /**
-   * `reviewInput` is the request's full text. It is kept off the request so that nothing that stores, shows or tells a
-   * request can carry it: the desk keeps only digests of it, for “Always” and the Needs-you rows.
+   * `reviewInput` is the request's full text, or `'none'`. It is kept off the request so that nothing that stores, shows
+   * or tells a request can carry it: the desk keeps only digests of it, for “Always” and the Needs-you rows.
+   * `lookAgain` reads that text anew where what the request is about can change while it is checked.
    */
   async ask(
     taskId: string,
@@ -195,8 +229,11 @@ export class PermissionDesk {
       CommandWords &
       Reported &
       NamedFiles & { readonly starts?: AskedCommand },
-    reviewInput?: ReviewInput,
+    fullText: ReviewInput | 'none',
+    lookAgain?: () => ReviewInput,
   ): Promise<DeskDecision> {
+    const reviewInput = fullText === 'none' ? undefined : fullText;
+    const started = this.startsOf(taskId);
     const task = this.journal.get(taskId);
     // After a stop no card appears. A restarted task asks about its folder before its turn starts.
     if (!task || (this.halted.has(taskId) && !request.access)) {
@@ -267,6 +304,24 @@ export class PermissionDesk {
       return refusal;
     }
     const read = { ...full, ...reported };
+    // Checked before “Always”, the dial and every pass: nothing below allows what the check leaves to the person.
+    let verdict = UNREVIEWED;
+    if (this.reviewer.applies(task)) {
+      // Stopped or started again while the limits were read: no model is asked about what is gone.
+      if (this.outdated(taskId, started)) return CANCELLED;
+      const runs = command !== undefined || starts !== undefined || this.namesCommand(reviewInput);
+      const checked = await this.checked(
+        task,
+        { ...kinded, ...reported },
+        { words: { commandParts, caretless }, runs, reviewInput, lookAgain },
+      );
+      if (!checked || this.outdated(taskId, started)) return CANCELLED;
+      verdict = checked;
+    }
+    if (verdict.kind === 'block') {
+      this.noteBlocked(taskId, full.title, verdict);
+      return { ...this.refusalOf(full), unasked: RULE_REFUSAL_TOLD };
+    }
     const exact = this.exactRequests.ofRequest(
       { ...read, locations },
       reviewInput,
@@ -275,9 +330,10 @@ export class PermissionDesk {
     const otherTitle = await this.coveredButForItsTitle(taskId, read, { commandParts, caretless });
     const ruled = await this.ruled(taskId, read, { commandParts, caretless }, exact);
     // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
-    if (!ruled || this.ended(ruled.task)) return CANCELLED;
+    if (!ruled || this.ended(ruled.task) || this.startsOf(taskId) !== started) return CANCELLED;
     const { standing, dial } = ruled;
-    if (dial.decision?.outcome === 'selected') {
+    const asks = verdict.kind === 'ask' || verdict.kind === 'failed';
+    if (!asks && dial.decision?.outcome === 'selected') {
       const optionId = dial.decision.optionId;
       const option = full.options.find((o) => o.id === optionId);
       this.journal.addEntry(taskId, {
@@ -286,6 +342,7 @@ export class PermissionDesk {
         outcome: 'auto-allowed',
         optionName: option!.name,
         ...(standing ? { rule: standing.title } : {}),
+        ...(verdict.kind === 'off' ? {} : { review: verdict.review }),
       });
       this.tellGoneAhead(ruled.task, dial.kind, dial.level, full);
       this.noteListed(taskId, dial.kind, dial.level, full, starts);
@@ -301,15 +358,169 @@ export class PermissionDesk {
     const passing = {
       // Allowing a card that could not be read whole passes no command to start without being asked.
       ...(full.toolKind === 'execute' && starts && !full.partlyUnread ? { starts } : {}),
-      ...(exact ? { exact } : {}),
+      // No “Always” where the check asks: it would not spare the next card.
+      ...(exact && !asks ? { exact } : {}),
     };
-    const card = otherTitle ? { ...full, otherTitle } : full;
+    const card = {
+      ...full,
+      ...(otherTitle && !asks ? { otherTitle } : {}),
+      ...this.reviewOnCard(verdict),
+    };
     return (
       this.wait(ruled.task, card, dial.kind, passing) ?? {
         ...this.refusalOf(full),
         unasked: QUEUE_FULL_TOLD,
       }
     );
+  }
+
+  /**
+   * Holds a request against the rules written as sentences; nothing where it was stopped meanwhile. A plan is not
+   * checked, nor is reading that runs no command.
+   */
+  private async checked(
+    task: Task,
+    request: PermissionRequest & Reported,
+    asked: {
+      readonly words: Pick<CommandWords, 'commandParts' | 'caretless'>;
+      /** It runs a command, so it is checked even where the dial takes it for reading. */
+      readonly runs: boolean;
+      readonly reviewInput: ReviewInput | undefined;
+      readonly lookAgain?: () => ReviewInput;
+    },
+  ): Promise<RuleReviewVerdict | undefined> {
+    const autonomy = this.permissionPolicy.autonomyOf(task, this.pinOf(task));
+    const dial = this.permissionPolicy.dialDecision(autonomy, { ...request, ...asked.words });
+    if (dial.kind === 'plan' || (this.reviewOnlyGoing && !dial.decision)) return UNREVIEWED;
+    if (UNREVIEWED_ROWS.includes(dial.kind) && !asked.runs) return UNREVIEWED;
+    const row = UNREVIEWED_ROWS.includes(dial.kind) ? 'run' : dial.kind;
+    const running: Checking = { controller: new AbortController(), title: request.title };
+    this.hold(task.id, running);
+    try {
+      const verdict = await this.judged(task, request, row, running.controller.signal, asked);
+      return running.controller.signal.aborted ? undefined : verdict;
+    } finally {
+      this.letGo(task.id, running);
+    }
+  }
+
+  /** Asks the reviewer, again where what the request is about changed while it was asked, then leaves it to the person. */
+  private async judged(
+    task: Task,
+    request: PermissionRequest,
+    row: ActionKind,
+    signal: AbortSignal,
+    {
+      reviewInput,
+      lookAgain,
+    }: {
+      readonly reviewInput: ReviewInput | undefined;
+      readonly lookAgain?: () => ReviewInput;
+    },
+  ): Promise<RuleReviewVerdict> {
+    const [harness] = await this.harnesses.get(task.harnessId);
+    const cause = this.uncheckedRequests.causeFor(harness, reviewInput);
+    if (cause) return this.reviewer.unjudged(task, cause);
+    let looked = reviewInput;
+    for (let again = 0; ; again += 1) {
+      const verdict = await this.reviewer.check(task, request, row, signal, looked);
+      // Only “no rule applies” lets it go: a block stands, and the rest is the person's to see.
+      if (!lookAgain || verdict.kind !== 'none' || signal.aborted) return verdict;
+      const now = lookAgain();
+      if (isDeepStrictEqual(now, looked)) return verdict;
+      if (again === MAX_REVIEW_LOOKS_AGAIN) return this.reviewer.unjudged(task, 'changed');
+      looked = now;
+    }
+  }
+
+  private hold(taskId: string, running: Checking): void {
+    const held = this.checking.get(taskId) ?? new Set();
+    this.checking.set(taskId, held.add(running));
+    this.showChecking(taskId);
+  }
+
+  private letGo(taskId: string, running: Checking): void {
+    const held = this.checking.get(taskId);
+    // Stopped checks were let go of already.
+    if (!held?.delete(running)) return;
+    if (held.size === 0) this.checking.delete(taskId);
+    this.showChecking(taskId);
+  }
+
+  /** Stops the task's checks: each request is withdrawn, and listed as such. */
+  abortChecks(taskId: string): void {
+    const held = this.checking.get(taskId);
+    if (!held) return;
+    this.checking.delete(taskId);
+    for (const { controller, title } of held) {
+      controller.abort();
+      this.journal.addEntry(taskId, {
+        kind: 'permission',
+        ...this.entryTitle(title),
+        outcome: 'cancelled',
+      });
+    }
+    this.showChecking(taskId);
+  }
+
+  private showChecking(taskId: string): void {
+    // A task with a check is one the office holds.
+    const task = this.journal.get(taskId)!;
+    const checking = this.checking.has(taskId);
+    this.journal.save(this.taskLifecycle.checkingRules(task, checking, this.clock.now()));
+  }
+
+  private startsOf(taskId: string): number {
+    return this.starts.get(taskId) ?? 0;
+  }
+
+  /** Whether the task ended, or started again, since a request of it was made. */
+  private outdated(taskId: string, started: number): boolean {
+    const task = this.journal.get(taskId);
+    return !task || this.ended(task) || this.startsOf(taskId) !== started;
+  }
+
+  private namesCommand(reviewInput: ReviewInput | undefined): boolean {
+    const input = reviewInput?.input;
+    return typeof input === 'object' && input !== null && COMMAND_KEYS.some((key) => key in input);
+  }
+
+  /** What the reviewer reads of a command a harness is about to start. */
+  private startInput({ command, args, cwd, env }: CommandToStart): ReviewInput {
+    const environment = Object.keys(env).length > 0 ? { environment: env } : {};
+    return {
+      title: [command, ...args].join(' '),
+      input: { command, args, cwd, ...environment },
+      onceOnly: true,
+    };
+  }
+
+  private noteBlocked(
+    taskId: string,
+    title: string,
+    { rule, review }: Extract<RuleReviewVerdict, { kind: 'block' | 'ask' }>,
+  ): void {
+    this.journal.addEntry(taskId, {
+      kind: 'permission',
+      ...this.entryTitle(title),
+      outcome: 'auto-denied',
+      rule: rule.text,
+      review,
+    });
+  }
+
+  /** The check as a card carries it, with the sentence of the rule it named. */
+  private reviewOnCard(verdict: RuleReviewVerdict): Pick<PermissionRequest, 'review'> {
+    if (verdict.kind === 'off') return {};
+    const rule = verdict.kind === 'none' || verdict.kind === 'failed' ? undefined : verdict.rule;
+    return { review: { ...verdict.review, ...(rule ? { rule: rule.text } : {}) } };
+  }
+
+  /** The check as the journal keeps it, the rule's sentence beside it. */
+  private reviewOnEntry({ review }: PermissionRequest) {
+    if (!review) return {};
+    const { rule, ...said } = review;
+    return { review: said, ...(rule === undefined ? {} : { rule }) };
   }
 
   /** Why no answer to a request could be told from another, or none could be given at all. */
@@ -386,9 +597,11 @@ export class PermissionDesk {
     taskId: string,
     run: CommandToStart,
   ): Promise<Result<AutonomyLevel, CommandNotAllowedFailure | TaskNotFoundFailure>> {
+    const started = this.startsOf(taskId);
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
     if (this.ended(task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
+    // A pass is the person's, or an “Always” rule's for a request that was checked.
     if (this.usePass(taskId, run)) return Ok('ask');
     const request: PermissionRequest = {
       id: 'terminal',
@@ -397,14 +610,31 @@ export class PermissionDesk {
       options: this.terminalOptions('terminal'),
       requestedAt: this.clock.now(),
     };
+    let verdict = UNREVIEWED;
+    if (this.reviewer.applies(task)) {
+      const checked = await this.checked(task, request, {
+        words: this.dialWordsOf(run),
+        runs: true,
+        reviewInput: this.startInput(run),
+      });
+      if (!checked || this.outdated(taskId, started))
+        return Fail(new CommandNotAllowedFailure('withdrawn'));
+      verdict = checked;
+    }
+    if (verdict.kind === 'block') {
+      this.noteBlocked(taskId, request.title, verdict);
+      return Fail(new CommandNotAllowedFailure('ruled'));
+    }
     const exact = this.exactRequests.ofStart(run, this.folderKind(task));
     // A rule typed for a title says nothing of a command's folder or variables: only “Always” starts one.
     const ruled = await this.ruled(taskId, request, this.dialWordsOf(run), exact, ['exact']);
     if (!ruled) return Fail(new TaskNotFoundFailure(taskId));
     // Stopped while the rules were read.
-    if (this.ended(ruled.task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
+    if (this.ended(ruled.task) || this.startsOf(taskId) !== started)
+      return Fail(new CommandNotAllowedFailure('withdrawn'));
     const { dial } = ruled;
-    if (dial.decision) return Ok(dial.level);
+    const asks = verdict.kind === 'ask' || verdict.kind === 'failed';
+    if (!asks && dial.decision) return Ok(dial.level);
     this.terminalAsks += 1;
     const id = `terminal-${this.terminalAsks}`;
     const cardId = this.ids.newId('permission');
@@ -416,9 +646,10 @@ export class PermissionDesk {
         options: this.terminalOptions(id),
         detail: this.shownOf(run),
         digest: this.exactRequests.startSameAs(cardId, run),
+        ...this.reviewOnCard(verdict),
       },
       dial.kind,
-      { ofTerminal: true, ...(exact ? { exact } : {}) },
+      { ofTerminal: true, ...(exact && !asks ? { exact } : {}) },
     );
     if (!asking) return Fail(new CommandNotAllowedFailure('crowded'));
     const decision = await asking;
@@ -568,6 +799,8 @@ export class PermissionDesk {
 
   /** A start of the task begins: what an earlier stop halted may ask again. */
   startBegins(taskId: string): void {
+    this.abortChecks(taskId);
+    this.starts.set(taskId, this.startsOf(taskId) + 1);
     this.halted.delete(taskId);
   }
 
@@ -920,6 +1153,7 @@ export class PermissionDesk {
       optionName: option.name,
       ...(pending.request.question ? { question: true } : {}),
       ...(answeredBy ? { answeredBy } : {}),
+      ...this.reviewOnEntry(pending.request),
     });
     const [settled] = this.taskLifecycle.permissionSettled(
       this.journal.get(taskId)!,
@@ -977,6 +1211,7 @@ export class PermissionDesk {
    * next session may ask again.
    */
   withdrawBeforeSession(taskId: string): void {
+    this.abortChecks(taskId);
     const task = this.journal.get(taskId);
     if (!task?.pendingPermission?.beforeSession) return;
     this.withdraw(taskId);
@@ -996,6 +1231,7 @@ export class PermissionDesk {
   }
 
   private withdraw(taskId: string): void {
+    this.abortChecks(taskId);
     for (const queued of this.queued.get(taskId) ?? []) queued.resolve(CANCELLED);
     this.queued.delete(taskId);
     const pending = this.waiting.get(taskId);
@@ -1007,6 +1243,7 @@ export class PermissionDesk {
       kind: 'permission',
       ...this.entryTitle(pending.request.title),
       outcome: 'cancelled',
+      ...this.reviewOnEntry(pending.request),
     });
     pending.resolve(CANCELLED);
     this.tellCleared(taskId);

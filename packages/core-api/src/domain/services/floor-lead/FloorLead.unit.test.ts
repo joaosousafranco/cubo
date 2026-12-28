@@ -974,7 +974,7 @@ describe('FloorLead', () => {
         await built.journal.load();
 
         // Act
-        const asking = built.permissions.ask('task-1', QUESTION);
+        const asking = built.permissions.ask('task-1', QUESTION, 'none');
         await answerOracle(built, 'answer: 1 | Per line');
         const decision = await asking;
 
@@ -1104,7 +1104,7 @@ describe('FloorLead', () => {
         await built.journal.load();
 
         // Act
-        void built.permissions.ask('task-1', QUESTION);
+        void built.permissions.ask('task-1', QUESTION, 'none');
         await flush();
         await flush();
 

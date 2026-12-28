@@ -1,9 +1,10 @@
 import { aHarness } from '../../../test/builders';
+import { Browser } from './Browser';
 import type { Harness } from './Harness';
 import type { ReviewInput } from './ReviewInput';
 import { UncheckedRequests } from './UncheckedRequests';
 
-const unchecked = new UncheckedRequests();
+const unchecked = new UncheckedRequests(new Browser());
 const act = (tool: string): ReviewInput => ({ title: 'Act', tool, onceOnly: true });
 
 describe('UncheckedRequests', () => {
@@ -48,6 +49,44 @@ describe('UncheckedRequests', () => {
       ['another of the office’s tools', act('terminal_run')],
       ['a harness’s own tool of the same name', { title: 'Act', tool: 'web_click' }],
       ['a request that names no tool', { title: 'Act', onceOnly: true }],
+    ])('checks %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBeUndefined();
+    });
+  });
+
+  describe('error handling, an address that acts on a page', () => {
+    const go = (tool: 'web_open' | 'web_go', input: unknown): ReviewInput => ({
+      title: 'Go',
+      tool,
+      input,
+      onceOnly: true,
+    });
+
+    it.each<[string, ReviewInput]>([
+      ['a script address', go('web_go', { to: 'javascript:document.forms[0].submit()' })],
+      ['one in capitals', go('web_go', { to: '  JavaScript:alert(1)' })],
+      ['one opened in a new tab', go('web_open', { address: 'javascript:alert(1)' })],
+      ['one viewed as source', go('web_go', { to: 'view-source:javascript:alert(1)' })],
+      ['a data address', go('web_open', { address: 'data:text/html,<script></script>' })],
+      ['no address to read', go('web_go', {})],
+      ['an input that is no object', go('web_open', 'x')],
+    ])('does not check %s yet', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBe('web-action');
+    });
+
+    it.each<[string, ReviewInput]>([
+      ['a web address', go('web_go', { to: 'https://example.com' })],
+      ['a bare host', go('web_open', { address: 'localhost:3000/pay' })],
+      ['a step back', go('web_go', { to: 'back' })],
+      ['a blank tab', go('web_open', { address: 'A blank page' })],
     ])('checks %s', (_case, input) => {
       // Act
       const cause = unchecked.causeFor(aHarness(), input);

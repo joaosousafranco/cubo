@@ -155,6 +155,7 @@ export class TaskLifecycle {
       doing: _doing,
       operation: _operation,
       compacting: _compacting,
+      checkingRules: _checkingRules,
       turnInterrupted: _turnInterrupted,
       ...rest
     } = task;
@@ -221,6 +222,12 @@ export class TaskLifecycle {
     }));
   }
 
+  /** The task as it shows that the rule reviewer checks a request of it, or no longer does. */
+  checkingRules(task: Task, checking: boolean, now: string): Task {
+    const { checkingRules: _checking, ...rest } = task;
+    return { ...rest, ...(checking ? { checkingRules: true as const } : {}), updatedAt: now };
+  }
+
   /** The waiting request again, as it should now show: with another option recommended. */
   permissionRecommended(task: Task, request: PermissionRequest, now: string): Transition {
     return this.transition(task, 'recommend an option', ['waiting'], (t) => ({
@@ -233,6 +240,8 @@ export class TaskLifecycle {
   permissionSettled(task: Task, now: string): Transition {
     return this.transition(task, 'settle permission', ['waiting'], (t) => ({
       ...this.withoutTransientState(t),
+      // Another request of the task may still be with the rule reviewer.
+      ...(t.checkingRules ? { checkingRules: true as const } : {}),
       status: t.pendingPermission?.beforeSession ? 'starting' : 'working',
       updatedAt: now,
     }));

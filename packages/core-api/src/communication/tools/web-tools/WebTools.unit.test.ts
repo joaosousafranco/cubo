@@ -1449,7 +1449,7 @@ describe('WebTools, what the rule reviewer is given', () => {
           { ...request, requestedAt: '2026-12-27T10:00:00.000Z' },
           'network',
           new AbortController().signal,
-          reviewInput,
+          reviewInput === 'none' ? undefined : reviewInput,
         );
         return { outcome: 'selected', optionId: 'allow' };
       },

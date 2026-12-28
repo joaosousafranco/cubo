@@ -2,6 +2,8 @@ import { Failure } from '@jsfsi-core/ts-crossplatform';
 
 const EXPLANATIONS = {
   denied: 'The user did not allow this command, so it did not start. Do not try to get around it.',
+  ruled:
+    'A rule of the user’s blocks this command, so it did not start. Do not try to get around it.',
   withdrawn:
     'This command did not start: the task was stopped or its turn ended, or nobody could be asked to allow it.',
   crowded:

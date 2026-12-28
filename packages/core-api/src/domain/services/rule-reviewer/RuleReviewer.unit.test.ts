@@ -1839,6 +1839,10 @@ describe('RuleReviewer, an address with a sign-in', () => {
       'git push postgres://[hidden]@db:5432/x',
     ],
     ['an @ in the password', 'https://a:p@ss@host.example', 'https://[hidden]@host.example'],
+    ['a slash in the password', 'https://a:p/ss@host.example', 'https://[hidden]@host.example'],
+    ['a question mark in it', 'https://a:p?ss@host.example', 'https://[hidden]@host.example'],
+    ['a hash in it', 'https://a:p#ss@host.example', 'https://[hidden]@host.example'],
+    ['a quote and a bracket in it', "https://a:p'<s@host.example", 'https://[hidden]@host.example'],
   ])('sends no model %s', async (_case, written, sent) => {
     // Arrange
     const { addRule, check, askMeasured } = await setup();
@@ -1852,6 +1856,19 @@ describe('RuleReviewer, an address with a sign-in', () => {
 
     // Assert
     expect(askMeasured.mock.calls[0]![0].instruction).toContain(`"address":"${sent}"`);
+  });
+
+  it('leaves an @ in the path or query of an address with a port', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    const input = { address: 'http://localhost:3000/@ana?to=b@example.com' };
+
+    // Act
+    await check(aRequest({ toolKind: 'fetch' }), undefined, { title: 'Open', input });
+
+    // Assert
+    expect(askMeasured.mock.calls[0]![0].instruction).toContain(JSON.stringify(input));
   });
 
   it('leaves an address with none as it is, and a mail address', async () => {

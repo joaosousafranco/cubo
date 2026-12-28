@@ -11,6 +11,7 @@ import { TaskJournal } from '../../../domain/services/task-journal/TaskJournal';
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { StaffRepository } from '../../../repositories/staff-repository/StaffRepository';
+import type { ReviewInput } from '../../models/ReviewInput';
 
 /** Where a task's agent stands: its floor, its name, the folder it works in. */
 export type TerminalSeat = {
@@ -28,6 +29,8 @@ export type LiveAction = {
   readonly input: Readonly<Record<string, unknown>>;
   /** Part of what it would do could not be read. */
   readonly unread?: true;
+  /** Reads it anew, where what it is about can change while it is checked against the user's rules. */
+  readonly again?: () => LiveAction;
 };
 
 /**
@@ -84,12 +87,21 @@ export class TaskTerminalAccess {
         ],
       },
       // The title says what the office would do with the detail, so it is part of what the tool is given.
-      live ? { title, ...live, onceOnly: true } : { title, input: { command: title, detail } },
+      live ? this.fullText(title, live) : { title, input: { command: title, detail } },
+      ...(live?.again ? [this.reading(title, live.again)] : []),
     );
     return {
       allowed: decision.outcome === 'selected' && decision.optionId === 'allow',
       ...(decision.limit ? { limit: decision.limit } : {}),
       ...(decision.unasked ? { unasked: decision.unasked } : {}),
     };
+  }
+
+  private fullText(title: string, { again: _again, ...live }: LiveAction): ReviewInput {
+    return { title, ...live, onceOnly: true };
+  }
+
+  private reading(title: string, again: () => LiveAction): () => ReviewInput {
+    return () => this.fullText(title, again());
   }
 }
