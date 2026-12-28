@@ -119,7 +119,11 @@ export class RuleMatching {
     const limits = rules.filter((rule) => rule.kind === 'limit');
     const kind = request.toolKind;
     if (kind !== undefined && EDIT_KINDS.includes(kind)) {
-      const paths = (request.paths ?? []).map((path) => this.relativeTo(root, path));
+      // As written, and as what it names: `.` and `..` never hide a file from its limit.
+      const paths = (request.paths ?? []).flatMap((path) => [
+        this.relativeTo(root, path),
+        this.relativeTo(root, this.resolved(path)),
+      ]);
       const edited = limits.find(
         (rule) =>
           rule.limitOn === 'path' && paths.some((path) => this.globPattern(rule.text).test(path)),
@@ -222,6 +226,18 @@ export class RuleMatching {
     const slashed = path.replace(/\\/g, '/');
     const base = root.replace(/\\/g, '/').replace(/\/+$/, '');
     return slashed.startsWith(`${base}/`) ? slashed.slice(base.length + 1) : slashed;
+  }
+
+  /** A path with its empty, `.` and `..` parts worked out; a `..` with nothing before it stays. */
+  private resolved(path: string): string {
+    const slashed = path.replace(/\\/g, '/');
+    const parts: string[] = [];
+    for (const part of slashed.split('/')) {
+      if (part === '' || part === '.') continue;
+      if (part === '..' && parts.length > 0 && parts.at(-1) !== '..') parts.pop();
+      else parts.push(part);
+    }
+    return `${slashed.startsWith('/') ? '/' : ''}${parts.join('/')}`;
   }
 
   private escapeRegExp(text: string): string {

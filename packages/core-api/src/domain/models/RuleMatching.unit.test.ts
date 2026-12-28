@@ -343,6 +343,26 @@ describe('RuleMatching', () => {
       expect(broken.map((rule) => rule?.id)).toEqual(['secrets', 'lock', undefined, undefined]);
     });
 
+    it.each([
+      './package-lock.json',
+      'src/../package-lock.json',
+      '.\\package-lock.json',
+      '/work/app/./package-lock.json',
+      '/work/app/src//..//package-lock.json',
+      '/elsewhere/../work/app/package-lock.json',
+      '../app/../app/./config/.env',
+    ])('reads the path %s for what it names', (path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: [path] },
+        '/work/app',
+      );
+
+      // Assert
+      expect(broken).toBeDefined();
+    });
+
     it('finds a command limit a command breaks, whatever its spacing and case', () => {
       // Arrange
       const run = (title: string, detail?: string) => ({

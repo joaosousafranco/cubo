@@ -174,6 +174,42 @@ describe('WorkshopRules', () => {
     ).toEqual(['yes', 'yes', 'no', 'no', 'yes', 'no']);
   });
 
+  it('refuses a write part of which was not read', () => {
+    // Arrange
+    const request = {
+      toolKind: 'edit' as const,
+      paths: ['/w/1/AGENT.md'],
+      partlyUnread: true as const,
+      options: OPTIONS,
+    };
+
+    // Act
+    const answer = models.workshopRules.workshopDecision(request, '/w/1');
+
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
+  });
+
+  it.each([
+    ['AGENT.md', 'yes'],
+    ['./AGENT.md', 'yes'],
+    ['.\\notes\\a.md', 'yes'],
+    ['../AGENT.md', 'no'],
+    ['a/../../AGENT.md', 'no'],
+    ['~/AGENT.md', 'no'],
+    ['\\\\host\\share', 'no'],
+    ['C:AGENT.md', 'no'],
+  ])('reads the path %s from the workshop’s own folder', (path, expected) => {
+    // Act
+    const answer = models.workshopRules.workshopDecision(
+      { toolKind: 'edit', paths: ['/w/1/AGENT.md', path], options: OPTIONS },
+      '/w/1',
+    );
+
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId: expected });
+  });
+
   it('refuses a request with two ways to allow it once, as nobody is there to choose', () => {
     // Arrange
     const options = [

@@ -16,7 +16,7 @@ import { z } from 'zod';
 import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
 import type { ReviewInput } from '../../domain/models/ReviewInput';
-import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from '../../domain/models/RuleReviewPolicy';
+import { DESCRIPTION_KEYS, PATH_KEYS, TIMEOUT_KEYS } from '../../domain/models/RuleReviewPolicy';
 import type { AgentPermissionRequest, AskedCommand, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
 import { NestedInput } from '../acp-nested-input/NestedInput';
@@ -303,7 +303,7 @@ export class ACPTranslation {
   ): AgentPermissionRequest {
     const text = this.textFrom(toolCall);
     const { detail, detailCut } = this.onCard(text);
-    const paths = (toolCall.locations ?? []).map((location) => location.path);
+    const paths = this.pathsOf(toolCall);
     return {
       id: toolCall.toolCallId,
       title: toolCall.title ?? toolCall.name ?? 'Permission requested',
@@ -320,6 +320,23 @@ export class ACPTranslation {
       ...this.commandPartsOf(toolCall),
       ...this.startsOf(toolCall, detail),
     };
+  }
+
+  /**
+   * Every file a request names: its locations, its changes and the paths in its input. Not every harness gives locations,
+   * and a limit on paths reads all of these.
+   */
+  private pathsOf({ locations, content, rawInput }: acp.ToolCallUpdate): readonly string[] {
+    const record = inputRecord.safeParse(rawInput);
+    const given = record.success
+      ? PATH_KEYS.flatMap((key) => [record.data[key]].flat())
+      : ([] as unknown[]);
+    const paths = [
+      ...(locations ?? []).map((location) => location.path),
+      ...(content ?? []).flatMap((item) => (item.type === 'diff' ? [item.path] : [])),
+      ...given.filter((path): path is string => typeof path === 'string' && path !== ''),
+    ];
+    return [...new Set(paths)];
   }
 
   /** The command and its arguments as words still apart, for the dial: a list keeps its own. */

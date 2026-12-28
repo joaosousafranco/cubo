@@ -191,12 +191,21 @@ export class WorkshopRules {
     );
   }
 
+  /** As `isInside`, for a path a request names: a relative one is read from the workshop's own folder. */
+  private writesInside(path: string, folder: string): boolean {
+    // Rooted, on a drive of its own, or under a home folder: not relative.
+    if (/^(?:[/\\~]|[A-Za-z]:)/.test(path)) return this.isInside(path, folder);
+    const within = path.replace(/^(?:\.[/\\])+/, '');
+    return this.isInside(`${folder}/${within}`, folder);
+  }
+
   /**
    * A workshop agent's answer to a request: reading and searching go ahead, and so does writing inside its own folder;
-   * anything else is refused, so it changes nothing of the office or the user's work.
+   * anything else, or a write part of which was not read, is refused, so it changes nothing of the office or the user's
+   * work.
    */
   workshopDecision(
-    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths'>,
+    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths' | 'partlyUnread'>,
     folder: string,
   ): PermissionDecision {
     // Nobody is there to choose between two ways of allowing once.
@@ -206,7 +215,8 @@ export class WorkshopRules {
     const writes =
       request.toolKind === 'edit' || request.toolKind === 'delete' || request.toolKind === 'move';
     const paths = request.paths ?? [];
-    if (!writes || paths.length === 0 || !paths.every((path) => this.isInside(path, folder))) {
+    const inside = paths.length > 0 && paths.every((path) => this.writesInside(path, folder));
+    if (!writes || request.partlyUnread || !inside) {
       return this.permissionPolicy.readOnlyDecision(request);
     }
     return this.permissionPolicy.readOnlyDecision({ ...request, toolKind: 'read' });

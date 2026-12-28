@@ -157,7 +157,7 @@ export class ExactRequests {
 
   /**
    * Whether the card shows what would happen whole: the input written out, or each part of it as the card's title or
-   * text, or the command as one of them with nothing else but words about it and how long to wait. A change to a file
+   * text, or the command line as one of them with nothing else but words about it and how long to wait. A change to a file
    * must be in what is shown. A text that ends as a cut one does is never whole.
    */
   private showsWhole(request: Held, { input, content }: ReviewInput): boolean {
@@ -170,12 +170,14 @@ export class ExactRequests {
     if (typeof input === 'string') return texts.includes(input);
     if (!this.isRecord(input)) return false;
     const line = this.commandLine(input);
-    const inLine = line !== undefined && texts.includes(line) ? ['command', 'cmd', 'args'] : [];
+    // Only the key the line was read from: a second command under the other one is not shown by it.
+    const inLine =
+      line !== undefined && texts.includes(line) ? [this.commandKey(input), 'args'] : [];
     return Object.entries(input).every(
       ([name, value]) =>
         inLine.includes(name) ||
         (typeof value === 'string' && texts.includes(value)) ||
-        (typeof value === 'string' && DESCRIPTION_KEYS.includes(name)) ||
+        (inLine.length > 0 && typeof value === 'string' && DESCRIPTION_KEYS.includes(name)) ||
         (typeof value === 'number' && TIMEOUT_KEYS.includes(name)),
     );
   }
@@ -224,10 +226,15 @@ export class ExactRequests {
     return found;
   }
 
+  private commandKey(input: object): 'command' | 'cmd' {
+    return 'command' in input ? 'command' : 'cmd';
+  }
+
   /** The command and its arguments as one line; none where joining them would hide where one ends. */
   private commandLine(input: unknown): string | undefined {
     if (!this.isRecord(input)) return undefined;
-    const command = 'command' in input ? input.command : 'cmd' in input ? input.cmd : undefined;
+    const key = this.commandKey(input);
+    const command = Object.entries(input).find(([name]) => name === key)?.[1];
     const args = 'args' in input ? input.args : [];
     const words = [command, args].flat();
     if (!words.every((word) => typeof word === 'string')) return undefined;

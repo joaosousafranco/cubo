@@ -248,6 +248,12 @@ describe('ExactRequests', () => {
       ['a command that is not all words', {}, { command: ['npm', 1] }],
       ['another command written out', { detail: written({ command: 'npm test' }) }, other],
       ['a list of commands the card does not write out', {}, ['npm test']],
+      ['a second command under the other key', {}, { command: 'npm test', cmd: 'node other.js' }],
+      [
+        'a description where no command line is shown',
+        { toolKind: 'other' as const },
+        { query: 'npm test', description: 'and more' },
+      ],
     ])('is not offered for %s', (_, shown, input) => {
       // Act
       const digest = exactRequests.ofRequest(

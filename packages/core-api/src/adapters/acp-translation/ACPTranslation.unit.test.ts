@@ -485,6 +485,50 @@ describe('ACPTranslation', () => {
       expect(request.paths).toEqual(['/a/.env', '/a/b.ts']);
     });
 
+    const change = (path: string) => ({ type: 'diff' as const, path, oldText: 'a', newText: 'b' });
+
+    it.each<[string, Record<string, unknown>, readonly string[]]>([
+      ['its changes', { content: [change('/w/a'), change('/w/b')] }, ['/w/a', '/w/b']],
+      ['a path its input names', { rawInput: { file_path: '/w/a' } }, ['/w/a']],
+      ['a list of paths its input names', { rawInput: { paths: ['a', 'b'] } }, ['a', 'b']],
+      [
+        'its locations, changes and input, each once',
+        {
+          locations: [{ path: '/w/a' }],
+          content: [change('/w/a'), change('/w/b')],
+          rawInput: { path: '/w/c', filename: '/w/b' },
+        },
+        ['/w/a', '/w/b', '/w/c'],
+      ],
+    ])('takes the paths a request touches from %s', (_case, toolCall, paths) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', ...toolCall },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toEqual(paths);
+    });
+
+    it('takes no path from an input key that names none', () => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          content: [{ type: 'content', content: { type: 'text', text: 'x' } }],
+          rawInput: { path: '', file: 7, paths: [null], text: '/w/a' },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toBeUndefined();
+    });
+
     const asked = (toolCall: Record<string, unknown>) =>
       translation.permissionRequestFrom({
         sessionId: 's1',
