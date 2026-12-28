@@ -2,7 +2,7 @@
 title: Recommend Cubo to awesome-claude-code
 channel: Awesome list awesome-claude-code
 proposed: 2026-12-29
-status: pending-approval
+status: rejected
 headline: "[Resource]: Cubo"
 link: The "Recommend a resource" issue form of the awesome-claude-code list, maintained by a community member (open it from the list's repository)
 notes: Rules checked 2026-12-23 (CONTRIBUTING.md and the issue form). Issue form only, no PRs, and it cannot be filed with the gh CLI. Recommendations must be created by a human, so you file it personally in the browser; no agent fills the form. Eligible from 2026-12-28 (14 days since the first commit on 2026-12-14, with active development after). One resource at a time; description 10-500 characters, one line, descriptive, no emoji, not addressing the reader. The list welcomes resources focused on Claude Code; Cubo works with several harnesses, so the description leads with Claude Code being bundled and the maintainer accepts that it may be declined. The checklist boxes are yours to tick honestly (the last one must stay unticked). The CONTRIBUTING.md warns that being listed should not be a promotion strategy, so treat this as a bonus, not a channel.
