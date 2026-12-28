@@ -8,6 +8,7 @@ import { TestModels } from '../../../../test/TestModels';
 import { flush } from '../../../../test/TestOffice';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
+import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
@@ -1541,6 +1542,368 @@ describe('PermissionDesk', () => {
           answerMidTurn.mock.calls,
         ]),
       ).not.toContain('only-for-the-reviewer');
+    });
+  });
+
+  describe('a command a harness starts in a terminal', () => {
+    const START = {
+      command: 'npm',
+      args: ['test'],
+      cwd: '/work/task',
+      taskFolder: '/work/task',
+      env: {},
+    };
+    const ASKED = { ...REQUEST, starts: { command: 'npm', args: ['test'] } };
+
+    async function working(overrides: Partial<Task> = {}) {
+      return desk([aTask({ status: 'working', ...overrides })]);
+    }
+    const pendingOf = (journal: TaskJournal) => journal.get('task-1')!.pendingPermission;
+
+    it.each([
+      ['allows it', 'allow:terminal-1', undefined],
+      ['refuses it', 'reject:terminal-1', 'denied'],
+    ] as const)(
+      'asks in a mode that asks, and starts it only if the person %s',
+      async (_, option, reason) => {
+        // Arrange
+        const { journal, permissions } = await working();
+        const starting = permissions.commandToStart('task-1', START);
+        await flush();
+        const card = pendingOf(journal);
+
+        // Act
+        permissions.answer('task-1', option);
+        const [, refused] = await starting;
+
+        // Assert
+        expect({ card, refused }).toEqual({
+          card: {
+            id: 'terminal-1',
+            title: 'npm test',
+            toolKind: 'execute',
+            detail: JSON.stringify({ command: 'npm', args: ['test'], cwd: '/work/task' }, null, 2),
+            options: [
+              { id: 'allow:terminal-1', name: 'Allow', kind: 'allow_once' },
+              { id: 'reject:terminal-1', name: 'Reject', kind: 'reject_once' },
+            ],
+            requestedAt: TEST_NOW,
+          },
+          refused: reason === undefined ? undefined : new CommandNotAllowedFailure(reason),
+        });
+      },
+    );
+
+    it('asks for a task an event trigger holds to careful, whatever its own mode', async () => {
+      // Arrange
+      const { journal, permissions } = await working({
+        runMode: 'yolo',
+        repeat: {
+          instruction: 'Watch',
+          everySeconds: 600,
+          paused: false,
+          runs: 0,
+          quietRuns: 0,
+          onEvent: { sourceId: 's1', types: ['issue.opened'] },
+        },
+      });
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.title).toBe('npm test');
+    });
+
+    it('asks for a sub-task of an automation held to careful', async () => {
+      // Arrange
+      const parent = aTask({
+        id: 'task-2',
+        repeat: {
+          instruction: 'Watch',
+          everySeconds: 600,
+          paused: false,
+          runs: 0,
+          quietRuns: 0,
+          onEvent: { sourceId: 's1', types: ['issue.opened'] },
+        },
+      });
+      const { journal, permissions } = await desk([
+        aTask({ status: 'working', runMode: 'yolo', parentTaskId: 'task-2' }),
+        parent,
+      ]);
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.title).toBe('npm test');
+    });
+
+    it('starts it without a word in a mode that does not ask', async () => {
+      // Arrange
+      const { journal, permissions } = await working({ runMode: 'yolo' });
+
+      // Act
+      const [, refused] = await permissions.commandToStart('task-1', START);
+
+      // Assert
+      expect({ refused, status: journal.get('task-1')!.status }).toEqual({ status: 'working' });
+    });
+
+    it('does not ask again for the command just allowed, once', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const asked = permissions.ask('task-1', ASKED);
+      await flush();
+      permissions.answer('task-1', 'ok');
+      await asked;
+
+      // Act
+      const [, first] = await permissions.commandToStart('task-1', START);
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect({ first, again: pendingOf(journal)?.id }).toEqual({ again: 'terminal-1' });
+    });
+
+    it.each([
+      ['other arguments', {}, { args: ['run', 'build'] }],
+      ['another command', {}, { command: 'pnpm' }],
+      ['a folder that is not the task’s', {}, { cwd: '/etc' }],
+      ['another folder than the request named', { cwd: '/work/task/a' }, {}],
+      ['another environment than the request gave', { env: { CI: '1' } }, { env: { CI: '0' } }],
+      ['more environment than the request gave', { env: {} }, { env: { CI: '1' } }],
+    ])('asks again for %s', async (_, asked, started) => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const allowed = permissions.ask('task-1', {
+        ...ASKED,
+        starts: { ...ASKED.starts, ...asked },
+      });
+      await flush();
+      permissions.answer('task-1', 'ok');
+      await allowed;
+
+      // Act
+      void permissions.commandToStart('task-1', { ...START, ...started });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.id).toBe('terminal-1');
+    });
+
+    it('takes a folder and environment the request named as it named them', async () => {
+      // Arrange
+      const { permissions } = await working();
+      const starts = { ...ASKED.starts, cwd: '/tmp/a', env: { CI: '1', A: '2' } };
+      const allowed = permissions.ask('task-1', { ...ASKED, starts });
+      await flush();
+      permissions.answer('task-1', 'ok');
+      await allowed;
+
+      // Act
+      const [, refused] = await permissions.commandToStart('task-1', {
+        ...START,
+        cwd: '/tmp/a',
+        env: { A: '2', CI: '1' },
+      });
+
+      // Assert
+      expect(refused).toBeUndefined();
+    });
+
+    it.each([
+      [
+        'a refused request',
+        async (permissions: PermissionDesk) => {
+          permissions.answer('task-1', 'no');
+        },
+      ],
+      [
+        'a turn that ended since',
+        async (permissions: PermissionDesk) => {
+          permissions.answer('task-1', 'ok');
+          permissions.turnEnded('task-1');
+        },
+      ],
+    ])('keeps no pass from %s', async (_, then) => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const asked = permissions.ask('task-1', {
+        ...ASKED,
+        options: [...ASKED.options, { id: 'no', name: 'No', kind: 'reject_once' as const }],
+      });
+      await flush();
+      await then(permissions);
+      await asked;
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.id).toBe('terminal-1');
+    });
+
+    it('waits its turn behind a card already shown, and each gets its own answer', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const first = permissions.commandToStart('task-1', START);
+      const second = permissions.commandToStart('task-1', { ...START, args: ['run', 'lint'] });
+      await flush();
+      const shownFirst = pendingOf(journal)?.title;
+
+      // Act
+      permissions.answer('task-1', 'allow:terminal-1');
+      const shownSecond = pendingOf(journal)?.title;
+      const [, stale] = permissions.answer('task-1', 'allow:terminal-1');
+      permissions.answer('task-1', 'reject:terminal-2');
+      const [[, one], [, two]] = await Promise.all([first, second]);
+
+      // Assert
+      expect({ shownFirst, shownSecond, stale, one, two }).toEqual({
+        shownFirst: 'npm test',
+        shownSecond: 'npm run lint',
+        stale: new UnknownPermissionOptionFailure('allow:terminal-1'),
+        two: new CommandNotAllowedFailure('denied'),
+      });
+    });
+
+    it.each([
+      [
+        'the task is stopped or interrupted',
+        (permissions: PermissionDesk) => permissions.cancel('task-1'),
+      ],
+      ['its turn ends', (permissions: PermissionDesk) => permissions.turnEnded('task-1')],
+    ])('starts nothing still waiting when %s', async (_, end) => {
+      // Arrange
+      const { permissions } = await working();
+      const first = permissions.commandToStart('task-1', START);
+      const second = permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Act
+      end(permissions);
+      const [[, one], [, two]] = await Promise.all([first, second]);
+
+      // Assert
+      expect([one, two]).toEqual([
+        new CommandNotAllowedFailure('withdrawn'),
+        new CommandNotAllowedFailure('withdrawn'),
+      ]);
+    });
+
+    it('starts nothing after a stop until the next turn, even in a mode that does not ask', async () => {
+      // Arrange
+      const { permissions } = await working({ runMode: 'yolo' });
+      permissions.cancel('task-1');
+
+      // Act
+      const [, stopping] = await permissions.commandToStart('task-1', START);
+      permissions.turnStarted('task-1');
+      const [, next] = await permissions.commandToStart('task-1', START);
+
+      // Assert
+      expect({ stopping, next }).toEqual({ stopping: new CommandNotAllowedFailure('withdrawn') });
+    });
+
+    it.each(['stopped', 'failed', 'closed'] as const)(
+      'starts nothing for a task that is %s',
+      async (status) => {
+        // Arrange
+        const { permissions } = await working({ status, runMode: 'yolo' });
+
+        // Act
+        const [, refused] = await permissions.commandToStart('task-1', START);
+
+        // Assert
+        expect(refused).toEqual(new CommandNotAllowedFailure('withdrawn'));
+      },
+    );
+
+    it('refuses what would ask when no turn is running to ask in', async () => {
+      // Arrange
+      const { permissions } = await working({ status: 'idle' });
+
+      // Act
+      const [, refused] = await permissions.commandToStart('task-1', START);
+
+      // Assert
+      expect(refused).toEqual(new CommandNotAllowedFailure('withdrawn'));
+    });
+
+    it('lets a command you allowed for good start without asking', async () => {
+      // Arrange
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        new InMemoryRepository([aTask({ status: 'working' })]),
+        new InMemoryTranscriptStore(),
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const permissions = deskOf(journal, clock, {
+        limits: {
+          broken: async () => undefined,
+          allowed: async () => ({ title: 'Always allow “npm test”' }),
+        },
+      });
+
+      // Act
+      const [, refused] = await permissions.commandToStart('task-1', START);
+
+      // Assert
+      expect(refused).toBeUndefined();
+    });
+
+    it('starts nothing for a task stopped while the rules were read', async () => {
+      // Arrange
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        new InMemoryRepository([aTask({ status: 'working', runMode: 'yolo' })]),
+        new InMemoryTranscriptStore(),
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const permissions: PermissionDesk = deskOf(journal, clock, {
+        limits: {
+          broken: async () => undefined,
+          allowed: async () => {
+            permissions.cancel('task-1');
+            return undefined;
+          },
+        },
+      });
+
+      // Act
+      const [, refused] = await permissions.commandToStart('task-1', START);
+
+      // Assert
+      expect(refused).toEqual(new CommandNotAllowedFailure('withdrawn'));
+    });
+
+    it('knows nothing of an unknown task', async () => {
+      // Arrange
+      const { permissions } = await working();
+
+      // Act
+      const [, refused] = await permissions.commandToStart('gone', START);
+
+      // Assert
+      expect(refused).toEqual(new TaskNotFoundFailure('gone'));
     });
   });
 });

@@ -3,6 +3,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
+import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -16,6 +17,7 @@ import {
 } from '../../models/PermissionPolicy';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type {
+  AskedCommand,
   CommandWords,
   PermissionOption,
   PermissionOptionKind,
@@ -48,6 +50,17 @@ type Waiting = {
   readonly request: PermissionRequest;
   readonly kind: ActionKind | 'plan';
   readonly resolve: (decision: PermissionDecision) => void;
+  /** What allowing it lets the harness start in a terminal without asking again. */
+  readonly starts?: AskedCommand;
+};
+
+/** A command a harness is about to start in a terminal, with the folder it would run in and the task's own. */
+export type CommandToStart = {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly cwd: string;
+  readonly taskFolder: string;
 };
 
 /** An action that went ahead: on its own (go), on its own and told (tell), or because you allowed it (ask). */
@@ -79,6 +92,13 @@ export type PermissionWatcher = { goneAhead(action: GoneAhead): void };
 @Injectable()
 export class PermissionDesk {
   private readonly waiting = new Map<string, Waiting>();
+  /** Requests that came while another of their task waited, shown one at a time. */
+  private readonly queued = new Map<string, Waiting[]>();
+  /** The commands the person allowed in the turn running, each for one start. */
+  private readonly allowed = new Map<string, AskedCommand[]>();
+  /** Tasks whose turn was cancelled: nothing more of it starts. */
+  private readonly halted = new Set<string>();
+  private terminalAsks = 0;
 
   constructor(
     private readonly journal: TaskJournal,
@@ -101,7 +121,8 @@ export class PermissionDesk {
    */
   async ask(
     taskId: string,
-    request: Omit<PermissionRequest, 'requestedAt'> & CommandWords,
+    request: Omit<PermissionRequest, 'requestedAt'> &
+      CommandWords & { readonly starts?: AskedCommand },
     _reviewInput?: ReviewInput,
   ): Promise<PermissionDecision> {
     const task = this.journal.get(taskId);
@@ -109,7 +130,8 @@ export class PermissionDesk {
       return CANCELLED;
     }
     // What the limits match against goes no further than them: not to the console, the journal or the director.
-    const { command, commandContext, commandLabel, otherShell, caretless, ...asked } = request;
+    const { command, commandContext, commandLabel, otherShell, caretless, starts, ...asked } =
+      request;
     const full: PermissionRequest = {
       ...asked,
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
@@ -175,7 +197,112 @@ export class PermissionDesk {
       if (this.isPlan(task, full)) await this.approvePlan(task);
       return dial.decision;
     }
-    return this.wait(task, full, dial.kind);
+    return this.wait(task, full, dial.kind, full.toolKind === 'execute' ? starts : undefined);
+  }
+
+  /**
+   * Whether a command a harness is about to start in a terminal may start: in a task whose dial asks for it, the person
+   * is asked, unless they just allowed that very command. Limits are read before this, by `checkCommand`. A card shows
+   * the command, its arguments and folder, and of the environment only the names.
+   */
+  async commandToStart(
+    taskId: string,
+    run: CommandToStart,
+  ): Promise<Result<void, CommandNotAllowedFailure | TaskNotFoundFailure>> {
+    const task = this.journal.get(taskId);
+    if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    if (this.ended(task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
+    if (this.usePass(taskId, run)) return Ok(undefined);
+    const request: PermissionRequest = {
+      id: 'terminal',
+      title: [run.command, ...run.args].join(' '),
+      toolKind: 'execute',
+      options: this.terminalOptions('terminal'),
+      requestedAt: this.clock.now(),
+    };
+    const pin = this.permissionPolicy.pinOf(task, (id) => this.journal.get(id));
+    const rule = await this.limits.allowed(task, request);
+    const standing = rule && this.permissionPolicy.standingCovers(pin, request);
+    const dial = this.permissionPolicy.dialDecision(
+      standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
+      request,
+    );
+    // Stopped while the rules were read.
+    if (this.ended(this.journal.get(taskId)!))
+      return Fail(new CommandNotAllowedFailure('withdrawn'));
+    if (dial.decision) return Ok(undefined);
+    this.terminalAsks += 1;
+    const id = `terminal-${this.terminalAsks}`;
+    const decision = await this.wait(
+      task,
+      { ...request, id, options: this.terminalOptions(id), detail: this.shownOf(run) },
+      dial.kind,
+    );
+    if (decision.outcome === 'cancelled') return Fail(new CommandNotAllowedFailure('withdrawn'));
+    return decision.optionId === `allow:${id}`
+      ? Ok(undefined)
+      : Fail(new CommandNotAllowedFailure('denied'));
+  }
+
+  /** Each card's answers are its own, so an answer meant for the card before it never settles this one. */
+  private terminalOptions(id: string): readonly PermissionOption[] {
+    return [
+      { id: `allow:${id}`, name: 'Allow', kind: 'allow_once' },
+      { id: `reject:${id}`, name: 'Reject', kind: 'reject_once' },
+    ];
+  }
+
+  private ended({ id, status }: Task): boolean {
+    return (
+      this.halted.has(id) || status === 'stopped' || status === 'failed' || status === 'closed'
+    );
+  }
+
+  private shownOf({ command, args, cwd, env }: CommandToStart): string {
+    const names = Object.keys(env);
+    return JSON.stringify(
+      { command, args, cwd, ...(names.length > 0 ? { environment: names } : {}) },
+      null,
+      2,
+    );
+  }
+
+  /** Spends the pass of a command the person allowed, if one says this very command. */
+  private usePass(taskId: string, run: CommandToStart): boolean {
+    const passes = this.allowed.get(taskId) ?? [];
+    const at = passes.findIndex((pass) => this.sameCommand(pass, run));
+    if (at < 0) return false;
+    passes.splice(at, 1);
+    return true;
+  }
+
+  /**
+   * The same command and arguments, in the folder the request named or else the task's own, with the environment the
+   * request gave, where it gave one.
+   */
+  private sameCommand(pass: AskedCommand, run: CommandToStart): boolean {
+    const { env } = pass;
+    return (
+      pass.command === run.command &&
+      pass.args.length === run.args.length &&
+      pass.args.every((arg, index) => arg === run.args[index]) &&
+      (pass.cwd ?? run.taskFolder) === run.cwd &&
+      (env === undefined ||
+        (Object.keys(env).length === Object.keys(run.env).length &&
+          Object.entries(env).every(([name, value]) => run.env[name] === value)))
+    );
+  }
+
+  /** A turn starts: nothing of an earlier one carries over. */
+  turnStarted(taskId: string): void {
+    this.halted.delete(taskId);
+    this.allowed.delete(taskId);
+  }
+
+  /** The turn ended: what still waits is withdrawn and the passes it gave are gone. */
+  turnEnded(taskId: string): void {
+    this.withdraw(taskId);
+    this.allowed.delete(taskId);
   }
 
   /**
@@ -245,21 +372,40 @@ export class PermissionDesk {
     task: Task,
     asked: PermissionRequest,
     kind: ActionKind | 'plan',
+    starts?: AskedCommand,
   ): Promise<PermissionDecision> {
     // Only a top-level task records an intended change, so only its plan shows one to approve.
     const topLevel = !task.parentTaskId && !task.desk;
     const request: PermissionRequest =
       kind === 'plan' && topLevel ? { ...asked, planApproval: true } : asked;
+    return new Promise((resolve) => {
+      const entry: Waiting = { request, kind, resolve, ...(starts ? { starts } : {}) };
+      if (this.waiting.has(task.id))
+        this.queued.set(task.id, [...(this.queued.get(task.id) ?? []), entry]);
+      else this.show(task.id, entry);
+    });
+  }
+
+  /** Puts a request on the task's card; a task that cannot wait on one has it withdrawn. */
+  private show(taskId: string, entry: Waiting): void {
     const [waiting, failure] = this.taskLifecycle.permissionRequested(
-      task,
-      request,
+      this.journal.get(taskId)!,
+      entry.request,
       this.clock.now(),
     );
     if (failure) {
-      return Promise.resolve(CANCELLED);
+      entry.resolve(CANCELLED);
+      return;
     }
     this.journal.save(waiting);
-    return new Promise((resolve) => this.waiting.set(task.id, { request, kind, resolve }));
+    this.waiting.set(taskId, entry);
+  }
+
+  private showNext(taskId: string): void {
+    const [next, ...rest] = this.queued.get(taskId) ?? [];
+    if (!next) return;
+    this.queued.set(taskId, rest);
+    this.show(taskId, next);
   }
 
   /** Whether a request asks to approve the task's plan, by the task's own dial. */
@@ -369,7 +515,10 @@ export class PermissionDesk {
     if (outcome === 'allowed' && !pending.request.question)
       this.tellGoneAhead(settled!, pending.kind, 'ask', pending.request);
     if (outcome === 'allowed' && pending.kind === 'plan') void this.approvePlan(settled!);
+    if (outcome === 'allowed' && pending.starts && !pending.request.question)
+      this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), pending.starts]);
     pending.resolve({ outcome: 'selected', optionId });
+    this.showNext(taskId);
     return Ok(undefined);
   }
 
@@ -388,7 +537,16 @@ export class PermissionDesk {
     });
   }
 
+  /** The task is stopped or interrupted: what waits is withdrawn, and nothing more of this turn starts. */
   cancel(taskId: string): void {
+    this.halted.add(taskId);
+    this.allowed.delete(taskId);
+    this.withdraw(taskId);
+  }
+
+  private withdraw(taskId: string): void {
+    for (const queued of this.queued.get(taskId) ?? []) queued.resolve(CANCELLED);
+    this.queued.delete(taskId);
     const pending = this.waiting.get(taskId);
     if (!pending) {
       return;

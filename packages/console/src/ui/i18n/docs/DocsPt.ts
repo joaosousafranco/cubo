@@ -248,7 +248,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra a tarefa, ou {attention.title} na barra de topo.',
           s2: 'Escolha uma das respostas rápidas, ou {needs.other} para escrever a sua.',
           s3: 'Envie as respostas: seguem numa só mensagem.',
-          t1: 'As permissões que um agente pede também esperam aí; o seletor de autonomia decide quais chegam até si. Só uma consola emparelhada lhes pode responder.',
+          t1: 'As permissões que um agente pede também esperam aí, tal como um comando que o seu harness queira iniciar num terminal; o seletor de autonomia decide quais chegam até si. Um comando que acabou de permitir não é perguntado duas vezes. Só uma consola emparelhada lhes pode responder.',
         },
         palette: {
           q: 'Há uma forma mais rápida de encontrar as coisas?',

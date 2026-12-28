@@ -1,6 +1,7 @@
 import * as acp from '@agentclientprotocol/sdk';
 import { type Failure, isFailure, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import { CommandNotAllowedFailure } from '../../domain/models/CommandNotAllowedFailure';
 import { LimitRefusedFailure } from '../../domain/models/LimitRefusedFailure';
 import { OfficeAddressRefusedFailure } from '../../domain/models/OfficeAddressRefusedFailure';
 import type { AgentTerminals } from '../../domain/ports/AgentRuntime';
@@ -62,6 +63,7 @@ export class ACPSessionRouting {
   private errorFrom(failure: Failure): acp.RequestError {
     const data = { failure: failure.name };
     if (
+      !isFailure(CommandNotAllowedFailure)(failure) &&
       !isFailure(LimitRefusedFailure)(failure) &&
       !isFailure(OfficeAddressRefusedFailure)(failure)
     )

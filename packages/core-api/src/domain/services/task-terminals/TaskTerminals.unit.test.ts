@@ -4,6 +4,7 @@ import { FakePseudoTerminals } from '../../../../test/FakePseudoTerminals';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/TestSystem';
+import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
@@ -26,7 +27,10 @@ class UnbatchedTerminals extends FloorTerminals {
   protected override readonly batchMs = 0;
 }
 
-function setup(checkCommand: PermissionDesk['checkCommand'] = async () => Ok(undefined)) {
+function setup(
+  checkCommand: PermissionDesk['checkCommand'] = async () => Ok(undefined),
+  commandToStart: PermissionDesk['commandToStart'] = async () => Ok(undefined),
+) {
   const ptys = new FakePseudoTerminals();
   const floors = new InMemoryRepository<Floor>([aFloor()]);
   const terminals = new UnbatchedTerminals(
@@ -37,7 +41,7 @@ function setup(checkCommand: PermissionDesk['checkCommand'] = async () => Ok(und
     new FixedClock(),
     models.terminal,
   );
-  const permissions = mock<PermissionDesk>({ checkCommand });
+  const permissions = mock<PermissionDesk>({ checkCommand, commandToStart });
   const tasks = new TaskTerminals(terminals, permissions);
   return { ptys, terminals, tasks, permissions, agent: tasks.forTask(OWNER) };
 }
@@ -198,6 +202,38 @@ describe('TaskTerminals', () => {
         ],
       ],
       tabs: [],
+      spawned: [],
+    });
+  });
+
+  it('starts a command only once it may, asking about the folder and environment it would run with', async () => {
+    // Arrange
+    const commandToStart = vi.fn(async () => Fail(new CommandNotAllowedFailure('denied')));
+    const { ptys, agent } = setup(undefined, commandToStart);
+
+    // Act
+    const [, failure] = await agent.create({
+      command: 'npm',
+      args: ['test'],
+      env: { CI: '1' },
+      words: {},
+    });
+
+    // Assert
+    expect({ failure, asked: commandToStart.mock.calls, spawned: ptys.spawned }).toEqual({
+      failure: new CommandNotAllowedFailure('denied'),
+      asked: [
+        [
+          'task-1',
+          {
+            command: 'npm',
+            args: ['test'],
+            env: { CI: '1' },
+            cwd: OWNER.cwd,
+            taskFolder: OWNER.cwd,
+          },
+        ],
+      ],
       spawned: [],
     });
   });

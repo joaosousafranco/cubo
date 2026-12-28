@@ -1,5 +1,6 @@
 import { Fail, mock } from '@jsfsi-core/ts-crossplatform';
 
+import { CommandNotAllowedFailure } from '../../domain/models/CommandNotAllowedFailure';
 import { LimitRefusedFailure } from '../../domain/models/LimitRefusedFailure';
 import { OFFICE_ADDRESS_REFUSAL } from '../../domain/models/OfficeAddresses';
 import { OfficeAddressRefusedFailure } from '../../domain/models/OfficeAddressRefusedFailure';
@@ -43,6 +44,29 @@ describe('ACPSessionRouting terminals', () => {
       await expect(call).rejects.toMatchObject({
         message: OFFICE_ADDRESS_REFUSAL,
         data: { failure: 'OfficeAddressRefusedFailure' },
+      });
+    });
+
+    it.each([
+      [
+        'denied',
+        'The user did not allow this command, so it did not start. Do not try to get around it.',
+      ],
+      [
+        'withdrawn',
+        'This command did not start: the task was stopped or its turn ended, or nobody could be asked to allow it.',
+      ],
+    ] as const)('tells a harness in words that a command was %s', async (reason, message) => {
+      // Arrange
+      const routing = routed();
+
+      // Act
+      const call = routing.onTerminal('s1', async () => Fail(new CommandNotAllowedFailure(reason)));
+
+      // Assert
+      await expect(call).rejects.toMatchObject({
+        message,
+        data: { failure: 'CommandNotAllowedFailure' },
       });
     });
 
