@@ -241,3 +241,109 @@ describe('ReviewRedaction', () => {
     });
   });
 });
+
+/** Lines of base64 shaped like a key’s, and made up. */
+const KEY_LINES = Array.from({ length: 3 }, () => 'QUJDREVG'.repeat(8)).join('\n');
+const keyMarker = (end: 'BEGIN' | 'END') => ['-----', end, ' PRIVATE', ' KEY-----'].join('');
+/** The program that runs another as a superuser, named only as test data. */
+const ELEVATE = ['su', 'do'].join('');
+
+describe('ReviewRedaction, values beside a name that has something hidden', () => {
+  it.each<[string, object]>([
+    ['a value under a secret’s name', { password: S }],
+    ['one named for a token, with more inside', { apiToken: { value: S } }],
+    ['the variables of a program', { env: { TARGET: S } }],
+    ['a form field', { name: 'password', value: S }],
+  ])('hides %s', (_case, beside) => {
+    // Act
+    const { text, hidden } = sent({ [TOKEN]: '1', ...beside });
+
+    // Assert
+    expect([text.includes(S), text.includes(TOKEN), hidden]).toEqual([false, false, true]);
+  });
+});
+
+describe('ReviewRedaction, a secret written in another shape', () => {
+  it.each<[string, unknown]>([
+    ['spaces around an equals', { content: `aws_secret_access_key = ${S}` }],
+    ['a quoted value after a spaced equals', { content: `password = "${S}"` }],
+    ['JSON escaped inside a text', { command: `post -d "{\\"password\\": \\"${S}\\"}"` }],
+    ['JSON escaped twice', { content: `{\\\\\\"api_key\\\\\\":\\\\\\"${S}\\\\\\"}` }],
+    ['a variable of another shell', { command: `$env:TARGET="${S}"; run` }],
+    ['one in braces', { command: `\${env:TARGET} = '${S}'` }],
+    ['variables as pairs', { env: [['DB', S]] }],
+    ['variables under other keys', { env: [{ variable: 'DB', val: S }] }],
+    ['a named variable with its value under another key', { env: [{ name: 'DB', val: S }] }],
+    ['variables as a flat list', { env: ['DB', S] }],
+    ['a password joined to its flag', { command: `mysql -u app -p${S} db` }],
+    ['a password flag of a wrapper', { command: `sshpass -p ${S} ssh me@h` }],
+    ['a password flag of a store’s client', { command: `redis-cli -h h -a ${S} ping` }],
+    ['a secret piped to a sign-in', { command: `echo ${S} | runner login --password-stdin` }],
+    ['one piped to a superuser', { command: `printf '%s' '${S}' | ${ELEVATE} -S true` }],
+  ])('hides %s', (_case, input) => {
+    // Act
+    const { text, hidden } = sent(input);
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it.each<[string, string]>([
+    ['a package registry’s token', `npm_${'A1b2'.repeat(9)}`],
+    ['a code host’s token', `glpat-${'A1b2'.repeat(5)}`],
+    ['a cloud key', `AIza${'A1b2'.repeat(8)}A1b`],
+    ['a payment key', `sk_live_${'A1b2'.repeat(6)}`],
+  ])('hides %s standing alone', (_case, token) => {
+    // Act
+    const { text, hidden } = sent({ command: `use ${token} now` });
+
+    // Assert
+    expect([text.includes(token), hidden]).toEqual([false, true]);
+  });
+
+  it.each<[string, string]>([
+    ['with no end', `${keyMarker('BEGIN')}\n${KEY_LINES}`],
+    ['with no start', `${KEY_LINES}\n${keyMarker('END')}`],
+    ['with its line ends escaped', `${keyMarker('BEGIN')}\\n${'QUJDREVG'.repeat(8)}\\n`],
+  ])('hides the lines of a private key %s', (_case, content) => {
+    // Act
+    const { text, hidden } = sent({ content });
+
+    // Assert
+    expect([text.includes('QUJDREVG'), hidden]).toEqual([false, true]);
+  });
+
+  it.each<[string, unknown]>([
+    ['a comparison', { content: 'if (password == other) return;' }],
+    ['a port given to a database client', { command: 'mysql -P 3306 -p app' }],
+    ['a port given to a shell', { command: 'ssh -p 22 me@h' }],
+    ['a text piped to a filter', { command: 'echo done | grep done' }],
+    ['a variable piped to a sign-in', { command: 'echo "$TOKEN" | runner login --password-stdin' }],
+    ['variables passed on by name', { env: ['HOME', 'CI'] }],
+    ['the marker of a key with no lines', { content: `grep -- "${keyMarker('BEGIN')}" f` }],
+  ])('keeps %s', (_case, input) => {
+    // Act
+    const { text, hidden } = sent(input);
+
+    // Assert
+    expect([JSON.parse(text).input, hidden]).toEqual([input, false]);
+  });
+
+  it.each([
+    'password = "',
+    '\\"password\\":\\"',
+    '$env:A="',
+    'echo a ',
+    'mysql ',
+    'redis-cli ',
+    `${'QUJDREVG'.repeat(8)}\n`,
+    'QUJDREVG',
+    keyMarker('BEGIN'),
+  ])('reads a long run of %j', (part) => {
+    // Act
+    const { text } = sent({ content: part.repeat(Math.ceil(60_000 / part.length)) });
+
+    // Assert
+    expect(text.length).toBeGreaterThan(0);
+  });
+});

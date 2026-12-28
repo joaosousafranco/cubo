@@ -27,7 +27,7 @@ const OWN_WEB_TOOL = /(?:^|[_.:/-])(web_[a-z]+)$/;
 
 /** A last line of a screen that asks for something secret. */
 const PASSWORD_PROMPT =
-  /(?:pass(?:word|phrase|code)|palavra-passe|senha|\bPIN\b|verification code|one-time (?:password|code)|\bOTP\b|\btoken\b|\bsecret\b|api[ _-]?key)[^\n]{0,200}[:?]$/i;
+  /(?:pass(?:word|wort|phrase|code)|kennwort|contrase(?:ñ|n\u0303|n)a|mot\sde\spasse|palavra-(?:passe|chave)|senha|c(?:ó|o)digo de (?:verifica|seguran)|\bPIN\b|verification code|one-time (?:password|code)|\bOTP\b|\btoken\b|\bsecret\b|api[ _-]?key)[^\n]{0,200}[:?]$/i;
 
 /**
  * The requests that go to the person without any model being asked about them, on a floor with rules written as

@@ -109,6 +109,9 @@ describe('UncheckedRequests', () => {
       ['a script of the test browser', asked('mcp__browser__browser_evaluate')],
       ['any other tool of the test browser', asked('mcp__browser__browser_snapshot')],
       ['a browser server the office does not know', asked('mcp__playwright__click')],
+      ...['devtools', 'firefox', 'safari', 'cdp', 'computer-use'].map(
+        (server): [string, ReviewInput] => [`a ${server} server`, asked(`mcp__${server}__click`)],
+      ),
       ['another of them', asked('mcp__chrome-devtools__fill')],
       ['a browser tool under a server of another name', asked('mcp__qa__browser_type')],
       ['a browser tool with no server', asked('puppeteer_click')],
@@ -178,6 +181,10 @@ describe('UncheckedRequests', () => {
       ['a passphrase prompt', typed("Enter passphrase for key '/home/ana/.ssh/id':")],
       ['a token prompt', typed('Paste your token: ')],
       ['a prompt in Portuguese', typed('Palavra-passe: ')],
+      ['a prompt in German', typed('Passwort: ')],
+      ['a prompt in Spanish', typed('Contraseña: ')],
+      ['a prompt in French', typed('Mot de passe : ')],
+      ['a prompt in Portuguese that asks for a code', typed('Código de verificação: ')],
       ['a line run at the prompt', typed('Password: ', { command: 'made-up-Zq9value' })],
     ])('does not check what is typed at %s', (_case, input) => {
       // Act

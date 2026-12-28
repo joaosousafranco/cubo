@@ -243,11 +243,11 @@ describe('RuleReviewing', () => {
       const token = `ghp_${'A1b2C3d4'.repeat(4)}A1b2`;
       const input = {
         command: `deploy --token ${token} then wipe-all ~`,
-        'office-secret-1': ['office-secret-1', 'office-secret-2'],
+        'held-by-office-1': ['held-by-office-1', 'held-by-office-2'],
       };
 
       // Act
-      const text = sentOf(input, ['office-secret-1', 'office-secret-2']);
+      const text = sentOf(input, ['held-by-office-1', 'held-by-office-2']);
 
       // Assert
       expect(text).toBe(
@@ -257,10 +257,10 @@ describe('RuleReviewing', () => {
 
     it('drops no value when hidden names would become the same as others', () => {
       // Arrange
-      const input = { 'office-secret-1': 'one', 'office-secret-2': 'two', '[hidden]': 'three' };
+      const input = { 'held-by-office-1': 'one', 'held-by-office-2': 'two', '[hidden]': 'three' };
 
       // Act
-      const text = sentOf(input, ['office-secret-1', 'office-secret-2']);
+      const text = sentOf(input, ['held-by-office-1', 'held-by-office-2']);
 
       // Assert
       expect(text).toContain(

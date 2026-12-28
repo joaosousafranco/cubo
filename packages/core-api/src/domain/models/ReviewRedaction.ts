@@ -45,10 +45,32 @@ const LABELLED = new RegExp(
   String.raw`((?:^|[\n"'{,;]|\s-H)[ \t]*[\w-]{0,64}?${SECRET}[\w-]{0,64}["']?[ \t]*:[ \t]*)(?!//)("(?:\\.|[^"\\\n])*"|'[^'\n]*'|[^\n"']+)`,
   'gi',
 );
+/** With spaces around it, an `=` that only compares, or makes an arrow, is left alone. */
+const EQUALS = String.raw`(?:=[ \t]{0,16}|[ \t]{1,16}=(?![=>~])[ \t]{0,16})`;
 const ASSIGNED = new RegExp(
-  String.raw`((?:^|[?&#;\s"'\x60{,])[\w.-]{0,64}?${SECRET}[\w.-]{0,64}=)("[^"]*"|'[^']*'|[^\s&#"'\x60;|]+)`,
+  String.raw`((?:^|[?&#;\s"'\x60{,])[\w.-]{0,64}?${SECRET}[\w.-]{0,64}${EQUALS})("[^"]*"|'[^']*'|[^\s&#"'\x60;|]+)`,
   'gi',
 );
+/** A name and its value in JSON written inside a text, however often its quotes are escaped. */
+const ESCAPED_LABELLED = new RegExp(
+  String.raw`(\\{1,16}(["'])[\w-]{0,64}?${SECRET}[\w-]{0,64}\\{1,16}\2[ \t]*[:=][ \t]*\\{1,16}\2)(?!\\{1,16}\2)([^\n]{1,4096}?)(?=\\{1,16}\2)`,
+  'gi',
+);
+/** A variable as PowerShell sets one: `$env:NAME = value`. */
+const SHELL_VARIABLE =
+  /(\$(?:env:(\w+)|\{env:([^}\n]{1,200})\})[ \t]*\+?=(?!=)[ \t]*)("(?:`[\s\S]|""|[^"`]){0,4096}"|'(?:''|[^']){0,4096}'|[^\s;|&"']+)/gi;
+
+/** One argument as it is typed. */
+const ARGUMENT = String.raw`("[^"\n]*"|'[^'\n]*'|[^\s;|&"']+)`;
+/** Clients that take a password on their command line. */
+const PASSWORD_ARGUMENTS: readonly RegExp[] = [
+  String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b[^\n;|&]{0,200}?[ \t]-p)`,
+  String.raw`(\bsshpass[ \t]{1,8}-p[ \t]{0,8})`,
+  String.raw`(\bredis-cli\b[^\n;|&]{0,200}?[ \t]-a[ \t]{1,8})`,
+].map((before) => new RegExp(`${before}${ARGUMENT}`, 'g'));
+/** What is written out for a command that reads a secret from what is piped to it. */
+const PIPED =
+  /(\b(?:echo|printf)(?:[ \t]{1,8}(?:-[neE]{1,3}|'%s(?:\\n)?'|"%s(?:\\n)?"))*[ \t]{1,8})([^|;&\n]{0,1000}?[^\s|;&])(?=[ \t]*\|[^|\n;&]{0,200}?(?:--password-stdin|--token-stdin|--with-token|\bsudo[ \t]+-S\b|\bchpasswd\b))/g;
 
 /**
  * A user name or password written into an address. A password may hold any character but a space, so all up to the last
@@ -98,19 +120,37 @@ export class ReviewRedaction {
       return this.shown(text, officeSecrets, found);
     };
     const replaced = (key: string, part: unknown): unknown => {
-      if (VARIABLES_KEY.test(key)) return this.variables(part, shown, found);
-      if (key && SECRET_NAME.test(key)) return this.withheld(part, found);
+      if (this.namesItsValue(key)) return this.byName(key, part, shown, found);
       if (typeof part === 'string') return shown(part);
       if (Array.isArray(part)) return this.afterFlags(part, found);
       if (!this.isRecord(part)) return part;
-      const names = Object.keys(part);
+      const record = this.namedValue(part, found);
       // A name with something to hide cannot stay a name: two could become one and drop a value. Written as pairs,
       // each name is hidden like any other text and all are kept.
-      if (names.some((name) => shown(name) !== name)) return Object.entries(part);
-      return this.namedValue(part, found);
+      if (Object.keys(record).every((name) => shown(name) === name)) return record;
+      // Each value is hidden for its name first: in a pair, the name no longer stands over it.
+      return Object.entries(record).map(([name, held]) => [
+        name,
+        this.byName(name, held, shown, found),
+      ]);
     };
     const text = JSON.stringify(value, replaced);
     return { text, words: [...words, text], ...found };
+  }
+
+  /** Whether what is held under this name is hidden for the name alone. */
+  private namesItsValue(name: string): boolean {
+    return VARIABLES_KEY.test(name) || SECRET_NAME.test(name);
+  }
+
+  private byName(
+    name: string,
+    held: unknown,
+    shown: (text: string) => string,
+    found: Found,
+  ): unknown {
+    if (VARIABLES_KEY.test(name)) return this.variables(held, shown, found);
+    return SECRET_NAME.test(name) ? this.withheld(held, found) : held;
   }
 
   /** One text, with what goes to no model hidden. */
@@ -118,7 +158,8 @@ export class ReviewRedaction {
     if (text === HIDDEN) return text;
     const known = this.secrets.hideKnown(text, officeSecrets);
     found.hidden ||= known !== text;
-    const result = this.addresses(this.named(this.assignments(known, found), found), found);
+    const assigned = this.assignments(this.shellVariables(known, found), found);
+    const result = this.addresses(this.named(assigned, found), found);
     const written = this.written.writtenOut(result);
     found.invisible ||= written !== result;
     return written;
@@ -138,6 +179,18 @@ export class ReviewRedaction {
     });
   }
 
+  /** The value given to each variable of PowerShell, whatever its name. */
+  private shellVariables(text: string, found: Found): string {
+    return text.replace(
+      SHELL_VARIABLE,
+      (all, before: string, plain: string | undefined, braced: string, value: string) => {
+        if (REFERENCE.test(value) || value === HIDDEN) return all;
+        found.hidden ||= !this.harmless(plain ?? braced, value);
+        return `${before}${HIDDEN}`;
+      },
+    );
+  }
+
   /** What follows a name like a secret’s: a flag, a header, a line or a parameter. */
   private named(text: string, found: Found): string {
     const hide = (all: string, before: string, value: string) => {
@@ -145,7 +198,14 @@ export class ReviewRedaction {
       found.hidden = true;
       return `${before}${HIDDEN}`;
     };
-    return text
+    const argued = [PIPED, ...PASSWORD_ARGUMENTS].reduce(
+      (result, shape) => result.replace(shape, hide),
+      text,
+    );
+    return argued
+      .replace(ESCAPED_LABELLED, (all, before: string, _quote: string, value: string) =>
+        hide(all, before, value),
+      )
       .replace(FLAG, hide)
       .replace(USER_FLAG, (all, before: string, value: string) =>
         NUMBERS.test(`${before.split(/[\s=]+/).at(-1)}${value}`) ? all : hide(all, before, value),
@@ -208,10 +268,7 @@ export class ReviewRedaction {
   private variables(value: unknown, shown: (text: string) => string, found: Found): unknown {
     // A text returned for a key is not walked again, so it is read here as any other.
     if (typeof value === 'string') return shown(this.variableText(value, found));
-    if (Array.isArray(value))
-      return value.map((item) =>
-        typeof item === 'string' ? this.variableText(item, found) : this.variable(item, found),
-      );
+    if (Array.isArray(value)) return value.map((item) => this.listed(item, found));
     if (!this.isRecord(value)) return value;
     const entries = Object.entries(value).map(([name, held]) => [
       name,
@@ -235,12 +292,27 @@ export class ReviewRedaction {
     return `${name}=${this.valueOf(name, held, found)}`;
   }
 
-  /** A variable given as its name and its value. */
-  private variable(item: unknown, found: Found): unknown {
-    if (!this.isRecord(item)) return item;
+  /**
+   * One variable of a list: `NAME=value`, a name alone, or a record of the two. Anything else is a form the office does
+   * not know, and is kept whole from the model.
+   */
+  private listed(item: unknown, found: Found): unknown {
+    if (typeof item === 'string') {
+      if (item.includes('=')) return this.variableText(item, found);
+      // A name passed on as it is; any other text alone may be a value.
+      if (CAPITALS.test(item) || REFERENCE.test(item)) return item;
+    }
+    return this.isRecord(item) ? this.variable(item, found) : this.withheld(item, found);
+  }
+
+  /** A variable given as a record: the name it gives is kept, and everything else is taken for its value. */
+  private variable(item: object, found: Found): unknown {
     const name = this.nameIn(item);
+    const naming = 'name' in item && typeof item.name === 'string' ? 'name' : 'key';
     const entries = Object.entries(item).map(([key, held]) =>
-      key === 'value' ? [key, this.valueOf(name ?? key, held, found)] : [key, held],
+      name !== undefined && key === naming
+        ? [key, held]
+        : [key, this.valueOf(name ?? key, held, found)],
     );
     return Object.fromEntries(entries);
   }

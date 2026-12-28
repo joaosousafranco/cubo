@@ -29,7 +29,8 @@ export const WEB_ADDRESS_KEYS: Readonly<Record<string, readonly string[]>> = {
 /** What `web_go` takes in place of an address: each runs the page again, and whatever it was sent. */
 export const PAGE_STEPS: readonly string[] = ['back', 'forward', 'reload'];
 /** A server, or a tool, named like one that drives a browser: all of it is held, as the office knows none of them. */
-export const BROWSER_SERVER = /browser|playwright|puppeteer|selenium|webdriver|chrome|stagehand/i;
+export const BROWSER_SERVER =
+  /browser|playwright|puppeteer|selenium|webdriver|chrome|stagehand|devtools|firefox|safari|computer[-_]?use|(?:^|[_.:/-])cdp(?![a-z])/i;
 export const BROWSER_TOOL = /(?:^|[_.:/-])(?:browser|puppeteer|playwright)[_-]/i;
 /** An address that only shows a page. Any other, `javascript:` among them, can act on the one that is open. */
 export const PAGE_ADDRESS = /^(https?:|about:blank$)/i;
