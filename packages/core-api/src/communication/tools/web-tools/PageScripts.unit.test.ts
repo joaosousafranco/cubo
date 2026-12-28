@@ -923,8 +923,92 @@ describe('onPage, what a click on an element really hits', () => {
     const answer = Object(onPage({ do: 'point', ref: 1 }));
     Reflect.deleteProperty(document, 'elementFromPoint');
 
+    // Assert: the element's visible text holds nothing of the shadow, so not all of it was read.
+    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/in', true]);
+  });
+});
+
+describe('onPage, a click on content shown through a shadow', () => {
+  /** Points at a `pay-box` whose light child is what the click lands on, shown inside its shadow. */
+  const clickOnChild = (mode: ShadowRootMode, inner: string) => {
+    show('<pay-box data-xpo-ref="1"><span>Help</span></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode });
+    shadow.innerHTML = inner;
+    const child = document.querySelector('span')!;
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => child });
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+    return answer;
+  };
+
+  it.each<[string, string, Record<string, string>]>([
+    ['link', '<a href="/wipe"><slot></slot></a>', { link: 'http://localhost:3000/wipe' }],
+    [
+      'submit button',
+      '<form action="/a"><button formaction="/wipe"><slot></slot></button></form>',
+      { form: 'http://localhost:3000/wipe' },
+    ],
+  ])('says where the %s around it in the shadow leads', (_case, inner, fields) => {
+    // Act
+    const answer = clickOnChild('open', inner);
+
     // Assert
-    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/in', undefined]);
+    expect(answer).toMatchObject(fields);
+  });
+
+  it('says not all was read when the shadow that shows it is closed', () => {
+    // Act
+    const answer = clickOnChild('closed', '<a href="/wipe"><slot></slot></a>');
+
+    // Assert
+    expect(answer.unread).toBe(true);
+  });
+
+  it('stops when a shadow says the click lands on its own host', () => {
+    // Arrange
+    show('<pay-box data-xpo-ref="1"></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode: 'open' });
+    Object.defineProperty(shadow, 'elementFromPoint', { value: () => host });
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => host });
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert
+    expect(answer.found).toBe(true);
+  });
+});
+
+describe('onPage, what a browser says of an element', () => {
+  it('takes the text a reader sees, where the browser can tell it', () => {
+    // Arrange
+    show('<button data-xpo-ref="1">Pay<span hidden>not this</span></button>');
+    Object.defineProperty(document.querySelector('button'), 'innerText', { value: 'Pay' });
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1 });
+
+    // Assert
+    expect(answer).toMatchObject({ text: 'Pay' });
+  });
+
+  it('stays on an element whose open shadow has nothing at the point', () => {
+    // Arrange
+    show('<pay-box data-xpo-ref="1"></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode: 'open' });
+    Object.defineProperty(shadow, 'elementFromPoint', { value: () => null });
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => host });
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1 });
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert
+    expect(answer).not.toHaveProperty('unread');
   });
 });
 

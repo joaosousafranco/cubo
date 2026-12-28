@@ -165,15 +165,25 @@ export class PageScripts {
     };
 
     /**
-     * The nearest element that matches around one, out of the shadow roots it sits in. A page can name a form's fields
-     * like anything the form is read with, so what may be a form is read with the element's own methods.
+     * What holds an element on the page as it is shown: the slot that shows it, else its parent, else the host of its
+     * shadow root. A page can name a form's fields like anything the form is read with, so each is read with the
+     * element's own getters.
      */
-    const around = (element: Element, selector: string): Element | null => {
-      const found = Element.prototype.closest.call(element, selector);
-      if (found) return found;
-      const top = element.getRootNode();
-      return top instanceof ShadowRoot ? around(top.host, selector) : null;
+    const holderOf = (element: Element): Element | null => {
+      const slot: unknown = Reflect.get(Element.prototype, 'assignedSlot', element);
+      if (slot instanceof Element) return slot;
+      const parent: unknown = Reflect.get(Node.prototype, 'parentElement', element);
+      if (parent instanceof Element) return parent;
+      const top = Node.prototype.getRootNode.call(element);
+      return top instanceof ShadowRoot ? top.host : null;
     };
+    /** An element and all that holds it, the nearest first. */
+    const chainOf = (element: Element): Element[] => {
+      const holder = holderOf(element);
+      return holder ? [element, ...chainOf(holder)] : [element];
+    };
+    const around = (element: Element, selector: string): Element | null =>
+      chainOf(element).find((each) => Element.prototype.matches.call(each, selector)) ?? null;
     const addressOf = (written: string) => {
       try {
         return new URL(written, document.baseURI).href;
@@ -215,10 +225,9 @@ export class PageScripts {
       // Enter in a field presses the form's first submit button, which may send it elsewhere; it is looked for where the
       // form is, a shadow root included.
       const tree = Node.prototype.getRootNode.call(form);
-      const buttons =
-        tree instanceof Document || tree instanceof ShadowRoot
-          ? Array.from(tree.querySelectorAll('button, input'))
-          : [];
+      const buttons = Array.from(
+        (tree instanceof ShadowRoot ? tree : document).querySelectorAll('button, input'),
+      );
       const field = control instanceof HTMLInputElement && !isSubmitter(control);
       const presses = field
         ? buttons.filter(isSubmitter).find((each) => each.form === form)
@@ -248,15 +257,14 @@ export class PageScripts {
     };
 
     /** The deepest element a click at a point lands on, into the open shadow roots there. */
-    const landsOn = (x: number, y: number, tree: Document | ShadowRoot): Element | null => {
-      const found = tree.elementFromPoint?.(x, y) ?? null;
-      const inner = found?.shadowRoot ? landsOn(x, y, found.shadowRoot) : null;
-      return inner ?? found;
-    };
-    const isWithin = (inner: Node, outer: Element): boolean => {
-      if (outer.contains(inner)) return true;
-      const top = inner.getRootNode();
-      return top instanceof ShadowRoot && isWithin(top.host, outer);
+    const landsOn = (x: number, y: number): Element | null => {
+      let found: Element | null = document.elementFromPoint?.(x, y) ?? null;
+      const passed = new Set<Element>();
+      while (found?.shadowRoot && !passed.has(found)) {
+        passed.add(found);
+        found = found.shadowRoot.elementFromPoint?.(x, y) ?? found;
+      }
+      return found;
     };
 
     /** Whether an element holds what cannot be read: another document, or a shadow that may be closed. */
@@ -372,14 +380,22 @@ export class PageScripts {
         const x = Math.round(box.left + box.width / 2);
         const y = Math.round(box.top + box.height / 2);
         // A click goes to what is at that point: a link inside the element, or something lying over it.
-        const hit = landsOn(x, y, document);
-        const covered = hit !== null && !isWithin(hit, element);
+        const hit = landsOn(x, y);
+        const chain = hit ? chainOf(hit) : [];
+        const covered = hit !== null && !chain.includes(element);
         const acted = hit !== null && !covered ? hit : element;
+        // Not all was read where anything between the hit and the element may hide what it does, or the hit is in a
+        // shadow whose text the element's does not hold.
+        const unread =
+          covered ||
+          opaque(element) ||
+          chain.slice(0, chain.indexOf(element) + 1).some(opaque) ||
+          acted.getRootNode() !== element.getRootNode();
         return {
           found: true,
           label: described(element, role, command.ref),
           ...seen(element, acted),
-          ...(covered || opaque(acted) ? { unread: true } : {}),
+          ...(unread ? { unread: true } : {}),
           x,
           y,
           visible: box.width > 0 && box.height > 0 && !hidden(element),
