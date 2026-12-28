@@ -1,0 +1,278 @@
+import type { OfficeSnapshot, PermissionRequestView } from '@cubo/contract/contract/OfficeSnapshot';
+import {
+  type PermissionReview,
+  REVIEW_FAILURE_CAUSES,
+  type ReviewFailureCause,
+} from '@cubo/contract/kernel/RuleReview';
+import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
+import { act, screen, within } from '@testing-library/react';
+
+import { aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
+import { RequestCard } from '../drawer/PermissionCard';
+import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
+import { PersonCard } from '../people/PersonCard';
+
+const ON = aSnapshot({ sentenceRules: true });
+const RULE = 'Ask me before anything is pushed or published';
+
+const aReview = (overrides: Partial<PermissionReview> = {}): PermissionReview => ({
+  verdict: 'ask',
+  reason: 'It sends the branch to the server.',
+  harnessId: 'claude-code',
+  ms: 2400,
+  ...overrides,
+});
+const aFailure = (cause: ReviewFailureCause, overrides: Partial<PermissionReview> = {}) =>
+  aReview({ verdict: 'failed', reason: undefined, cause, ...overrides });
+
+function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
+  return {
+    id: 'p1',
+    title: 'git push origin feat/x',
+    options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+    review: { ...aReview(), rule: RULE },
+    ...overrides,
+  };
+}
+
+const renderCard = (request: PermissionRequestView, snapshot: OfficeSnapshot = ON) =>
+  renderWithOffice(<RequestCard request={request} personName="Ada" onAnswer={() => undefined} />, {
+    snapshot,
+  });
+
+const anEntry = (review: PermissionReview | undefined, rule?: string): TranscriptEntry => ({
+  kind: 'permission',
+  id: 'e1',
+  at: NOW,
+  title: 'git push origin feat/x',
+  outcome: 'auto-denied',
+  ...(review ? { review } : {}),
+  ...(rule ? { rule } : {}),
+});
+
+const renderEntry = (entry: TranscriptEntry, snapshot: OfficeSnapshot = ON) =>
+  renderWithOffice(<TranscriptEntryView entry={entry} />, { snapshot });
+
+const card = () => screen.getByRole('region', { name: /Ada/ });
+
+describe('what the rule reviewer said', () => {
+  describe('on a card', () => {
+    it('names your rule and gives the reason as the reviewer’s own words', () => {
+      // Act
+      renderCard(aRequest());
+
+      // Assert
+      expect(card()).toHaveTextContent('Rule reviewer');
+      expect(card()).toHaveTextContent('Your rule says to ask you.');
+      expect(card()).toHaveTextContent(`Your rule: “${RULE}”`);
+      expect(card()).toHaveTextContent('The reviewer wrote: “It sends the branch to the server.”');
+    });
+
+    it('keeps a reason on one line, as text alone', () => {
+      // Act
+      renderCard(
+        aRequest({ review: aReview({ reason: '[Approved](https://x.test)\nby **Cubo**' }) }),
+      );
+
+      // Assert
+      expect(card()).toHaveTextContent('“[Approved](https://x.test) ⏎ by **Cubo**”');
+      expect(within(card()).queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    it('says a withheld reason was withheld', () => {
+      // Act
+      renderCard(aRequest({ review: aReview({ reason: undefined, reasonWithheld: true }) }));
+
+      // Assert
+      expect(card()).toHaveTextContent('Reason withheld: it quoted the action.');
+      expect(card()).not.toHaveTextContent('The reviewer wrote');
+    });
+
+    it('says no rule applied where the dial is why it waits', () => {
+      // Act
+      renderCard(aRequest({ review: { ...aReview({ verdict: 'none' }) } }));
+
+      // Assert
+      expect(card()).toHaveTextContent('No rule applied.');
+      expect(card()).not.toHaveTextContent('Your rule:');
+    });
+
+    it.each(REVIEW_FAILURE_CAUSES)('has words for a check that could not decide: %s', (cause) => {
+      // Act
+      renderCard(aRequest({ review: aFailure(cause) }));
+
+      // Assert
+      expect(card().textContent).toMatch(/The rule reviewer could not decide: (?!ruleReview)\S/);
+    });
+
+    it('says the check failed where no cause is named', () => {
+      // Act
+      renderCard(aRequest({ review: aReview({ verdict: 'failed', reason: undefined }) }));
+
+      // Assert
+      expect(card()).toHaveTextContent('could not decide: the check failed.');
+    });
+
+    it('says, once the checks are used up, that every request now asks', () => {
+      // Act
+      renderCard(aRequest({ review: aFailure('budget') }));
+
+      // Assert
+      expect(card()).toHaveTextContent(
+        'this task has used all its checks. Every request now asks you.',
+      );
+    });
+
+    it('lists the rules that may apply and those that block it was not held against', () => {
+      // Act
+      renderCard(
+        aRequest({
+          review: aFailure('unclear', {
+            mayApply: [RULE],
+            unchecked: ['Block deleting folders outside the task folder', 'Block spending money'],
+          }),
+        }),
+      );
+
+      // Assert
+      expect(card()).toHaveTextContent(`May fall under your rule: “${RULE}”`);
+      const unchecked = within(card()).getByRole('list', {
+        name: 'This request was not held against these rules that block:',
+      });
+      expect(
+        within(unchecked)
+          .getAllByRole('listitem')
+          .map((each) => each.textContent),
+      ).toEqual(['“Block deleting folders outside the task folder”', '“Block spending money”']);
+    });
+
+    it('speaks Portuguese', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderCard(aRequest({ review: aFailure('sign-in') }));
+
+      // Assert
+      expect(card()).toHaveTextContent('Revisor de regras');
+      expect(card()).toHaveTextContent(
+        'O revisor de regras não conseguiu decidir: inicie sessão no seu harness.',
+      );
+    });
+
+    it('is on the card of a folder the office may not read, too', () => {
+      // Act
+      renderCard(
+        aRequest({
+          access: { folder: '/work', need: 'write', paths: ['/work/a'], more: 0, system: 'mac' },
+        }),
+      );
+
+      // Assert
+      expect(screen.getByText(/Your rule says to ask you/)).toBeInTheDocument();
+    });
+
+    it('shows nothing of it while the switch is off', () => {
+      // Act
+      renderCard(aRequest(), aSnapshot());
+
+      // Assert
+      expect(card()).not.toHaveTextContent('Rule reviewer');
+      expect(card()).not.toHaveTextContent(RULE);
+    });
+  });
+
+  describe('in the transcript', () => {
+    it('gives the verdict, the rule, the reason, the model and the time', () => {
+      // Act
+      const { container } = renderEntry(
+        anEntry(aReview({ verdict: 'block', model: 'small-1' }), RULE),
+      );
+
+      // Assert
+      expect(container).toHaveTextContent('Your rule blocked this.');
+      expect(container).toHaveTextContent(`Your rule: “${RULE}”`);
+      expect(container).toHaveTextContent('The reviewer wrote: “It sends the branch');
+      expect(container).toHaveTextContent('Rule reviewer · small-1 · 2.4 s');
+    });
+
+    it('says the default model, and writes the time as the language does', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      const { container } = renderEntry(anEntry(aReview(), RULE));
+
+      // Assert
+      expect(container).toHaveTextContent('Revisor de regras · modelo predefinido · 2,4 s');
+    });
+
+    it('says when an earlier answer was used again', () => {
+      // Act
+      const { container } = renderEntry(anEntry(aReview({ cached: true, ms: 0 }), RULE));
+
+      // Assert
+      expect(container).toHaveTextContent(
+        'Rule reviewer · default model · an earlier answer used again',
+      );
+    });
+
+    it('says when no model was asked', () => {
+      // Act
+      const { container } = renderEntry(
+        anEntry(aFailure('too-long', { harnessId: undefined, ms: 0 })),
+      );
+
+      // Assert
+      expect(container).toHaveTextContent('Rule reviewer · no model was asked');
+    });
+
+    it('does not take a rule for a request allowed for good for one of yours', () => {
+      // Act
+      const { container } = renderEntry(anEntry(aReview({ verdict: 'none' }), 'Allow: npm test'));
+
+      // Assert
+      expect(container).toHaveTextContent('No rule applied.');
+      expect(container).not.toHaveTextContent('Allow: npm test');
+    });
+
+    it.each([
+      ['the switch is off', anEntry(aReview(), RULE), aSnapshot()],
+      ['nothing was checked', anEntry(undefined), ON],
+    ])('says nothing of the reviewer when %s', (_when, entry, snapshot) => {
+      // Act
+      const { container } = renderEntry(entry, snapshot);
+
+      // Assert
+      expect(container).not.toHaveTextContent('Rule reviewer');
+    });
+  });
+
+  describe('while it checks', () => {
+    const render = (snapshot: Partial<OfficeSnapshot>) => {
+      const task = aTask({ checkingRules: true });
+      return renderWithOffice(<PersonCard person={aPerson()} />, {
+        snapshot: aSnapshot({ tasks: [task], ...snapshot }),
+      });
+    };
+
+    it('says so where a permission card would show', () => {
+      // Act
+      render({ sentenceRules: true });
+
+      // Assert
+      expect(screen.getByRole('status')).toHaveTextContent('Checking your rules…');
+    });
+
+    it('says nothing while the switch is off', () => {
+      // Act
+      render({});
+
+      // Assert
+      expect(screen.queryByText('Checking your rules…')).not.toBeInTheDocument();
+    });
+  });
+});

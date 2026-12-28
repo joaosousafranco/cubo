@@ -35,6 +35,7 @@ import { Segmented, SegmentedItem } from '../primitives/segmented';
 import { NativeSelect } from '../primitives/select';
 import { EventHold } from '../repeat/EventHold';
 import { RepeatBar } from '../repeat/RepeatBar';
+import { CheckingRules } from '../rules/CheckingRules';
 import { IntendedChange } from '../spec/IntendedChange';
 import { Composer } from './Composer';
 import { NeedsQuestions } from './NeedsQuestions';
@@ -108,6 +109,7 @@ function Conversation({ task, person }: { task: TaskView; person: StaffMemberVie
           )}
         </div>
       )}
+      <CheckingRules task={task} />
       {task.pendingPermission && (
         <PermissionCard
           taskId={task.id}

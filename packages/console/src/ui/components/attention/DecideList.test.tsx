@@ -88,6 +88,22 @@ function render(overrides: Partial<OfficeSnapshot>) {
 }
 
 describe('DecideList', () => {
+  it.each([
+    [undefined, 'Ask me'],
+    ['block', 'Block'],
+  ] as const)('shows a proposed rule in your own words with what it would do', (outcome, label) => {
+    // Act
+    render({
+      sentenceRules: true,
+      rules: [aRule({ kind: 'sentence', text: 'Ask before **that**\nhappens', outcome })],
+    });
+
+    // Assert
+    expect(screen.getByText(`${label}:`).parentElement).toHaveTextContent(
+      `${label}: “Ask before **that** ⏎ happens”`,
+    );
+  });
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(NOW));

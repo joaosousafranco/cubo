@@ -42,6 +42,7 @@ import { IconButton } from '../IconButton';
 import { Button } from '../primitives/button';
 import { Textarea } from '../primitives/textarea';
 import { cn } from '../primitives/utils';
+import { CheckingRules } from '../rules/CheckingRules';
 import { Avatar } from './Avatar';
 import { ContextSummary } from './ContextSummary';
 import { LeadBadge, LeadSeat } from './LeadSeat';
@@ -397,6 +398,7 @@ function LatestActivity({ task, person }: { task: TaskView; person: StaffMemberV
           {t('drawer.failed', { message: task.failure.message })}
         </p>
       )}
+      <CheckingRules task={task} />
       {task.pendingPermission && (
         <PermissionCard
           taskId={task.id}

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
 import { Attention } from '../../../domain/models/Attention';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { ActingTab } from './ActingTab';
@@ -24,11 +25,13 @@ export function RulesSection({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const attention = useInjection(Attention);
+  const sentences = useInjection(SentenceRules);
   const [params, setParams] = useSearchParams();
   const asked = params.get('rules');
   const tab: Tab = isTab(asked) ? asked : 'rules';
   const suggested = snapshot.rules.filter(
-    (rule) => rule.suggested && (rule.floorId === undefined || rule.floorId === floor.id),
+    (rule) =>
+      sentences.waits(snapshot, rule) && (rule.floorId === undefined || rule.floorId === floor.id),
   ).length;
   const proposals = snapshot.notebook.filter(
     (entry) => entry.floorId === floor.id && !entry.kept,

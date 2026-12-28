@@ -125,7 +125,10 @@ export class Attention {
    * propose. Closed tasks never block anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
   decisions(
-    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals'>,
+    snapshot: Pick<
+      OfficeSnapshot,
+      'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals' | 'sentenceRules'
+    >,
   ): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
     const groups = new Map<string, Ask[]>();
@@ -166,7 +169,8 @@ export class Attention {
       .filter((task) => this.selectors.displayStateOf(snapshot, task).state === 'failed')
       .map((task) => ({ kind: 'failed', key: `failed:${task.id}`, task, since: task.updatedAt }));
     const rules: Decision[] = snapshot.rules
-      .filter((rule) => rule.suggested)
+      // One the office would refuse waits for nothing: a sentence rule while such rules are not in force.
+      .filter((rule) => rule.suggested && (rule.kind !== 'sentence' || snapshot.sentenceRules))
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
     const proposals: Decision[] = snapshot.eventTriggerProposals.flatMap((proposal) => {
       const task = open.find((each) => each.id === proposal.taskId);
@@ -216,7 +220,10 @@ export class Attention {
    * tasks. Proposed rules and tools wait in the bell alone.
    */
   floorDecisions(
-    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals'>,
+    snapshot: Pick<
+      OfficeSnapshot,
+      'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals' | 'sentenceRules'
+    >,
     floorId: string,
   ): readonly Decision[] {
     return this.newestFirst(

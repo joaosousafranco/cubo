@@ -5,10 +5,12 @@ import { MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
+import { RuleReviewNote } from '../rules/RuleReviewNote';
 import { IntendedChange } from '../spec/IntendedChange';
 import { answerLabel } from './answerLabel';
 import { cutText, titleLines } from './cutText';
@@ -85,11 +87,20 @@ export function RequestCard({
   const { t } = useTranslation();
   const texts = useInjection(WrittenOutTexts);
   const note = useId();
+  const rules = useInjection(SentenceRules);
+  const inForce = useOfficeView((snapshot) => rules.inForce(snapshot));
+  const review = inForce && request.review && (
+    <div className="rounded-md border-l-4 border-warning bg-background p-2 text-sm">
+      <p className="text-xs font-semibold text-muted-foreground">{t('ruleReview.name')}</p>
+      <RuleReviewNote review={request.review} rule={request.review.rule} />
+    </div>
+  );
   if (request.access) {
     return (
       <FolderAccessCard
         request={request}
         access={request.access}
+        review={review}
         personName={personName}
         onAnswer={onAnswer}
       />
@@ -129,6 +140,7 @@ export function RequestCard({
       </p>
       {request.partlyUnread && <p className="text-xs font-medium">{t('attention.partlyUnread')}</p>}
       {request.otherTitle && <p className="text-xs font-medium">{t('attention.otherTitle')}</p>}
+      {review}
       {request.detail && (
         <pre className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
           {cutText(t, request.detail, request.detailCut)}

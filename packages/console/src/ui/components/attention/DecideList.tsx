@@ -47,6 +47,8 @@ import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
 import { cn } from '../primitives/utils';
 import { LazyEventProposalCard } from '../repeat/LazyEventProposalCard';
+import { OUTCOME_LABELS } from '../rules/outcomeLabels';
+import { Quoted } from '../rules/Quoted';
 
 type Answer = 'allow' | 'deny';
 
@@ -586,8 +588,19 @@ function DecisionRow({
           <p className="text-xs text-muted-foreground">
             {t('attention.rule', { name: decision.rule.proposedBy?.name ?? t('rules.colleague') })}
           </p>
-          <p className="font-medium">{texts.writtenOut(decision.rule.title)}</p>
-          <p className="text-sm whitespace-pre-wrap">{texts.writtenOut(decision.rule.text)}</p>
+          {decision.rule.kind === 'sentence' ? (
+            <p className="text-sm">
+              <span className="font-medium">
+                {t(OUTCOME_LABELS[decision.rule.outcome ?? 'ask'])}:{' '}
+              </span>
+              <Quoted text={decision.rule.text} />
+            </p>
+          ) : (
+            <>
+              <p className="font-medium">{texts.writtenOut(decision.rule.title)}</p>
+              <p className="text-sm whitespace-pre-wrap">{texts.writtenOut(decision.rule.text)}</p>
+            </>
+          )}
           <div className="flex gap-2">
             <Button
               size="sm"

@@ -265,6 +265,23 @@ describe('Attention', () => {
     expect(attention.floorDecisions(snapshot, 'floor-1')).toEqual([]);
   });
 
+  it.each([
+    [undefined, []],
+    [true, ['rule:s1']],
+  ] as const)('lists a proposed sentence rule only where such rules are in force', (on, keys) => {
+    // Arrange
+    const snapshot = aSnapshot({
+      ...(on ? { sentenceRules: on } : {}),
+      rules: [aRule({ id: 's1', kind: 'sentence', suggested: true })],
+    });
+
+    // Act
+    const found = attention.decisions(snapshot);
+
+    // Assert
+    expect(found.map((decision) => decision.key)).toEqual(keys);
+  });
+
   it('rings the bell for requests and proposed rules, counting a request’s notice once', () => {
     // Arrange
     const snapshot = aSnapshot({
