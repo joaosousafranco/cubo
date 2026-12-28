@@ -19,6 +19,7 @@ import { cutText, titleLines } from './cutText';
 import { FolderAccessCard } from './FolderAccessCard';
 import { PageAddresses } from './PageAddresses';
 import { singlePress } from './singlePress';
+import { whyNoAllow } from './whyNoAllow';
 
 /** The question a task's agent is waiting on, with its own answers as buttons. */
 export function PermissionCard({
@@ -101,9 +102,9 @@ export function RequestCard({
   const unchecked = useOfficeView((snapshot) => rules.uncheckedBlocks(snapshot, [request]));
   // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
   const careful = unchecked.length > 0;
-  // With the middle of its text left out, it cannot be read in full: the office takes no Allow for it.
-  const cut = request.detailCutAt !== undefined;
-  const answers = cut
+  // Where it cannot be read in full and rules went unchecked, the office takes no Allow for it.
+  const denyOnly = whyNoAllow(request);
+  const answers = denyOnly
     ? request.options.filter((option) => !option.kind.startsWith('allow'))
     : request.options;
   const { confirmFirst, confirmation } = useAllowConfirmation(request.id);
@@ -190,7 +191,7 @@ export function RequestCard({
           <UncheckedBlocks heading={t('ruleReview.uncheckedCard')} rules={unchecked} />
         </div>
       )}
-      {cut && <p className="text-sm font-medium">{t('drawer.cutDenyOnly')}</p>}
+      {denyOnly && <p className="text-sm font-medium">{t(denyOnly)}</p>}
       <div className="flex flex-wrap gap-2">
         {answersInOrder(answers, careful).map((option, index) => {
           const answer = answerLabel(t, texts, request.question, option);

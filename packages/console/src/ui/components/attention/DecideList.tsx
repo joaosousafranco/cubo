@@ -42,6 +42,7 @@ import { PageAddresses } from '../drawer/PageAddresses';
 import { RequestCard } from '../drawer/PermissionCard';
 import { PlaybookStepActions } from '../drawer/PlaybookSteps';
 import { singlePress } from '../drawer/singlePress';
+import { whyNoAllow } from '../drawer/whyNoAllow';
 import { failureMessage } from '../failures/failureMessage';
 import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
@@ -83,23 +84,19 @@ function isOnce(option: PermissionRequestView['options'][number]): boolean {
   return option.kind === 'allow_once' || option.kind === 'reject_once';
 }
 
-/** Whether the middle of its text is left out: it cannot be read in full, so it cannot be allowed. */
-function isCut(request: PermissionRequestView): boolean {
-  return request.detailCutAt !== undefined;
-}
-
 /** Whether a request can be allowed once in more than one way: a row never picks one of them for the user. */
 function needsChoice(request: PermissionRequestView): boolean {
   return request.options.filter((each) => each.kind === OPTION_KIND.allow).length > 1;
 }
 
-/** The once-answers a row offers for a request: no allow where it is cut, or the user has to choose which, on its card. */
+/** The once-answers a row offers for a request: no allow where the office takes none, or the user has to choose which, on its card. */
 function offered(
   request: PermissionRequestView,
   option: PermissionRequestView['options'][number],
 ): boolean {
   return (
-    isOnce(option) && !(option.kind === 'allow_once' && (isCut(request) || needsChoice(request)))
+    isOnce(option) &&
+    !(option.kind === 'allow_once' && (whyNoAllow(request) !== undefined || needsChoice(request)))
   );
 }
 
@@ -231,8 +228,10 @@ function PermissionRow({
   const [picked, setPicked] = useState<boolean>();
   const { people, tasks } = attention.askers(decision.asks);
   const single = decision.asks.length === 1;
-  const allowable = decision.asks.filter((ask) => !isCut(ask.request));
+  const allowable = decision.asks.filter((ask) => whyNoAllow(ask.request) === undefined);
+  // In a group these are cut ones: a request not read in full has a row of its own.
   const cut = decision.asks.length - allowable.length;
+  const denyOnly = allowable.length === 0 ? whyNoAllow(decision.asks[0]!.request) : undefined;
   const mustChoose = decision.asks.some((ask) => needsChoice(ask.request));
   // Such a group starts one by one: that is where the card to choose on is opened.
   const oneByOne = !single && (picked ?? mustChoose);
@@ -353,9 +352,7 @@ function PermissionRow({
       )}
       {cut > 0 && (
         <p className="text-sm font-medium">
-          {allowable.length === 0
-            ? t('drawer.cutDenyOnly')
-            : t('attention.cutSome', { count: cut })}
+          {denyOnly ? t(denyOnly) : t('attention.cutSome', { count: cut })}
         </p>
       )}
       {oneByOne ? (

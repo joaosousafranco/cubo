@@ -32,6 +32,7 @@ import {
   PermissionDesk,
   QUEUE_FULL_REFUSAL,
   RULE_REFUSAL_TOLD,
+  UNREAD_UNANSWERABLE,
   WHOLE_DETAIL_MAX,
 } from './PermissionDesk';
 
@@ -948,12 +949,12 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       const prompt: ReviewInput = { title: 'Send', input: { screen: 'Password:', keys: 'typed' } };
 
       // Act
-      await desked.outcome(
-        desked.permissions.ask('task-1', REQUEST, screen('a'), () => prompt),
-      );
+      await desked.outcome(desked.permissions.ask('task-1', REQUEST, screen('a'), () => prompt));
 
       // Assert
-      expect(desked.unjudged.mock.calls.map((call) => call.slice(1))).toEqual([['password', first]]);
+      expect(desked.unjudged.mock.calls.map((call) => call.slice(1))).toEqual([
+        ['password', first],
+      ]);
     });
 
     it.each<[string, ReviewInput, string]>([
@@ -1257,6 +1258,52 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       expect(await desked.entries()).toEqual([
         expect.objectContaining({ outcome: 'auto-denied', rule: CUT_UNANSWERABLE }),
       ]);
+    });
+
+    const unreadCard = async (given: Given = { verdict: notFullyChecked }, options = OPTIONS) => {
+      const desked = await office(given);
+      const request = { ...REQUEST, partlyUnread: true as const, options };
+      const decided = await desked.outcome(desked.permissions.ask('task-1', request, INPUT));
+      return { desked, decided };
+    };
+
+    it('offers only to deny a request not read in full, and takes no answer that allows it', async () => {
+      // Arrange
+      const { desked } = await unreadCard();
+      const { id, options } = desked.card()!;
+
+      // Act
+      const allowed = desked.permissions.answer('task-1', id, 'ok');
+      const denied = desked.permissions.answer('task-1', id, 'no');
+
+      // Assert
+      expect([options.map((option) => option.id), allowed, denied]).toEqual([
+        ['no'],
+        Fail(new UnknownPermissionOptionFailure('ok')),
+        Ok(undefined),
+      ]);
+    });
+
+    it('refuses a request not read in full that offers no way to deny it, and says why', async () => {
+      // Act
+      const { desked, decided } = await unreadCard(undefined, OPTIONS.slice(0, 1));
+
+      // Assert
+      expect([decided, desked.card()]).toEqual([{ outcome: 'cancelled' }, undefined]);
+      expect(await desked.entries()).toEqual([
+        expect.objectContaining({ outcome: 'auto-denied', rule: UNREAD_UNANSWERABLE }),
+      ]);
+    });
+
+    it.each<[string, Given]>([
+      ['no rule that blocks went unchecked', { verdict: failed('missing') }],
+      ['there are no such rules', { noRules: true, task: taskAt('ask') }],
+    ])('still offers to allow a request not read in full where %s', async (_case, given) => {
+      // Act
+      const { desked } = await unreadCard(given);
+
+      // Assert
+      expect(desked.card()?.options.map((option) => option.id)).toEqual(['ok', 'no']);
     });
 
     it('leaves the card cut where no block rule went unchecked', async () => {

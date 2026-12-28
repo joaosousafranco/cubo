@@ -409,6 +409,41 @@ describe('what the rule reviewer said', () => {
       expect(region).toHaveTextContent(why);
     });
 
+    it.each([
+      ['en', 'Deny', 'This request was not read in full, so it cannot be allowed.'],
+      [
+        'pt-PT',
+        'Recusar',
+        'Este pedido não foi lido por inteiro, por isso não pode ser autorizado.',
+      ],
+    ])(
+      'offers only %s-language Deny on a card not read in full, and says why',
+      async (language, deny, why) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+
+        // Act
+        renderCard(notChecked({ partlyUnread: true }));
+
+        // Assert
+        const region = screen.getByRole('region', { name: /Ada/ });
+        expect(
+          within(region)
+            .getAllByRole('button')
+            .map((each) => each.textContent),
+        ).toEqual([deny]);
+        expect(region).toHaveTextContent(why);
+      },
+    );
+
+    it('still offers to allow a card not read in full where every block rule was checked', () => {
+      // Act
+      renderCard(aRequest({ partlyUnread: true }));
+
+      // Assert
+      expect(within(card()).getByRole('button', { name: 'Allow' })).toBeInTheDocument();
+    });
+
     it('speaks Portuguese', async () => {
       // Arrange
       await act(() => i18n.changeLanguage('pt-PT'));

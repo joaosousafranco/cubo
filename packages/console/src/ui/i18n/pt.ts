@@ -272,6 +272,7 @@ export const pt: Dictionary = {
     cut_other: '… (cortado: mais {{count}} caracteres)',
     cutDenyOnly:
       'Este pedido é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
+    unreadDenyOnly: 'Este pedido não foi lido por inteiro, por isso não pode ser autorizado.',
     middleLeftOut_one:
       'Demasiado longo para mostrar por inteiro: falta {{count}} carácter do meio do texto.',
     middleLeftOut_other:

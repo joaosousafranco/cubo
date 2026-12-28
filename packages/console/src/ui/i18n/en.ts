@@ -268,6 +268,7 @@ export const en = {
     cut_one: '… (cut: {{count}} more character)',
     cut_other: '… (cut: {{count}} more characters)',
     cutDenyOnly: 'This request is too long to show in full, so it cannot be allowed.',
+    unreadDenyOnly: 'This request was not read in full, so it cannot be allowed.',
     middleLeftOut_one:
       'Too long to show whole: {{count}} character is left out of the middle of the text.',
     middleLeftOut_other:

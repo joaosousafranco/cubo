@@ -1690,6 +1690,27 @@ describe('DecideList · block rules not fully checked', () => {
     expect(screen.getByText(says)).toBeInTheDocument();
   });
 
+  it('offers only Deny for a request not read in full, says why, and lets no key allow it', () => {
+    // Arrange
+    const task = notChecked('task-1');
+    const request = { ...task.pendingPermission!, partlyUnread: true as const };
+    const { client } = render({
+      sentenceRules: true,
+      tasks: [{ ...task, pendingPermission: request }],
+    });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    fireEvent.keyDown(row, { key: 'a' });
+
+    // Assert
+    expect(buttons()).toEqual(['Deny']);
+    expect(
+      screen.getByText('This request was not read in full, so it cannot be allowed.'),
+    ).toBeInTheDocument();
+    expect(answered(client)).toEqual([]);
+  });
+
   it('says nothing of it while the switch is off', () => {
     // Act
     render({ tasks: [notChecked('task-1')] });
