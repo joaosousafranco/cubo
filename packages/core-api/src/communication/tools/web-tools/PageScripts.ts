@@ -144,6 +144,51 @@ export class PageScripts {
       return line;
     };
 
+    /** The nearest element that matches around one, out of the shadow roots it sits in. */
+    const around = (element: Element, selector: string): Element | null => {
+      const found = element.closest(selector);
+      if (found) return found;
+      const top = element.getRootNode();
+      return top instanceof ShadowRoot ? around(top.host, selector) : null;
+    };
+    const addressOf = (written: string) => {
+      try {
+        return new URL(written, document.baseURI).href;
+      } catch {
+        return written;
+      }
+    };
+    const visibleText = (element: Element): string => {
+      if (element instanceof HTMLInputElement)
+        return ['button', 'submit', 'reset'].includes(element.type) ? squash(element.value) : '';
+      // What a field holds is in its label already.
+      if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return '';
+      // biome-ignore lint/performance/useDomNodeTextContent: innerText is what a reader sees of it
+      const shown: unknown = element instanceof HTMLElement ? element.innerText : undefined;
+      return squash(typeof shown === 'string' ? shown : element.textContent);
+    };
+
+    /**
+     * What an element shows and where it leads, apart from its label, which the page words as it likes: each is the
+     * page's own data, under a name of its own.
+     */
+    const seen = (element: Element) => {
+      const text = visibleText(element);
+      const anchor = around(element, 'a, area');
+      const link =
+        anchor?.getAttribute('href') ??
+        anchor?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      const named = element.getAttribute('form');
+      const form = named ? document.getElementById(named) : around(element, 'form');
+      const sends = element.getAttribute('formaction') ?? form?.getAttribute('action');
+      return {
+        ...(text ? { text } : {}),
+        ...(typeof link === 'string' ? { link: addressOf(link) } : {}),
+        // A form with no address is sent to the page itself.
+        ...(form?.localName === 'form' ? { form: sends ? addressOf(sends) : location.href } : {}),
+      };
+    };
+
     const refOf = (element: Element) => Number(element.getAttribute(REF));
     const marked = () => Array.from(document.querySelectorAll(`[${REF}]`));
     let next = Math.max(0, ...marked().map(refOf)) + 1;
@@ -245,6 +290,7 @@ export class PageScripts {
         return {
           found: true,
           label: described(element, role, command.ref),
+          ...seen(element),
           x: Math.round(box.left + box.width / 2),
           y: Math.round(box.top + box.height / 2),
           visible: box.width > 0 && box.height > 0 && !hidden(element),
@@ -293,7 +339,8 @@ export class PageScripts {
           ...(label.length > command.limit ? { unread: true } : {}),
         });
         // What has focus inside a frame is not read, so the keys may go anywhere in it.
-        if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') {
+        const kind = element.localName;
+        if (kind === 'iframe' || kind === 'frame') {
           const name = squash(element.getAttribute('title') ?? element.getAttribute('name'));
           return {
             ...labelled(`a frame: "${name}" ${element.getAttribute('src') ?? ''}`),
@@ -301,7 +348,10 @@ export class PageScripts {
           };
         }
         const role = roleOf(element) ?? element.tagName.toLowerCase();
-        return labelled(described(element, role, mark(element)));
+        const read = { ...labelled(described(element, role, mark(element))), ...seen(element) };
+        // An embedded document is not read, nor a shadow that is closed, as an element of the page's own may hold.
+        const closed = kind.includes('-') && !element.shadowRoot;
+        return kind === 'object' || kind === 'embed' || closed ? { ...read, unread: true } : read;
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());
