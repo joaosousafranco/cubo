@@ -462,6 +462,23 @@ describe('PermissionDesk', () => {
       },
     );
 
+    it('refuses a fetch of it asked by words that only its reports say is a fetch', async () => {
+      // Arrange
+      const { permissions } = await openDesk();
+
+      // Act
+      const decision = await permissions.ask('task-1', {
+        id: 'p-1',
+        title: 'Look it up',
+        asAsked: { title: 'http://127.0.0.1:4517/api/snapshot' },
+        reportedKind: 'fetch',
+        options,
+      });
+
+      // Assert
+      expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
+    });
+
     it('cancels a request that names it when the request offers no way to refuse', async () => {
       // Arrange
       const { permissions } = await openDesk();
@@ -3744,5 +3761,209 @@ describe('PermissionDesk', () => {
       // Assert
       expect(listed()).toEqual([[kind, 'tell', title]]);
     });
+  });
+});
+
+/** A standing rule of any floor, as the office keeps one. */
+function aRule(overrides: Partial<Rule>): Rule {
+  return {
+    id: 'rule-1',
+    title: 'Run tests',
+    text: 'Run tests',
+    kind: 'limit',
+    builtIn: false,
+    createdAt: TEST_NOW,
+    ...overrides,
+  };
+}
+
+describe('PermissionDesk, a request its call’s earlier reports filled in', () => {
+  const BARE = {
+    id: 'p1',
+    title: 'git commit -m x',
+    options: REQUEST.options,
+    asAsked: { title: 'SENTINEL-AS-ASKED' },
+    reportedKind: 'execute' as const,
+  };
+  const REFUSABLE = [
+    ...REQUEST.options,
+    { id: 'no', name: 'Reject', kind: 'reject_once' as const },
+  ];
+
+  /** A desk that keeps what it stores, tells and was asked about. */
+  async function watched(
+    overrides: Partial<Task> = {},
+    given: Parameters<typeof deskOf>[2] = {},
+  ) {
+    const goneAhead = vi.fn();
+    const desked = await desk([aTask({ status: 'working', ...overrides })], {
+      goneAhead,
+      ...given,
+    });
+    const pending = () => desked.journal.get('task-1')!.pendingPermission;
+    return { ...desked, goneAhead, pending };
+  }
+
+  it('asks by the stricter reading of its dial', async () => {
+    // Arrange
+    const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const };
+    const { permissions, pending } = await watched({ levels });
+
+    // Act
+    void permissions.ask('task-1', BARE);
+    await flush();
+
+    // Assert
+    expect(pending()?.title).toBe(BARE.title);
+  });
+
+  it.each([
+    ['on its card', { levels: { ...PRESET_LEVELS.autopilot, run: 'ask' as const } }],
+    ['gone ahead and told', { levels: { ...PRESET_LEVELS.autopilot, run: 'tell' as const } }],
+  ])('keeps its own words and reported kind out of all it stores and tells, %s', async (_, how) => {
+    // Arrange
+    const { journal, permissions, goneAhead } = await watched(how);
+
+    // Act
+    void permissions.ask('task-1', BARE);
+    await flush();
+    const [transcript] = await journal.transcript('task-1');
+
+    // Assert
+    const kept = JSON.stringify([journal.get('task-1'), transcript, goneAhead.mock.calls]);
+    expect(kept).not.toMatch(/SENTINEL-AS-ASKED|asAsked|reportedKind/);
+  });
+
+  it('stops an edit of a limited path asked by its id alone', async () => {
+    // Arrange
+    const limit = aRule({ limitOn: 'path', text: '.env' });
+    const { permissions } = await watched(
+      { runMode: 'yolo' },
+      {
+        limits: {
+          broken: async (_, request) => models.ruleMatching.brokenLimit([limit], request, '/work'),
+          allowed: async () => undefined,
+        },
+      },
+    );
+
+    // Act
+    const decision = await permissions.ask('task-1', {
+      id: 'p1',
+      title: 'Permission requested',
+      reportedKind: 'edit',
+      paths: ['/work/.env'],
+      options: REFUSABLE,
+    });
+
+    // Assert
+    expect(decision).toEqual({ outcome: 'selected', optionId: 'no', limit: limit.title });
+  });
+
+  it.each([
+    ['may not write', { mayWrite: false }, 'edit' as const],
+    ['may not run', { mayRun: false }, 'execute' as const],
+  ])('holds “%s” for a request that only reports its kind', async (_, ability, reportedKind) => {
+    // Arrange
+    const agentTypes = new InMemoryRepository<AgentType>([anAgentType(ability)]);
+    const { permissions } = await watched({ runMode: 'yolo' }, { agentTypes });
+
+    // Act
+    const decision = await permissions.ask('task-1', {
+      id: 'p1',
+      title: 'Permission requested',
+      reportedKind,
+      options: REFUSABLE,
+    });
+
+    // Assert
+    expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
+  });
+
+  describe('part of which was not read', () => {
+    const UNREAD = { ...REQUEST, partlyUnread: true as const };
+    const INPUT = { title: 'Run tests', input: { command: 'Run tests' } };
+
+    it.each([
+      ['an open dial', { runMode: 'yolo' as const }, []],
+      ['a typed rule', {}, [aRule({ kind: 'allow', byTitle: true })]],
+      [
+        'an “Always” rule',
+        {},
+        [
+          aRule({
+            kind: 'exact',
+            digest: models.exactRequests.ofRequest(REQUEST, INPUT, "floor's folder"),
+          }),
+        ],
+      ],
+    ])('asks under %s, offers no “Always” and says so on its card', async (_, how, rules) => {
+      // Arrange
+      const { permissions, pending } = await watched(how, {
+        limits: {
+          broken: async () => undefined,
+          allowed: async (_task, request, digest) =>
+            models.ruleMatching.allowedBy(rules, request, digest),
+        },
+      });
+
+      // Act
+      void permissions.ask('task-1', UNREAD, INPUT);
+      await flush();
+
+      // Assert
+      expect([pending()?.partlyUnread, pending()?.always]).toEqual([true, undefined]);
+    });
+
+    it('is still refused by a limit that matches what was read', async () => {
+      // Arrange
+      const { permissions } = await watched(
+        {},
+        { limits: { broken: async () => ({ title: 'No tests' }), allowed: async () => undefined } },
+      );
+
+      // Act
+      const decision = await permissions.ask('task-1', UNREAD, INPUT);
+
+      // Assert
+      expect(decision).toMatchObject({ limit: 'No tests' });
+    });
+
+    it('gives its command no pass to start', async () => {
+      // Arrange
+      const { journal, permissions, pending } = await watched();
+      const start = { command: 'npm', args: ['test'] };
+      void permissions.ask('task-1', { ...UNREAD, starts: start }, INPUT);
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'ok');
+
+      // Act
+      void permissions.commandToStart('task-1', {
+        ...start,
+        env: {},
+        cwd: '/work',
+        taskFolder: '/work',
+      });
+      await flush();
+
+      // Assert
+      expect(pending()).toBeDefined();
+    });
+  });
+
+  it('keeps the cut mark of a text already cut in what it lists as done under your name', async () => {
+    // Arrange
+    const { permissions, goneAhead } = await watched({ runMode: 'yolo' });
+
+    // Act
+    await permissions.ask('task-1', {
+      ...REQUEST,
+      title: 'git push',
+      detail: 'abc…',
+      detailCut: 7,
+    });
+
+    // Assert
+    expect(goneAhead).toHaveBeenCalledWith(expect.objectContaining({ detailCut: 7 }));
   });
 });

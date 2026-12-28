@@ -272,6 +272,30 @@ describe('RuleMatching', () => {
       expect(found).toEqual(['exact', undefined, undefined, undefined]);
     });
 
+    it.each([
+      ['whose own title differs', { asAsked: { title: 'Permission requested' } }, undefined],
+      ['whose own text alone differs', { asAsked: { title: 'run the tests' } }, 'tests'],
+      ['part of which was not read', { partlyUnread: true as const }, undefined],
+      ['reported as a plan', { reportedKind: 'switch_mode' as const }, undefined],
+    ])('by a typed title, on a request %s', (_, given, expected) => {
+      // Act
+      const found = models.ruleMatching.allowedBy([typed], { title: 'run the tests', ...given });
+
+      // Assert
+      expect(found?.id).toBe(expected);
+    });
+
+    it('allows no request part of which was not read, even by its digest', () => {
+      // Arrange
+      const request = { title: 'npm test', partlyUnread: true as const };
+
+      // Act
+      const found = models.ruleMatching.allowedBy([exact], request, 'd-1');
+
+      // Assert
+      expect(found).toBeUndefined();
+    });
+
     it('allows no plan, by a title or by a digest', () => {
       // Arrange
       const plan = { title: 'run the tests', toolKind: 'switch_mode' as const };

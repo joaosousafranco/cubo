@@ -24,7 +24,7 @@ import {
 import { RuleMatching } from '../../models/RuleMatching';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
-import type { CommandWords, PermissionRequest, Task } from '../../models/Task';
+import type { CommandWords, PermissionRequest, Reported, Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -240,7 +240,7 @@ export class RulesService implements LimitKeeper {
   /** The rule that lets a task's request go ahead without asking: one for its title, or for its very digest. */
   async allowed(
     task: Task,
-    request: PermissionRequest,
+    request: PermissionRequest & Reported,
     digest?: string,
   ): Promise<Rule | undefined> {
     return this.ruleMatching.allowedBy(this.forPlace(task), request, digest);

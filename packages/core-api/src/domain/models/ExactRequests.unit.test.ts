@@ -474,3 +474,75 @@ describe('ExactRequests', () => {
     });
   });
 });
+
+describe('ExactRequests, a request its call’s earlier reports filled in', () => {
+  const plain = { ...REQUEST, detail: 'npm test' };
+  const ofPlain = () => exactRequests.ofRequest(plain, INPUT, FOLDER);
+
+  it('keeps another digest where its own words differ from those filled in', () => {
+    // Arrange
+    const filled = { ...plain, asAsked: { title: 'Permission requested' } };
+
+    // Act
+    const digest = exactRequests.ofRequest(filled, INPUT, FOLDER);
+
+    // Assert
+    expect([digest === undefined, digest === ofPlain()]).toEqual([false, false]);
+  });
+
+  it('keeps another digest for a reported kind than for its own', () => {
+    // Arrange
+    const { toolKind: _own, ...bare } = plain;
+
+    // Act
+    const digest = exactRequests.ofRequest({ ...bare, reportedKind: 'execute' }, INPUT, FOLDER);
+
+    // Assert
+    expect([digest === undefined, digest === ofPlain()]).toEqual([false, false]);
+  });
+
+  it('gives its card another row too', () => {
+    // Act
+    const rows = [plain, { ...plain, asAsked: { title: 'x' } }].map((request) =>
+      exactRequests.sameAs('card', request, INPUT),
+    );
+
+    // Assert
+    expect(new Set(rows).size).toBe(2);
+  });
+
+  it.each([
+    ['a command', { command: 'npm test' }, true],
+    ['no command', { why: 'x' }, false],
+  ])('reads a reported command by its kind: with %s', (_, input, offered) => {
+    // Arrange
+    const { toolKind: _own, ...bare } = REQUEST;
+    const request = { ...bare, reportedKind: 'execute' as const, detail: written(input) };
+
+    // Act
+    const digest = exactRequests.ofRequest(request, { title: REQUEST.title, input }, FOLDER);
+
+    // Assert
+    expect(digest !== undefined).toBe(offered);
+  });
+
+  it.each([
+    ['reported as a plan', { toolKind: undefined, reportedKind: 'switch_mode' as const }],
+    ['part of which was not read', { partlyUnread: true as const }],
+    ['whose text was cut, with no ellipsis to show it', { detailCut: 4 }],
+  ])('offers nothing on a request %s', (_, given) => {
+    // Act
+    const digest = exactRequests.ofRequest({ ...plain, ...given }, INPUT, FOLDER);
+
+    // Assert
+    expect(digest).toBeUndefined();
+  });
+
+  it('gives a card part of which was not read a row of its own', () => {
+    // Act
+    const row = exactRequests.sameAs('card', { ...plain, partlyUnread: true }, INPUT);
+
+    // Assert
+    expect(row).toBe('card');
+  });
+});

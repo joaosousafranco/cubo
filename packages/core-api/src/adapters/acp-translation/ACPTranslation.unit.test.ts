@@ -1894,3 +1894,65 @@ describe('ACPTranslation, input nested deeply', () => {
     );
   });
 });
+
+describe('ACPTranslation, a card asked by its id alone', () => {
+  const models = new TestModels();
+  const asked = (rawInput: Record<string, unknown>) => {
+    const params = {
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1' },
+      options: [{ optionId: 'ok', name: 'Allow', kind: 'allow_once' as const }],
+    };
+    const toolCall = { ...params.toolCall, title: 'Run', rawInput };
+    const request = translation.permissionRequestFrom(params, {
+      toolCall,
+      reportedKind: 'execute',
+    });
+    const input = translation.reviewInputFrom({ ...params, toolCall });
+    return { request, digest: models.exactRequests.ofRequest(request, input, "floor's folder") };
+  };
+
+  it('shows what runs and offers “Always” on it', () => {
+    // Act
+    const { request, digest } = asked({ command: 'npm test' });
+
+    // Assert
+    expect([request.detail, typeof digest]).toEqual([
+      JSON.stringify({ command: 'npm test' }, null, 2),
+      'string',
+    ]);
+  });
+
+  it('offers none where the card cannot show it whole', () => {
+    // Act
+    const { request, digest } = asked({ command: `echo ${'x'.repeat(3_000)}` });
+
+    // Assert
+    expect([request.detailCut === undefined, digest]).toEqual([false, undefined]);
+  });
+
+  it('keeps one digest for a plain request however its card lays out the text', () => {
+    // Arrange
+    const toolCall = {
+      toolCallId: 't1',
+      title: 'Run',
+      kind: 'execute' as const,
+      rawInput: { command: 'npm test', timeout: 5 },
+    };
+    const params = {
+      sessionId: 's1',
+      toolCall,
+      options: [{ optionId: 'ok', name: 'Allow', kind: 'allow_once' as const }],
+    };
+    const request = translation.permissionRequestFrom(params);
+    const input = translation.reviewInputFrom(params);
+
+    // Act
+    const digests = [request.detail, JSON.stringify(toolCall.rawInput)].map((detail) =>
+      models.exactRequests.ofRequest({ ...request, detail: detail! }, input, "floor's folder"),
+    );
+
+    // Assert
+    expect([typeof digests[0], digests[1]]).toEqual(['string', digests[0]]);
+  });
+});

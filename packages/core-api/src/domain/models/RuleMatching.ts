@@ -8,7 +8,7 @@ import { CommandPattern } from './CommandPattern';
 import { CommandReadings } from './CommandReadings';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
-import type { CommandWords, PermissionRequest } from './Task';
+import type { CommandWords, PermissionRequest, Reported } from './Task';
 
 const MAX_TITLE = 80;
 /** A shorter sentence says too little for a reviewer to judge a request by. */
@@ -173,20 +173,26 @@ export class RuleMatching {
 
   /**
    * The rule that lets a request go ahead: one made with "Always" for its very digest, or else one you typed for its
-   * title, letter for letter. No rule approves a plan.
+   * title, letter for letter. A typed rule never reads a title the request did not ask with. No rule approves a plan, or
+   * a request part of which was not read.
    */
   allowedBy(
     rules: readonly Rule[],
-    request: Pick<PermissionRequest, 'title' | 'toolKind'>,
+    request: Pick<PermissionRequest, 'title' | 'toolKind' | 'partlyUnread'> & Reported,
     digest?: string,
   ): Rule | undefined {
-    if (request.toolKind === 'switch_mode') return undefined;
+    const { title, toolKind, reportedKind, asAsked, partlyUnread } = request;
+    if (partlyUnread || (toolKind ?? reportedKind) === 'switch_mode') return undefined;
+    const asked = asAsked?.title ?? title;
     const exact = rules.find(
       (rule) => rule.kind === 'exact' && digest !== undefined && rule.digest === digest,
     );
     return (
       exact ??
-      rules.find((rule) => rule.kind === 'allow' && rule.byTitle && rule.text === request.title)
+      rules.find(
+        (rule) =>
+          rule.kind === 'allow' && rule.byTitle && rule.text === title && rule.text === asked,
+      )
     );
   }
 

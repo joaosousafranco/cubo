@@ -2,6 +2,7 @@ import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type ActionKind,
+  AS_YOU_KINDS,
   AUTONOMY_LEVELS,
   Autonomy,
   type AutonomyLevel,
@@ -13,7 +14,7 @@ import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventPin, type EventPinState } from './EventPin';
 
-import type { CommandWords, PermissionOption, PermissionRequest, Task } from './Task';
+import type { CommandWords, PermissionOption, PermissionRequest, Reported, Task } from './Task';
 
 export type PermissionDecision = (
   | { readonly outcome: 'selected'; readonly optionId: string }
@@ -31,6 +32,9 @@ const COMMAND_KINDS: readonly ActionKind[] = ['pullRequest', 'commit', 'network'
 /** What the dial reads of a request: its own words, and the command's where the harness gives them apart. */
 type Dialled = Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'> &
   Pick<CommandWords, 'commandParts' | 'caretless'>;
+
+/** A request with what its call's earlier reports filled in, marked. */
+type Read = Pick<PermissionRequest, 'toolKind' | 'title' | 'detail'> & Reported;
 
 /** How much a task may do alone: the dial's levels and whether it shows its plan first. */
 export type TaskAutonomy = { readonly levels: AutonomyLevels; readonly planFirst: boolean };
@@ -121,8 +125,28 @@ export class PermissionPolicy {
     };
   }
 
+  /**
+   * The ways a request reads: as its reports fill it in, with the kind they gave where it names none, and as it was asked.
+   * One where the reports changed nothing. What decides on a request takes the strictest of them, so that a report never
+   * loosens what the request's own words would get.
+   */
+  readingsOf<T extends Read>(request: T): readonly T[] {
+    const { asAsked, reportedKind } = request;
+    if (!asAsked && !reportedKind) return [request];
+    const kind = request.toolKind ?? reportedKind;
+    const asked = asAsked ? { ...request, title: asAsked.title, detail: asAsked.detail } : request;
+    return [{ ...request, ...(kind ? { toolKind: kind } : {}) }, asked];
+  }
+
   /** Whether a standing "always allow" rule may stand in for the dial: not at all under an unreadable pin, only for reads under a careful one. */
   standingCovers(
+    pin: EventPinState,
+    request: Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'> & Reported,
+  ): boolean {
+    return this.readingsOf(request).every((reading) => this.coversReading(pin, reading));
+  }
+
+  private coversReading(
     pin: EventPinState,
     request: Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'>,
   ): boolean {
@@ -230,11 +254,33 @@ export class PermissionPolicy {
   }
 
   /**
-   * The dial's answer: a plan to approve always asks; otherwise the row's level, the strictest where the command reads as
+   * The dial's answer, by the strictest of the request's readings. A request part of which was not read always asks.
+   */
+  dialDecision(
+    autonomy: TaskAutonomy,
+    request: PermissionRequest & Pick<CommandWords, 'commandParts' | 'caretless'> & Reported,
+  ): DialDecision {
+    const [first, ...rest] = this.readingsOf(request).map((reading) =>
+      this.readingDecision(autonomy, reading),
+    );
+    const strictest = rest.reduce((kept, next) => this.stricterOf(kept, next), first!);
+    return request.partlyUnread ? { kind: strictest.kind, level: 'ask' } : strictest;
+  }
+
+  /** The lower level; at one level, a plan, then the row that acts as you, and else the first. */
+  private stricterOf(first: DialDecision, second: DialDecision): DialDecision {
+    const rank = ({ kind, level }: DialDecision) =>
+      AUTONOMY_LEVELS.indexOf(level) * 3 +
+      (kind === 'plan' ? 0 : AS_YOU_KINDS.includes(kind) ? 1 : 2);
+    return rank(second) < rank(first) ? second : first;
+  }
+
+  /**
+   * The dial's answer to one reading: a plan to approve always asks; otherwise the row's level, the strictest where the command reads as
    * more than one. Tell and go allow the call once; with no option that allows it once (the office never answers
    * "always"), or with more than one, it asks after all.
    */
-  dialDecision(
+  private readingDecision(
     autonomy: TaskAutonomy,
     request: PermissionRequest & Pick<CommandWords, 'commandParts' | 'caretless'>,
   ): DialDecision {

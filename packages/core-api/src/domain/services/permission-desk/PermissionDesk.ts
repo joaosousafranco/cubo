@@ -32,6 +32,7 @@ import type {
   PermissionOption,
   PermissionOptionKind,
   PermissionRequest,
+  Reported,
   Task,
 } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -131,7 +132,7 @@ export type LimitKeeper = {
   /** A request you allowed for good: it goes ahead without asking, after limits and abilities. */
   allowed(
     task: Task,
-    request: PermissionRequest,
+    request: PermissionRequest & Reported,
     digest?: string,
   ): Promise<{ readonly title: string; readonly kind?: RuleKind } | undefined>;
 };
@@ -185,7 +186,8 @@ export class PermissionDesk {
   async ask(
     taskId: string,
     request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
-      CommandWords & { readonly starts?: AskedCommand },
+      CommandWords &
+      Reported & { readonly starts?: AskedCommand },
     reviewInput?: ReviewInput,
   ): Promise<DeskDecision> {
     const task = this.journal.get(taskId);
@@ -202,6 +204,9 @@ export class PermissionDesk {
       caretless,
       commandParts,
       starts,
+      // What the reports filled in is for deciding here: the card shows the request as filled in.
+      asAsked,
+      reportedKind,
       // What “Always” covers is the office's to say.
       always: _always,
       digest: _digest,
@@ -214,7 +219,15 @@ export class PermissionDesk {
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
       requestedAt: this.clock.now(),
     };
-    const full = { ...held, digest: this.exactRequests.sameAs(held.id, held, reviewInput) };
+    const reported: Reported = {
+      ...(asAsked ? { asAsked } : {}),
+      ...(reportedKind ? { reportedKind } : {}),
+    };
+    const digest = this.exactRequests.sameAs(held.id, { ...held, ...reported }, reviewInput);
+    const full = { ...held, digest };
+    // What a limit, an ability or the office's address reads: the kind the reports gave where the request names none.
+    const kind = full.toolKind ?? reportedKind;
+    const kinded = kind ? { ...full, toolKind: kind } : full;
     // Where nobody could answer it, or one id would name two answers, it is refused.
     const unanswerable = this.unanswerable(request.options, full.options);
     if (unanswerable) {
@@ -223,15 +236,16 @@ export class PermissionDesk {
     }
     // A question is the user's to answer: no limit, ability or dial applies to it.
     if (full.question) return this.wait(task, full, 'shape') ?? this.refusalOf(full);
-    if (this.reachesOffice(full, caretless)) {
+    const ownWords = asAsked ? [asAsked.title, asAsked.detail ?? ''] : [];
+    if (this.reachesOffice(kinded, [...(caretless ?? []), ...ownWords])) {
       this.noteRefused(taskId, full.title, OFFICE_ADDRESS_REFUSAL);
       return this.refusalOf(full);
     }
     const words = { command, commandContext, commandLabel, otherShell, caretless };
-    const limit = await this.limitOn(task, full, words);
+    const limit = await this.limitOn(task, kinded, words);
     if (limit) return { ...this.refusalOf(full), limit };
     const [agentType] = await this.agentTypes.get(task.agentTypeId);
-    const refusal = agentType ? this.permissionPolicy.abilityRefusal(agentType, full) : undefined;
+    const refusal = agentType ? this.permissionPolicy.abilityRefusal(agentType, kinded) : undefined;
     if (refusal) {
       this.journal.addEntry(taskId, {
         kind: 'permission',
@@ -240,8 +254,9 @@ export class PermissionDesk {
       });
       return refusal;
     }
-    const exact = this.exactRequests.ofRequest(full, reviewInput, this.folderKind(task));
-    const ruled = await this.ruled(taskId, full, { commandParts, caretless }, exact);
+    const read = { ...full, ...reported };
+    const exact = this.exactRequests.ofRequest(read, reviewInput, this.folderKind(task));
+    const ruled = await this.ruled(taskId, read, { commandParts, caretless }, exact);
     // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
     if (!ruled || this.ended(ruled.task)) return CANCELLED;
     const { standing, dial } = ruled;
@@ -267,7 +282,8 @@ export class PermissionDesk {
       return dial.decision;
     }
     const passing = {
-      ...(full.toolKind === 'execute' && starts ? { starts } : {}),
+      // Allowing a card that could not be read whole passes no command to start without being asked.
+      ...(full.toolKind === 'execute' && starts && !full.partlyUnread ? { starts } : {}),
       ...(exact ? { exact } : {}),
     };
     return (
@@ -293,7 +309,7 @@ export class PermissionDesk {
    */
   private async ruled(
     taskId: string,
-    request: PermissionRequest,
+    request: PermissionRequest & Reported,
     words: Pick<CommandWords, 'commandParts' | 'caretless'>,
     exact: string | undefined,
     covering: readonly RuleKind[] = ['exact', 'allow'],
@@ -896,6 +912,8 @@ export class PermissionDesk {
       .filter(Boolean)
       .join('\n\n');
     const text = this.cut(whole, ACTED_DETAIL_MAX);
+    // The text may have been cut before it reached the desk: what is listed leaves that out too.
+    const left = text.more + (request.detailCut ?? 0);
     this.watcher.goneAhead({
       task,
       kind,
@@ -903,7 +921,7 @@ export class PermissionDesk {
       title: this.written.writtenOut(title.shown),
       ...(title.more ? { titleCut: title.more } : {}),
       ...(whole ? { detail: this.written.writtenOut(text.shown) } : {}),
-      ...(text.more ? { detailCut: text.more } : {}),
+      ...(left ? { detailCut: left } : {}),
     });
   }
 

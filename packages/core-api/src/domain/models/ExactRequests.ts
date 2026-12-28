@@ -9,7 +9,7 @@ import type { ReviewInput } from './ReviewInput';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleReviewing } from './RuleReviewing';
 import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from './RuleReviewPolicy';
-import type { PermissionRequest } from './Task';
+import type { PermissionRequest, Reported } from './Task';
 
 /** A rule's title, at its longest. */
 const SHOWN_TITLE = 80;
@@ -17,11 +17,21 @@ const SHOWN_TITLE = 80;
 /** Where a task works: a rule made in one is not used in the other. */
 export type TaskFolderKind = 'own copy' | "floor's folder";
 
-/** What the desk holds of a request. */
+/** What the desk holds of a request, with what its call's earlier reports filled in. */
 type Held = Pick<
   PermissionRequest,
-  'title' | 'detail' | 'toolKind' | 'actionKind' | 'paths' | 'question' | 'access' | 'options'
->;
+  | 'title'
+  | 'detail'
+  | 'detailCut'
+  | 'partlyUnread'
+  | 'toolKind'
+  | 'actionKind'
+  | 'paths'
+  | 'question'
+  | 'access'
+  | 'options'
+> &
+  Reported;
 
 /** A command a harness starts in a terminal. */
 type Start = {
@@ -46,8 +56,8 @@ export class ExactRequests {
   ) {}
 
   /**
-   * What "Always" keeps of a request; nothing where it is not offered: a question, a plan, no single one-time allow to
-   * give, no full text that says what runs, or a card that does not show it whole.
+   * What "Always" keeps of a request; nothing where it is not offered: a question, a plan, a request part of which was
+   * not read, no single one-time allow to give, no full text that says what runs, or a card that does not show it whole.
    */
   ofRequest(
     request: Held,
@@ -55,7 +65,8 @@ export class ExactRequests {
     folder: TaskFolderKind,
   ): string | undefined {
     const [once, ...others] = request.options.filter((option) => option.kind === 'allow_once');
-    if (request.question || request.toolKind === 'switch_mode' || !once || others.length > 0) {
+    const plan = this.kindOf(request) === 'switch_mode';
+    if (request.question || request.partlyUnread || plan || !once || others.length > 0) {
       return undefined;
     }
     if (!input || input.onceOnly || input.tooLong || !this.says(request, input)) {
@@ -82,12 +93,12 @@ export class ExactRequests {
    * whose text does not say what runs, or whose effect depends on what stood there when asked, has a row of its own.
    */
   sameAs(cardId: string, request: Held, input: ReviewInput | undefined): string {
-    if (input?.unread || input?.tooLong || input?.onceOnly) return cardId;
+    if (request.partlyUnread || input?.unread || input?.tooLong || input?.onceOnly) return cardId;
     if (!request.question && !(input && this.says(request, input))) return cardId;
     const options = request.options.map(({ kind, name }) => [kind, name]);
     const { toolKind, actionKind, title, detail, paths, question, access } = request;
     const words = [toolKind, actionKind, title, detail, paths, input, question, access, options];
-    return this.digest(['row', ...words]) ?? cardId;
+    return this.digest(['row', ...words, ...this.filledIn(request)]) ?? cardId;
   }
 
   /** As `sameAs`, for a terminal's card: the folder and each variable's value count too. */
@@ -108,8 +119,20 @@ export class ExactRequests {
     return { title: cut, text: cut };
   }
 
-  private says({ toolKind }: Held, input: ReviewInput): boolean {
-    return this.ruleReviewing.saysWhatRuns(input, toolKind);
+  private says(request: Held, input: ReviewInput): boolean {
+    return this.ruleReviewing.saysWhatRuns(input, this.kindOf(request));
+  }
+
+  private kindOf({ toolKind, reportedKind }: Held) {
+    return toolKind ?? reportedKind;
+  }
+
+  /**
+   * The words the request was asked with and the kind only its reports gave, where either differs from what was filled
+   * in. A request that was filled in is then never the very one that said as much itself.
+   */
+  private filledIn({ asAsked, reportedKind }: Held): readonly unknown[] {
+    return asAsked || reportedKind ? [{ asAsked, reportedKind }] : [];
   }
 
   /**
@@ -119,7 +142,8 @@ export class ExactRequests {
   private matchedWords(request: Held, input: ReviewInput): readonly unknown[] {
     const { toolKind, actionKind, title, detail, paths } = request;
     const derived = detail !== undefined && this.repeats(request, detail, input);
-    return [toolKind, actionKind, title, derived ? undefined : detail, paths, input];
+    const shown = derived ? undefined : detail;
+    return [toolKind, actionKind, title, shown, paths, input, ...this.filledIn(request)];
   }
 
   private repeats(request: Held, detail: string, { input, content }: ReviewInput): boolean {
@@ -137,7 +161,9 @@ export class ExactRequests {
    * must be in what is shown. A text that ends as a cut one does is never whole.
    */
   private showsWhole(request: Held, { input, content }: ReviewInput): boolean {
-    if (input === undefined || request.detail?.endsWith('…')) return false;
+    // The ellipsis is a second guard, for a text cut with nothing to say so.
+    const cut = request.detailCut !== undefined || request.detail?.endsWith('…');
+    if (input === undefined || cut) return false;
     if (!this.showsChanges(input, content ?? [])) return false;
     if (this.isWrittenOut(request.detail, request, input)) return true;
     const texts = [request.title, request.detail].map((text) => this.unquoted(text ?? ''));
