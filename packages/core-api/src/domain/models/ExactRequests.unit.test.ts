@@ -148,7 +148,7 @@ describe('ExactRequests', () => {
       ['another kind', { ...REQUEST, toolKind: 'other' as const }, INPUT],
       ['another row of the dial', { ...REQUEST, actionKind: 'outside' as const }, INPUT],
       ['another text', { ...REQUEST, detail: 'x' }, INPUT],
-      ['another path', { ...REQUEST, paths: ['a.ts'] }, INPUT],
+      ['another location', { ...REQUEST, locations: ['a.ts'] }, INPUT],
       ['another tool', REQUEST, { ...INPUT, tool: 'Bash' }],
       ['another one-time allow', { ...REQUEST, options: allow('Allow the whole folder') }, INPUT],
       [

@@ -50,7 +50,7 @@ function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()], windows = false
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
-    { isWindows: () => windows },
+    { isWindows: () => windows, isMac: () => false },
     listeningOffice(),
   );
   return { repository, floorRecords, events, service };
@@ -84,7 +84,7 @@ async function enforcing(rules: Rule[] = []) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
-    { isWindows: () => false },
+    { isWindows: () => false, isMac: () => false },
     listeningOffice(),
   );
   await service.load();
@@ -1103,6 +1103,28 @@ describe('RulesService', () => {
       options: [],
       paths: [path],
       requestedAt: TEST_NOW,
+    });
+
+    it.each([
+      ['its parent’s copy', '/copies/parent/package-lock.json'],
+      ['the floor’s folder', '/work/orders-api/package-lock.json'],
+    ])('holds a path limit for a sub-task that edits in %s', async (_case, path) => {
+      // Arrange
+      const { service } = setup([
+        aRule({ id: 'lock', kind: 'limit', limitOn: 'path', text: 'package-lock.json' }),
+      ]);
+      await service.load();
+      const parent = aTask({
+        id: 'parent',
+        copy: { taskId: 'parent', source: '/work/orders-api', path: '/copies/parent' },
+      });
+      const task = aTask({ parentTaskId: 'parent' });
+
+      // Act
+      const limit = await service.broken(task, edit(path), parent);
+
+      // Assert
+      expect(limit?.id).toBe('lock');
     });
 
     it('refuses the security limits’ risky commands and files, and lets the harmless ones pass', async () => {

@@ -490,7 +490,7 @@ describe('RequestCard, a request part of which was not read', () => {
   it.each([
     [
       'en',
-      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always”.',
+      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
     ],
     [
       'pt-PT',

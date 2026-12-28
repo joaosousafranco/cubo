@@ -46,13 +46,17 @@ export type AgentPermissionRequest = Omit<
 > &
   CommandWords &
   Reported &
-  Unlocated & { readonly starts?: AskedCommand };
+  NamedFiles & { readonly starts?: AskedCommand };
 
-/**
- * A request that names files and gives no location of its own. The limits read those files; they alone never open a
- * workshop's folder to a write.
- */
-export type Unlocated = { readonly unlocated?: true };
+/** What a request says of the files it names, apart from the list of them a card keeps. */
+export type NamedFiles = {
+  /** It names files and gives no location of its own: the limits read them; they alone never open a workshop's folder. */
+  readonly unlocated?: true;
+  /** The locations it gives, as sent: what “Always” matches. */
+  readonly locations?: readonly string[];
+  /** Where a move sends a file. */
+  readonly destinations?: readonly string[];
+};
 
 /**
  * Where a request was filled in from its call's earlier reports, what it said itself, for the dial and the limits: a

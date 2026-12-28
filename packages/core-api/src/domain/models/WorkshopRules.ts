@@ -28,11 +28,13 @@ import {
 } from './Playbook';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
-import type { PermissionRequest, Unlocated } from './Task';
+import type { NamedFiles, PermissionRequest } from './Task';
 import { DRAFT_FILES, type RuleDraft } from './Workshop';
 
-/** Names with no leading dot or space, one under another, and `./` before them or not. */
-const PLAIN_RELATIVE_PATH = /^(?:\.[/\\])*[\w-][\w .-]*(?:[/\\][\w-][\w .-]*)*$/;
+/** Letters of any language, digits, `_`, `-`, spaces and dots, after one dot or none: never `.` or `..`, nor a space first. */
+const NAME = String.raw`\.?[\p{L}\p{M}\p{N}_-][\p{L}\p{M}\p{N}_ .-]*`;
+/** Such names, one under another, and `./` before them or not. */
+const PLAIN_RELATIVE_PATH = new RegExp(String.raw`^(?:\.[/\\])*${NAME}(?:[/\\]${NAME})*$`, 'u');
 
 /** The words of a list as prose: `a, b or c`. */
 /** The kinds a workshop drafts: a rule written as a sentence is not drafted as a RULE.md. */
@@ -208,21 +210,38 @@ export class WorkshopRules {
    * work.
    */
   workshopDecision(
-    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths' | 'partlyUnread'> & Unlocated,
+    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths' | 'partlyUnread'> &
+      NamedFiles,
     folder: string,
   ): PermissionDecision {
     // Nobody is there to choose between two ways of allowing once.
     if (request.options.filter((option) => option.kind === 'allow_once').length > 1) {
       return this.permissionPolicy.readOnlyDecision({ options: request.options });
     }
-    const writes =
-      request.toolKind === 'edit' || request.toolKind === 'delete' || request.toolKind === 'move';
     const paths = request.paths ?? [];
-    const inside = paths.length > 0 && paths.every((path) => this.writesInside(path, folder));
-    if (!writes || request.partlyUnread || request.unlocated || !inside) {
+    const named = [...paths, ...(request.destinations ?? [])];
+    const inside = paths.length > 0 && named.every((path) => this.writesInside(path, folder));
+    if (!this.writes(request) || request.partlyUnread || request.unlocated || !inside) {
       return this.permissionPolicy.readOnlyDecision(request);
     }
     return this.permissionPolicy.readOnlyDecision({ ...request, toolKind: 'read' });
+  }
+
+  /** Whether a request to write was answered with anything but an allow, so the file it was for stays as it was. */
+  refusedWrite(
+    request: Pick<PermissionRequest, 'toolKind' | 'options'>,
+    decision: PermissionDecision,
+  ): boolean {
+    const allowed =
+      decision.outcome === 'selected' &&
+      request.options.some(
+        (option) => option.id === decision.optionId && option.kind === 'allow_once',
+      );
+    return this.writes(request) && !allowed;
+  }
+
+  private writes({ toolKind }: Pick<PermissionRequest, 'toolKind'>): boolean {
+    return toolKind === 'edit' || toolKind === 'delete' || toolKind === 'move';
   }
 
   private isRuleKind(value: string): value is DraftedKind {

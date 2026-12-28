@@ -11,7 +11,7 @@ import type { ReviewInput } from './ReviewInput';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleReviewing } from './RuleReviewing';
 import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from './RuleReviewPolicy';
-import type { PermissionRequest, Reported } from './Task';
+import type { NamedFiles, PermissionRequest, Reported } from './Task';
 
 /** A rule's title, at its longest. */
 const SHOWN_TITLE = 80;
@@ -33,7 +33,8 @@ type Held = Pick<
   | 'access'
   | 'options'
 > &
-  Reported;
+  Reported &
+  Pick<NamedFiles, 'locations'>;
 
 /** A command a harness starts in a terminal. */
 type Start = {
@@ -139,10 +140,11 @@ export class ExactRequests {
    * would show, so that laying a card out another way does not end a saved rule.
    */
   private matchedWords(request: Held, input: ReviewInput): readonly unknown[] {
-    const { toolKind, actionKind, title, detail, paths } = request;
+    // Of the files, the locations alone: the input holds every other one, and saved rules were made this way.
+    const { toolKind, actionKind, title, detail, locations } = request;
     const derived = detail !== undefined && this.repeats(request, detail, input);
     const shown = derived ? undefined : detail;
-    return [toolKind, actionKind, title, shown, paths, input, ...this.filledIn(request)];
+    return [toolKind, actionKind, title, shown, locations, input, ...this.filledIn(request)];
   }
 
   private repeats(request: Held, detail: string, { input, content }: ReviewInput): boolean {

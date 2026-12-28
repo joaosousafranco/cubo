@@ -381,10 +381,113 @@ describe('RuleMatching', () => {
         rules,
         { toolKind: 'edit', title: 'Edit', paths: [path] },
         root,
+        { host: { isWindows: () => root.includes('\\'), isMac: () => false } },
       );
 
       // Assert
       expect(broken?.id).toBe('lock');
+    });
+
+    const hostOf = (system: 'linux' | 'mac' | 'windows') => ({
+      isWindows: () => system === 'windows',
+      isMac: () => system === 'mac',
+    });
+
+    const editOf = (path: string) => ({ toolKind: 'edit' as const, title: 'Edit', paths: [path] });
+
+    it.each([
+      ['mac', '/work/App', '/Work/app/package-lock.json', 'lock'],
+      ['windows', 'C:\\Work\\App', 'c:/work/app/package-lock.json', 'lock'],
+      ['linux', '/work/App', '/Work/app/package-lock.json', undefined],
+    ] as const)('compares the folder as %s names it', (system, root, path, broken) => {
+      // Act
+      const limit = models.ruleMatching.brokenLimit(rules, editOf(path), root, {
+        host: hostOf(system),
+      });
+
+      // Assert
+      expect(limit?.id).toBe(broken);
+    });
+
+    it.each([
+      [
+        'the folder',
+        '/work/caf\u00e9',
+        '/work/cafe\u0301/package-lock.json',
+        './package-lock.json',
+      ],
+      ['the file', '/work/app', '/work/app/cafe\u0301.txt', 'caf\u00e9.txt'],
+      ['the limit', '/work/app', '/work/app/caf\u00e9.txt', 'cafe\u0301.txt'],
+      ['a name with a line break', '/work/app', '/work/app/config/a\nb', 'config/**'],
+      ['two leading slashes', '/work/app', '//work/app/package-lock.json', './package-lock.json'],
+    ])('reads %s for what it names', (_case, root, path, text) => {
+      // Arrange
+      const limit = aRule({ id: 'named', kind: 'limit', limitOn: 'path', text });
+
+      // Act
+      const broken = models.ruleMatching.brokenLimit([limit], editOf(path), root);
+
+      // Assert
+      expect(broken?.id).toBe('named');
+    });
+
+    it('keeps the two leading slashes of a Windows share', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        editOf('//work/app/package-lock.json'),
+        '/work/app',
+        { host: hostOf('windows') },
+      );
+
+      // Assert
+      expect(broken).toBeUndefined();
+    });
+
+    it('holds a path limit for where a move sends a file', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        {
+          toolKind: 'move',
+          title: 'Move',
+          paths: ['/work/app/a'],
+          destinations: ['/work/app/package-lock.json'],
+        },
+        '/work/app',
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it('holds a path limit under the second folder given too', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        editOf('/work/app/package-lock.json'),
+        '/copies/task-1',
+        { otherRoot: '/work/app' },
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it('builds the pattern of each path limit once, however many paths the request names', () => {
+      // Arrange
+      const built = vi.spyOn(models.ruleMatching, 'globPattern');
+
+      // Act
+      models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: ['a', 'b', 'c'] },
+        '/work/app',
+      );
+
+      // Assert
+      expect(built.mock.calls).toEqual([['**/.env*'], ['./package-lock.json']]);
+      built.mockRestore();
     });
 
     it('finds a command limit a command breaks, whatever its spacing and case', () => {

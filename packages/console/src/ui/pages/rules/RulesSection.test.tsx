@@ -353,8 +353,8 @@ describe('RulesSection', () => {
     });
 
     it.each([
-      ['en', /^Made .*26.*/],
-      ['pt-PT', /^Criada em .*26.*/],
+      ['en', /^Made .*\b26\b/],
+      ['pt-PT', /^Criada em .*\b26\b/],
     ])(
       'says in %s when each “Always” rule was made, as two may share a title',
       async (language, made) => {
@@ -726,7 +726,13 @@ describe('RulesSection', () => {
       // Assert
       const rows = screen.getAllByRole('listitem');
       expect(
-        rows.map((row) => Boolean(within(row).queryByText(/^Part of this request was not read/))),
+        rows.map((row) =>
+          Boolean(
+            within(row).queryByText(
+              'Part of this request was not read, so this is not all it did.',
+            ),
+          ),
+        ),
       ).toEqual([true, false]);
     });
 

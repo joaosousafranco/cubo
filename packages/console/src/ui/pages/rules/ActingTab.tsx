@@ -35,7 +35,7 @@ export function ActingTab({ floor }: { floor: FloorView }) {
                     {cutText(t, act.title, act.titleCut)}
                   </span>
                   {act.partlyUnread && (
-                    <span className="text-xs font-medium">{t('attention.partlyUnread')}</span>
+                    <span className="text-xs font-medium">{t('acting.partlyUnread')}</span>
                   )}
                   <span className="text-xs text-muted-foreground">
                     {t(`autonomy.kinds.${act.kind}`)} · {person ? `${person.name} ` : ''}

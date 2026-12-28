@@ -135,7 +135,7 @@ async function setup({
     clock,
     models.ruleMatching,
     models.taskLifecycle,
-    { isWindows: () => false },
+    { isWindows: () => false, isMac: () => false },
     new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] })),
   );
   const journal = new TaskJournal(

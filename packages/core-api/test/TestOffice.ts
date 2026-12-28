@@ -245,7 +245,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.ruleMatching,
     models.taskLifecycle,
-    { isWindows: () => false },
+    { isWindows: () => false, isMac: () => false },
     addresses,
   );
   const actingRecords = new InMemoryRepository<ActingRecord>();

@@ -516,6 +516,59 @@ describe('PermissionDesk', () => {
   });
 
   describe('limits and the dial', () => {
+    it('gives the limits a sub-task’s parent and where a move sends a file, and keeps neither on the card', async () => {
+      // Arrange
+      const broken = vi.fn(async () => undefined);
+      const { journal, permissions } = await desk(
+        [aTask({ id: 'parent' }), aTask({ status: 'working', parentTaskId: 'parent' })],
+        { limits: { broken, allowed: async () => undefined } },
+      );
+
+      // Act
+      void permissions.ask('task-1', {
+        ...REQUEST,
+        toolKind: 'move',
+        locations: ['/w/a'],
+        destinations: ['/w/b'],
+      });
+      await flush();
+
+      // Assert
+      expect(broken).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ destinations: ['/w/b'] }),
+        expect.objectContaining({ id: 'parent' }),
+      );
+      expect(Object.keys(journal.get('task-1')!.pendingPermission!)).not.toEqual(
+        expect.arrayContaining(['locations']),
+      );
+      expect(journal.get('task-1')!.pendingPermission).not.toHaveProperty('destinations');
+    });
+
+    it('matches “Always” by the locations a request gives, whatever other files it names', async () => {
+      // Arrange
+      const allowed = vi.fn<LimitKeeper['allowed']>(async () => undefined);
+      const { permissions } = await desk([aTask({ status: 'working' })], {
+        limits: { broken: async () => undefined, allowed },
+      });
+      const request = {
+        ...REQUEST,
+        title: 'npm test',
+        locations: ['/w/a'],
+        paths: ['/w/a', '/w/b'],
+      };
+      const input = { title: 'npm test', input: { command: 'npm test' } };
+
+      // Act
+      void permissions.ask('task-1', request, input);
+      await flush();
+
+      // Assert
+      expect(allowed.mock.calls[0]![2]).toBe(
+        models.exactRequests.ofRequest({ ...request, paths: ['/w/a'] }, input, "floor's folder"),
+      );
+    });
+
     async function dialed(levels = PRESET_LEVELS.balanced) {
       const clock = new FixedClock();
       const journal = new TaskJournal(
@@ -723,7 +776,11 @@ describe('PermissionDesk', () => {
       await flush();
 
       // Assert
-      expect(broken).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(words));
+      expect(broken).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining(words),
+        undefined,
+      );
       expect(
         JSON.stringify([journal.get('task-1'), (await journal.transcript('task-1'))[0]]),
       ).not.toContain('secret-');

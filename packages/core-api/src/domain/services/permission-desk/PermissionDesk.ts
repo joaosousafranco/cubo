@@ -31,12 +31,12 @@ import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   AskedCommand,
   CommandWords,
+  NamedFiles,
   PermissionOption,
   PermissionOptionKind,
   PermissionRequest,
   Reported,
   Task,
-  Unlocated,
 } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
@@ -194,7 +194,7 @@ export class PermissionDesk {
     request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
       CommandWords &
       Reported &
-      Unlocated & { readonly starts?: AskedCommand },
+      NamedFiles & { readonly starts?: AskedCommand },
     reviewInput?: ReviewInput,
   ): Promise<DeskDecision> {
     const task = this.journal.get(taskId);
@@ -216,6 +216,9 @@ export class PermissionDesk {
       reportedKind,
       // For a workshop alone.
       unlocated: _unlocated,
+      // For “Always” and the limits, never for a card.
+      locations,
+      destinations,
       // What “Always” covers is the office's to say.
       always: _always,
       digest: _digest,
@@ -251,7 +254,7 @@ export class PermissionDesk {
       return this.refusalOf(full);
     }
     const words = { command, commandContext, commandLabel, otherShell, caretless };
-    const limit = await this.limitOn(task, kinded, words);
+    const limit = await this.limitOn(task, { ...kinded, destinations }, words);
     if (limit) return { ...this.refusalOf(full), limit };
     const [agentType] = await this.agentTypes.get(task.agentTypeId);
     const refusal = agentType ? this.permissionPolicy.abilityRefusal(agentType, kinded) : undefined;
@@ -264,7 +267,11 @@ export class PermissionDesk {
       return refusal;
     }
     const read = { ...full, ...reported };
-    const exact = this.exactRequests.ofRequest(read, reviewInput, this.folderKind(task));
+    const exact = this.exactRequests.ofRequest(
+      { ...read, locations },
+      reviewInput,
+      this.folderKind(task),
+    );
     const otherTitle = await this.coveredButForItsTitle(taskId, read, { commandParts, caretless });
     const ruled = await this.ruled(taskId, read, { commandParts, caretless }, exact);
     // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
@@ -642,11 +649,15 @@ export class PermissionDesk {
   /** The title of the limit a request breaks, if any, noted in the task as refused. */
   private async limitOn(
     task: Task,
-    request: PermissionRequest,
+    request: PermissionRequest & Pick<NamedFiles, 'destinations'>,
     words: CommandWords,
     titleMax?: number,
   ): Promise<string | undefined> {
-    const limit = await this.limits.broken(task, { ...request, ...words });
+    const limit = await this.limits.broken(
+      task,
+      { ...request, ...words },
+      this.journal.parentOf(task),
+    );
     if (!limit) return undefined;
     this.noteRefused(task.id, request.title, limit.title, titleMax);
     return limit.title;

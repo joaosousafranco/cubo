@@ -297,6 +297,10 @@ describe('TranscriptEntryView', () => {
       ],
       ['office:turn-interrupted', 'Interrupted. The task waits for your next message.'],
       [
+        'office:workshop-write-refused',
+        'Cubo refused a change the agent asked for: a workshop only lets it write a file that Cubo can see is in the workshop’s own folder.',
+      ],
+      [
         'office:packet-failed',
         'Cubo could not get this work ready for review after it restarted. Send the task a message to carry on.',
       ],

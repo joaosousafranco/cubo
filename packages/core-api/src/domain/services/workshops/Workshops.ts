@@ -177,9 +177,7 @@ export class Workshops {
         },
         onReach: REACH_UNHEEDED,
         onPermission: async (request) =>
-          request.question
-            ? this.asked(id, request)
-            : this.workshopRules.workshopDecision(request, folder),
+          request.question ? this.asked(id, request) : this.decided(id, request, folder),
       },
     });
     if (failure) return this.abandoned(folder, failure);
@@ -331,6 +329,23 @@ export class Workshops {
     this.events.publish({ type: 'office.changed' });
   }
 
+  /** The office answers a write on its own: a refused one is said in the conversation, as nobody was asked. */
+  private decided(
+    workshopId: string,
+    request: AgentPermissionRequest,
+    folder: string,
+  ): PermissionDecision {
+    const decision = this.workshopRules.workshopDecision(request, folder);
+    if (this.workshopRules.refusedWrite(request, decision)) {
+      this.book.record(WORKSHOPS_FLOOR, workshopId, {
+        type: 'notice',
+        severity: 'warning',
+        text: 'office:workshop-write-refused',
+      });
+    }
+    return decision;
+  }
+
   /** Holds the agent's question until the user picks an answer, or the workshop stops or ends. */
   private asked(workshopId: string, request: AgentPermissionRequest): Promise<PermissionDecision> {
     this.answered(workshopId, { outcome: 'cancelled' });
@@ -344,6 +359,8 @@ export class Workshops {
       asAsked: _asAsked,
       reportedKind: _reportedKind,
       unlocated: _unlocated,
+      locations: _locations,
+      destinations: _destinations,
       ...asked
     } = request;
     // For reading only, as on a task's card: the answer goes back by the option's id.

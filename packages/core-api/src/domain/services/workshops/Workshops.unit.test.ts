@@ -237,6 +237,27 @@ describe('Workshops', () => {
     });
   });
 
+  it('says in the conversation that it refused a write, and says nothing of another refusal', async () => {
+    // Arrange
+    const { workshops, runtime, said } = setup();
+    await workshops.start('skill', 'A lint skill');
+    const session = runtime.lastSession;
+    const asked = (toolKind: 'edit' | 'execute') => ({
+      id: toolKind,
+      title: 'Write',
+      toolKind,
+      paths: ['/elsewhere/SKILL.md'],
+      options: [{ id: 'no', name: 'Reject', kind: 'reject_once' as const }],
+    });
+
+    // Act
+    await session.requestPermission(asked('execute'));
+    await session.requestPermission(asked('edit'));
+
+    // Assert
+    expect(await said('workshop-1')).toEqual(['user', 'warning: office:workshop-write-refused']);
+  });
+
   describe("the agent's questions", () => {
     const question = (id: string) => ({
       id,

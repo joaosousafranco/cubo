@@ -190,6 +190,54 @@ describe('WorkshopRules', () => {
     expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
   });
 
+  it.each([
+    ['inside the folder', ['/w/1/AGENT.md'], ['/w/1/b.md'], 'yes'],
+    ['outside it', ['/w/1/AGENT.md'], ['/home/me/AGENT.md'], 'no'],
+    ['with no path of its own', undefined, ['/w/1/AGENT.md'], 'no'],
+  ])('answers a move that sends a file %s', (_case, paths, destinations, optionId) => {
+    // Arrange
+    const request = {
+      toolKind: 'move' as const,
+      ...(paths ? { paths } : {}),
+      destinations,
+      options: OPTIONS,
+    };
+
+    // Act
+    const answer = models.workshopRules.workshopDecision(request, '/w/1');
+
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId });
+  });
+
+  it.each(['notas/revisão.md', 'resume\u0301.md', '.env.example', './.cubo/notes.md'])(
+    'lets the agent write the relative name %s',
+    (path) => {
+      // Act
+      const answer = models.workshopRules.workshopDecision(
+        { toolKind: 'edit', paths: [path], options: OPTIONS },
+        '/w/1',
+      );
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'selected', optionId: 'yes' });
+    },
+  );
+
+  it.each(['..', '.', '.../a', '../a', 'a/../b', '~/a', '$HOME/a', 'file:a', ' a'])(
+    'refuses the relative name %s',
+    (path) => {
+      // Act
+      const answer = models.workshopRules.workshopDecision(
+        { toolKind: 'edit', paths: [path], options: OPTIONS },
+        '/w/1',
+      );
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
+    },
+  );
+
   it('refuses a write that reports no location, whatever its change or input names', () => {
     // Arrange
     const request = {
