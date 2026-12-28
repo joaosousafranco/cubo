@@ -62,6 +62,15 @@ describe('failureMessage', () => {
       { name: 'HiddenAgentTypeFailure', agentTypeId: 'floor-director', message: 'x' },
       'That agent type belongs to the office: nobody is hired as it or changed to it, no work is given to it, and it is not edited.',
     ],
+    [
+      { name: 'FloorRuleLimitFailure', limit: 50 },
+      'A floor has at most 50 rules in your own words.',
+    ],
+    [{ name: 'OfficeRuleLimitFailure', limit: 300 }, 'The office keeps at most 300 rules of its own.'],
+    [
+      { name: 'SentenceMarksFailure' },
+      'A rule in your own words may not hold control characters or characters that change the direction of text.',
+    ],
     [{ name: 'MysteryFailure', message: 'It broke' }, 'It broke'],
     [{ name: 'MysteryFailure', reason: 'For a reason' }, 'For a reason'],
     [{ name: 'MysteryFailure', message: '' }, 'Something went wrong.'],
@@ -72,6 +81,31 @@ describe('failureMessage', () => {
 
     // Assert
     expect(message).toBe(expected);
+  });
+
+  it.each([
+    [
+      { name: 'FloorRuleLimitFailure', limit: 50 },
+      'Um piso tem no máximo 50 regras nas suas palavras.',
+    ],
+    [
+      { name: 'OfficeRuleLimitFailure', limit: 300 },
+      'O escritório guarda no máximo 300 regras próprias.',
+    ],
+    [
+      { name: 'SentenceMarksFailure' },
+      'Uma regra nas suas palavras não pode conter caracteres de controlo nem caracteres que mudem a direção do texto.',
+    ],
+  ])('refuses a rule in Portuguese: %j', async (view, expected) => {
+    // Arrange
+    await i18n.changeLanguage('pt-PT');
+
+    // Act
+    const message = failureMessage(view, i18n.t);
+
+    // Assert
+    expect(message).toBe(expected);
+    await i18n.changeLanguage('en');
   });
 
   it('asks for spec picks in Portuguese', async () => {

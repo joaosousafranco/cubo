@@ -7,6 +7,7 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesRepository } from '../../../repositories/rules-repository/RulesRepository';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { FloorRuleLimitFailure } from '../../models/FloorRuleLimitFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -23,7 +24,9 @@ import {
 } from '../../models/Rule';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleMatching } from '../../models/RuleMatching';
+import { OfficeRuleLimitFailure } from '../../models/OfficeRuleLimitFailure';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
+import { SentenceMarksFailure } from '../../models/SentenceMarksFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   CommandWords,
@@ -284,12 +287,12 @@ export class RulesService implements LimitKeeper {
     }
     const [text, invalid] = this.ruleMatching.ruleText(input);
     if (invalid) return Fail(invalid);
-    const misleading = this.misleadingTitle(input.kind, text.title);
+    const misleading =
+      this.misleadingSentence(input.kind, text.text) ??
+      this.misleadingTitle(input.kind, text.title);
     if (misleading) return Fail(misleading);
     if (this.list().filter((rule) => !rule.builtIn).length >= MAX_RULES) {
-      return Fail(
-        new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
-      );
+      return Fail(new OfficeRuleLimitFailure(MAX_RULES));
     }
     const crowded = input.kind === 'sentence' ? this.crowded(input.floorId) : undefined;
     if (crowded) return Fail(crowded);
@@ -326,6 +329,13 @@ export class RulesService implements LimitKeeper {
     );
   }
 
+  /** A sentence may run over several lines; anything else that hides or turns text is refused, wherever it is. */
+  private misleadingSentence(kind: RuleKind, sentence: string): SentenceMarksFailure | undefined {
+    if (kind !== 'sentence' || !MISLEADING_IN_NAMES.test(sentence.replace(/[\t\n\r]+/g, ' ')))
+      return undefined;
+    return new SentenceMarksFailure();
+  }
+
   /** Changes a rule; a built-in one's text is fixed, so only its switch changes. */
   update(ruleId: string, changes: RuleChanges): Result<void, RuleFailure> {
     const builtIn = BUILT_IN_RULES.find((rule) => rule.id === ruleId);
@@ -358,7 +368,8 @@ export class RulesService implements LimitKeeper {
     if (invalid) return Fail(invalid);
     // Only a new title is asked: a rule that already has such a one can still be switched and changed.
     const misleading =
-      text.title === rule.title ? undefined : this.misleadingTitle(rule.kind, text.title);
+      (text.text === rule.text ? undefined : this.misleadingSentence(rule.kind, text.text)) ??
+      (text.title === rule.title ? undefined : this.misleadingTitle(rule.kind, text.title));
     if (misleading) return Fail(misleading);
     const { floorId: _floorId, agentTypeId: _agentTypeId, off: _off, ...rest } = rule;
     const floorId = changes.floorId === null ? undefined : (changes.floorId ?? rule.floorId);
@@ -428,9 +439,7 @@ export class RulesService implements LimitKeeper {
     const there =
       floorId === undefined ? Math.max(0, ...perFloor.values()) : (perFloor.get(floorId) ?? 0);
     if (everywhere + there < MAX_SENTENCE_RULES_PER_FLOOR) return undefined;
-    return new InvalidRuleFailure(
-      `A floor has at most ${MAX_SENTENCE_RULES_PER_FLOOR} rules in your own words.`,
-    );
+    return new FloorRuleLimitFailure(MAX_SENTENCE_RULES_PER_FLOOR);
   }
 
   private keep(rule: Rule): void {
