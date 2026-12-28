@@ -411,6 +411,8 @@ describe('PermissionPolicy', () => {
 
   describe('git read word by word', () => {
     it.each<[string, ActionKind]>([
+      ['git pull', 'network'],
+      ['git clean -fd', 'delete'],
       ['cd x;git push', 'commit'],
       ['(git push)', 'commit'],
       ['git\npush', 'commit'],
