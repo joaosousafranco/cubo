@@ -831,13 +831,16 @@ export class PageScripts {
         element.dispatchEvent(new Event('change', { bubbles: true }));
         // The page's handlers have run: the list is read again, the one now in its place if they replaced it.
         const after = element.isConnected ? element : byRef(command.ref);
-        const chosen = Array.from((after instanceof HTMLSelectElement ? after : element).options)
+        const missing = command.values.filter((_, index) => !matched[index]);
+        if (!(after instanceof HTMLSelectElement))
+          return { outcome: 'done', chosen: [], missing, unconfirmed: true };
+        const chosen = Array.from(after.options)
           .filter((option) => option.selected)
           .map((option) => squash(option.text));
         return {
           outcome: 'done',
           chosen,
-          missing: command.values.filter((_, index) => !matched[index]),
+          missing,
           ...(wanted.every((text) => chosen.includes(text)) ? {} : { undone: true }),
         };
       }

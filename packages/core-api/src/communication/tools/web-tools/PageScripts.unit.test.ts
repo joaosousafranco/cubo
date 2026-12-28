@@ -877,6 +877,26 @@ describe('onPage', () => {
   describe('select, what the page does with it', () => {
     beforeEach(() => sized());
 
+    it.each<[string, (select: HTMLSelectElement) => void]>([
+      ['takes the list away', (select) => select.remove()],
+      [
+        'puts one it cannot find in its place',
+        (select) => (select.outerHTML = '<select><option selected>S</option></select>'),
+      ],
+    ])('says it cannot confirm a choice once the page %s', (_case, change) => {
+      // Arrange
+      show('<select><option>S</option><option>L</option></select>');
+      onPage({ do: 'snapshot', limit: 1000 });
+      const select = document.querySelector('select')!;
+      select.addEventListener('change', () => change(select));
+
+      // Act
+      const answer = choose(1, ['L']);
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'done', chosen: [], missing: [], unconfirmed: true });
+    });
+
     function marked(html: string) {
       show(html);
       onPage({ do: 'snapshot', limit: 1000 });
@@ -914,7 +934,6 @@ describe('onPage', () => {
         },
         ['Other'],
       ],
-      ['takes the list away', (select) => select.remove(), ['L']],
     ])('reads what is chosen once the page %s', (_case, change, chosen) => {
       // Arrange
       const select = marked('<select><option>S</option><option>L</option></select>');

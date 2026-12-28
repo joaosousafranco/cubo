@@ -128,6 +128,8 @@ const actedShape = z.discriminatedUnion('outcome', [
     disabled: z.array(z.string()).optional(),
     /** The page changed the choice as it was made. */
     undone: z.boolean().optional(),
+    /** The page replaced or removed the list, so what is chosen could not be read. */
+    unconfirmed: z.boolean().optional(),
     /** After typing: the field holds the text asked for. */
     held: z.boolean().default(true),
     /** The field that does not is a password's. */
@@ -598,6 +600,12 @@ export class WebTools extends ToolFamily {
             );
           }
           const left = chosen.missing.length > 0 ? ` Not found: ${chosen.missing.join(', ')}.` : '';
+          if (chosen.unconfirmed) {
+            return Ok(
+              `The page replaced or removed ${read.label} as the choice was made, so the choice could not be confirmed. ` +
+                `Take a new web_snapshot.${left}`,
+            );
+          }
           const now = chosen.chosen.join(', ') || 'nothing';
           return Ok(
             chosen.undone

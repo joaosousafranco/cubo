@@ -2770,6 +2770,29 @@ describe('WebTools, what else it says of an action', () => {
     );
   });
 
+  it.each<[string, string[], string]>([
+    ['the choice', [], ''],
+    ['what was not found', ['XXL'], ' Not found: XXL.'],
+  ])('says %s could not be confirmed when the list is gone', async (_case, missing, left) => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({
+      point: PAY,
+      select: { outcome: 'done', chosen: [], missing, unconfirmed: true },
+    });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['L', ...missing] });
+
+    // Assert
+    expect(reply).toEqual(
+      ok(
+        'The page replaced or removed - button "Pay" [ref=3] as the choice was made, so the choice could not be confirmed. ' +
+          `Take a new web_snapshot.${left}`,
+      ),
+    );
+  });
+
   it('says the focus moved after typing, not that nothing was typed', async () => {
     // Arrange
     const { call, userTab } = setup();
