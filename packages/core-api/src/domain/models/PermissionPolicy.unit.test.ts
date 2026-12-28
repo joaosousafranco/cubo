@@ -1022,6 +1022,21 @@ describe('PermissionPolicy, a request its call’s earlier reports filled in', (
     expect(dial.kind).toBe('commit');
   });
 
+  it('takes the plan where one reading asks to leave plan mode and both ask', () => {
+    // Arrange
+    const asked = {
+      ...request(undefined, once),
+      reportedKind: 'switch_mode' as const,
+      asAsked: { title: 'Permission requested' },
+    };
+
+    // Act
+    const dial = policy.dialDecision({ levels: PRESET_LEVELS.careful, planFirst: true }, asked);
+
+    // Assert
+    expect(dial).toEqual({ kind: 'plan', level: 'ask' });
+  });
+
   it('asks about a request part of which was not read, whatever the dial', () => {
     // Arrange
     const asked = { ...request('read', once), partlyUnread: true as const };
