@@ -1,7 +1,7 @@
-import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { RuleView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import { act, screen, within } from '@testing-library/react';
-import { anAgentType, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { anAgentType, aRule, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import i18n from '../../i18n/i18n';
@@ -28,11 +28,12 @@ const PLAYBOOK: TaskPlaybook = {
   touches: 0,
 };
 
-function renderSteps(task: TaskView) {
+function renderSteps(task: TaskView, rules: readonly RuleView[] = []) {
   return renderWithOffice(<PlaybookSteps task={task} />, {
     snapshot: aSnapshot({
       agentTypes: [anAgentType(), anAgentType({ id: 'qa', title: 'QA' })],
       tasks: [task],
+      rules,
     }),
   });
 }
@@ -166,6 +167,32 @@ describe('PlaybookSteps', () => {
       checks: '✗ Release',
       kept: null,
     });
+  });
+
+  it('names a built-in limit that refused a check in the reader’s language', async () => {
+    // Arrange
+    const limit = aRule({
+      id: 'builtin:npm-publish',
+      kind: 'limit',
+      title: 'Never publish a package',
+      builtIn: true,
+    });
+    const refused: TaskPlaybook = {
+      ...PLAYBOOK,
+      state: 'blocked',
+      blockedBy: '✗ Release',
+      refusedChecks: [{ check: 'Release', why: { kind: 'limit', limit: limit.title } }],
+    };
+    renderSteps(aTask({ status: 'idle', playbook: refused }), [limit]);
+    await settle();
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect(screen.getByText(/recusou a verificação/).textContent).toBe(
+      'O limite “Nunca publicar um pacote” recusou a verificação “Release”.',
+    );
   });
 
   it('shows every step done, with those you moved on and those sent back', () => {
