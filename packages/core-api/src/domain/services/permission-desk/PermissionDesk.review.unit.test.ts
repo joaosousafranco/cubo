@@ -920,6 +920,24 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       ]);
     });
 
+    it('says which model was asked last when it keeps changing', async () => {
+      // Arrange
+      const desked = await office({
+        verdict: { kind: 'none', review: review({ model: 'small-1', ms: 700 }) },
+      });
+      let looks = 0;
+
+      // Act
+      await desked.outcome(
+        desked.permissions.ask('task-1', REQUEST, screen('a'), () => screen(`${++looks}`)),
+      );
+
+      // Assert
+      expect(desked.unjudged.mock.calls.map((call) => call.slice(1))).toEqual([
+        ['changed', review({ model: 'small-1', ms: 700 })],
+      ]);
+    });
+
     it('does not look again after a block', async () => {
       // Arrange
       const desked = await office({ verdict: BLOCK });

@@ -474,7 +474,7 @@ export class PermissionDesk {
       if (!lookAgain || verdict.kind !== 'none' || signal.aborted) return verdict;
       const now = lookAgain();
       if (isDeepStrictEqual(now, looked)) return verdict;
-      if (again === MAX_REVIEW_LOOKS_AGAIN) return this.reviewer.unjudged(task, 'changed');
+      if (again === MAX_REVIEW_LOOKS_AGAIN) return this.reviewer.unjudged(task, 'changed', verdict.review);
       looked = now;
     }
   }

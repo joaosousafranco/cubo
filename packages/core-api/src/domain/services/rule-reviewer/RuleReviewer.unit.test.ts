@@ -731,7 +731,7 @@ describe('RuleReviewer', () => {
       });
     });
 
-    it('fails when the rules change again while it asks again', async () => {
+    it('fails when the rules change again while it asks again, saying what was asked', async () => {
       // Arrange
       const { addRule, check, askMeasured } = await setup();
       await addRule(ASK_RULE);
@@ -751,10 +751,41 @@ describe('RuleReviewer', () => {
             verdict: 'failed',
             cause: 'error',
             ms: 0,
+            harnessId: 'claude-code',
+            model: 'sonnet',
             unchecked: [BLOCK_RULE, BLOCK_RULE],
           },
         },
         calls: 2,
+      });
+    });
+
+    it('keeps what the last asking said of the model, for a check given up after it', async () => {
+      // Arrange
+      const { reviewer, task } = await setup();
+      const last = {
+        verdict: 'none',
+        harnessId: 'claude-code',
+        model: 'small-1',
+        ms: 700,
+        cached: true,
+        reason: 'Nothing applies.',
+      } as const;
+
+      // Act
+      const verdict = reviewer.unjudged(task, 'changed', last);
+
+      // Assert
+      expect(verdict).toEqual({
+        kind: 'failed',
+        review: {
+          verdict: 'failed',
+          cause: 'changed',
+          harnessId: 'claude-code',
+          model: 'small-1',
+          ms: 700,
+          cached: true,
+        },
       });
     });
 

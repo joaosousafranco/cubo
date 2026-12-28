@@ -112,8 +112,8 @@ export class RuleReviewer {
   }
 
   /** The verdict on a request that is not judged, for a reason the caller found: the person looks. */
-  unjudged(task: Task, cause: ReviewFailureCause): RuleReviewVerdict {
-    return this.namingUnchecked(task, this.failed(cause, 0));
+  unjudged(task: Task, cause: ReviewFailureCause, last?: PermissionReview): RuleReviewVerdict {
+    return this.namingUnchecked(task, this.gaveUp(cause, last));
   }
 
   /**
@@ -160,7 +160,8 @@ export class RuleReviewer {
     const first = await this.underCurrentRules(asked);
     if (!first.stale || !this.holdsOnlyForItsRules(first.verdict)) return first.verdict;
     const second = await this.underCurrentRules(asked);
-    return second.stale ? this.failed('error', 0) : second.verdict;
+    if (!second.stale) return second.verdict;
+    return this.gaveUp('error', second.verdict.kind === 'off' ? undefined : second.verdict.review);
   }
 
   /** A block stands whatever the rules become; "no rule applies", hidden or not, and "ask" do not. */
@@ -450,6 +451,22 @@ export class RuleReviewer {
 
   private failed(cause: ReviewFailureCause, ms: number): RuleReviewVerdict {
     return { kind: 'failed', review: { verdict: 'failed', cause, ms } };
+  }
+
+  /** A check left without a verdict after asking: it still says what was asked, and how long that took. */
+  private gaveUp(cause: ReviewFailureCause, last?: PermissionReview): RuleReviewVerdict {
+    const { harnessId, model, ms = 0, cached } = last ?? {};
+    return {
+      kind: 'failed',
+      review: {
+        verdict: 'failed',
+        cause,
+        ms,
+        ...(harnessId === undefined ? {} : { harnessId }),
+        ...(model === undefined ? {} : { model }),
+        ...(cached ? { cached } : {}),
+      },
+    };
   }
 
   private causeOf(failure: OracleAskFailure): ReviewFailureCause {
