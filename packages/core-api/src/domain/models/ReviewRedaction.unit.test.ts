@@ -556,3 +556,74 @@ describe('ReviewRedaction, a long or unfinished value', () => {
     ]).toEqual([false, true, true, true]);
   });
 });
+
+describe('ReviewRedaction, code that only says where a secret comes from', () => {
+  it.each<[string, string]>([
+    ['a call with nothing given', 'const token = getToken();'],
+    ['one awaited', 'const token = await this.auth.read();'],
+    ['something made', 'const client_secret = new SecretStore()'],
+    ['a call given names', 'api_key = load(name, region)\n'],
+    ['a variable of the environment', 'const token = process.env.API_TOKEN;'],
+    ['one of a web build', 'const apiKey = import.meta.env.VITE_API_KEY'],
+    ['a token set to null', 'let token = null;'],
+    ['a secret set to nothing', 'secret = None\n'],
+    ['one left undefined', 'run({ auth = undefined })'],
+  ])('keeps %s', (_case, content) => {
+    // Act
+    const { text, hidden } = sent({ content });
+
+    // Assert
+    expect([JSON.parse(text).input.content, hidden]).toEqual([content, false]);
+  });
+
+  it.each<[string, string]>([
+    ['a call with no spaces around the equals', 'token=getToken();'],
+    ['one with no space before it', 'token= getToken();'],
+    ['one for a password', 'password = getPassword();'],
+    ['nothing for a password', 'pwd = None'],
+    ['a call given a text', 'token = read("made-up-Zq9value")'],
+    ['one given a number', 'token = read(name, 12345)'],
+    ['one given a member', 'token = read(this.name)'],
+    ['a member of another object', 'token = config.value;'],
+    ['a call with more after it', 'token = getToken() + suffix'],
+    ['a variable with another value to fall back on', 'token = process.env.API_TOKEN || other'],
+    ['another object’s environment', 'token = vault.env.API_TOKEN;'],
+    ['a word that only starts like nothing', 'secret = nullable;'],
+  ])('still hides %s', (_case, content) => {
+    // Act
+    const { hidden } = sent({ content });
+
+    // Assert
+    expect(hidden).toBe(true);
+  });
+});
+
+describe('ReviewRedaction, a secret after code that is left as it is', () => {
+  it.each<[string, string]>([
+    ['nothing and a comma', `f(url, token = None,password=${S})`],
+    ['a call and a comma', `token = getToken(),api_key=${S}`],
+    ['a call for a short password name', `db_pass = getPass(${S})`],
+  ])('hides one written after %s', (_case, content) => {
+    // Act
+    const { text, hidden } = sent({ content });
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it.each(['db_pass = getPass()', 'pass = None'])('still hides %s', (content) => {
+    // Act
+    const { hidden } = sent({ content });
+
+    // Assert
+    expect(hidden).toBe(true);
+  });
+
+  it('keeps a call that closes what it stands in', () => {
+    // Act
+    const { hidden } = sent({ content: 'run({ token = getToken()})' });
+
+    // Assert
+    expect(hidden).toBe(false);
+  });
+});

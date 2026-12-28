@@ -55,12 +55,26 @@ const SHOWN_VALUE = /^(["']?)[\w.-]{0,40}\1$/;
 const TYPE = String.raw`(?:string|number|boolean|bigint|symbol|unknown|any|never|object|null|undefined)(?:\[\])?`;
 /** A member of the object the code is in: `this.token`. */
 const OWN_MEMBER = String.raw`this(?:\??\.[A-Za-z_]\w{0,64}){1,8}`;
+/** Nothing after it on its line that could be part of a value. */
+const ENDS = String.raw`(?=[ \t]{0,16}(?:[;,)}\]\r\n]|$))`;
 /** Code that only names a secret: a type, or a member of its own object, with nothing after it that could be a value. */
-const NAMES_ONLY = String.raw`[ \t]{0,16}(?:${TYPE}(?:[ \t]{0,4}\|[ \t]{0,4}${TYPE}){0,8}|${OWN_MEMBER})(?=[ \t]{0,16}(?:[;,)}\]\r\n]|$))`;
+const NAMES_ONLY = String.raw`[ \t]{0,16}(?:${TYPE}(?:[ \t]{0,4}\|[ \t]{0,4}${TYPE}){0,8}|${OWN_MEMBER})${ENDS}`;
 const MEMBER_ALONE = new RegExp(`^${OWN_MEMBER}[,)}\\]]{0,4}$`);
+const PLAIN_NAME = String.raw`[A-Za-z_$][\w$]{0,64}`;
+/** A call given nothing, or only names: no text or number. */
+const CALL = String.raw`(?:await[ \t]{1,8})?(?:new[ \t]{1,8})?${PLAIN_NAME}(?:\??\.${PLAIN_NAME}){0,8}\((?:[ \t]{0,8}${PLAIN_NAME}(?:[ \t]{0,8},[ \t]{0,8}${PLAIN_NAME}){0,8})?[ \t]{0,8}\)`;
+/** Code that says where a value comes from, or that there is none, read from where the value starts. */
+const NO_VALUE_IN_CODE = new RegExp(
+  String.raw`(?:${CALL}|(?:process|import\.meta)\.env\.${PLAIN_NAME}|null|None|undefined)${ENDS}`,
+  'y',
+);
+/** All that may follow such code in what would be hidden: what closes around it. */
+const CLOSING = /^[,)}\]]{0,4}$/;
+/** An `=` with blanks on both sides, as code writes one and a shell does not. */
+const SPACED_EQUALS = /[ \t]=[ \t]+$/;
 /** A release of a package, as a manifest names one beside it. */
 const VERSION = /^"(?:[\^~]|[<>]=?)?\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?"$/;
-const PASSWORD_NAME = /pass(?:word|wd|phrase|code)|pwd/i;
+const PASSWORD_NAME = /pass(?:word|wd|phrase|code|(?![a-z]))|pwd/i;
 
 /** A header, or a line of a screen or a file: `Name: value`. */
 const LABELLED = new RegExp(
@@ -276,7 +290,22 @@ export class ReviewRedaction {
           ? all
           : hide(all, before, value),
       )
-      .replace(ASSIGNED, hide);
+      .replace(ASSIGNED, (all, before: string, value: string, at: number, whole: string) =>
+        this.writtenAsCode(before, value, whole.slice(at + before.length))
+          ? all
+          : hide(all, before, value),
+      );
+  }
+
+  /**
+   * Whether what is assigned holds no value of its own: the code read from it takes all that would be hidden, so nothing
+   * after a comma goes unread. Never for a name like a password’s, whatever it looks like.
+   */
+  private writtenAsCode(before: string, value: string, rest: string): boolean {
+    if (!SPACED_EQUALS.test(before) || PASSWORD_NAME.test(before)) return false;
+    NO_VALUE_IN_CODE.lastIndex = 0;
+    const code = NO_VALUE_IN_CODE.exec(rest)?.[0];
+    return code !== undefined && CLOSING.test(value.slice(code.length));
   }
 
   /** The sign-in of an address and the values of its secret parameters, as a browser would read it. */
