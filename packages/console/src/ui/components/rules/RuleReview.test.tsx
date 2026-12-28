@@ -18,6 +18,7 @@ import i18n from '../../i18n/i18n';
 import { RequestCard } from '../drawer/PermissionCard';
 import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
 import { PersonCard } from '../people/PersonCard';
+import { Sheet, SheetContent, SheetTitle } from '../primitives/sheet';
 import { CheckingRules } from './CheckingRules';
 import { CHECKING_SETTLE_MS } from './CheckingRulesAnnouncer';
 
@@ -554,6 +555,36 @@ describe('what the rule reviewer said', () => {
 
       // Assert
       expect([between, again, announced().length]).toEqual([1, 1, 0]);
+    });
+
+    it('announces nothing of a check that no part of the page shows', () => {
+      // Act
+      renderWithOffice(<p>Another page</p>, {
+        snapshot: aSnapshot({ sentenceRules: true, tasks: [checking] }),
+      });
+
+      // Assert
+      expect(announced()).toHaveLength(0);
+    });
+
+    it('is still heard while a drawer is open', () => {
+      // Arrange
+      const drawer = (
+        <Sheet open>
+          <SheetContent aria-describedby={undefined}>
+            <SheetTitle>Ada</SheetTitle>
+            <CheckingRules task={checking} />
+          </SheetContent>
+        </Sheet>
+      );
+
+      // Act
+      renderWithOffice(drawer, {
+        snapshot: aSnapshot({ sentenceRules: true, tasks: [checking] }),
+      });
+
+      // Assert
+      expect(announced()).toHaveLength(1);
     });
 
     it('says nothing while the switch is off', () => {

@@ -24,8 +24,7 @@ export function AppProviders({ bindings, theme, children }: AppProvidersProps) {
         <ThemeEnvironmentProvider environment={theme}>
           <TooltipProvider>
             <CommandRefusals />
-            <CheckingRulesAnnouncer />
-            {children}
+            <CheckingRulesAnnouncer>{children}</CheckingRulesAnnouncer>
           </TooltipProvider>
         </ThemeEnvironmentProvider>
       </I18nextProvider>
