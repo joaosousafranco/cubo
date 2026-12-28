@@ -668,6 +668,7 @@ describe('onPage', () => {
       ],
       ['two kinds of separator', 'text', '1234567', '1.234,567', { outcome: 'done', held: false }],
       ['a point after a zero', 'text', '0500', '0.500', { outcome: 'done', held: false }],
+      ['thousands of its own', 'text', '1,234', '$1,234', { outcome: 'done' }],
       ['thousands parted twice', 'text', '1234567', '1,234,567', { outcome: 'done' }],
       ['a minus before a currency', 'text', '-5', '-$5.00', { outcome: 'done' }],
       ['a comma’s decimals of nothing', 'text', '1234', '1.234,0 €', { outcome: 'done' }],
