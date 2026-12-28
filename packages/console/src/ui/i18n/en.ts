@@ -267,7 +267,7 @@ export const en = {
     decline: 'Decline',
     cut_one: '… (cut: {{count}} more character)',
     cut_other: '… (cut: {{count}} more characters)',
-    cutDenyOnly: 'The command is too long to show in full, so it cannot be allowed from here.',
+    cutDenyOnly: 'This request is too long to show in full, so it cannot be allowed.',
     middleLeftOut_one:
       'Too long to show whole: {{count}} character is left out of the middle of the text.',
     middleLeftOut_other:
@@ -2350,7 +2350,7 @@ export const en = {
       changed: 'what the request is about kept changing while it was checked.',
       unclear: 'it could not tell what the action does.',
       invisible: 'the request holds characters that show nothing or reorder text.',
-      password: 'it may hold a password, so no model was asked.',
+      password: 'it may hold a password, so it was left to you.',
     },
     noModel: 'no model was asked',
     defaultModel: 'default model',
@@ -3139,9 +3139,9 @@ export const en = {
     allowAll: 'Allow all',
     allowOthers: 'Allow the others',
     cutSome_one:
-      '{{count}} of these has a command too long to show in full, so it cannot be allowed from here.',
+      '{{count}} of these requests is too long to show in full, so it cannot be allowed.',
     cutSome_other:
-      '{{count}} of these have commands too long to show in full, so they cannot be allowed from here.',
+      '{{count}} of these requests are too long to show in full, so they cannot be allowed.',
     allow: 'Allow',
     partlyUnread:
       'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',

@@ -146,18 +146,21 @@ describe('what the rule reviewer said', () => {
     });
 
     it.each([
-      ['en', 'it may hold a password, so no model was asked.'],
-      ['pt-PT', 'pode conter uma palavra-passe, por isso nenhum modelo foi consultado.'],
-    ])('says why no model read what may hold a password, in %s', async (language, reason) => {
-      // Arrange
-      await act(() => i18n.changeLanguage(language));
+      ['en', 'it may hold a password, so it was left to you.'],
+      ['pt-PT', 'pode conter uma palavra-passe, por isso ficou para si.'],
+    ])(
+      'says why what may hold a password was left to the person, in %s',
+      async (language, reason) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
 
-      // Act
-      renderCard(aRequest({ review: aFailure('password') }));
+        // Act
+        renderCard(aRequest({ review: aFailure('password') }));
 
-      // Assert
-      expect(screen.getByRole('region', { name: /Ada/ })).toHaveTextContent(reason);
-    });
+        // Assert
+        expect(screen.getByRole('region', { name: /Ada/ })).toHaveTextContent(reason);
+      },
+    );
 
     it('says, once the checks are used up, that every request now asks', () => {
       // Act
@@ -383,11 +386,11 @@ describe('what the rule reviewer said', () => {
     });
 
     it.each([
-      ['en', 'Deny', 'The command is too long to show in full, so it cannot be allowed from here.'],
+      ['en', 'Deny', 'This request is too long to show in full, so it cannot be allowed.'],
       [
         'pt-PT',
         'Recusar',
-        'O comando é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado a partir daqui.',
+        'Este pedido é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
       ],
     ])('offers only %s-language Deny on a cut card, and says why', async (language, deny, why) => {
       // Arrange
@@ -512,6 +515,18 @@ describe('what the rule reviewer said', () => {
 
       // Assert
       expect(container).toHaveTextContent('Rule reviewer · no model was asked');
+    });
+
+    it.each<[string, Partial<PermissionReview>, string]>([
+      ['no model was asked', { harnessId: undefined, ms: 0 }, 'no model was asked'],
+      ['one was asked earlier', { model: 'small-1', ms: 700 }, 'small-1 · 0.7 s'],
+    ])('tells truly of a password prompt where %s', (_case, asked, footer) => {
+      // Act
+      const { container } = renderEntry(anEntry(aFailure('password', asked)));
+
+      // Assert
+      expect(container).toHaveTextContent('it may hold a password, so it was left to you.');
+      expect(container).toHaveTextContent(`Rule reviewer · ${footer}`);
     });
 
     it('does not take a rule for a request allowed for good for one of yours', () => {

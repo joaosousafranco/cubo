@@ -1585,7 +1585,7 @@ describe('DecideList · block rules not fully checked', () => {
     });
   });
 
-  const WHY = 'The command is too long to show in full, so it cannot be allowed from here.';
+  const WHY = 'This request is too long to show in full, so it cannot be allowed.';
   const cut = (id: string) => {
     const task = notChecked(id);
     const request = { ...task.pendingPermission!, detailCut: 9, detailCutAt: 5 };
@@ -1624,9 +1624,7 @@ describe('DecideList · block rules not fully checked', () => {
     // Assert
     expect(screen.queryByRole('button', { name: 'Allow all' })).not.toBeInTheDocument();
     expect(
-      screen.getByText(
-        '1 of these has a command too long to show in full, so it cannot be allowed from here.',
-      ),
+      screen.getByText('1 of these requests is too long to show in full, so it cannot be allowed.'),
     ).toBeInTheDocument();
     expect(answered(client)).toEqual([
       { taskId: 'task-2', cardId: 'card-task-2', optionId: 'yes' },
@@ -1658,6 +1656,38 @@ describe('DecideList · block rules not fully checked', () => {
     // Assert
     expect(buttons()).toEqual(['Deny all', 'One by one']);
     expect(screen.getByText(WHY)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'en',
+      [cut('task-1'), checked('task-2')],
+      '1 of these requests is too long to show in full, so it cannot be allowed.',
+    ],
+    [
+      'en',
+      [cut('task-1'), cut('task-2'), checked('task-3')],
+      '2 of these requests are too long to show in full, so they cannot be allowed.',
+    ],
+    [
+      'pt-PT',
+      [cut('task-1'), checked('task-2')],
+      '1 destes pedidos é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
+    ],
+    [
+      'pt-PT',
+      [cut('task-1'), cut('task-2'), checked('task-3')],
+      '2 destes pedidos são demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados.',
+    ],
+  ])('says in %s how many of a group cannot be allowed', async (language, tasks, says) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    render({ sentenceRules: true, tasks });
+
+    // Assert
+    expect(screen.getByText(says)).toBeInTheDocument();
   });
 
   it('says nothing of it while the switch is off', () => {

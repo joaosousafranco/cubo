@@ -271,7 +271,7 @@ export const pt: Dictionary = {
     cut_one: '… (cortado: mais {{count}} carácter)',
     cut_other: '… (cortado: mais {{count}} caracteres)',
     cutDenyOnly:
-      'O comando é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado a partir daqui.',
+      'Este pedido é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
     middleLeftOut_one:
       'Demasiado longo para mostrar por inteiro: falta {{count}} carácter do meio do texto.',
     middleLeftOut_other:
@@ -2395,7 +2395,7 @@ export const pt: Dictionary = {
       changed: 'aquilo a que o pedido se refere continuou a mudar durante a verificação.',
       unclear: 'não conseguiu perceber o que a ação faz.',
       invisible: 'o pedido contém caracteres que não se veem ou que reordenam o texto.',
-      password: 'pode conter uma palavra-passe, por isso nenhum modelo foi consultado.',
+      password: 'pode conter uma palavra-passe, por isso ficou para si.',
     },
     noModel: 'nenhum modelo foi consultado',
     defaultModel: 'modelo predefinido',
@@ -3205,9 +3205,9 @@ export const pt: Dictionary = {
     allowAll: 'Autorizar todos',
     allowOthers: 'Autorizar os restantes',
     cutSome_one:
-      '{{count}} destes pedidos tem um comando demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado a partir daqui.',
+      '{{count}} destes pedidos é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
     cutSome_other:
-      '{{count}} destes pedidos têm comandos demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados a partir daqui.',
+      '{{count}} destes pedidos são demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados.',
     allow: 'Autorizar',
     partlyUnread:
       'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
