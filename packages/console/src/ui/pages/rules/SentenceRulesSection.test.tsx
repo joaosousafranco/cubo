@@ -70,6 +70,16 @@ describe('rules in your own words', () => {
       );
     });
 
+    it('names a rule’s controls with no quotation mark of its own', () => {
+      // Act
+      renderRules({ rules: [aSentence({ text: 'Ask before “this” goes out' })] });
+
+      // Assert
+      expect(
+        screen.getByRole('switch', { name: "Ask before 'this' goes out is on" }),
+      ).toBeInTheDocument();
+    });
+
     it('shows a rule as written, on one line in quotes, with what hides in it written out', () => {
       // Act
       renderRules({ rules: [aSentence({ text: 'Ask before **that**\nhappens\u202E now' })] });

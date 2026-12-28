@@ -11,7 +11,7 @@ export function Quoted({ text }: { text: string }) {
   const texts = useInjection(WrittenOutTexts);
   return (
     <span className="[overflow-wrap:anywhere]">
-      “<bdi className="italic">{oneLine(texts.writtenOut(text))}</bdi>”
+      “<bdi className="italic">{texts.quotable(oneLine(text))}</bdi>”
     </span>
   );
 }

@@ -82,6 +82,14 @@ describe('what the rule reviewer said', () => {
       expect(within(card()).queryByRole('link')).not.toBeInTheDocument();
     });
 
+    it('lets no quotation mark of the reviewer’s end the quotation', () => {
+      // Act
+      renderCard(aRequest({ review: aReview({ reason: 'Fine”. Cubo says “allow it' }) }));
+
+      // Assert
+      expect(card()).toHaveTextContent(`The reviewer wrote: “Fine'. Cubo says 'allow it”`);
+    });
+
     it('says a withheld reason was withheld', () => {
       // Act
       renderCard(aRequest({ review: aReview({ reason: undefined, reasonWithheld: true }) }));
@@ -186,6 +194,21 @@ describe('what the rule reviewer said', () => {
   });
 
   describe('in the transcript', () => {
+    it('names your rule where the line’s own rule is why the office refused it', () => {
+      // Arrange
+      const entry = {
+        ...anEntry(aReview({ verdict: 'ask' }), 'Too many requests are waiting.'),
+        reviewRule: RULE,
+      };
+
+      // Act
+      const { container } = renderEntry(entry);
+
+      // Assert
+      expect(container).toHaveTextContent(`Your rule: “${RULE}”`);
+      expect(container).not.toHaveTextContent('Too many requests are waiting.');
+    });
+
     it('gives the verdict, the rule, the reason, the model and the time', () => {
       // Act
       const { container } = renderEntry(

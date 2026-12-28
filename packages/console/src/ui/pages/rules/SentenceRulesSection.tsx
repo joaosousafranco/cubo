@@ -35,7 +35,7 @@ const PROBLEMS = {
 /** A rule's sentence as the name of its controls. */
 function useRuleName(): (rule: RuleView) => string {
   const texts = useInjection(WrittenOutTexts);
-  return (rule) => oneLine(texts.writtenOut(rule.text));
+  return (rule) => texts.quotable(oneLine(rule.text));
 }
 
 function RemoveRule({ rule }: { rule: RuleView }) {
