@@ -147,8 +147,23 @@ describe('ChromeBrowserEngines', () => {
     // Assert
     expect([page.id, socket.methods().slice(4), onSession(socket, 'Page.enable')]).toEqual([
       'target-1',
-      ['Target.createTarget', 'Target.attachToTarget', 'Page.enable'],
+      [
+        'Target.createTarget',
+        'Target.attachToTarget',
+        'Page.enable',
+        'Emulation.setFocusEmulationEnabled',
+      ],
       [{ params: {}, sessionId: 'session-1' }],
+    ]);
+  });
+
+  it('keeps the focus in every page of a browser it started, so a field filled by script hears of it', async () => {
+    // Act
+    const { socket } = await aPage();
+
+    // Assert
+    expect(onSession(socket, 'Emulation.setFocusEmulationEnabled')).toEqual([
+      { params: { enabled: true }, sessionId: 'session-1' },
     ]);
   });
 
@@ -1197,6 +1212,14 @@ describe('ChromeBrowserEngines', () => {
         opened: ['app from ? http://localhost:3000/', 'cart from ? http://x/cart'],
         closedPages: [],
       });
+    });
+
+    it('leaves where the focus is in the pages of a browser it only follows', async () => {
+      // Act
+      const { socket } = await following();
+
+      // Assert
+      expect(socket.methods()).not.toContain('Emulation.setFocusEmulationEnabled');
     });
 
     it('leaves a browser it only follows unguarded: it is not the office’s to hold back', async () => {

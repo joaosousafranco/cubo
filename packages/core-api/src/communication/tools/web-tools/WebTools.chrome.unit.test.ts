@@ -725,6 +725,25 @@ for (const name of ['input', 'change'])
     expect(heard).toEqual(all.flatMap(([id]) => [`${id} input true`, `${id} change true`]));
   });
 
+  it('tells a field it has the focus before its text, in a tab that is not the last one opened', async () => {
+    // Arrange: with another tab opened, the first is no longer the browser's own.
+    await show(`<input id="f" aria-label="Search"><script>
+window.heard = [];
+for (const name of ['focus', 'input'])
+  addEventListener(name, (event) => event.target === f && heard.push(name), true);
+</script>`);
+    const ref = await refOf('Search');
+    await call('web_open');
+
+    // Act
+    await call('web_type', { ref, text: 'shoes', tab: 1 });
+    const [heard] = await change('heard')();
+    await call('web_close', { tab: 2 });
+
+    // Assert
+    expect(heard).toEqual(['focus', 'input']);
+  });
+
   it('types into a text area after what it holds, and empties it', async () => {
     // Arrange
     await show(`<textarea id="f" aria-label="Note"></textarea>`);

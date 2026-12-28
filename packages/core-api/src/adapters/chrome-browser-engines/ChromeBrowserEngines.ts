@@ -60,9 +60,13 @@ class ChromePage implements BrowserPage {
     return this.cdp.send(method, params, this.sessionId);
   }
 
-  /** Turns on the page's events. */
-  async prepare(): Promise<void> {
+  /**
+   * Turns on the page's events. With `ownFocus` the page also has the focus at all times, as one a person is using does:
+   * a page without it hears of no field getting the focus from a script.
+   */
+  async prepare(ownFocus: boolean): Promise<void> {
     await this.send('Page.enable');
+    if (ownFocus) await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   }
 
   /** A script world was made in the page: the office's own in the main frame, which has the target's id, is kept. */
@@ -375,7 +379,8 @@ class ChromeEngine implements BrowserEngine {
       this.fields.text(attached, 'sessionId'),
     );
     this.pages.set(targetId, page);
-    await page.prepare();
+    // A followed browser is the person's own: where its focus is stays as they have it.
+    await page.prepare(!this.followed);
     return Ok(page);
   }
 
