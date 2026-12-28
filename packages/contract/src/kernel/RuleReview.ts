@@ -27,7 +27,7 @@ export const REVIEW_FAILURE_CAUSES = [
   'unclear',
   // No rule applied, and the request holds characters that show nothing or reorder text.
   'invisible',
-  // Keys typed where a password is asked for: they are a secret, so no model is asked.
+  // Keys typed where a password is asked for, or a command written to take one: no model is asked.
   'password',
 ] as const;
 

@@ -210,4 +210,73 @@ describe('UncheckedRequests', () => {
       expect(cause).toBeUndefined();
     });
   });
+
+  describe('happy path, a command written to take a password', () => {
+    const run = (input: unknown, title = 'Run'): ReviewInput => ({ title, tool: 'Bash', input });
+    const command = (text: string) => run({ command: text });
+
+    it.each<[string, ReviewInput]>([
+      ['a password read from the input', command('login -u a --password-stdin')],
+      ['a token read from the input', command('runner login --token-stdin < file')],
+      ['a token given on the input', command('gh auth login --with-token < file')],
+      ['passwords set from a list', command('cat users | chpasswd')],
+      ['an administrator password from the input', command('echo x | sudo -S apt update')],
+      ['one with its flags run together', command('sudo -kS true')],
+      ['one after another flag and its value', command('sudo -u root -S id')],
+      ['one with the long flag', command('sudo --stdin id')],
+      ['one with the flag on the next line', command('sudo \\\n-S id')],
+      ['a variable kept for a user', command('setx API_TOKEN x')],
+      ['one kept by its Windows program', command('SETX.EXE NAME x /M')],
+      ['one kept from a script', command("[Environment]::SetEnvironmentVariable('A','b','User')")],
+      ['a container sign-in', command('docker login -u a -p x ghcr.io')],
+      ['one with a semicolon in quotes', command('docker login -u "a;b" -p x')],
+      ['one with a bar in quotes', command("docker login -u 'a|b' -p x")],
+      ['one with quotes escaped inside a text', command('sh -c "docker login -u \\"a&b\\" -p x"')],
+      ['an administrator with a mark in quotes', command('sudo -p "a;b" -S id')],
+      ['one after a quote never closed', command('docker login -u "a -p x')],
+      ['arguments under another name', run({ command: 'docker', argv: ['login', '-p', 'x'] })],
+      ['arguments as a list', run({ command: 'docker', arguments: ['login', '-p', 'x'] })],
+      [
+        'a subcommand and its flags',
+        run({ command: 'docker', subcommand: 'login', flags: '-p x' }),
+      ],
+      ['one of another container program', command('podman login --username a -p x quay.io')],
+      ['a chart registry sign-in', command('helm registry login -u a -p x host')],
+      ['one with its value joined', command('docker login -u a -px')],
+      ['one with the flag on the next line', command('docker login -u a \\\r\n-p x')],
+      ['a certificate passphrase given to it', command('openssl rsa -in k -passin pass:x')],
+      ['one for what it writes', command('openssl pkcs12 -export -passout "pass:x"')],
+      ['a program and its arguments', run({ command: 'docker', args: ['login', '-p', 'x'] })],
+      ['a command given as words', run({ command: ['bash', '-lc', 'docker login -p x'] })],
+      ['a script under another name', run({ cmd: 'x | chpasswd' })],
+      ['a line typed into a tab', run({ keys: 'docker login -p x{enter}' })],
+      ['an input that is a text', run('docker login -p x')],
+      ['a command another harness describes', run({ arguments: { command: 'x | chpasswd' } })],
+      ['one only its title names', { title: 'docker login -p x' }],
+    ])('does not check %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBe('password');
+    });
+
+    it.each<[string, ReviewInput]>([
+      ['a container port', command('docker run -p 80:80 image')],
+      ['a sign-in that names only the user', command('docker login -u a ghcr.io')],
+      ['a port after a sign-in in another command', command('docker login; docker run -p 80:80 i')],
+      ['an administrator command with no such flag', command('sudo apt update -s')],
+      ['a flag of another command', command('sudo true; ls -S')],
+      ['shell options', command('set -x; ls')],
+      ['a passphrase read from a file', command('openssl rsa -passin file:p.txt')],
+      ['text a file would hold', { title: 'Write', content: ['docker login -p x'] }],
+      ['arguments that are no text', run({ command: 5, args: [1] })],
+    ])('checks %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBeUndefined();
+    });
+  });
 });

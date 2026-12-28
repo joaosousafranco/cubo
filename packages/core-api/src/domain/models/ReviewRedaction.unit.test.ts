@@ -244,9 +244,7 @@ describe('ReviewRedaction', () => {
 
 /** Lines of base64 shaped like a key’s, and made up. */
 const KEY_LINES = Array.from({ length: 3 }, () => 'QUJDREVG'.repeat(8)).join('\n');
-const keyMarker = (end: 'BEGIN' | 'END') => ['-----', end, ' PRIVATE', ' KEY-----'].join('');
-/** The program that runs another as a superuser, named only as test data. */
-const ELEVATE = ['su', 'do'].join('');
+const keyMarker = (end: 'BEGIN' | 'END') => `-----${end} PRIVATE KEY-----`;
 
 describe('ReviewRedaction, values beside a name that has something hidden', () => {
   it.each<[string, object]>([
@@ -279,7 +277,7 @@ describe('ReviewRedaction, a secret written in another shape', () => {
     ['a password flag of a wrapper', { command: `sshpass -p ${S} ssh me@h` }],
     ['a password flag of a store’s client', { command: `redis-cli -h h -a ${S} ping` }],
     ['a secret piped to a sign-in', { command: `echo ${S} | runner login --password-stdin` }],
-    ['one piped to a superuser', { command: `printf '%s' '${S}' | ${ELEVATE} -S true` }],
+    ['one piped to a superuser', { command: `printf '%s' '${S}' | sudo -S true` }],
   ])('hides %s', (_case, input) => {
     // Act
     const { text, hidden } = sent(input);
@@ -467,6 +465,8 @@ describe('ReviewRedaction, a command inside another’s text, or over lines', ()
     ['a value on the next line', `redis-cli -a \\\r\n  ${S} ping`],
     ['a pipe on the next line', `echo ${S} \\\n  | runner login --password-stdin`],
     ['a wrapper’s value on the next line', `sshpass -p \\\n ${S} ssh h`],
+    ['a flag joined to the line carried on', `mysql -u app\\\n-p${S} db`],
+    ['a store’s flag joined to the line carried on', `redis-cli -h h\\\r\n-a ${S} ping`],
   ])('hides %s', (_case, command) => {
     // Act
     const { text, hidden } = sent({ command });

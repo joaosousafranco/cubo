@@ -73,7 +73,7 @@ const SHELL_VARIABLE =
   /(\$(?:env:(\w+)|\{env:([^}\n]{1,200})\})[ \t]*\+?=(?!=)[ \t]*)("(?:`[\s\S]|""|[^"`]){0,4096}"|'(?:''|[^']){0,4096}'|[^\s;|&"']+)/gi;
 
 /** What parts two words of a command: blanks, or a line carried on. */
-const BLANK = String.raw`(?:[ \t]|\\\r?\n)`;
+export const BLANK = String.raw`(?:[ \t]|\\\r?\n)`;
 /** A text in quotes written escaped, inside another: it may hold what would end a command. */
 const IN_ESCAPED_QUOTES = String.raw`\\{1,16}"[^"\\\n]{0,1000}\\{1,16}"|\\{1,16}'[^'\\\n]{0,1000}\\{1,16}'`;
 /** One argument as it is typed. */
@@ -86,12 +86,13 @@ const SAME_COMMAND = String.raw`(?:\\(?:\r?\n|[^\r\n])|"(?:\\[\s\S]|[^"\\\n]){0,
 const ANY_OF_THE_COMMAND = String.raw`(?:\\\r?\n|[^\n;|&]){0,200}?`;
 /** The same for quotes written escaped, inside another text. Its two kinds start differently, so it never backtracks far. */
 const ESCAPED_QUOTES = String.raw`(?:\\{1,16}"[^"\\\n]{0,200}\\{1,16}"|\\\r?\n|[^\n;|&"\\]){0,200}?`;
+/** The three readings of what stands between a program and its flag. */
+export const COMMAND_GAPS: readonly string[] = [SAME_COMMAND, ESCAPED_QUOTES, ANY_OF_THE_COMMAND];
 /** Clients that take a password on their command line. */
-const PASSWORD_ARGUMENTS: readonly RegExp[] = [SAME_COMMAND, ESCAPED_QUOTES, ANY_OF_THE_COMMAND]
-  .flatMap((between) => [
-    String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b${between}[ \t]-p)`,
-    String.raw`(\bredis-cli\b${between}[ \t]-a${BLANK}{1,8})`,
-  ])
+const PASSWORD_ARGUMENTS: readonly RegExp[] = COMMAND_GAPS.flatMap((between) => [
+  String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b${between}${BLANK}-p)`,
+  String.raw`(\bredis-cli\b${between}${BLANK}-a${BLANK}{1,8})`,
+])
   .concat(String.raw`(\bsshpass${BLANK}{1,8}-p${BLANK}{0,8})`)
   .map((before) => new RegExp(`${before}${ARGUMENT}`, 'g'));
 /** What is written out for a command that reads a secret from what is piped to it. */
