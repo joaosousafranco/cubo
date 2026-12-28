@@ -660,8 +660,9 @@ export class TasksService {
   }
 
   /**
-   * A message for the task's person: it goes now when they are free, and waits in the queue while they work, or while the
-   * office is at its limit of people working and they are not among them.
+   * A message for the task's person: it goes now when they are free, and waits in the queue while they work, while a turn
+   * or a start of the task is still under way, or while the office is at its limit of people working and they are not among
+   * them.
    */
   async send(
     taskId: string,
@@ -676,15 +677,20 @@ export class TasksService {
       return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'send'));
     const [, kept] = await this.keep(task, attachments);
     if (kept) return Fail(kept);
+    // Read again: keeping the files gave way to others, such as a message sent at the same instant.
+    const current = this.journal.get(taskId)!;
+    if (current.status === 'closed')
+      return Fail(new InvalidTaskTransitionFailure(taskId, current.status, 'send'));
     const free =
-      (task.status === 'idle' || this.taskLifecycle.canRestart(task)) &&
-      this.runner.hasRoomFor(task);
-    if (free && task.status === 'idle' && this.runner.hasSession(taskId)) {
+      !this.runner.isBusy(taskId) &&
+      (current.status === 'idle' || this.taskLifecycle.canRestart(current)) &&
+      this.runner.hasRoomFor(current);
+    if (free && current.status === 'idle' && this.runner.hasSession(taskId)) {
       void this.runner.send(taskId, message);
     } else if (free) {
       void this.runner.start(taskId, { kind: 'message', text: message });
     } else {
-      this.journal.save(this.taskLifecycle.queueMessage(task, message, this.clock.now())[0]!);
+      this.journal.save(this.taskLifecycle.queueMessage(current, message, this.clock.now())[0]!);
     }
     return Ok(undefined);
   }

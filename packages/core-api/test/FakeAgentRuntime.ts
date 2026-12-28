@@ -76,8 +76,17 @@ export class FakeAgentSession implements AgentSession {
     if (!this.holdCancel) this.finishTurn('cancelled');
   }
 
+  /** Keeps a mode change waiting until the test ends it. */
+  holdMode = false;
+  private switching: (() => void) | undefined;
+
+  finishMode(): void {
+    this.switching?.();
+  }
+
   async setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
     this.modes.push(modeId);
+    if (this.holdMode) await new Promise<void>((resolve) => (this.switching = resolve));
     if (this.requestFailure) return Fail(this.requestFailure);
     this.controls = { ...this.controls, currentModeId: modeId };
     return Ok(undefined);
@@ -178,6 +187,8 @@ export class FakeAgentRuntime implements AgentRuntime {
   /** Keeps a session opening until the test ends it, as an agent slow to start one does. */
   holdOpen = false;
   private opening: (() => void) | undefined;
+  /** Makes the sessions opened from now on hold their mode changes. */
+  holdMode = false;
 
   finishOpen(): void {
     this.opening?.();
@@ -200,6 +211,7 @@ export class FakeAgentRuntime implements AgentRuntime {
       request.listener,
       this.acceptsImages,
     );
+    session.holdMode = this.holdMode;
     this.sessions.push(session);
     return Ok(session);
   }

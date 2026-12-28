@@ -13,6 +13,7 @@ import { answerOracle, flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
 import { MessageAlreadySentFailure } from '../../models/MessageAlreadySentFailure';
@@ -34,6 +35,7 @@ import type { NewTaskInput } from './TasksService';
 const models = new TestModels();
 
 const STORAGE = new StorageFailure('disk full');
+const NOTES = { name: 'notes.txt', mediaType: 'text/plain', data: 'aGk=' };
 const FOR_RITA: NewTaskInput = {
   floorId: 'floor-1',
   prompt: 'Fix the bug',
@@ -1926,38 +1928,98 @@ Who: software-engineer
       },
     );
 
-    it.each(['queued', 'steered'] as const)(
-      'stops the task when you stop it then, leaving no session open and keeping the %s message for the next one',
-      async (way) => {
+    it.each([
+      ['queued', 'once the old session has closed'],
+      ['steered', 'once the old session has closed'],
+      ['queued', 'before the old session has closed'],
+      ['steered', 'before the old session has closed'],
+    ] as const)(
+      'holds a stop made then, and sends the %s message ahead of one sent %s',
+      async (way, when) => {
         // Arrange
         const { office, taskId, old } = await replacing(way);
+        await office.tasksService.stop(taskId);
+        if (when === 'once the old session has closed') {
+          old.finishClose();
+          await flush();
+        }
 
         // Act
-        await office.tasksService.stop(taskId);
-        old.finishClose();
-        await flush();
-        const stopped = {
-          status: office.journal.get(taskId)!.status,
-          live: office.runner.hasSession(taskId),
-          open: office.runtime.sessions.filter((session) => !session.closed).length,
-          prompted: office.runtime.sessions.flatMap((session) => session.prompts).length,
-        };
         await office.tasksService.send(taskId, 'Second');
+        old.finishClose();
         await flush();
 
         // Assert
         const next = office.runtime.lastSession.prompts.join('');
         expect({
-          stopped,
-          first: next.indexOf('First') >= 0,
-          inOrder: next.indexOf('First') < next.indexOf('Second'),
+          status: office.journal.get(taskId)!.status,
+          open: office.runtime.sessions.filter((session) => !session.closed).length,
+          prompted: office.runtime.sessions.flatMap((session) => session.prompts).length,
+          order: next.match(/First|Second/g),
+          queued: office.journal.get(taskId)!.queuedMessages,
         }).toEqual({
-          stopped: { status: 'stopped', live: false, open: 0, prompted: 1 },
-          first: true,
-          inOrder: true,
+          status: 'working',
+          open: 1,
+          prompted: 2,
+          order: ['First', 'Second'],
+          queued: [],
         });
       },
     );
+
+    it('leaves no session open for a task stopped then', async () => {
+      // Arrange
+      const { office, taskId, old } = await replacing('queued');
+
+      // Act
+      await office.tasksService.stop(taskId);
+      old.finishClose();
+      await flush();
+
+      // Assert
+      expect({
+        status: office.journal.get(taskId)!.status,
+        live: office.runner.hasSession(taskId),
+        open: office.runtime.sessions.filter((session) => !session.closed).length,
+        prompted: office.runtime.sessions.flatMap((session) => session.prompts).length,
+      }).toEqual({ status: 'stopped', live: false, open: 0, prompted: 1 });
+    });
+
+    it('holds a stop made then when you restart it before the old session has closed', async () => {
+      // Arrange
+      const { office, taskId, old } = await replacing('queued');
+      await office.tasksService.stop(taskId);
+
+      // Act
+      await office.tasksService.restart(taskId);
+      old.finishClose();
+      await flush();
+
+      // Assert
+      expect({
+        status: office.journal.get(taskId)!.status,
+        open: office.runtime.sessions.filter((session) => !session.closed).length,
+        prompted: office.runtime.sessions.flatMap((session) => session.prompts).length,
+        first: office.runtime.lastSession.prompts.join('').includes('First'),
+      }).toEqual({ status: 'working', open: 1, prompted: 2, first: true });
+    });
+
+    it('sends a file sent then with its own message, not with the one before', async () => {
+      // Arrange
+      const { office, taskId, old } = await replacing('queued');
+
+      // Act
+      await office.tasksService.send(taskId, 'Second', [NOTES]);
+      old.finishClose();
+      await flush();
+      office.runtime.lastSession.finishTurn();
+      await flush();
+
+      // Assert
+      expect(
+        office.runtime.lastSession.prompts.map((prompt) => prompt.includes('notes.txt')),
+      ).toEqual([false, true]);
+    });
 
     it('keeps nothing of the message when the task is closed then', async () => {
       // Arrange
@@ -1975,6 +2037,382 @@ Who: software-engineer
         live: office.runner.hasSession(taskId),
         open: office.runtime.sessions.filter((session) => !session.closed).length,
       }).toEqual({ said: false, live: false, open: 0 });
+    });
+  });
+
+  describe('a message around the end of a turn', () => {
+    /** A task whose first turn runs, or has just ended with its checkpoint still being taken. */
+    async function running() {
+      const office = await loaded();
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+      const taskId = start!.task.id;
+      office.checkpoints.holding = true;
+      return { office, taskId, old: office.runtime.lastSession };
+    }
+
+    /** Lets the checkpoint be taken, and ends each turn that follows. */
+    async function settle(office: Awaited<ReturnType<typeof running>>['office']) {
+      office.checkpoints.holding = false;
+      office.checkpoints.release();
+      await flush();
+      while (office.runtime.lastSession.turnRunning) {
+        office.runtime.lastSession.finishTurn();
+        await flush();
+      }
+    }
+
+    /** What the sessions opened after the first were prompted with, by the words that matter. */
+    function since(office: Awaited<ReturnType<typeof running>>['office']) {
+      return office.runtime.sessions
+        .slice(1)
+        .flatMap((session) => session.prompts)
+        .map((prompt) => prompt.match(/First|Second/g));
+    }
+
+    it('answers one sent after an edit, while the checkpoint is taken, in a new session', async () => {
+      // Arrange
+      const { office, taskId, old } = await running();
+      await office.runner.recycle('staff-1');
+      old.finishTurn();
+      await flush();
+
+      // Act
+      await office.tasksService.send(taskId, 'First');
+      await flush();
+      await settle(office);
+
+      // Assert
+      expect({
+        old: old.prompts.length,
+        since: since(office),
+        status: office.journal.get(taskId)!.status,
+      }).toEqual({ old: 1, since: [['First']], status: 'idle' });
+    });
+
+    it('sends one that cut the turn short, after an edit while the checkpoint is taken', async () => {
+      // Arrange
+      const { office, taskId, old } = await running();
+      await office.tasksService.steer(taskId, 'First');
+      await flush();
+
+      // Act
+      await office.runner.recycle('staff-1');
+      await settle(office);
+
+      // Assert
+      expect({
+        old: [old.prompts.length, old.closed],
+        since: since(office),
+        status: office.journal.get(taskId)!.status,
+      }).toEqual({ old: [1, true], since: [['First']], status: 'idle' });
+    });
+
+    it('keeps a queued message ahead of one sent after an edit while the checkpoint is taken', async () => {
+      // Arrange
+      const { office, taskId, old } = await running();
+      await office.tasksService.send(taskId, 'First');
+      old.finishTurn();
+      await flush();
+
+      // Act
+      await office.runner.recycle('staff-1');
+      await office.tasksService.send(taskId, 'Second');
+      await flush();
+      await settle(office);
+
+      // Assert
+      expect({ old: old.prompts.length, since: since(office) }).toEqual({
+        old: 1,
+        since: [['First', 'Second']],
+      });
+    });
+
+    it('sends one sent after a plain interrupt once the checkpoint is taken', async () => {
+      // Arrange
+      const { office, taskId, old } = await running();
+      await office.tasksService.interrupt(taskId);
+      await flush();
+
+      // Act
+      await office.tasksService.send(taskId, 'First');
+      await settle(office);
+
+      // Assert
+      expect(old.prompts.map((prompt) => prompt.includes('First'))).toEqual([false, true]);
+    });
+
+    it('sends one sent after a stop while the checkpoint is taken', async () => {
+      // Arrange
+      const { office, taskId, old } = await running();
+      old.finishTurn();
+      await flush();
+      await office.tasksService.stop(taskId);
+
+      // Act
+      await office.tasksService.send(taskId, 'First');
+      await settle(office);
+
+      // Assert
+      expect({
+        prompts: old.prompts.map((prompt) => prompt.includes('First')),
+        status: office.journal.get(taskId)!.status,
+      }).toEqual({ prompts: [false, true], status: 'idle' });
+    });
+
+    it('keeps the session of a task restarted and edited while the old turn’s checkpoint is taken', async () => {
+      // Arrange
+      const { office, taskId, old } = await running();
+      old.finishTurn();
+      await flush();
+      await office.tasksService.stop(taskId);
+      await office.tasksService.restart(taskId);
+      await flush();
+      await office.runner.recycle('staff-1');
+      const current = office.runtime.lastSession;
+
+      // Act
+      office.checkpoints.release();
+      await flush();
+
+      // Assert
+      expect({
+        closed: current.closed,
+        live: office.runner.hasSession(taskId),
+        status: office.journal.get(taskId)!.status,
+      }).toEqual({ closed: false, live: true, status: 'working' });
+    });
+  });
+
+  describe('a task restarted while the old turn’s checkpoint is taken', () => {
+    it('stays busy while the new turn ends, once the old one has', async () => {
+      // Arrange
+      const office = await loaded();
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+      const taskId = start!.task.id;
+      const session = office.runtime.lastSession;
+      office.checkpoints.holding = true;
+      session.finishTurn();
+      await flush();
+      await office.tasksService.stop(taskId);
+      await office.tasksService.restart(taskId);
+      await flush();
+      session.finishTurn();
+      await flush();
+
+      // Act
+      office.checkpoints.releaseOne();
+      await flush();
+
+      // Assert
+      expect(office.runner.isBusy(taskId)).toBe(true);
+    });
+  });
+
+  describe('a message to a task with no session', () => {
+    /** A task at rest whose session closed, as after an office restart. */
+    async function sessionless() {
+      const office = await loaded();
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+      const taskId = start!.task.id;
+      office.runtime.lastSession.finishTurn();
+      await flush();
+      await office.runner.forget(taskId);
+      return { office, taskId };
+    }
+
+    it('goes ahead of the next one when its session failed to open', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+      office.runtime.nextFailure = new HarnessUnavailableFailure('fake', 'gone');
+      await office.tasksService.send(taskId, 'First', [NOTES]);
+      await flush();
+
+      // Act
+      await office.tasksService.send(taskId, 'Second');
+      await flush();
+
+      // Assert
+      const [prompt] = office.runtime.lastSession.prompts;
+      expect({
+        order: prompt?.match(/First|Second/g),
+        file: prompt?.includes('notes.txt'),
+      }).toEqual({ order: ['First', 'Second'], file: true });
+    });
+
+    it('keeps one queued behind it when the session failed to open', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+      office.runtime.nextFailure = new HarnessUnavailableFailure('fake', 'gone');
+      await Promise.all([
+        office.tasksService.send(taskId, 'First'),
+        office.tasksService.send(taskId, 'Second'),
+      ]);
+      await flush();
+
+      // Act
+      await office.tasksService.send(taskId, 'Third');
+      await flush();
+
+      // Assert
+      expect(office.runtime.lastSession.prompts.join('').match(/First|Second|Third/g)).toEqual([
+        'First',
+        'Second',
+        'Third',
+      ]);
+    });
+
+    it('goes ahead of the next one when it was stopped while its session opened', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+      office.runtime.holdOpen = true;
+      await office.tasksService.send(taskId, 'First');
+      await flush();
+      await office.tasksService.stop(taskId);
+      office.runtime.holdOpen = false;
+      office.runtime.finishOpen();
+      await flush();
+
+      // Act
+      await office.tasksService.send(taskId, 'Second');
+      await flush();
+
+      // Assert
+      expect(office.runtime.lastSession.prompts.join('').match(/First|Second/g)).toEqual([
+        'First',
+        'Second',
+      ]);
+    });
+
+    it('sends one sent before the stopped one’s session has opened, after it', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+      office.runtime.holdOpen = true;
+      await office.tasksService.send(taskId, 'First');
+      await flush();
+      await office.tasksService.stop(taskId);
+
+      // Act
+      await office.tasksService.send(taskId, 'Second');
+      office.runtime.holdOpen = false;
+      office.runtime.finishOpen();
+      await flush();
+
+      // Assert
+      expect({
+        order: office.runtime.lastSession.prompts.join('').match(/First|Second/g),
+        queued: office.journal.get(taskId)!.queuedMessages,
+      }).toEqual({ order: ['First', 'Second'], queued: [] });
+    });
+
+    it('forgets a stop whose session then failed to open', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+      office.runtime.holdOpen = true;
+      await office.tasksService.send(taskId, 'First');
+      await flush();
+      await office.tasksService.stop(taskId);
+      office.runtime.nextFailure = new HarnessUnavailableFailure('fake', 'gone');
+      office.runtime.holdOpen = false;
+      office.runtime.finishOpen();
+      await flush();
+
+      // Act
+      await office.tasksService.send(taskId, 'Second');
+      await flush();
+
+      // Assert
+      expect({
+        order: office.runtime.lastSession.prompts.join('').match(/First|Second/g),
+        status: office.journal.get(taskId)!.status,
+      }).toEqual({ order: ['First', 'Second'], status: 'working' });
+    });
+
+    it.each(['idle', 'stopped'] as const)(
+      'takes two sent at the same instant to a task that is %s, in order',
+      async (status) => {
+        // Arrange
+        const { office, taskId } = await sessionless();
+        if (status === 'stopped') await office.tasksService.stop(taskId);
+
+        // Act
+        await Promise.all([
+          office.tasksService.send(taskId, 'First'),
+          office.tasksService.send(taskId, 'Second'),
+        ]);
+        await flush();
+        office.runtime.lastSession.finishTurn();
+        await flush();
+
+        // Assert
+        expect(
+          office.runtime.lastSession.prompts.map((prompt) => prompt.match(/First|Second/g)),
+        ).toEqual([['First'], ['Second']]);
+      },
+    );
+
+    it('drops one that failed to open once the conversation is rewritten', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+      office.runtime.nextFailure = new HarnessUnavailableFailure('fake', 'gone');
+      await office.tasksService.send(taskId, 'First');
+      await flush();
+      await office.runner.forget(taskId);
+
+      // Act
+      await office.tasksService.send(taskId, 'Second');
+      await flush();
+
+      // Assert
+      expect(office.runtime.lastSession.prompts.join('').match(/First|Second/g)).toEqual([
+        'Second',
+      ]);
+    });
+
+    it('refuses one whose task closes while its files are kept', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+
+      // Act
+      const sending = office.tasksService.send(taskId, 'First', [NOTES]);
+      await office.runner.dismiss(taskId);
+      const [, failure] = await sending;
+
+      // Assert
+      expect({ failure, queued: office.journal.get(taskId)!.queuedMessages }).toEqual({
+        failure: expect.any(InvalidTaskTransitionFailure),
+        queued: [],
+      });
+    });
+
+    it('keeps one stopped while its run mode is set, after it followed a turn', async () => {
+      // Arrange
+      const office = await loaded();
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+      const taskId = start!.task.id;
+      await office.runner.recycle('staff-1');
+      await office.tasksService.send(taskId, 'First');
+      office.runtime.controls = { ...office.runtime.controls, currentModeId: 'plan' };
+      office.runtime.holdMode = true;
+      office.runtime.lastSession.finishTurn();
+      await flush();
+      await office.tasksService.stop(taskId);
+      office.runtime.holdMode = false;
+      office.runtime.lastSession.finishMode();
+      await flush();
+
+      // Act
+      await office.tasksService.send(taskId, 'Second');
+      await flush();
+
+      // Assert
+      expect(office.runtime.lastSession.prompts.join('').match(/First|Second/g)).toEqual([
+        'First',
+        'Second',
+      ]);
     });
   });
 

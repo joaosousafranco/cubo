@@ -3749,6 +3749,30 @@ describe('TaskRunner', () => {
         );
       });
 
+      it('opens the session again when a second edit comes while the first is checked', async () => {
+        // Arrange
+        const { runner, runtime, staff } = await opening();
+        await runner.refreshInstructions();
+        const read = staff.get.bind(staff);
+        vi.spyOn(staff, 'get').mockImplementationOnce(async (id) => {
+          const before = await read(id);
+          await staff.save(aStaffMember({ modelId: 'sonnet' }));
+          void runner.recycle('staff-1');
+          return before;
+        });
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [
+            [true, 0],
+            [false, 1],
+          ],
+        );
+      });
+
       it('opens no other session for a task stopped while it opened', async () => {
         // Arrange
         const { agentTypes, runner, runtime, journal } = await opening();
@@ -4841,11 +4865,11 @@ describe('TaskRunner', () => {
     });
 
     it.each([
-      ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1')],
-      ['it was rewound', (runner: TaskRunner) => runner.forget('task-1')],
+      ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1'), ['task-1']],
+      ['it was rewound', (runner: TaskRunner) => runner.forget('task-1'), ['task-1', 'task-1']],
     ])(
       'ends the turn of a task whose session closed because %s while the turn’s checkpoint was kept, sending its queued message in a new session',
-      async (_, closeIt) => {
+      async (_, closeIt, ended) => {
         // Arrange
         const checkpoints = new FakeCheckpoints();
         checkpoints.holding = true;
@@ -4861,11 +4885,11 @@ describe('TaskRunner', () => {
         // Act
         await closeIt(runner);
         checkpoints.release();
-        await turn;
         await flush();
         const whileSent = journal.get('task-1')!.status;
         checkpoints.holding = false;
         runtime.lastSession.finishTurn();
+        await turn;
         await flush();
 
         // Assert
@@ -4888,7 +4912,7 @@ describe('TaskRunner', () => {
           whileSent: 'working',
           status: 'idle',
           newTurnRunning: false,
-          ended: ['task-1', 'task-1'],
+          ended,
         });
       },
     );

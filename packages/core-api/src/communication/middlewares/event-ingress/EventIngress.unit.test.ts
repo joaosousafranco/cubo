@@ -1026,6 +1026,8 @@ describe('EventIngress', () => {
         const { response } = await test.post({ body: [issue(`evt-${index}`)] });
         statuses.push(response.statusCode);
         await flush();
+        test.runtime.sessions.at(-1)?.finishTurn();
+        await flush();
         test.journal.change('task-1', (task) => ({ ...task, status: 'idle' }));
       }
 

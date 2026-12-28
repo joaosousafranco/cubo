@@ -248,13 +248,16 @@ async function callOfficeTool(
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Once the office closes the pipe or is gone, nothing waits on a test any longer. */
+const stdinEnded = () => process.stdin.readableEnded;
 
 /**
  * With FAKE_ACP_HOLD_FILE, an echoed turn says its reply and ends only once that file is there, for a test to act while
  * the turn still runs.
  */
 async function held() {
-  while (env.FAKE_ACP_HOLD_FILE && !existsSync(env.FAKE_ACP_HOLD_FILE)) await sleep(10);
+  while (env.FAKE_ACP_HOLD_FILE && !existsSync(env.FAKE_ACP_HOLD_FILE) && !stdinEnded())
+    await sleep(10);
 }
 
 /** With FAKE_ACP_STREAM=<chunks>,<tools>,<usage>, every answered prompt streams that many updates first, mixed. */
@@ -375,7 +378,7 @@ acp
     // that file is there, for a test to act while it opens.
     if (env.FAKE_ACP_NEW_HOLD_FILE) {
       writeFileSync(`${env.FAKE_ACP_NEW_HOLD_FILE}.asked`, '');
-      while (!existsSync(env.FAKE_ACP_NEW_HOLD_FILE)) await sleep(10);
+      while (!existsSync(env.FAKE_ACP_NEW_HOLD_FILE) && !stdinEnded()) await sleep(10);
     }
     // With FAKE_ACP_NEW_DELAY_MS, the agent takes that long to open a session, as a busy one does.
     await sleep(Number(env.FAKE_ACP_NEW_DELAY_MS ?? 0));

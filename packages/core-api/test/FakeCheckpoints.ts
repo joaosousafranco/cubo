@@ -31,6 +31,11 @@ export class FakeCheckpoints implements Checkpoints {
     for (const resume of this.waiting.splice(0)) resume();
   }
 
+  /** Lets the take held longest go on. */
+  releaseOne(): void {
+    this.waiting.shift()?.();
+  }
+
   async take(
     place: TaskPlace,
     folder: string,
