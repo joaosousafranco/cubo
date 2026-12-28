@@ -2144,6 +2144,36 @@ Who: software-engineer
       expect(old.prompts.map((prompt) => prompt.includes('First'))).toEqual([false, true]);
     });
 
+    it('closes a task with one still queued as its turn ends, and starts no other turn', async () => {
+      // Arrange
+      const { office, taskId, old } = await running();
+      old.finishTurn();
+      await flush();
+      await office.tasksService.send(taskId, 'First');
+
+      // Act
+      const [, failure] = await Promise.all([
+        office.tasksService.close(taskId),
+        (async () => office.checkpoints.release())(),
+      ]).then(([closed]) => closed);
+      await flush();
+
+      // Assert
+      expect({
+        failure,
+        status: office.journal.get(taskId)!.status,
+        queued: office.journal.get(taskId)!.queuedMessages,
+        prompted: office.runtime.sessions.flatMap((session) => session.prompts).length,
+        closed: old.closed,
+      }).toEqual({
+        failure: undefined,
+        status: 'closed',
+        queued: [],
+        prompted: 1,
+        closed: true,
+      });
+    });
+
     it('sends one sent after a stop while the checkpoint is taken', async () => {
       // Arrange
       const { office, taskId, old } = await running();
