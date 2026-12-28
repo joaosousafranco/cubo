@@ -749,8 +749,11 @@ export class TasksService {
     if (notFound) return Fail(notFound);
     const message = text.trim();
     if (!message) return Fail(new InvalidTaskFailure('A message needs some text.'));
+    // A card shown before the turn belongs to the start: there is no turn to cut short.
     const working =
-      (task.status === 'working' || task.status === 'waiting') && this.runner.hasSession(taskId);
+      (task.status === 'working' || task.status === 'waiting') &&
+      !task.pendingPermission?.beforeSession &&
+      this.runner.hasSession(taskId);
     if (!working) return this.send(taskId, message, attachments);
     const [, kept] = await this.keep(task, attachments);
     if (kept) return Fail(kept);

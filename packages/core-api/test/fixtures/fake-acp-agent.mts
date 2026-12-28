@@ -37,7 +37,8 @@
  *
  * Besides those, by design and matched exactly: `/compact` (the whole prompt) compacts the context, as the harness's own
  * command does, and the office's own questions to its model (which type fits, a task's name, a new floor's interview…)
- * are recognised by how the office begins them. Environment variables (FAKE_ACP_*) shape the agent itself.
+ * are recognised by how the office begins them. Environment variables (FAKE_ACP_*) shape the agent itself; with
+ * FAKE_ACP_ASK_ON_MODEL=1 it asks permission as its model is set, without holding up the answer to that.
  */
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -471,6 +472,16 @@ acp
       };
     }
     sessionModels.set(params.sessionId, String(params.value));
+    if (env.FAKE_ACP_ASK_ON_MODEL === '1') {
+      // Not awaited; the agent may be closed before anyone answers.
+      void client
+        .request(acp.methods.client.session.requestPermission, {
+          sessionId: params.sessionId,
+          toolCall: { toolCallId: 'tool-model', title: 'Run tests', kind: 'execute' },
+          options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+        })
+        .catch(() => undefined);
+    }
     const configOptions = modelOptions(String(params.value));
     void client.notify(acp.methods.client.session.update, {
       sessionId: params.sessionId,

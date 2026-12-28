@@ -166,6 +166,8 @@ export class PermissionDesk {
   private readonly waiting = new Map<string, Waiting>();
   /** Requests that came while another of their task waited, shown one at a time. */
   private readonly queued = new Map<string, Waiting[]>();
+  /** Who waits for a task to have no card left. */
+  private readonly clearing = new Map<string, () => void>();
   /** The commands the person allowed in the turn running, each for one start. */
   private readonly allowed = new Map<string, AskedCommand[]>();
   /** The requests told of or listed as done as you in the turn running, each covering one start. */
@@ -849,6 +851,7 @@ export class PermissionDesk {
       this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), pending.starts]);
     pending.resolve({ outcome: 'selected', optionId });
     this.showNext(taskId);
+    this.tellCleared(taskId);
     return Ok(undefined);
   }
 
@@ -883,6 +886,29 @@ export class PermissionDesk {
     this.withdraw(taskId);
   }
 
+  /**
+   * The session that asked before the task's turn is closing: its cards are withdrawn and the task goes on starting. The
+   * next session may ask again.
+   */
+  withdrawBeforeSession(taskId: string): void {
+    const task = this.journal.get(taskId);
+    if (!task?.pendingPermission?.beforeSession) return;
+    this.withdraw(taskId);
+    this.journal.save(this.taskLifecycle.permissionSettled(task, this.clock.now())[0]!);
+  }
+
+  /** Resolves once no card of the task waits: each one in line answered, or all of them withdrawn. */
+  cleared(taskId: string): Promise<void> {
+    if (!this.waiting.has(taskId)) return Promise.resolve();
+    return new Promise((resolve) => this.clearing.set(taskId, resolve));
+  }
+
+  private tellCleared(taskId: string): void {
+    if (this.waiting.has(taskId)) return;
+    this.clearing.get(taskId)?.();
+    this.clearing.delete(taskId);
+  }
+
   private withdraw(taskId: string): void {
     for (const queued of this.queued.get(taskId) ?? []) queued.resolve(CANCELLED);
     this.queued.delete(taskId);
@@ -897,6 +923,7 @@ export class PermissionDesk {
       outcome: 'cancelled',
     });
     pending.resolve(CANCELLED);
+    this.tellCleared(taskId);
   }
 
   /** Refuses once where the request offers it; with no refusal on offer, the request is cancelled. */

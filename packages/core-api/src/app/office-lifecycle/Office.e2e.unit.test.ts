@@ -968,4 +968,58 @@ describe('Office (end to end with a real ACP agent process)', () => {
       expect(twice).toBe(once);
     });
   });
+
+  it('runs a task whose agent asked permission while its model was set, once answered', async () => {
+    // Arrange
+    await office.start();
+    const harness = valueIn(
+      await office.run('harnesses.create', fakeHarness('Fake', { FAKE_ACP_ASK_ON_MODEL: '1' })),
+      created,
+    );
+    await office.run('settings.update', { officeHarnessId: harness.id });
+    const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
+    const { departments } = valueIn(
+      await office.run('departments.add', { floorId: floor.id, name: 'Engineering' }),
+      z.object({ departments: z.tuple([z.object({ id: z.string() })]) }),
+    );
+    const staffId = valueIn(
+      await office.run('staff.hire', {
+        floorId: floor.id,
+        departmentId: departments[0].id,
+        agentTypeId: 'software-engineer',
+        name: 'Ada',
+        modelId: 'smart',
+      }),
+      created,
+    ).id;
+    const taskId = valueIn(
+      await office.run('tasks.create', {
+        floorId: floor.id,
+        prompt: 'hello there',
+        target: { kind: 'person', staffId },
+        finishOnItsOwn: false,
+      }),
+      z.object({ task: z.object({ id: z.string() }) }),
+    ).task.id;
+    const taskNow = async () => (await office.snapshot()).tasks.find((task) => task.id === taskId);
+    const cardId = await vi.waitFor(
+      async () => {
+        const card = (await taskNow())?.pendingPermission;
+        expect(card).toBeDefined();
+        return card!.id;
+      },
+      { timeout: 4_500, interval: 10 },
+    );
+
+    // Act
+    await office.run('tasks.answer', { taskId, cardId, optionId: 'allow' });
+
+    // Assert
+    await vi.waitFor(async () => expect((await taskNow())?.status).toBe('idle'), {
+      timeout: 4_500,
+      interval: 10,
+    });
+    const replies = (await office.transcript(taskId)).filter((entry) => entry.kind === 'agent');
+    expect(replies).toHaveLength(1);
+  });
 });

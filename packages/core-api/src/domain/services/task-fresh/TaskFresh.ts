@@ -32,8 +32,9 @@ export class TaskFresh {
     const [task, refused] = this.atRest(taskId);
     if (refused) return Fail(refused);
     // What is queued on a task at rest goes with its conversation; what waits because the task is busy is still on its way.
-    const dropped = this.runner.isBusy(taskId) ? [] : task.queuedMessages;
-    return this.runner.rewriting(taskId, (forget) => this.wipe(taskId, dropped, forget));
+    // It goes now: by the time the session has closed, the same words may have been sent again.
+    if (!this.runner.isBusy(taskId)) this.journal.save({ ...task, queuedMessages: [] });
+    return this.runner.rewriting(taskId, (forget) => this.wipe(taskId, forget));
   }
 
   /** The task, when it is there, open and at rest. */
@@ -50,7 +51,6 @@ export class TaskFresh {
   /** The fresh start itself, with the task held: no turn or round of it begins before this is done. */
   private async wipe(
     taskId: string,
-    dropped: readonly string[],
     forget: () => Promise<void>,
   ): Promise<Result<void, TaskNotFoundFailure | InvalidFreshStartFailure>> {
     const [task, refused] = this.atRest(taskId);
@@ -75,25 +75,13 @@ export class TaskFresh {
       doing: _doing,
       ...rest
     } = this.journal.get(taskId)!;
-    const queuedMessages = this.without(rest.queuedMessages, dropped);
     this.journal.save({
       ...rest,
-      queuedMessages,
       plan: [],
       // What still goes in may be an event round's, which keeps the task careful.
-      ...(eventRound && queuedMessages.length > 0 ? { eventRound } : {}),
+      ...(eventRound && rest.queuedMessages.length > 0 ? { eventRound } : {}),
     });
     await this.checkpoints.drop(place);
     return Ok(undefined);
-  }
-
-  /** The queue less the messages given, one for each: one taken back meanwhile takes no other with it. */
-  private without(queue: readonly string[], messages: readonly string[]): readonly string[] {
-    const kept = [...queue];
-    for (const message of messages) {
-      const at = kept.indexOf(message);
-      if (at >= 0) kept.splice(at, 1);
-    }
-    return kept;
   }
 }

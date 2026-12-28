@@ -5236,4 +5236,302 @@ describe('TaskRunner', () => {
       expect(stopFailure).toEqual(new InvalidTaskTransitionFailure('task-1', 'closed', 'stop'));
     });
   });
+
+  describe('a card asked while the task is set up', () => {
+    const ask = (id = 'ask-1') => ({
+      id,
+      title: 'Run the tests',
+      toolKind: 'execute' as const,
+      options: [
+        { id: 'allow', name: 'Allow', kind: 'allow_once' as const },
+        { id: 'reject', name: 'Reject', kind: 'reject_once' as const },
+      ],
+    });
+
+    /** A task whose start holds on setting the mode, with a card its agent asked meanwhile. */
+    async function askedWhileModeSet(options: Parameters<typeof setup>[0] = {}) {
+      const context = setup(options);
+      context.runtime.controls = { ...context.runtime.controls, currentModeId: 'plan' };
+      context.runtime.holdMode = true;
+      await context.journal.load();
+      const start = context.runner.start('task-1', { kind: 'first' });
+      await flush();
+      const session = context.runtime.lastSession;
+      const decision = session.requestPermission(ask());
+      await flush();
+      return { ...context, start, session, decision };
+    }
+
+    /** A task whose session is still opening, with a card its agent asked meanwhile. */
+    async function askedWhileOpening(options: Parameters<typeof setup>[0] = {}) {
+      const context = setup(options);
+      context.runtime.holdOpen = true;
+      await context.journal.load();
+      const start = context.runner.start('task-1', { kind: 'first' });
+      await flush();
+      const decision = context.runtime.requests[0]!.listener.onPermission(ask());
+      await flush();
+      return { ...context, start, decision };
+    }
+
+    const shown = (journal: TaskJournal) => {
+      const task = journal.get('task-1')!;
+      return { status: task.status, card: task.pendingPermission?.title, turns: task.turns };
+    };
+
+    describe('happy path', () => {
+      it.each(['allow', 'reject'])(
+        'keeps a card asked while the mode is set, and sends the prompt once after %s',
+        async (optionId) => {
+          // Arrange
+          const { session, journal, permissions, decision } = await askedWhileModeSet();
+          session.finishMode();
+          await flush();
+          const unanswered = { ...shown(journal), prompts: session.prompts.length };
+
+          // Act
+          permissions.answer('task-1', cardOf(journal), optionId);
+          await flush();
+
+          // Assert
+          expect({
+            unanswered,
+            decision: await decision,
+            answered: shown(journal),
+            prompts: session.prompts.length,
+          }).toEqual({
+            unanswered: { status: 'waiting', card: 'Run the tests', turns: 0, prompts: 0 },
+            decision: { outcome: 'selected', optionId },
+            answered: { status: 'working', card: undefined, turns: 1 },
+            prompts: 1,
+          });
+        },
+      );
+
+      it.each(['allow', 'reject'])(
+        'keeps a card still open when the session opens, and sends the prompt once after %s',
+        async (optionId) => {
+          // Arrange
+          const { runtime, journal, permissions } = await askedWhileOpening();
+          runtime.finishOpen();
+          await flush();
+          const unanswered = {
+            ...shown(journal),
+            session: journal.get('task-1')?.sessionId,
+            prompts: runtime.lastSession.prompts.length,
+          };
+
+          // Act
+          permissions.answer('task-1', cardOf(journal), optionId);
+          await flush();
+
+          // Assert
+          expect({
+            unanswered,
+            answered: shown(journal),
+            prompts: runtime.lastSession.prompts.length,
+          }).toEqual({
+            unanswered: {
+              status: 'waiting',
+              card: 'Run the tests',
+              turns: 0,
+              session: 'session-1',
+              prompts: 0,
+            },
+            answered: { status: 'working', card: undefined, turns: 1 },
+            prompts: 1,
+          });
+        },
+      );
+
+      it('waits for every card in line before the prompt', async () => {
+        // Arrange
+        const { session, journal, permissions } = await askedWhileModeSet();
+        void session.requestPermission(ask('ask-2'));
+        await flush();
+        session.finishMode();
+        await flush();
+
+        // Act
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+        const between = session.prompts.length;
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+
+        // Assert
+        expect({ between, after: session.prompts.length }).toEqual({ between: 0, after: 1 });
+      });
+
+      it('goes on as before when the card is answered before set-up ends', async () => {
+        // Arrange
+        const { session, journal, permissions } = await askedWhileModeSet();
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+        const answered = { ...shown(journal), prompts: session.prompts.length };
+
+        // Act
+        session.finishMode();
+        await flush();
+
+        // Assert
+        expect({ answered, after: shown(journal), prompts: session.prompts.length }).toEqual({
+          answered: { status: 'starting', card: undefined, turns: 0, prompts: 0 },
+          after: { status: 'working', card: undefined, turns: 1 },
+          prompts: 1,
+        });
+      });
+
+      it('withdraws the old session’s card when its person is edited, and lets the new one ask', async () => {
+        // Arrange
+        const { runtime, runner, staff, journal, permissions, decision } =
+          await askedWhileOpening();
+        const old = runtime.requests[0]!.listener;
+        runtime.holdClose = true;
+        await staff.save({ ...aStaffMember(), modelId: 'sonnet' });
+        await runner.recycle('staff-1');
+
+        // Act
+        runtime.finishOpen();
+        await flush();
+        const closing = { ...shown(journal), decision: await decision };
+        const late = old.onPermission(ask('late'));
+        await flush();
+        runtime.holdClose = false;
+        runtime.lastSession.finishClose();
+        await flush();
+        const gone = { ...shown(journal), decision: await late };
+        const again = runtime.requests[1]!.listener.onPermission(ask('again'));
+        await flush();
+        const asked = shown(journal);
+        runtime.finishOpen();
+        await flush();
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+
+        // Assert
+        expect({
+          closing,
+          gone,
+          asked,
+          again: await again,
+          status: journal.get('task-1')?.status,
+          prompts: runtime.sessions.map((session) => session.prompts.length),
+        }).toEqual({
+          closing: {
+            status: 'starting',
+            card: undefined,
+            turns: 0,
+            decision: { outcome: 'cancelled' },
+          },
+          gone: {
+            status: 'starting',
+            card: undefined,
+            turns: 0,
+            decision: { outcome: 'cancelled' },
+          },
+          asked: { status: 'waiting', card: 'Run the tests', turns: 0 },
+          again: { outcome: 'selected', optionId: 'allow' },
+          status: 'working',
+          prompts: [0, 1],
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it.each([
+        { way: 'Stop', status: 'stopped' },
+        { way: 'a dismissal', status: 'closed' },
+        { way: 'a shutdown', status: 'stopped' },
+      ])('leaves no card and no prompt after $way', async ({ way, status }) => {
+        // Arrange
+        const { runner, session, journal, decision, start } = await askedWhileModeSet();
+        session.finishMode();
+        await flush();
+
+        // Act
+        if (way === 'Stop') await runner.stop('task-1');
+        else if (way === 'a dismissal') await runner.dismiss('task-1');
+        else await runner.shutdown();
+        await start;
+
+        // Assert
+        expect({
+          after: shown(journal),
+          decision: await decision,
+          closed: session.closed,
+          prompts: session.prompts,
+          session: runner.hasSession('task-1'),
+        }).toEqual({
+          after: { status, card: undefined, turns: 0 },
+          decision: { outcome: 'cancelled' },
+          closed: true,
+          prompts: [],
+          session: false,
+        });
+      });
+
+      it('refuses to close or interrupt the task, which keeps its card to be answered', async () => {
+        // Arrange
+        const { runner, session, journal } = await askedWhileModeSet();
+        session.finishMode();
+        await flush();
+
+        // Act
+        const [, notClosed] = await runner.close('task-1');
+        const [, notInterrupted] = await runner.interrupt('task-1');
+
+        // Assert
+        expect([notClosed, notInterrupted, shown(journal)]).toEqual([
+          expect.any(InvalidTaskTransitionFailure),
+          expect.any(InvalidTaskTransitionFailure),
+          { status: 'waiting', card: 'Run the tests', turns: 0 },
+        ]);
+      });
+
+      it('keeps what was queued when the session cannot open under a card', async () => {
+        // Arrange
+        const { runtime, runner, journal, decision, start } = await askedWhileOpening();
+        journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+        runtime.nextFailure = new HarnessUnavailableFailure('claude-code', 'No sessions today');
+        runtime.finishOpen();
+        await start;
+        const failed = { ...shown(journal), decision: await decision };
+
+        // Act
+        runtime.holdOpen = false;
+        void runner.start('task-1', { kind: 'first' });
+        await flush();
+
+        // Assert
+        expect(failed).toEqual({
+          status: 'failed',
+          card: undefined,
+          turns: 0,
+          decision: { outcome: 'cancelled' },
+        });
+        expect(runtime.lastSession.prompts[0]).toContain('Also the docs');
+      });
+
+      it('withdraws the card before closing a session whose person’s model is not on offer', async () => {
+        // Arrange
+        const { runtime, journal, decision } = await askedWhileOpening({
+          staff: [aStaffMember({ modelId: 'gone' })],
+        });
+        runtime.holdClose = true;
+
+        // Act
+        runtime.finishOpen();
+        await flush();
+
+        // Assert
+        expect({
+          card: journal.get('task-1')?.pendingPermission,
+          decision: await decision,
+          closed: runtime.lastSession.closed,
+        }).toEqual({ card: undefined, decision: { outcome: 'cancelled' }, closed: true });
+        runtime.lastSession.finishClose();
+      });
+    });
+  });
 });
