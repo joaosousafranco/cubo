@@ -156,6 +156,10 @@ export class FloorBrowsers {
     return this.onPage(tabId, (page) => page.evaluate(expression));
   }
 
+  inspect(tabId: string, expression: string): Promise<Result<unknown, TabFailure>> {
+    return this.onPage(tabId, (page) => page.inspect(expression));
+  }
+
   screenshot(tabId: string): Promise<Result<string, TabFailure>> {
     return this.onPage(tabId, (page) => page.screenshot());
   }

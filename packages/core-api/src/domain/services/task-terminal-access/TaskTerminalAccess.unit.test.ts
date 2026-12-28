@@ -191,6 +191,64 @@ describe('TaskTerminalAccess', () => {
     });
   });
 
+  it('puts where a link and a form really go on the card, apart from the text the page had a part in', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const action = {
+      tool: 'web_click',
+      input: { linkAddress: 'https://example.com/pay', formAddress: 'https://example.com/send' },
+    };
+
+    // Act
+    await access.decide('task-1', 'Click in browser tab 1', '- button "Help" [ref=1]', action);
+    await access.decide('task-1', 'Press a key in browser tab 1', 'Enter', {
+      tool: 'web_press',
+      input: { key: 'Enter' },
+    });
+
+    // Assert
+    expect(ask.mock.calls.map(([, request]) => [request.linkAddress, request.formAddress])).toEqual(
+      [
+        ['https://example.com/pay', 'https://example.com/send'],
+        [undefined, undefined],
+      ],
+    );
+  });
+
+  it('puts the page an action is on, and that part of it was not read, on the card and nowhere else', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const page = 'https://example.com/shop';
+
+    // Act
+    await access.decide('task-1', 'Click in browser tab 1', 'Pay', {
+      tool: 'web_click',
+      input: {},
+      page,
+      unread: true,
+    });
+    await access.decide('task-1', 'Type in terminal 1', 'ls', {
+      tool: 'terminal_run',
+      input: {},
+      unread: true,
+    });
+
+    // Assert
+    expect(
+      ask.mock.calls.map(([, request, review]) => [
+        request.pageAddress,
+        request.pageUnread,
+        request.partlyUnread,
+        review && 'page' in review,
+      ]),
+    ).toEqual([
+      [page, true, undefined, false],
+      [undefined, undefined, undefined, false],
+    ]);
+  });
+
   it('passes on that part of what a live tool would do could not be read', async () => {
     // Arrange
     const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);

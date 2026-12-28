@@ -184,12 +184,13 @@ describe('FloorBrowsers', () => {
         await browsers.reload('web-1'),
         await browsers.input('web-1', click),
         await browsers.evaluate('web-1', 'document.title'),
+        await browsers.inspect('web-1', 'location.href'),
         await browsers.screenshot('web-1'),
       ];
 
       // Assert
       expect({ results: results.map(([value]) => value), calls: engines.page().calls }).toEqual({
-        results: [undefined, undefined, undefined, undefined, undefined, 'value', 'cG5n'],
+        results: [undefined, undefined, undefined, undefined, undefined, 'value', 'value', 'cG5n'],
         calls: [
           'navigate https://example.com',
           'back',
@@ -197,6 +198,7 @@ describe('FloorBrowsers', () => {
           'reload',
           'input mouse',
           'evaluate document.title',
+          'inspect location.href',
           'screenshot',
         ],
       });
@@ -209,6 +211,7 @@ describe('FloorBrowsers', () => {
       ['reload', (b: FloorBrowsers) => b.reload('nope')],
       ['input', (b: FloorBrowsers) => b.input('nope', { kind: 'text', text: 'x' })],
       ['evaluate', (b: FloorBrowsers) => b.evaluate('nope', '1')],
+      ['inspect', (b: FloorBrowsers) => b.inspect('nope', '1')],
       ['screenshot', (b: FloorBrowsers) => b.screenshot('nope')],
       ['watch', (b: FloorBrowsers) => b.watch('nope', 1, 1, 1, noWatcher)],
       ['close', (b: FloorBrowsers) => b.close('nope')],

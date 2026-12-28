@@ -21,6 +21,11 @@ export abstract class BrowserPage {
   abstract input(input: BrowserInput): Promise<Result<void, BrowserFailure>>;
   /** Runs a script in the page and gives back its value, as JSON allows. */
   abstract evaluate(expression: string): Promise<Result<unknown, BrowserFailure>>;
+  /**
+   * As `evaluate`, for the office's own scripts: in a world of their own over the same page, so no script of the page can
+   * change what they read.
+   */
+  abstract inspect(expression: string): Promise<Result<unknown, BrowserFailure>>;
   /** A PNG of what the page shows, in base64. */
   abstract screenshot(): Promise<Result<string, BrowserFailure>>;
   abstract close(): Promise<void>;

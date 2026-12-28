@@ -259,6 +259,10 @@ export const en = {
     tooLargeTogether: 'A message’s attachments can be at most {{maxMb}} MB together.',
   },
   drawer: {
+    linkAddress: 'Link goes to:',
+    formAddress: 'Form is sent to:',
+    pageAddress: 'Page:',
+    pageUnread: 'Part of this was not read.',
     calledByAgent: 'The agent calls it:',
     decline: 'Decline',
     cut_one: '… (cut: {{count}} more character)',
