@@ -320,14 +320,16 @@ function PermissionRow({
             >
               {single ? t('attention.allow') : t('attention.allowAll')}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              title={t('attention.alwaysHint')}
-              {...singlePress(() => void always())}
-            >
-              {t('attention.always')}
-            </Button>
+            {decision.asks.every((ask) => ask.request.always) && (
+              <Button
+                size="sm"
+                variant="secondary"
+                title={t('attention.alwaysHint')}
+                {...singlePress(() => void always())}
+              >
+                {t('attention.always')}
+              </Button>
+            )}
           </>
         ) : (
           single && <OpenTask task={first.task} />

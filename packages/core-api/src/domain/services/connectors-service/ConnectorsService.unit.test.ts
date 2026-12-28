@@ -106,7 +106,7 @@ describe('ConnectorsService', () => {
       // Assert
       expect({ added, secrets: secrets.all(), looked, listed }).toEqual({
         added: { ...SAVED, id: 'conn-1' },
-        secrets: [{ id: 'conn-1', value: 'token-1' }],
+        secrets: [{ id: 'conn-1', value: 'token-1', marker: expect.any(String) }],
         looked: ['token-1'],
         listed: [{ ...SAVED, id: 'conn-1', signedIn: true }],
       });
@@ -204,7 +204,7 @@ describe('ConnectorsService', () => {
         left: connectors.all(),
         changed: events.ofType('office.changed').length,
       }).toEqual({
-        signedIn: [{ id: 'c-1', value: 'new' }],
+        signedIn: [{ id: 'c-1', value: 'new', marker: expect.any(String) }],
         signedOut: [],
         looked: ['new', undefined, undefined],
         removed: undefined,
@@ -585,10 +585,57 @@ describe('ConnectorsService', () => {
       expect(reviewInputs).toEqual([
         {
           title: 'Tracker: create_issue',
-          input: { connection: 'Tracker', operation: 'create_issue', arguments: input },
+          input: {
+            connection: 'Tracker',
+            connectionId: 'c-1',
+            kind: API.kind,
+            address: API.address,
+            signIn: SAVED.signIn,
+            operation: 'create_issue',
+            arguments: input,
+          },
         },
       ]);
       expect(requests.map((request) => request.detail?.length)).toEqual([2_000]);
+    });
+
+    it('marks a write with how it signs in and a sign that changes with the secret, never the secret', async () => {
+      // Arrange
+      const asking = { ...SAVED, writes: 'ask' as const };
+      const { connectorsService, reviewInputs } = service({ connectors: [asking] });
+      const marks: unknown[] = [];
+
+      // Act
+      for (const secret of ['token-1', 'token-2']) {
+        await connectorsService.signIn('c-1', secret);
+        await connectorsService.call('task-1', 'Tracker', 'create_issue', {});
+        marks.push(reviewInputs.at(-1)?.input);
+      }
+
+      // Assert
+      const signed = expect.objectContaining({
+        signIn: SAVED.signIn,
+        signInMarker: expect.stringMatching(/^conn-/),
+      });
+      expect(marks).toEqual([signed, signed]);
+      expect(marks[1]).not.toEqual(marks[0]);
+      expect(JSON.stringify(marks)).not.toContain('token-');
+    });
+
+    it('does not call a write whose sign-in the office cannot read', async () => {
+      // Arrange
+      const asking = { ...SAVED, writes: 'ask' as const };
+      const { connectorsService, secrets, asked, calls } = service({ connectors: [asking] });
+      secrets.failOn('get', new StorageFailure(new Error('disk')));
+
+      // Act
+      const [, failure] = await connectorsService.call('task-1', 'Tracker', 'create_issue', {});
+
+      // Assert
+      expect(failure).toEqual(
+        new ConnectorCallFailure('The office could not read the sign-in of "Tracker".'),
+      );
+      expect({ asked, calls }).toEqual({ asked: [], calls: [] });
     });
 
     it('neither asks nor marks a request for a read, even when writes ask', async () => {

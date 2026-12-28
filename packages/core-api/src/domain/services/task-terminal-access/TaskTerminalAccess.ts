@@ -83,7 +83,7 @@ export class TaskTerminalAccess {
         ],
       },
       // The title says what the office would do with the detail, so it is part of what the tool is given.
-      live ? { title, ...live, onceOnly: true } : { title, input: { action: title, detail } },
+      live ? { title, ...live, onceOnly: true } : { title, input: { command: title, detail } },
     );
     return {
       allowed: decision.outcome === 'selected' && decision.optionId === 'allow',

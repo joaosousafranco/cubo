@@ -28,7 +28,7 @@ const ATTENTION = new Attention(
 );
 
 function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
-  return {
+  const request: PermissionRequestView = {
     id: 'perm-1',
     title: 'Run the tests',
     detail: 'npm test',
@@ -38,8 +38,11 @@ function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionReq
       { id: 'no', name: 'Reject', kind: 'reject_once' },
     ],
     requestedAt: NOW,
+    always: true,
     ...overrides,
   };
+  // As the office does: cards that hold the same share a digest.
+  return { digest: JSON.stringify([request.title, request.titleCut, request.detail]), ...request };
 }
 
 function asking(
@@ -308,6 +311,47 @@ describe('DecideList', () => {
     expect(client.commands[0]?.input).toMatchObject({ title: `Allow: ${'a'.repeat(71)}…` });
   });
 
+  it.each([
+    ['a card', [false]],
+    ['one of the cards of a row', [true, false]],
+  ])('offers no “Always” when the office offers none for %s', (_, offered) => {
+    // Arrange
+    render({
+      tasks: offered.map((always, index) =>
+        asking(`task-${index}`, 'staff-1', {
+          pendingPermission: aRequest({
+            id: `card-${index}`,
+            ...(always ? {} : { always: undefined }),
+          }),
+        }),
+      ),
+    });
+
+    // Act
+    const found = screen.queryByRole('button', { name: 'Always on this floor' });
+
+    // Assert
+    expect(found).toBeNull();
+    expect(screen.getAllByText(/Run the tests/).length).toBeGreaterThan(0);
+  });
+
+  it('keeps two requests that read alike but are not the same on two rows', () => {
+    // Arrange
+    render({
+      tasks: [
+        asking('task-1', 'staff-1', { pendingPermission: aRequest({ digest: 'one' }) }),
+        asking('task-2', 'staff-2', { pendingPermission: aRequest({ digest: 'two' }) }),
+      ],
+    });
+
+    // Act
+    const together = screen.queryByRole('button', { name: 'Allow all' });
+
+    // Assert
+    expect(together).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Always on this floor' })).toHaveLength(2);
+  });
+
   const TWO_WAYS = aRequest({
     id: 'card-two',
     options: [
@@ -520,7 +564,7 @@ describe('DecideList', () => {
 
     // Assert
     expect(screen.getByRole('button', { name: 'Always on this floor' }).title).toBe(
-      'The office keeps this rule and still checks its limits on every call.',
+      'Allows this very request from now on: the same title, text, kind, tool input and files. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
     );
   });
 

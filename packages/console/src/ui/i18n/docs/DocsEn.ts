@@ -246,7 +246,7 @@ export const docsEn = {
           s1: 'Open the task, or {attention.title} in the top bar.',
           s2: 'Pick one of the quick answers, or {needs.other} to write your own.',
           s3: 'Send the answers: they go back as one message.',
-          t1: 'Permissions an agent asks for also wait there, and so does a command its harness wants to start in a terminal; the autonomy dial decides which reach you. A command you have just allowed starts without a second question, once. Only the very same command counts. A task shows one card at a time, and the next appears once you answer. Only a paired console can answer them.',
+          t1: 'Permissions an agent asks for also wait there, and so does a command its harness wants to start in a terminal; the autonomy dial decides which reach you. A command you have just allowed starts without a second question, once. Only the very same command counts: if the harness adds a variable the card did not show, you are asked again and see it. A task shows one card at a time, and the next appears once you answer. Only a paired console can answer them.',
           t2: 'On a permission card the answers read {attention.allow} and {attention.deny}. When the agent calls an answer something else, its own words show under the button’s name. The conversation’s line about a decided request does the same, saying what was decided and then the agent’s word for it.',
         },
         palette: {
@@ -317,6 +317,10 @@ export const docsEn = {
           t1: 'The bell is red for an error and amber for a warning.',
           t2: 'Choose {attention.allowAll} to answer the same request from several people at once.',
           t3: 'The office answers each request once. “Always” trust is the office’s own rule, so its limits still apply on every call.',
+          t4: '{attention.always} covers that very request: the same title, the same full text, the same kind, and the same input and files given to the tool, upper and lower case and line breaks included. Change anything and you are asked again. It also holds only where the task works the same way, in its own copy or in the floor’s folder, and, for a connection, with the same sign-in.',
+          t5: '{attention.always} is offered only when the card shows what would happen whole. It is not offered for a plan, for an edit that does not say what it changes, for a request whose text was cut or could not be read, for an action in the office’s browser or terminal tabs, for one with two ways to allow it once, or for a terminal command outside the task’s folder or with variables of its own.',
+          t6: 'To cover requests by their title, write a rule yourself under {library.tabRules}. It lets through any request with exactly that title, upper and lower case and spacing included, whatever it would run or change. Agents choose their own titles. Such a rule never starts a terminal command.',
+          t7: 'An older allowed request that holds only a title lets nothing through, because a title does not say everything a request would run or change. Open {nav.library}, choose {library.tabRules}: it is marked “{rules.confirmAgain}”. Write the rule again, or choose {attention.always} on the next card if it offers that, then remove the old one.',
         },
         reviewDesk: {
           q: 'How do I review finished work?',

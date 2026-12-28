@@ -42,7 +42,7 @@ export type PermissionOption = {
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
 export type AgentPermissionRequest = Omit<
   PermissionRequest,
-  'requestedAt' | 'actionKind' | 'titleCut'
+  'requestedAt' | 'actionKind' | 'titleCut' | 'always' | 'digest'
 > &
   CommandWords &
   Reported & { readonly starts?: AskedCommand };
@@ -124,6 +124,10 @@ export type PermissionRequest = {
   readonly beforeSession?: true;
   /** A plan to approve: allowing it approves the task's intended change to the floor's spec. */
   readonly planApproval?: true;
+  /** “Always” is offered: a rule can cover this very request and no other. Set by the office alone. */
+  readonly always?: true;
+  /** A digest of all the office holds of the request: two cards with one digest are the very same. */
+  readonly digest?: string;
 };
 
 export type TaskFailureReason = 'authentication' | 'connection' | 'turn' | 'model';

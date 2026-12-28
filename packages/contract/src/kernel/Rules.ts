@@ -1,8 +1,10 @@
 /**
- * Limits the office enforces, checks that gate a step, instructions that guide the work, and requests you allowed for good
- * (the same request goes ahead without asking), and sentences a reviewer reads each request against.
+ * Limits the office enforces, checks that gate a step, instructions that guide the work, sentences a reviewer reads each
+ * request against, and requests that go ahead without asking: `allow`, a rule you typed, which covers any request with
+ * its title, and `exact`, made with "Always", which covers that very request alone. An office from before `exact` rules
+ * keeps them and allows nothing from them.
  */
-export const RULE_KINDS = ['limit', 'check', 'instruction', 'allow', 'sentence'] as const;
+export const RULE_KINDS = ['limit', 'check', 'instruction', 'allow', 'exact', 'sentence'] as const;
 
 export type RuleKind = (typeof RULE_KINDS)[number];
 

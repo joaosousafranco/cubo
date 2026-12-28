@@ -844,6 +844,21 @@ describe('PermissionPolicy', () => {
       expect(dial).toEqual({ kind: 'plan', level: 'ask' });
     });
 
+    it('picks none of two one-time allows: you are asked which', () => {
+      // Arrange
+      const autopilot = models.permissionPolicy.autonomyOf({ runMode: 'yolo' });
+      const two = [
+        { id: 'file', name: 'Allow this file', kind: 'allow_once' as const },
+        { id: 'folder', name: 'Allow the folder', kind: 'allow_once' as const },
+      ];
+
+      // Act
+      const dial = models.permissionPolicy.dialDecision(autopilot, request('edit', two));
+
+      // Assert
+      expect(dial).toEqual({ kind: 'edit', level: 'ask' });
+    });
+
     it('never answers always: with only an always option on offer, or none, it asks', () => {
       // Arrange
       const autopilot = models.permissionPolicy.autonomyOf({ runMode: 'yolo' });

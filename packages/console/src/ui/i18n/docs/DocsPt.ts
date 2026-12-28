@@ -248,7 +248,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra a tarefa, ou {attention.title} na barra de topo.',
           s2: 'Escolha uma das respostas rápidas, ou {needs.other} para escrever a sua.',
           s3: 'Envie as respostas: seguem numa só mensagem.',
-          t1: 'As permissões que um agente pede também esperam aí, tal como um comando que o seu harness queira iniciar num terminal; o seletor de autonomia decide quais chegam até si. Um comando que acabou de permitir arranca sem uma segunda pergunta, uma vez. Só conta exatamente o mesmo comando. Cada tarefa mostra um cartão de cada vez; o seguinte aparece depois de responder. Só uma consola emparelhada lhes pode responder.',
+          t1: 'As permissões que um agente pede também esperam aí, tal como um comando que o seu harness queira iniciar num terminal; o seletor de autonomia decide quais chegam até si. Um comando que acabou de permitir arranca sem uma segunda pergunta, uma vez. Só conta exatamente o mesmo comando: se o harness acrescentar uma variável que o cartão não mostrou, volta a ser perguntado e vê-a. Cada tarefa mostra um cartão de cada vez; o seguinte aparece depois de responder. Só uma consola emparelhada lhes pode responder.',
           t2: 'Num cartão de autorização, as respostas são {attention.allow} e {attention.deny}. Quando o agente dá outro nome a uma resposta, as palavras dele aparecem por baixo do nome do botão. A linha da conversa sobre um pedido já decidido faz o mesmo: diz o que foi decidido e depois a palavra do agente.',
         },
         palette: {
@@ -319,6 +319,10 @@ export const docsPt: typeof docsEn = {
           t1: 'O sino fica vermelho para um erro e âmbar para um aviso.',
           t2: 'Escolha {attention.allowAll} para responder ao mesmo pedido de várias pessoas de uma vez.',
           t3: 'O escritório responde a cada pedido uma só vez. A confiança “sempre” é uma regra do próprio escritório, por isso os seus limites aplicam-se em cada pedido.',
+          t4: '{attention.always} abrange exatamente esse pedido: o mesmo título, o mesmo texto completo, o mesmo tipo e os mesmos dados e ficheiros dados à ferramenta, incluindo maiúsculas, minúsculas e mudanças de linha. Se algo mudar, volta a ser perguntado. Também só vale onde a tarefa trabalha da mesma forma, na sua própria cópia ou na pasta do piso, e, numa ligação, com o mesmo início de sessão.',
+          t5: '{attention.always} só é oferecido quando o cartão mostra por inteiro o que vai acontecer. Não é oferecido para um plano, para uma edição que não diz o que altera, para um pedido cujo texto foi cortado ou não pôde ser lido, para uma ação nos separadores de navegador ou de terminal do escritório, para um pedido com duas formas de autorizar uma vez, nem para um comando de terminal fora da pasta da tarefa ou com variáveis próprias.',
+          t6: 'Para abranger pedidos pelo título, escreva uma regra em {library.tabRules}. Deixa passar qualquer pedido com exatamente esse título, incluindo maiúsculas, minúsculas e espaços, seja o que for que execute ou altere. São os agentes que escolhem os títulos. Uma regra destas nunca inicia um comando de terminal.',
+          t7: 'Um pedido permitido antigo que só guarda um título não deixa passar nada, porque um título não diz tudo o que um pedido vai executar ou alterar. Abra {nav.library} e escolha {library.tabRules}: está marcado “{rules.confirmAgain}”. Escreva a regra de novo, ou escolha {attention.always} no cartão seguinte, se o oferecer, e depois remova a antiga.',
         },
         reviewDesk: {
           q: 'Como reviso o trabalho concluído?',

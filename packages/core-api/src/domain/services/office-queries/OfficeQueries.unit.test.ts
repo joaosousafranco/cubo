@@ -74,6 +74,7 @@ function queriesFor(
     mock<ConsoleBuild>({ id: () => buildId }),
     office.eventSources,
     office.eventProposals,
+    models.workshopRules,
   );
 }
 
@@ -284,6 +285,53 @@ describe('OfficeQueries', () => {
         },
       ],
     });
+  });
+
+  it.each([
+    ['an allow rule', 'rule', '---\nkind: allow\nlimit-on: command\n---\nnpm test', true],
+    ['its kind quoted', 'rule', '---\nkind: "allow"\nlimit-on: command\n---\nnpm test', true],
+    ['its kind folded', 'rule', '---\nkind: >\n  allow\nlimit-on: command\n---\nnpm test', true],
+    ['its key capitalised', 'rule', '---\nKind: allow\nlimit-on: command\n---\nnpm test', true],
+    ['a limit', 'rule', '---\nkind: limit\nlimit-on: command\n---\nnpm test', false],
+    ['nothing written yet', 'rule', undefined, false],
+    ['a skill', 'skill', '---\nkind: allow\nlimit-on: command\n---\nnpm test', false],
+  ] as const)(
+    'says whether saving a workshop’s draft would cover a title: %s',
+    async (_, kind, draft, covers) => {
+      // Arrange
+      const office = testOffice();
+      vi.spyOn(office.workshops, 'list').mockReturnValue([
+        {
+          id: 'workshop-1',
+          kind,
+          title: 'A rule',
+          folder: '/workshops/workshop-1',
+          startedAt: TEST_NOW,
+          working: false,
+          ...(draft ? { draft } : {}),
+        },
+      ]);
+
+      // Act
+      const [snapshot] = await queriesFor(office).snapshot();
+
+      // Assert
+      expect(snapshot?.workshops?.[0]?.coversByTitle ?? false).toBe(covers);
+    },
+  );
+
+  it('keeps what an “Always” rule holds of its request out of the snapshot', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.rules.add({ kind: 'exact', title: 'Allow: ls', text: 'Allow: ls', digest: 'd-1' });
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    const kept = snapshot!.rules.filter((rule) => rule.kind === 'exact');
+    expect(kept).toEqual([expect.objectContaining({ title: 'Allow: ls' })]);
+    expect(JSON.stringify(kept)).not.toContain('d-1');
   });
 
   it('shows the context of workshops and floor chats', async () => {

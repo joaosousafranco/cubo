@@ -1463,6 +1463,7 @@ export const en = {
       check: 'Check',
       instruction: 'Instruction',
       allow: 'Allowed request',
+      exact: 'Allowed request',
       sentence: 'Rule in your own words',
     },
     command: {
@@ -2279,11 +2280,19 @@ export const en = {
     instructionsHint: 'Text every matching task starts with.',
     allowed: 'Allowed',
     allowedTag: 'always on this floor',
-    allowedHint: 'Requests you allowed for good: the very same request goes ahead without asking.',
+    allowedHint:
+      'Requests that go ahead without asking. “Always on this floor” on a card covers that very request only; a rule you write here covers any request with exactly its title, but never starts a terminal command.',
     addAllowed: 'Add allowed request',
     request: 'Request',
     requestPlaceholder: 'Run npm test',
-    goesAhead: 'Goes ahead without asking:',
+    goesAhead: 'Any request with exactly this title goes ahead without asking:',
+    goesAheadExact: 'This exact request goes ahead without asking.',
+    oldRequest: 'Request:',
+    byTitleHint:
+      'This covers any request with exactly this title, upper and lower case and spacing included, whatever it would run or change. Agents choose their own titles. It never starts a terminal command.',
+    confirmAgain: 'Needs confirming again',
+    confirmAgainHow:
+      'It no longer lets anything through: write the rule again, or press “Always on this floor” on the next card if it offers that. Then remove this one.',
     allowTitle: 'Allow: {{title}}',
     addLimit: 'Add limit',
     addCheck: 'Add check',
@@ -3023,7 +3032,8 @@ export const en = {
     allowAll: 'Allow all',
     allow: 'Allow',
     always: 'Always on this floor',
-    alwaysHint: 'The office keeps this rule and still checks its limits on every call.',
+    alwaysHint:
+      'Allows this very request from now on: the same title, text, kind, tool input and files. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
     denyAll: 'Deny all',
     chooseOnCard: 'There is more than one way to allow this: open the task and choose.',
     deny: 'Deny',

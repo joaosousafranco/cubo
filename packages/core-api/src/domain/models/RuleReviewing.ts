@@ -10,12 +10,14 @@ import { PayloadSecrets } from './PayloadSecrets';
 import type { ReviewInput } from './ReviewInput';
 import { MAX_SENTENCE_RULES_PER_FLOOR, type Rule } from './Rule';
 import {
+  COMMAND_KEYS,
   DESCRIPTION_KEYS,
   ECHO_RUN,
   FORM_KEYS,
   MAX_REVIEW_INPUT,
   MAX_REVIEW_REASON,
   MAX_REVIEW_REPLY,
+  PATH_KEYS,
   PLACE_KEYS,
   REACH_KEYS,
   SERVER_KEYS,
@@ -107,9 +109,13 @@ export class RuleReviewing {
    * Whether the full text shows what would happen: something a tool is given besides words about the call, the folder it
    * runs in, how long it waits, the server it is on, the shape of a form and what else it may reach, or a change to a
    * file. Switches, and lists, objects and texts with nothing in them, say nothing. It does not when part of it could not
-   * be read, or when it changes files and names one it shows no change for.
+   * be read, or when it changes files and names one it shows no change for. A request that runs a command says so with
+   * the command; an edit, with a change or with something besides the file it names.
    */
-  saysWhatRuns({ input, content, locations, unread }: ReviewInput): boolean {
+  saysWhatRuns(
+    { input, content, locations, unread, onceOnly }: ReviewInput,
+    toolKind?: ToolKind,
+  ): boolean {
     if (unread) return false;
     const diffs = (content ?? []).flatMap((item) =>
       this.isRecord(item) && this.isDiff(item) ? [item] : [],
@@ -121,7 +127,35 @@ export class RuleReviewing {
         .filter(([name]) => name !== 'type' && name !== '_meta')
         .map(([, value]) => value),
     );
+    // What the office itself does on a page or a shell is not a command: its input is what it does.
+    if (toolKind === 'execute' && !onceOnly) return this.namesACommand(input);
+    if (toolKind === 'edit' && changed.length === 0) return this.saysWhatChanges(input, locations);
     return this.holdsAValue([...given, ...changed]);
+  }
+
+  /** A command, under its own key or as the whole input. */
+  private namesACommand(input: unknown): boolean {
+    if (!this.isRecord(input)) return this.holdsAValue([input]);
+    const commands = Object.entries(input).filter(([name]) => COMMAND_KEYS.includes(name));
+    return this.holdsAValue(commands.map(([, value]) => value));
+  }
+
+  /** Something besides which file: neither a path by its name nor one of the files the request names. */
+  private saysWhatChanges(input: unknown, locations: readonly unknown[] = []): boolean {
+    const files = locations.map((location) =>
+      this.isRecord(location) ? this.pathOf(location) : undefined,
+    );
+    const entries = this.isRecord(input)
+      ? Object.entries(input).filter(
+          ([name, value]) => !PATH_KEYS.includes(name) && !this.isSetting(name, value),
+        )
+      : [['', input] as const];
+    const around = [...DESCRIPTION_KEYS, ...PLACE_KEYS, ...REACH_KEYS, ...SERVER_KEYS];
+    return this.holdsAValue(
+      entries
+        .filter(([name, value]) => !around.includes(name) && !files.includes(String(value)))
+        .map(([, value]) => value),
+    );
   }
 
   /**

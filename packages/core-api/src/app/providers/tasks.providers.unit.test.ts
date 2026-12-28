@@ -14,6 +14,7 @@ import { Machine } from '../../domain/ports/Machine';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
+import { ProposalKey } from '../../domain/ports/ProposalKey';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
 import { Clock, FolderInspector, IdGenerator, TextDigest } from '../../domain/ports/System';
@@ -119,6 +120,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   PlaybooksRepository,
   RulesRepository,
   RulesService,
+  ProposalKey,
   ScratchSpace,
   SettingsStore,
   SidePaneTestBrowsers,
@@ -168,7 +170,7 @@ describe('tasksProviders', () => {
       const built = CLASSES.map((type) => module.get(type) instanceof type);
 
       // Assert
-      expect({ count: built.length, all: built.every(Boolean) }).toEqual({ count: 33, all: true });
+      expect({ count: built.length, all: built.every(Boolean) }).toEqual({ count: 34, all: true });
       await module.close();
     });
 

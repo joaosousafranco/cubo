@@ -1341,7 +1341,10 @@ describe('RuleReviewer, a request with something hidden from the text sent', () 
   it.each<[string, ReviewInput]>([
     ['a secret of the office', inputOf('send office-secret-1')],
     ['what is shaped like a key block', inputOf(`cat <<x\n${KEY_BLOCK}\nx`)],
-    ['a name that holds a secret of the office', { title: 't', input: { 'office-secret-1': 'x' } }],
+    [
+      'a name that holds a secret of the office',
+      { title: 't', input: { command: 'ls', 'office-secret-1': 'x' } },
+    ],
   ])('asks the person when no rule applies and %s was hidden', async (_case, input) => {
     // Arrange
     const { addRule, check, askMeasured } = await setup({ secrets: Ok(['office-secret-1']) });
@@ -1559,7 +1562,7 @@ describe('RuleReviewer, a request whose full text is missing', () => {
     await addRule(ASK_RULE);
 
     // Act
-    const verdict = await check(aRequest(), undefined, input);
+    const verdict = await check(aRequest({ toolKind: 'other' }), undefined, input);
 
     // Assert
     expect({ kind: verdict.kind, calls: askMeasured.mock.calls.length }).toEqual({

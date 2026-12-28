@@ -1,11 +1,15 @@
 import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
+import type { RuleKind } from '@cubo/contract/kernel/Rules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
+import { AlwaysNotOfferedFailure } from '../../models/AlwaysNotOfferedFailure';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ExactRequests, type TaskFolderKind } from '../../models/ExactRequests';
 import type { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import type { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
@@ -81,6 +85,8 @@ type Waiting = {
   readonly starts?: AskedCommand;
   /** Set on the card of a terminal: what it starts is listed once it has started, not when it is allowed. */
   readonly ofTerminal?: true;
+  /** What “Always” would keep of it; left out where it is not offered. */
+  readonly exact?: string;
 };
 
 /** A request told of, or listed as done under your name, kept so the program that does it is not told again. */
@@ -123,7 +129,11 @@ export type LimitKeeper = {
   /** The limit that stops a value in a program's environment, if any. */
   brokenByValue(place: RulePlace, value: string): { readonly title: string } | undefined;
   /** A request you allowed for good: it goes ahead without asking, after limits and abilities. */
-  allowed(task: Task, request: PermissionRequest): Promise<{ readonly title: string } | undefined>;
+  allowed(
+    task: Task,
+    request: PermissionRequest,
+    digest?: string,
+  ): Promise<{ readonly title: string; readonly kind?: RuleKind } | undefined>;
 };
 
 /** Hears what went ahead, to tell you and to log what was done as you. */
@@ -164,17 +174,19 @@ export class PermissionDesk {
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
     /** What a card and the journal show: nothing in them reads as other than it is. */
     private readonly written: WrittenOutTexts,
+    /** When a request is the very one you allowed for good, or the very one another card holds. */
+    private readonly exactRequests: ExactRequests,
   ) {}
 
   /**
-   * `_reviewInput` is the request's full text, for the rule reviewer alone, which the desk does not ask yet. It is kept
-   * off the request so that nothing that stores, shows or tells a request can carry it.
+   * `reviewInput` is the request's full text. It is kept off the request so that nothing that stores, shows or tells a
+   * request can carry it: the desk keeps only digests of it, for “Always” and the Needs-you rows.
    */
   async ask(
     taskId: string,
     request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
       CommandWords & { readonly starts?: AskedCommand },
-    _reviewInput?: ReviewInput,
+    reviewInput?: ReviewInput,
   ): Promise<DeskDecision> {
     const task = this.journal.get(taskId);
     // After a stop no card appears. A restarted task asks about its folder before its turn starts.
@@ -190,15 +202,19 @@ export class PermissionDesk {
       caretless,
       commandParts,
       starts,
+      // What “Always” covers is the office's to say.
+      always: _always,
+      digest: _digest,
       ...asked
     } = request;
-    const full: PermissionRequest = {
+    const held: PermissionRequest = {
       ...asked,
       // The office names each card itself, so no harness chooses what an answer settles.
       id: this.ids.newId('permission'),
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
       requestedAt: this.clock.now(),
     };
+    const full = { ...held, digest: this.exactRequests.sameAs(held.id, held, reviewInput) };
     // Where nobody could answer it, or one id would name two answers, it is refused.
     const unanswerable = this.unanswerable(request.options, full.options);
     if (unanswerable) {
@@ -224,7 +240,8 @@ export class PermissionDesk {
       });
       return refusal;
     }
-    const ruled = await this.ruled(taskId, full, { commandParts, caretless });
+    const exact = this.exactRequests.ofRequest(full, reviewInput, this.folderKind(task));
+    const ruled = await this.ruled(taskId, full, { commandParts, caretless }, exact);
     // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
     if (!ruled || this.ended(ruled.task)) return CANCELLED;
     const { standing, dial } = ruled;
@@ -240,11 +257,19 @@ export class PermissionDesk {
       });
       this.tellGoneAhead(ruled.task, dial.kind, dial.level, full);
       this.noteListed(taskId, dial.kind, dial.level, full, starts);
+      // An “Always” rule allowed this very request, so the start of its command is not asked about again. A rule typed
+      // for a title says nothing of the command: its start is read on its own.
+      if (standing?.kind === 'exact' && full.toolKind === 'execute' && starts) {
+        this.givePass(taskId, starts);
+      }
       // A standing rule reads every request on an open dial: whether it approves a plan is the task's own dial's call.
       if (this.isPlan(task, full)) await this.approvePlan(task);
       return dial.decision;
     }
-    const passing = full.toolKind === 'execute' && starts ? { starts } : {};
+    const passing = {
+      ...(full.toolKind === 'execute' && starts ? { starts } : {}),
+      ...(exact ? { exact } : {}),
+    };
     return (
       this.wait(ruled.task, full, dial.kind, passing) ?? {
         ...this.refusalOf(full),
@@ -270,19 +295,31 @@ export class PermissionDesk {
     taskId: string,
     request: PermissionRequest,
     words: Pick<CommandWords, 'commandParts' | 'caretless'>,
+    exact: string | undefined,
+    covering: readonly RuleKind[] = ['exact', 'allow'],
   ) {
-    const found = await this.limits.allowed(this.journal.get(taskId)!, request);
+    const found = await this.limits.allowed(this.journal.get(taskId)!, request, exact);
     const task = this.journal.get(taskId);
     if (!task) return undefined;
     const pin = this.pinOf(task);
     // Pinned careful, a standing rule covers reads only.
     const standing =
-      found && this.permissionPolicy.standingCovers(pin, request) ? found : undefined;
+      found &&
+      covering.includes(found.kind ?? 'allow') &&
+      this.permissionPolicy.standingCovers(pin, request)
+        ? found
+        : undefined;
     const dial = this.permissionPolicy.dialDecision(
       standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
       { ...request, ...words },
     );
     return { task, standing, dial };
+  }
+
+  /** Whether the task works in a copy of its own, its parent's included, or in the floor's folder. */
+  private folderKind(task: Task): TaskFolderKind {
+    const parent = task.parentTaskId ? this.journal.get(task.parentTaskId) : undefined;
+    return this.taskLifecycle.folderOf(task, parent) ? 'own copy' : "floor's folder";
   }
 
   /** Whether an event trigger holds the task to careful mode. */
@@ -310,7 +347,9 @@ export class PermissionDesk {
       options: this.terminalOptions('terminal'),
       requestedAt: this.clock.now(),
     };
-    const ruled = await this.ruled(taskId, request, this.dialWordsOf(run));
+    const exact = this.exactRequests.ofStart(run, this.folderKind(task));
+    // A rule typed for a title says nothing of a command's folder or variables: only “Always” starts one.
+    const ruled = await this.ruled(taskId, request, this.dialWordsOf(run), exact, ['exact']);
     if (!ruled) return Fail(new TaskNotFoundFailure(taskId));
     // Stopped while the rules were read.
     if (this.ended(ruled.task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
@@ -318,16 +357,18 @@ export class PermissionDesk {
     if (dial.decision) return Ok(dial.level);
     this.terminalAsks += 1;
     const id = `terminal-${this.terminalAsks}`;
+    const cardId = this.ids.newId('permission');
     const asking = this.wait(
       ruled.task,
       {
         ...request,
-        id: this.ids.newId('permission'),
+        id: cardId,
         options: this.terminalOptions(id),
         detail: this.shownOf(run),
+        digest: this.exactRequests.startSameAs(cardId, run),
       },
       dial.kind,
-      { ofTerminal: true },
+      { ofTerminal: true, ...(exact ? { exact } : {}) },
     );
     if (!asking) return Fail(new CommandNotAllowedFailure('crowded'));
     const decision = await asking;
@@ -456,7 +497,7 @@ export class PermissionDesk {
 
   /**
    * The same command and arguments, in the folder the request named or else the task's own, with the environment the
-   * request gave, where it gave one.
+   * request gave, or none where it gave none: a variable the card never showed is asked about.
    */
   private sameCommand(pass: AskedCommand, run: CommandToStart): boolean {
     const { env } = pass;
@@ -465,10 +506,14 @@ export class PermissionDesk {
       pass.args.length === run.args.length &&
       pass.args.every((arg, index) => arg === run.args[index]) &&
       (pass.cwd ?? run.taskFolder) === run.cwd &&
-      (env === undefined ||
-        (Object.keys(env).length === Object.keys(run.env).length &&
-          Object.entries(env).every(([name, value]) => run.env[name] === value)))
+      Object.keys(env ?? {}).length === Object.keys(run.env).length &&
+      Object.entries(env ?? {}).every(([name, value]) => run.env[name] === value)
     );
+  }
+
+  /** A command the person allowed, or an “Always” rule of theirs, may start once without asking. */
+  private givePass(taskId: string, starts: AskedCommand): void {
+    this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), starts]);
   }
 
   /** A start of the task begins: what an earlier stop halted may ask again. */
@@ -597,7 +642,7 @@ export class PermissionDesk {
     task: Task,
     asked: PermissionRequest,
     kind: ActionKind | 'plan',
-    extra: Pick<Waiting, 'starts' | 'ofTerminal'> = {},
+    extra: Pick<Waiting, 'starts' | 'ofTerminal' | 'exact'> = {},
   ): Promise<PermissionDecision> | undefined {
     const inLine = this.queued.get(task.id) ?? [];
     if (inLine.length >= MAX_QUEUED_CARDS) {
@@ -606,8 +651,11 @@ export class PermissionDesk {
     }
     // Only a top-level task records an intended change, so only its plan shows one to approve.
     const topLevel = !task.parentTaskId && !task.desk;
-    const request: PermissionRequest =
-      kind === 'plan' && topLevel ? { ...asked, planApproval: true } : asked;
+    const request: PermissionRequest = {
+      ...asked,
+      ...(kind === 'plan' && topLevel ? { planApproval: true } : {}),
+      ...(extra.exact ? { always: true } : {}),
+    };
     return new Promise((resolve) => {
       const entry: Waiting = { request, kind, resolve, ...extra };
       if (this.waiting.has(task.id)) this.queued.set(task.id, [...inLine, entry]);
@@ -750,8 +798,8 @@ export class PermissionDesk {
   }
 
   /**
-   * "Always" on a card: keeps a rule of the task's floor made from the request as it was asked, not as its card shows
-   * it, unless one already covers it. A card that is gone, or a question, saves none.
+   * "Always" on a card: keeps a rule of the task's floor for the request exactly as it was asked, unless one already
+   * covers it. A card that is gone, or a question, saves none, and neither does one "Always" is not offered on.
    */
   async allowForGood(
     taskId: string,
@@ -760,19 +808,26 @@ export class PermissionDesk {
   ): Promise<
     Result<
       void,
-      NoPendingPermissionFailure | InvalidRuleFailure | FloorNotFoundFailure | StorageFailure
+      | NoPendingPermissionFailure
+      | AlwaysNotOfferedFailure
+      | InvalidRuleFailure
+      | FloorNotFoundFailure
+      | StorageFailure
     >
   > {
-    const request = this.waiting.get(taskId)?.request;
-    if (request?.id !== cardId || request.question) {
+    const pending = this.waiting.get(taskId);
+    if (pending?.request.id !== cardId || pending.request.question) {
       return Fail(new NoPendingPermissionFailure(taskId));
     }
+    const { request, exact } = pending;
+    if (!exact) return Fail(new AlwaysNotOfferedFailure(taskId));
     const task = this.journal.get(taskId)!;
-    if (await this.limits.allowed(task, request)) return Ok(undefined);
+    // A typed rule of its title starts no command, so it does not stand in for this one.
+    if ((await this.limits.allowed(task, request, exact))?.kind === 'exact') return Ok(undefined);
     const [, failure] = await this.limits.add({
-      kind: 'allow',
-      title,
-      text: request.title,
+      kind: 'exact',
+      ...this.exactRequests.shown(title),
+      digest: exact,
       floorId: task.floorId,
     });
     return failure ? Fail(failure) : Ok(undefined);
@@ -822,8 +877,7 @@ export class PermissionDesk {
       this.noteListed(taskId, pending.kind, 'ask', pending.request, pending.starts);
     }
     if (outcome === 'allowed' && pending.kind === 'plan') void this.approvePlan(settled!);
-    if (outcome === 'allowed' && pending.starts)
-      this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), pending.starts]);
+    if (outcome === 'allowed' && pending.starts) this.givePass(taskId, pending.starts);
     pending.resolve({ outcome: 'selected', optionId });
     this.showNext(taskId);
     this.tellCleared(taskId);

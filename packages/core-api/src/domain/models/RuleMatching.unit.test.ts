@@ -217,23 +217,70 @@ describe('RuleMatching', () => {
   });
 
   describe('allowedBy', () => {
-    it('finds the allow rule that holds the very same request, whatever its case and spacing', () => {
+    const typed = aRule({ id: 'tests', kind: 'allow', byTitle: true, text: 'run the tests' });
+    const exact = aRule({ id: 'exact', kind: 'exact', digest: 'd-1', text: 'npm test' });
+
+    it.each([
+      ['as written', 'run the tests', 'tests'],
+      ['in another case', 'Run the tests', undefined],
+      ['with other spacing', 'run  the tests', undefined],
+      ['with a space around it', ' run the tests ', undefined],
+      ['with a line break for a space', 'run the\ntests', undefined],
+    ])('matches a rule you typed by its title, letter for letter: %s', (_, title, expected) => {
       // Arrange
-      const tests = aRule({ id: 'tests', kind: 'allow', text: 'Run  the tests' });
-      const rules = [
-        aRule({ text: 'run the tests' }),
-        aRule({ id: 'lint', kind: 'allow', text: 'npm run lint' }),
-        tests,
-      ];
+      const rules = [aRule({ text: 'run the tests' }), typed];
 
       // Act
+      const found = models.ruleMatching.allowedBy(rules, { title })?.id;
+
+      // Assert
+      expect(found).toBe(expected);
+    });
+
+    it('takes the exact rule over a typed one, so its command is not asked about twice', () => {
+      // Arrange
+      const rules = [{ ...typed, text: 'npm test' }, exact];
+
+      // Act
+      const found = models.ruleMatching.allowedBy(rules, { title: 'npm test' }, 'd-1');
+
+      // Assert
+      expect(found).toBe(exact);
+    });
+
+    it('allows nothing from a rule that only holds a title', () => {
+      // Arrange
+      const old = aRule({ kind: 'allow', text: 'npm test' });
+
+      // Act
+      const found = models.ruleMatching.allowedBy([old], { title: 'npm test' }, 'd-1');
+
+      // Assert
+      expect(found).toBeUndefined();
+    });
+
+    it('matches an exact rule by its digest alone', () => {
+      // Act
       const found = [
-        models.ruleMatching.allowedBy(rules, { title: ' run the TESTS ' })?.id,
-        models.ruleMatching.allowedBy(rules, { title: 'Run the build' }),
+        models.ruleMatching.allowedBy([exact], { title: 'another title' }, 'd-1')?.id,
+        models.ruleMatching.allowedBy([exact], { title: 'npm test' }, 'd-2'),
+        models.ruleMatching.allowedBy([exact], { title: 'npm test' }),
+        models.ruleMatching.allowedBy([aRule({ kind: 'exact' })], { title: 'npm test' }),
       ];
 
       // Assert
-      expect(found).toEqual(['tests', undefined]);
+      expect(found).toEqual(['exact', undefined, undefined, undefined]);
+    });
+
+    it('allows no plan, by a title or by a digest', () => {
+      // Arrange
+      const plan = { title: 'run the tests', toolKind: 'switch_mode' as const };
+
+      // Act
+      const found = models.ruleMatching.allowedBy([typed, exact], plan, 'd-1');
+
+      // Assert
+      expect(found).toBeUndefined();
     });
   });
 

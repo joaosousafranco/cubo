@@ -245,6 +245,8 @@ export type WorkshopView = {
   readonly compacting?: true;
   /** The office's latest compactions of its context, the newest last. */
   readonly compactions?: readonly CompactionRecord[];
+  /** Saving its draft keeps a rule that lets through any request with a title: the screen says so. */
+  readonly coversByTitle?: true;
   /** The values its draft needs the user to type when they save (never the values themselves). */
   readonly secretFields?: readonly WorkshopSecretField[];
 };
@@ -337,6 +339,10 @@ export type PermissionRequestView = {
   readonly access?: FolderAccessQuestion;
   /** A plan to approve: allowing it approves the task's intended change to the floor's spec. */
   readonly planApproval?: true;
+  /** “Always” is offered: a rule can cover this very request and no other. */
+  readonly always?: true;
+  /** A digest of all the office holds of the request: two cards with one digest are the very same. */
+  readonly digest?: string;
   /** The rule reviewer's check that made the request wait, with the sentence of the rule it named. */
   readonly review?: PermissionReview & { readonly rule?: string };
 };
@@ -563,6 +569,8 @@ export type RuleView = {
   readonly proposedBy?: { readonly name: string; readonly taskId?: string };
   readonly suggested?: boolean;
   readonly off?: boolean;
+  /** An allow rule you typed, covering any request with its title; one without it needs confirming again. */
+  readonly byTitle?: true;
   readonly builtIn: boolean;
   readonly createdAt: string;
 };

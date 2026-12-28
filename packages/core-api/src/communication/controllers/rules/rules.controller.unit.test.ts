@@ -62,6 +62,16 @@ describe('RulesController', () => {
   );
 
   describe('#rules.add', () => {
+    describe('happy path', () => {
+      it('takes the mark of a rule you typed, and no digest of anyone’s', async () => {
+        // Act
+        await runCommand(app, 'rules.add', { ...rule, byTitle: true, digest: 'chosen' });
+
+        // Assert
+        expect(rules.add).toHaveBeenCalledWith({ ...rule, byTitle: true });
+      });
+    });
+
     describe('error handling', () => {
       it('answers why the rule could not be added', async () => {
         // Arrange

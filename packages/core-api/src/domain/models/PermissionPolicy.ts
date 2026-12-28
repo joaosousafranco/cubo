@@ -232,7 +232,7 @@ export class PermissionPolicy {
   /**
    * The dial's answer: a plan to approve always asks; otherwise the row's level, the strictest where the command reads as
    * more than one. Tell and go allow the call once; with no option that allows it once (the office never answers
-   * "always"), it asks after all.
+   * "always"), or with more than one, it asks after all.
    */
   dialDecision(
     autonomy: TaskAutonomy,
@@ -241,7 +241,7 @@ export class PermissionPolicy {
     const kinds = this.kindsOf(request, autonomy.planFirst);
     const kind = this.namedOf(kinds);
     const level = kind === 'plan' ? 'ask' : this.strictestLevelOf(autonomy.levels, kinds, request);
-    const option = level === 'ask' ? undefined : this.allowOnce(request.options);
+    const option = level === 'ask' ? undefined : this.onlyAllowOnce(request.options);
     return option
       ? { kind, level, decision: { outcome: 'selected', optionId: option.id } }
       : { kind, level: 'ask' };
@@ -325,5 +325,11 @@ export class PermissionPolicy {
 
   private allowOnce(options: readonly PermissionOption[]): PermissionOption | undefined {
     return options.find((o) => o.kind === 'allow_once');
+  }
+
+  /** The one-time allow the dial may give by itself: none where there are several to choose between. */
+  private onlyAllowOnce(options: readonly PermissionOption[]): PermissionOption | undefined {
+    const once = options.filter((o) => o.kind === 'allow_once');
+    return once.length === 1 ? once[0] : undefined;
   }
 }

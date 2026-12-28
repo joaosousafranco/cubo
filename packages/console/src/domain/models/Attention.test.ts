@@ -15,6 +15,8 @@ const request = (title: string, requestedAt: string, detail?: string) => ({
   options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
   requestedAt,
   ...(detail ? { detail } : {}),
+  // As the office does: cards that hold the same share a digest.
+  digest: JSON.stringify([title, 0, detail ?? '']),
 });
 
 describe('Attention', () => {
@@ -128,42 +130,29 @@ describe('Attention', () => {
     expect(counted).toEqual({ people: 2, tasks: 3 });
   });
 
-  it('keys a request by its words and detail, and counts whole minutes', () => {
+  it('keys a request by the office’s digest, else by its card, and counts whole minutes', () => {
     // Arrange
     const now = Date.parse('2026-12-12T10:06:30.000Z');
 
     // Act
     const facts = [
-      attention.askKey({ title: ' A  b ', detail: 'c' }),
+      attention.askKey({ id: 'card-1', digest: 'd' }),
+      attention.askKey({ id: 'card-1' }),
       attention.minutesSince('2026-12-12T10:00:00.000Z', now),
       attention.minutesSince('2026-12-12T11:00:00.000Z', now),
     ];
 
     // Assert
-    expect(facts).toEqual(['permission:[" A  b ",0,"c"]', 6, 0]);
+    expect(facts).toEqual(['permission:d', 'permission:card-1', 6, 0]);
   });
 
-  it.each([
-    ['upper and lower case', { title: 'rm a' }, { title: 'rm A' }],
-    ['spaces in the title', { title: 'rm "a b"' }, { title: 'rm "a  b"' }],
-    ['spaces in the text', { title: 'Run', detail: 'rm a b' }, { title: 'Run', detail: 'rm a  b' }],
-  ])('keeps apart two requests that differ only in %s', (_, one, other) => {
-    // Act
-    const keys = [attention.askKey(one), attention.askKey(other)];
-
-    // Assert
-    expect(new Set(keys).size).toBe(2);
-  });
-
-  const whole = 'x'.repeat(300);
-  it('gives a request with a cut title its own row beside the one whose title ends at the cut', () => {
+  it('gives requests that read alike but hold different things a row each', () => {
     // Arrange
-    const at = '2026-12-12T10:00:00.000Z';
-    const uncut = request(whole, at, `${whole}; git push`);
+    const shown = request('rm a', '2026-12-12T10:00:00.000Z', 'b');
     const snapshot = aSnapshot({
       tasks: [
-        aTask({ id: 't1', status: 'waiting', pendingPermission: uncut }),
-        aTask({ id: 't2', status: 'waiting', pendingPermission: { ...uncut, titleCut: 10 } }),
+        aTask({ id: 't1', status: 'waiting', pendingPermission: { ...shown, digest: 'one' } }),
+        aTask({ id: 't2', status: 'waiting', pendingPermission: { ...shown, digest: 'two' } }),
       ],
     });
 
@@ -175,41 +164,6 @@ describe('Attention', () => {
       ['t1'],
       ['t2'],
     ]);
-  });
-
-  it.each([
-    [
-      'being cut or not',
-      { title: whole, titleCut: 10, detail: `${whole}; git push` },
-      { title: whole, detail: `${whole}; git push` },
-    ],
-    [
-      'how much of the title was cut',
-      { title: whole, titleCut: 1, detail: 'd' },
-      { title: whole, titleCut: 2, detail: 'd' },
-    ],
-    [
-      'where the title ends and the text starts',
-      { title: 'a\nb', detail: 'c' },
-      { title: 'a', detail: 'b\nc' },
-    ],
-  ])('keeps apart two requests that differ only in %s', (_, one, other) => {
-    // Act
-    const keys = [attention.askKey(one), attention.askKey(other)];
-
-    // Assert
-    expect(new Set(keys).size).toBe(2);
-  });
-
-  it.each([
-    ['cut', { title: whole, titleCut: 10, detail: `${whole}; git push` }],
-    ['not cut', { title: 'rm a', detail: 'b' }],
-  ])('keys two requests exactly alike, %s, as one', (_, alike) => {
-    // Act
-    const keys = [attention.askKey(alike), attention.askKey({ ...alike })];
-
-    // Assert
-    expect(new Set(keys).size).toBe(1);
   });
 
   it('tells health and decisions apart from the other notices', () => {
