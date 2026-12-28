@@ -287,6 +287,19 @@ describe('Workshops', () => {
       });
     });
 
+    it('adds no detail to a question that has none', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+      const { detail: _none, ...asked } = question('q');
+
+      // Act
+      void runtime.lastSession.requestPermission(asked);
+
+      // Assert
+      expect(workshops.list()[0]?.question).not.toHaveProperty('detail');
+    });
+
     it('takes no answer meant for the question before the one on show', async () => {
       // Arrange
       const { workshops, runtime } = setup();
