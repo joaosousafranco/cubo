@@ -196,14 +196,10 @@ function PermissionRow({
     setNote('');
   };
   const always = async () => {
-    const floors = [...new Set(decision.asks.map((ask) => ask.task.floorId))];
-    for (const floorId of floors) {
-      await run('rules.add', {
-        kind: 'allow',
-        title: t('rules.allowTitle', { title: decision.title }).slice(0, 80),
-        text: decision.title.slice(0, 400),
-        floorId,
-      });
+    // The card may show the title cut: the office makes each rule from the request it holds.
+    const title = t('rules.allowTitle', { title: decision.title }).slice(0, 80);
+    for (const ask of decision.asks) {
+      await run('rules.allowCard', { taskId: ask.task.id, cardId: ask.request.id, title });
     }
     await answer(decision.asks, 'allow');
   };

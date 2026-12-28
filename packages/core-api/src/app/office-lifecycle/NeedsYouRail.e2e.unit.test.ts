@@ -288,14 +288,13 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       // Act: Always on this floor first adds the floor's allow rule, as the rail does, then allows.
       if (answer === 'always') {
         const rule = {
-          kind: 'allow',
+          taskId,
+          cardId: request?.id,
           title: `Allow: ${request?.title}`.slice(0, 80),
-          text: (request?.title ?? '').slice(0, 400),
-          floorId,
         };
-        await act('rules.add', rule);
+        await act('rules.allowCard', rule);
         steps.push({
-          command: { name: 'rules.add', input: rule },
+          command: { name: 'rules.allowCard', input: rule },
           after: recorded(await office.snapshot()),
         });
       }

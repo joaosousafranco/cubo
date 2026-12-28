@@ -4,6 +4,8 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
+import type { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import type { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -17,6 +19,7 @@ import {
 } from '../../models/PermissionPolicy';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type { RulePlace } from '../../models/Rule';
+import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   AskedCommand,
   CommandWords,
@@ -725,6 +728,35 @@ export class PermissionDesk {
   private recommendedIf(option: PermissionOption, recommended: boolean): PermissionOption {
     const { recommended: _recommended, ...plain } = option;
     return recommended ? { ...plain, recommended: true } : plain;
+  }
+
+  /**
+   * "Always" on a card: keeps a rule of the task's floor made from the request as it was asked, not as its card shows
+   * it, unless one already covers it. A card that is gone, or a question, saves none.
+   */
+  async allowForGood(
+    taskId: string,
+    cardId: string,
+    title: string,
+  ): Promise<
+    Result<
+      void,
+      NoPendingPermissionFailure | InvalidRuleFailure | FloorNotFoundFailure | StorageFailure
+    >
+  > {
+    const request = this.waiting.get(taskId)?.request;
+    if (request?.id !== cardId || request.question) {
+      return Fail(new NoPendingPermissionFailure(taskId));
+    }
+    const task = this.journal.get(taskId)!;
+    if (await this.limits.allowed(task, request)) return Ok(undefined);
+    const [, failure] = await this.limits.add({
+      kind: 'allow',
+      title,
+      text: request.title,
+      floorId: task.floorId,
+    });
+    return failure ? Fail(failure) : Ok(undefined);
   }
 
   /** The user's answer to a card. One for a card that is gone, or already answered, settles nothing. */

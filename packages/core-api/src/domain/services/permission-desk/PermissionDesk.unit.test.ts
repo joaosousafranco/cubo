@@ -1,6 +1,6 @@
 import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { anAgentType, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { InMemoryTranscriptStore } from '../../../../test/InMemoryTranscriptStore';
@@ -9,10 +9,12 @@ import { flush } from '../../../../test/TestOffice';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
+import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
 import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
+import type { Rule } from '../../models/Rule';
 import type { PermissionRequest, Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
@@ -24,7 +26,7 @@ import {
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { FloorLead, MidTurnDecision } from '../floor-lead/FloorLead';
-import type { RulesService } from '../rules-service/RulesService';
+import type { NewRule, RulesService } from '../rules-service/RulesService';
 import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { TaskJournal } from '../task-journal/TaskJournal';
 import {
@@ -66,7 +68,8 @@ function deskOf(
   given: {
     readonly agentTypes?: InMemoryRepository<AgentType>;
     readonly goneAhead?: ActingLog['goneAhead'];
-    readonly limits?: Omit<LimitKeeper, 'brokenByValue'> & Partial<LimitKeeper>;
+    readonly limits?: Pick<LimitKeeper, 'broken' | 'allowed'> &
+      Partial<LimitKeeper & Pick<RulesService, 'add'>>;
     readonly answerMidTurn?: FloorLead['answerMidTurn'];
     readonly approved?: SpecChangeService['approved'];
   } = {},
@@ -2404,6 +2407,109 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect(failure).toEqual(new NoPendingPermissionFailure('task-1'));
+    });
+  });
+
+  describe('“Always” on a card', () => {
+    /** A desk whose rules are kept and matched as the office does. */
+    async function ruled() {
+      const rules: Rule[] = [];
+      const added: NewRule[] = [];
+      const { journal, permissions } = await desk([aTask({ status: 'working' })], {
+        limits: {
+          broken: async () => undefined,
+          allowed: async (_, request) => models.ruleMatching.allowedBy(rules, request),
+          add: async (input) => {
+            added.push(input);
+            const rule = { ...input, id: 'rule-1', builtIn: false, createdAt: TEST_NOW };
+            rules.push(rule);
+            return Ok(rule);
+          },
+        },
+      });
+      return { journal, permissions, added };
+    }
+
+    it.each([
+      ['cut on its card', `npm run ${'a'.repeat(CARD_TITLE_MAX)}`],
+      ['written out on its card', 'npm run a\u200Bb'],
+    ])('allows the very request for good, its title %s', async (_, title) => {
+      // Arrange
+      const { journal, permissions, added } = await ruled();
+      void permissions.ask('task-1', { ...REQUEST, title });
+      await flush();
+      const card = cardOf(journal);
+
+      // Act
+      const [, failure] = await permissions.allowForGood('task-1', card, 'Allow: npm run');
+      permissions.answer('task-1', card, 'ok');
+      const again = await permissions.ask('task-1', { ...REQUEST, title });
+
+      // Assert
+      expect({ failure, again, added }).toEqual({
+        failure: undefined,
+        again: { outcome: 'selected', optionId: 'ok' },
+        added: [{ kind: 'allow', title: 'Allow: npm run', text: title, floorId: 'floor-1' }],
+      });
+      expect(journal.get('task-1')!.pendingPermission).toBeUndefined();
+    });
+
+    it('saves one rule for the same request asked on two cards', async () => {
+      // Arrange
+      const { journal, permissions, added } = await ruled();
+      void permissions.ask('task-1', REQUEST);
+      void permissions.ask('task-1', REQUEST);
+      await flush();
+
+      // Act
+      for (const _ of [1, 2]) {
+        const card = cardOf(journal);
+        await permissions.allowForGood('task-1', card, 'Allow: Run tests');
+        permissions.answer('task-1', card, 'ok');
+      }
+
+      // Assert
+      expect(added).toHaveLength(1);
+    });
+
+    it.each([
+      ['a card that is gone', REQUEST, 'permission-0'],
+      ['a question', { ...REQUEST, question: true as const }, 'permission-1'],
+      ['a task with no card', undefined, 'permission-1'],
+    ])('saves no rule for %s', async (_, request, card) => {
+      // Arrange
+      const { permissions, added } = await ruled();
+      if (request) void permissions.ask('task-1', request);
+      await flush();
+
+      // Act
+      const [, failure] = await permissions.allowForGood('task-1', card, 'Allow');
+
+      // Assert
+      expect({ failure, added }).toEqual({
+        failure: new NoPendingPermissionFailure('task-1'),
+        added: [],
+      });
+    });
+
+    it('says why a rule could not be saved', async () => {
+      // Arrange
+      const refused = new InvalidRuleFailure('Too long.');
+      const { journal, permissions } = await desk([aTask({ status: 'working' })], {
+        limits: {
+          broken: async () => undefined,
+          allowed: async () => undefined,
+          add: async () => Fail(refused),
+        },
+      });
+      void permissions.ask('task-1', REQUEST);
+      await flush();
+
+      // Act
+      const [, failure] = await permissions.allowForGood('task-1', cardOf(journal), 'Allow');
+
+      // Assert
+      expect(failure).toEqual(refused);
     });
   });
 

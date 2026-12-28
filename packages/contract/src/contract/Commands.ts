@@ -649,6 +649,8 @@ export const COMMANDS = {
     agentTypeId: id.nullable().optional(),
     off: z.boolean().optional(),
   }),
+  /** "Always" on a card: the office makes the floor's allow rule from the request it holds under `cardId`. */
+  'rules.allowCard': z.object({ taskId: id, cardId: id, title: z.string().max(80) }),
   'rules.accept': z.object({ ruleId: id }),
   'rules.remove': z.object({ ruleId: id }),
   'eventSources.create': z.object({

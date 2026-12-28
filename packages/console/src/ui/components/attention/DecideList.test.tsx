@@ -252,10 +252,10 @@ describe('DecideList', () => {
 
     // Assert
     await eventually(() => expect(client.commands).toHaveLength(4));
-    const allow = { kind: 'allow', title: 'Allow: Run the tests', text: 'Run the tests' };
+    const title = 'Allow: Run the tests';
     expect(client.commands).toEqual([
-      { name: 'rules.add', input: { ...allow, floorId: 'floor-1' } },
-      { name: 'rules.add', input: { ...allow, floorId: 'floor-2' } },
+      { name: 'rules.allowCard', input: { taskId: 'task-1', cardId: 'card-task-1', title } },
+      { name: 'rules.allowCard', input: { taskId: 'task-2', cardId: 'card-task-2', title } },
       { name: 'tasks.answer', input: { taskId: 'task-1', cardId: 'card-task-1', optionId: 'yes' } },
       { name: 'tasks.answer', input: { taskId: 'task-2', cardId: 'card-task-2', optionId: 'yes' } },
     ]);
