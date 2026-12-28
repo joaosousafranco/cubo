@@ -131,6 +131,47 @@ describe('RulesService.brokenByLine', () => {
   });
 });
 
+describe('RulesService.brokenByValue', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const limit = () =>
+    aRule({ kind: 'limit', limitOn: 'command', title: 'No deploys', text: 'deploy' });
+
+  async function loaded(rules: Rule[], windows = false) {
+    const { service } = setup(rules, [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('gives the limit whose text a value holds, and none for another value', async () => {
+      // Arrange
+      const service = await loaded([limit()]);
+
+      // Act
+      const titles = ['npm run deploy', 'echo "deploy"', 'production'].map(
+        (value) => service.brokenByValue(PLACE, value)?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', 'No deploys', undefined]);
+    });
+
+    it('also reads a value without its carets on Windows', async () => {
+      // Arrange
+      const onWindows = await loaded([limit()], true);
+      const elsewhere = await loaded([limit()]);
+
+      // Act
+      const titles = [onWindows, elsewhere].map(
+        (service) => service.brokenByValue(PLACE, 'de^ploy')?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', undefined]);
+    });
+  });
+});
+
 describe('RulesService', () => {
   describe('loading', () => {
     it('lists the built-in rules first, with their switches, then its own oldest first', async () => {

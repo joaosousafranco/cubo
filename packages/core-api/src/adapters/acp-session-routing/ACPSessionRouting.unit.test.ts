@@ -33,6 +33,22 @@ describe('ACPSessionRouting terminals', () => {
       });
     });
 
+    it('names the variable whose value a limit stops', async () => {
+      // Arrange
+      const routing = routed();
+
+      // Act
+      const call = routing.onTerminal('s1', async () =>
+        Fail(new LimitRefusedFailure('No deploys', 'HOOK')),
+      );
+
+      // Assert
+      await expect(call).rejects.toMatchObject({
+        message:
+          'The office refused this, not the user: the limit “No deploys” stops the value of the environment variable HOOK. Do not try to get around it.',
+      });
+    });
+
     it('tells a harness that the office’s console is not open to it, as the office’s own tools do', async () => {
       // Arrange
       const routing = routed();

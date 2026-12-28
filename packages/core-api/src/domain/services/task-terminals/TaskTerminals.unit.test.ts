@@ -198,7 +198,12 @@ describe('TaskTerminals', () => {
       asked: [
         [
           'task-1',
-          { title: 'git push --force', command: 'git', commandContext: ['git push --force'] },
+          {
+            title: 'git push --force',
+            command: 'git',
+            commandContext: ['git push --force'],
+            env: {},
+          },
         ],
       ],
       tabs: [],

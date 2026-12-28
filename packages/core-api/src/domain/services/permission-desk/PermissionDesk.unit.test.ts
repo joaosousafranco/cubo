@@ -49,7 +49,7 @@ function deskOf(
   given: {
     readonly agentTypes?: InMemoryRepository<AgentType>;
     readonly goneAhead?: ActingLog['goneAhead'];
-    readonly limits?: LimitKeeper;
+    readonly limits?: Omit<LimitKeeper, 'brokenByValue'> & Partial<LimitKeeper>;
     readonly answerMidTurn?: FloorLead['answerMidTurn'];
     readonly approved?: SpecChangeService['approved'];
   } = {},
@@ -59,9 +59,10 @@ function deskOf(
     clock,
     given.agentTypes ?? new InMemoryRepository<AgentType>(),
     mock<ActingLog>({ goneAhead: given.goneAhead ?? (() => undefined) }),
-    mock<RulesService>(
-      given.limits ?? { broken: async () => undefined, allowed: async () => undefined },
-    ),
+    mock<RulesService>({
+      brokenByValue: () => undefined,
+      ...(given.limits ?? { broken: async () => undefined, allowed: async () => undefined }),
+    }),
     models.permissionPolicy,
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: given.approved ?? (async () => undefined) }),
@@ -1932,6 +1933,72 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect(refused).toEqual(new CommandNotAllowedFailure('withdrawn'));
+    });
+
+    describe('with an environment', () => {
+      async function limited() {
+        const clock = new FixedClock();
+        const journal = new TaskJournal(
+          new InMemoryRepository([aTask({ status: 'working' })]),
+          new InMemoryTranscriptStore(),
+          new RecordingEvents(),
+          clock,
+          new SequentialIds(),
+          models.taskLifecycle,
+          models.agentActivities,
+          models.transcript,
+        );
+        await journal.load();
+        const permissions = deskOf(journal, clock, {
+          limits: {
+            broken: async () => undefined,
+            allowed: async () => undefined,
+            brokenByValue: (_place, value) =>
+              value.includes('forbidden') ? { title: 'No forbidden' } : undefined,
+          },
+        });
+        return { journal, permissions };
+      }
+
+      it('refuses a value a limit denies, naming the limit and the variable, never the value', async () => {
+        // Arrange
+        const { journal, permissions } = await limited();
+
+        // Act
+        const [, refused] = await permissions.checkCommand('task-1', {
+          title: 'npm test',
+          env: { CI: '1', HOOK: 'forbidden-hidden-value' },
+        });
+        const [transcript] = await journal.transcript('task-1');
+
+        // Assert
+        expect({ refused, transcript }).toEqual({
+          refused: new LimitRefusedFailure('No forbidden', 'HOOK'),
+          transcript: [
+            expect.objectContaining({
+              kind: 'permission',
+              title: 'npm test',
+              outcome: 'auto-denied',
+              rule: 'No forbidden (HOOK)',
+            }),
+          ],
+        });
+        expect(JSON.stringify([refused, transcript])).not.toContain('hidden-value');
+      });
+
+      it('does not look for the office’s own address in a value', async () => {
+        // Arrange
+        const { permissions } = await limited();
+
+        // Act
+        const [, refused] = await permissions.checkCommand('task-1', {
+          title: 'npm test',
+          env: { URL: 'http://127.0.0.1:4517/api' },
+        });
+
+        // Assert
+        expect(refused).toBeUndefined();
+      });
     });
 
     it('knows nothing of an unknown task', async () => {

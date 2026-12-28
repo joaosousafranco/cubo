@@ -16,6 +16,7 @@ import {
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
 import type { ReviewInput } from '../../models/ReviewInput';
+import type { RulePlace } from '../../models/Rule';
 import type {
   AskedCommand,
   CommandWords,
@@ -78,6 +79,8 @@ export type LimitKeeper = {
     task: Task,
     request: PermissionRequest & CommandWords,
   ): Promise<{ readonly title: string } | undefined>;
+  /** The limit that stops a value in a program's environment, if any. */
+  brokenByValue(place: RulePlace, value: string): { readonly title: string } | undefined;
   /** A request you allowed for good: it goes ahead without asking, after limits and abilities. */
   allowed(task: Task, request: PermissionRequest): Promise<{ readonly title: string } | undefined>;
 };
@@ -307,19 +310,23 @@ export class PermissionDesk {
   }
 
   /**
-   * Whether a command a harness starts without asking may start: one that names the office may not, nor one that breaks
-   * a limit of its floor or agent type, as they are now. Nothing else is decided here, so nobody is asked. A refusal is
-   * noted under a title cut as a tab's is; the checks read the whole command.
+   * Whether the office's own refusals leave a command a harness asks to start: one that names the office may not, nor
+   * one that breaks a limit of its floor or agent type, as they are now, in its words or in a value of its environment.
+   * The office's address is not looked for in the environment. Nobody is asked here. A refusal is noted under a title
+   * cut as a tab's is, and names a variable but never its value; the checks read the whole command.
    */
   async checkCommand(
     taskId: string,
-    asked: { readonly title: string } & CommandWords,
+    asked: {
+      readonly title: string;
+      readonly env?: Readonly<Record<string, string>>;
+    } & CommandWords,
   ): Promise<
     Result<void, LimitRefusedFailure | OfficeAddressRefusedFailure | TaskNotFoundFailure>
   > {
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
-    const { title, ...words } = asked;
+    const { title, env = {}, ...words } = asked;
     const request: PermissionRequest = {
       id: '',
       title,
@@ -333,7 +340,14 @@ export class PermissionDesk {
       return Fail(new OfficeAddressRefusedFailure());
     }
     const limit = await this.limitOn(task, request, words, noted);
-    return limit ? Fail(new LimitRefusedFailure(limit)) : Ok(undefined);
+    if (limit) return Fail(new LimitRefusedFailure(limit));
+    for (const [variable, value] of Object.entries(env)) {
+      const broken = this.limits.brokenByValue(task, value);
+      if (!broken) continue;
+      this.noteRefused(taskId, noted, `${broken.title} (${variable})`);
+      return Fail(new LimitRefusedFailure(broken.title, variable));
+    }
+    return Ok(undefined);
   }
 
   /** The title of the limit a request breaks, if any, noted in the task as refused. */

@@ -113,6 +113,40 @@ describe('Command limits on a harness terminal (end to end with a real ACP agent
     );
   });
 
+  describe('the environment sent with a command', () => {
+    it('starts nothing when a value holds text a limit stops, naming the variable and not the value', async () => {
+      // Arrange
+      const give = await hire('manual');
+      valueIn(
+        await office.run('rules.add', {
+          kind: 'limit',
+          limitOn: 'command',
+          title: 'No value one',
+          text: '1',
+        }),
+        created,
+      );
+
+      // Act
+      const taskId = await give('fake: term build');
+      await idle(taskId);
+
+      // Assert
+      expect({
+        transcript: await office.transcript(taskId),
+        terminals: (await office.snapshot()).terminals,
+      }).toEqual({
+        transcript: expect.arrayContaining([
+          expect.objectContaining({ outcome: 'auto-denied', rule: 'No value one (CI)' }),
+          expect.objectContaining({
+            text: 'refused: The office refused this, not the user: the limit “No value one” stops the value of the environment variable CI. Do not try to get around it.',
+          }),
+        ]),
+        terminals: [],
+      });
+    });
+  });
+
   describe('in a mode that asks before running commands', () => {
     it('starts a command once the card is allowed, showing of its environment the names alone', async () => {
       // Arrange

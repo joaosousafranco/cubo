@@ -53,6 +53,7 @@ export class TaskTerminals {
         const [, refused] = await this.permissions.checkCommand(owner.taskId, {
           title: [run.command, ...run.args].join(' '),
           ...run.words,
+          env: run.env,
         });
         if (refused) return Fail(refused);
         const cwd = run.cwd ?? owner.cwd;

@@ -200,6 +200,19 @@ export class RulesService implements LimitKeeper {
     );
   }
 
+  /**
+   * The command limit that stops a value handed to a program in its environment, if any. A value is no shell line, so
+   * every limit reads it whole.
+   */
+  brokenByValue(place: RulePlace, value: string): Rule | undefined {
+    const commandContext = this.platform.isWindows() ? [value.replaceAll('^', '')] : [];
+    return this.ruleMatching.brokenLimit(
+      this.forPlace(place),
+      { toolKind: 'execute', title: value, command: value, otherShell: true, commandContext },
+      '',
+    );
+  }
+
   /** The rule that lets a task's request go ahead without asking: you allowed the same request for good. */
   async allowed(task: Task, request: PermissionRequest): Promise<Rule | undefined> {
     return this.ruleMatching.allowedBy(this.forPlace(task), request);
