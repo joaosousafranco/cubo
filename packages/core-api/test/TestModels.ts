@@ -73,6 +73,7 @@ import { ProposedPlans } from '../src/domain/models/ProposedPlans';
 import { RegistryPage } from '../src/domain/models/RegistryPage';
 import { Repeat } from '../src/domain/models/Repeat';
 import { RepositorySkills } from '../src/domain/models/RepositorySkills';
+import { RequestKinds } from '../src/domain/models/RequestKinds';
 import { Review } from '../src/domain/models/Review';
 import { Rewind } from '../src/domain/models/Rewind';
 import { RuleMatching } from '../src/domain/models/RuleMatching';
@@ -204,7 +205,8 @@ export class TestModels {
   readonly eventFilter = new EventFilter();
   readonly eventPayload = new EventPayload();
   readonly eventLogs = new EventLogs();
-  readonly permissionPolicy = new PermissionPolicy(this.autonomy, this.eventPin);
+  readonly requestKinds = new RequestKinds();
+  readonly permissionPolicy = new PermissionPolicy(this.autonomy, this.eventPin, this.requestKinds);
   readonly playbookRules = new PlaybookRules(this.skillFiles);
   readonly registryPage = new RegistryPage();
   readonly taskRepeatRounds = new TaskRepeatRounds();
@@ -216,7 +218,11 @@ export class TestModels {
   readonly review = new Review();
   readonly rewind = new Rewind();
   readonly commandReadings = new CommandReadings();
-  readonly ruleMatching = new RuleMatching(new CommandLine(), this.commandReadings);
+  readonly ruleMatching = new RuleMatching(
+    new CommandLine(),
+    this.commandReadings,
+    this.requestKinds,
+  );
   readonly settingsRules = new SettingsRules();
   readonly skillAdvice = new SkillAdvice();
   readonly skillSourceRefs = new SkillSourceRefs();
@@ -241,5 +247,6 @@ export class TestModels {
     this.ruleReviewing,
     this.payloadSecrets,
     new FixedProposalKey(),
+    this.requestKinds,
   );
 }

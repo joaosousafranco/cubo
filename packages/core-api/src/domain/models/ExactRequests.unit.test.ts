@@ -48,7 +48,7 @@ const deep = () => {
 
 function withoutKey() {
   const key: ProposalKey = { key: () => Fail(new StorageFailure(new Error('no key'))) };
-  return new ExactRequests(models.ruleReviewing, models.payloadSecrets, key);
+  return new ExactRequests(models.ruleReviewing, models.payloadSecrets, key, models.requestKinds);
 }
 
 describe('ExactRequests', () => {
@@ -148,7 +148,7 @@ describe('ExactRequests', () => {
       ['another kind', { ...REQUEST, toolKind: 'other' as const }, INPUT],
       ['another row of the dial', { ...REQUEST, actionKind: 'outside' as const }, INPUT],
       ['another text', { ...REQUEST, detail: 'x' }, INPUT],
-      ['another path', { ...REQUEST, paths: ['a.ts'] }, INPUT],
+      ['another location', { ...REQUEST, locations: ['a.ts'] }, INPUT],
       ['another tool', REQUEST, { ...INPUT, tool: 'Bash' }],
       ['another one-time allow', { ...REQUEST, options: allow('Allow the whole folder') }, INPUT],
       [
@@ -212,7 +212,12 @@ describe('ExactRequests', () => {
     it('cannot be worked out without the office’s key', () => {
       // Arrange
       const key: ProposalKey = { key: () => Ok('another office’s key') };
-      const elsewhere = new ExactRequests(models.ruleReviewing, models.payloadSecrets, key);
+      const elsewhere = new ExactRequests(
+        models.ruleReviewing,
+        models.payloadSecrets,
+        key,
+        models.requestKinds,
+      );
 
       // Act
       const digests = [exactRequests, elsewhere].map((each) =>
@@ -248,6 +253,12 @@ describe('ExactRequests', () => {
       ['a command that is not all words', {}, { command: ['npm', 1] }],
       ['another command written out', { detail: written({ command: 'npm test' }) }, other],
       ['a list of commands the card does not write out', {}, ['npm test']],
+      ['a second command under the other key', {}, { command: 'npm test', cmd: 'node other.js' }],
+      [
+        'a description where no command line is shown',
+        { toolKind: 'other' as const },
+        { query: 'npm test', description: 'and more' },
+      ],
     ])('is not offered for %s', (_, shown, input) => {
       // Act
       const digest = exactRequests.ofRequest(

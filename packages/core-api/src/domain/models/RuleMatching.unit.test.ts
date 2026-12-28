@@ -343,6 +343,230 @@ describe('RuleMatching', () => {
       expect(broken.map((rule) => rule?.id)).toEqual(['secrets', 'lock', undefined, undefined]);
     });
 
+    it.each([
+      './package-lock.json',
+      'src/../package-lock.json',
+      '.\\package-lock.json',
+      '/work/app/./package-lock.json',
+      '/work/app/src//..//package-lock.json',
+      '/elsewhere/../work/app/package-lock.json',
+      '../app/../app/./config/.env',
+      '../app/package-lock.json',
+      '/../work/app/package-lock.json',
+      '../../work/app/package-lock.json',
+    ])('reads the path %s for what it names', (path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: [path] },
+        '/work/app',
+      );
+
+      // Assert
+      expect(broken).toBeDefined();
+    });
+
+    it.each([
+      ['C:\\work\\app', 'C:\\..\\work\\app\\package-lock.json'],
+      ['C:\\work\\app', '..\\app\\package-lock.json'],
+      ['\\\\host\\share\\app', './package-lock.json'],
+      ['\\\\host\\share\\app', 'a/../package-lock.json'],
+      ['\\\\host\\share\\app', '\\\\host\\share\\app\\x\\..\\package-lock.json'],
+      ['\\\\host\\share\\app', '\\\\host\\share\\..\\app\\package-lock.json'],
+      ['/work/x/../app/', '/work/app/package-lock.json'],
+      ['/work/./app', 'package-lock.json'],
+    ])('reads under %s the path %s for what it names', (root, path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: [path] },
+        root,
+        { host: { isWindows: () => root.includes('\\'), isMac: () => false } },
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    const hostOf = (system: 'linux' | 'mac' | 'windows') => ({
+      isWindows: () => system === 'windows',
+      isMac: () => system === 'mac',
+    });
+
+    const editOf = (path: string) => ({ toolKind: 'edit' as const, title: 'Edit', paths: [path] });
+
+    it.each([
+      ['mac', '/work/App', '/Work/app/package-lock.json', 'lock'],
+      ['windows', 'C:\\Work\\App', 'c:/work/app/package-lock.json', 'lock'],
+      ['linux', '/work/App', '/Work/app/package-lock.json', undefined],
+    ] as const)('compares the folder as %s names it', (system, root, path, broken) => {
+      // Act
+      const limit = models.ruleMatching.brokenLimit(rules, editOf(path), root, {
+        host: hostOf(system),
+      });
+
+      // Assert
+      expect(limit?.id).toBe(broken);
+    });
+
+    it.each([
+      [
+        'the folder',
+        '/work/caf\u00e9',
+        '/work/cafe\u0301/package-lock.json',
+        './package-lock.json',
+      ],
+      ['the file', '/work/app', '/work/app/cafe\u0301.txt', 'caf\u00e9.txt'],
+      ['the limit', '/work/app', '/work/app/caf\u00e9.txt', 'cafe\u0301.txt'],
+      ['a name with a line break', '/work/app', '/work/app/config/a\nb', 'config/**'],
+      ['two leading slashes', '/work/app', '//work/app/package-lock.json', './package-lock.json'],
+    ])('reads %s for what it names', (_case, root, path, text) => {
+      // Arrange
+      const limit = aRule({ id: 'named', kind: 'limit', limitOn: 'path', text });
+
+      // Act
+      const broken = models.ruleMatching.brokenLimit([limit], editOf(path), root);
+
+      // Assert
+      expect(broken?.id).toBe('named');
+    });
+
+    it('keeps the two leading slashes of a Windows share', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        editOf('//work/app/package-lock.json'),
+        '/work/app',
+        { host: hostOf('windows') },
+      );
+
+      // Assert
+      expect(broken).toBeUndefined();
+    });
+
+    it('holds a path limit for where a move sends a file', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        {
+          toolKind: 'move',
+          title: 'Move',
+          paths: ['/work/app/a'],
+          destinations: ['/work/app/package-lock.json'],
+        },
+        '/work/app',
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it('holds a path limit under the second folder given too', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        editOf('/work/app/package-lock.json'),
+        '/copies/task-1',
+        { otherRoot: '/work/app' },
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it.each([
+      ['inside the task’s own folder', '/floors/t/copy/files/src/a.ts', undefined],
+      ['relative to the task’s own folder', 'src/a.ts', undefined],
+      ['in the floor’s folder', '/work/files/a.ts', 'files'],
+    ])('reads a path %s against one folder', (_case, path, broken) => {
+      // Arrange
+      const limit = aRule({ id: 'files', kind: 'limit', limitOn: 'path', text: '**/files/**' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit([limit], editOf(path), '/floors/t/copy/files', {
+        otherRoot: '/work/files',
+      });
+
+      // Assert
+      expect(held?.id).toBe(broken);
+    });
+
+    it('leaves a file whose name only ends like a `**/name` limit', () => {
+      // Arrange
+      const limit = aRule({ id: 'named', kind: 'limit', limitOn: 'path', text: '**/name' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit([limit], editOf('othername'), '/work/app');
+
+      // Assert
+      expect(held).toBeUndefined();
+    });
+
+    it.each([
+      ['mac', undefined],
+      ['windows', undefined],
+      ['linux', 'floor'],
+    ] as const)('knows its own folder in another case as %s names it', (system, broken) => {
+      // Arrange
+      const limit = aRule({ id: 'floor', kind: 'limit', limitOn: 'path', text: 't/**' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit(
+        [limit],
+        editOf('/floors/t/copy/Files/a.ts'),
+        '/floors/t/copy/files',
+        { host: hostOf(system), otherRoot: '/floors' },
+      );
+
+      // Assert
+      expect(held?.id).toBe(broken);
+    });
+
+    it.each([
+      ['by a `..` out of its own folder', '/copies/task-1/../../work/app/package-lock.json'],
+      ['by its whole path', '/work/app/package-lock.json'],
+    ])('holds a limit on a file of the floor’s folder reached %s', (_case, path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(rules, editOf(path), '/copies/task-1', {
+        otherRoot: '/work/app',
+      });
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it('holds a limit written as a whole path on a file of the floor’s folder', () => {
+      // Arrange
+      const limit = aRule({ id: 'whole', kind: 'limit', limitOn: 'path', text: '/work/app/a.ts' });
+
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        [limit],
+        editOf('/work/app/a.ts'),
+        '/copies/task-1',
+        { otherRoot: '/work/app' },
+      );
+
+      // Assert
+      expect(broken?.id).toBe('whole');
+    });
+
+    it('builds the pattern of each path limit once, however many paths the request names', () => {
+      // Arrange
+      const built = vi.spyOn(models.ruleMatching, 'globPattern');
+
+      // Act
+      models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: ['a', 'b', 'c'] },
+        '/work/app',
+      );
+
+      // Assert
+      expect(built.mock.calls).toEqual([['**/.env*'], ['./package-lock.json']]);
+      built.mockRestore();
+    });
+
     it('finds a command limit a command breaks, whatever its spacing and case', () => {
       // Arrange
       const run = (title: string, detail?: string) => ({

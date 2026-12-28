@@ -31,8 +31,8 @@ export type LiveAction = {
 };
 
 /**
- * A task's place at its floor terminal and browser: the floor, its person's name, its worktree or copy, or else the floor
- * folder; and how the tools ask the user before they act.
+ * A task's place at its floor terminal and browser: the floor, its person's name, its worktree or copy, for a sub-task its
+ * parent's, or else the floor folder; and how the tools ask the user before they act.
  */
 @Injectable()
 export class TaskTerminalAccess {
@@ -51,10 +51,11 @@ export class TaskTerminalAccess {
     const [floor] = await this.floors.get(task.floorId);
     if (!floor) return undefined;
     const [person] = task.staffId ? await this.staff.get(task.staffId) : [undefined];
+    const parent = task.parentTaskId ? this.journal.get(task.parentTaskId) : undefined;
     return {
       floorId: floor.id,
       name: person?.name ?? 'An agent',
-      cwd: this.taskLifecycle.ownFolder(task) ?? floor.path,
+      cwd: this.taskLifecycle.folderOf(task, parent) ?? floor.path,
     };
   }
 

@@ -274,7 +274,7 @@ function RuleScope({ rule }: { rule: RuleView }) {
 }
 
 function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const texts = useInjection(WrittenOutTexts);
   const read = useRuleText()(rule);
@@ -335,6 +335,17 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
       {old && <p className="text-sm text-muted-foreground">{t('rules.confirmAgainHow')}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <RuleScope rule={rule} />
+        {/* Two rules for one exact request may share a title: when each was made tells them apart. */}
+        {rule.kind === 'exact' && (
+          <time dateTime={rule.createdAt} className="text-xs text-muted-foreground tabular-nums">
+            {t('rules.madeOn', {
+              at: new Date(rule.createdAt).toLocaleString(i18n.language, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+            })}
+          </time>
+        )}
         {!rule.builtIn && (
           <span className="ml-auto flex gap-1">
             {!old && rule.kind !== 'exact' && (

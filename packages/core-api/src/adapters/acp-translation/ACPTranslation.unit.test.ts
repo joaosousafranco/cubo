@@ -5,6 +5,8 @@ import type { AgentPermissionRequest } from '../../domain/models/Task';
 
 import { ACPTranslation } from './ACPTranslation';
 
+const models = new TestModels();
+
 const translation = new (class extends ACPTranslation {
   protected override readonly platform = 'linux';
 })();
@@ -483,6 +485,178 @@ describe('ACPTranslation', () => {
 
       // Assert
       expect(request.paths).toEqual(['/a/.env', '/a/b.ts']);
+    });
+
+    const change = (path: string) => ({ type: 'diff' as const, path, oldText: 'a', newText: 'b' });
+
+    it.each<[string, Record<string, unknown>, readonly string[]]>([
+      ['its changes', { content: [change('/w/a'), change('/w/b')] }, ['/w/a', '/w/b']],
+      ['a path its input names', { rawInput: { file_path: '/w/a' } }, ['/w/a']],
+      ['a list of paths its input names', { rawInput: { paths: ['a', 'b'] } }, ['a', 'b']],
+      [
+        'its locations, changes and input, each once',
+        {
+          locations: [{ path: '/w/a' }],
+          content: [change('/w/a'), change('/w/b')],
+          rawInput: { path: '/w/c', filename: '/w/b' },
+        },
+        ['/w/a', '/w/b', '/w/c'],
+      ],
+    ])('takes the paths a request touches from %s', (_case, toolCall, paths) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', ...toolCall },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toEqual(paths);
+    });
+
+    it.each([
+      ['no location', {}, true],
+      ['an empty list of locations', { locations: [] }, true],
+      ['a location', { locations: [{ path: '/w/a' }] }, undefined],
+    ])('marks a request that names a file with %s', (_case, located, unlocated) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', rawInput: { path: '/w/a' }, ...located },
+        options: [],
+      });
+
+      // Assert
+      expect(request.unlocated).toBe(unlocated);
+    });
+
+    it.each([
+      'new_path',
+      'newPath',
+      'new_file_path',
+      'newFilePath',
+      'destination',
+      'destination_path',
+      'destinationPath',
+      'target_path',
+      'targetPath',
+      'move_path',
+      'movePath',
+      'dest',
+      'dst',
+      'to',
+      'target',
+    ])('takes where a move sends a file from %s, apart from its paths', (key) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'move',
+          rawInput: { path: '/w/a', [key]: '/w/b' },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect({ paths: request.paths, destinations: request.destinations }).toEqual({
+        paths: ['/w/a'],
+        destinations: ['/w/b'],
+      });
+    });
+
+    it.each(['to', 'target'])('reads %s as a destination for a move alone', (key) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          rawInput: { path: '/w/a', [key]: 'the new text' },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.destinations).toBeUndefined();
+    });
+
+    it.each(['to', 'target'])(
+      'reads %s as a destination where only an earlier report said it is a move',
+      (key) => {
+        // Arrange
+        const toolCall = { toolCallId: 't1', rawInput: { path: '/w/a', [key]: '/w/b' } };
+
+        // Act
+        const request = translation.permissionRequestFrom(
+          { sessionId: 's1', toolCall, options: [] },
+          { toolCall: { ...toolCall }, reportedKind: 'move' },
+        );
+
+        // Assert
+        expect(request.destinations).toEqual(['/w/b']);
+      },
+    );
+
+    // Digests taken from main's code: a rule saved there still covers the very same request.
+    it.each([
+      [
+        'a file only its input names',
+        undefined,
+        '94c7238ec6c4760301fd1574d181b9c0cd34cb87a1218f1f152b59e5a0c490c4',
+      ],
+      [
+        'a location given twice',
+        [{ path: '/work/a.ts' }, { path: '/work/a.ts' }],
+        'e4333c1d40c70005fa0d733b382294552422a9006f1c97220efc0de62b13ff83',
+      ],
+    ])('keeps the digest of a request with %s', (_case, locations, digest) => {
+      // Arrange
+      const rawInput = { file_path: '/work/a.ts', old_string: 'a', new_string: 'b' };
+      const params = {
+        sessionId: 's',
+        toolCall: {
+          toolCallId: 't1',
+          title: 'Edit a.ts',
+          kind: 'edit' as const,
+          rawInput,
+          content: [
+            {
+              type: 'content' as const,
+              content: { type: 'text' as const, text: JSON.stringify(rawInput, null, 2) },
+            },
+          ],
+          ...(locations ? { locations } : {}),
+        },
+        options: [{ optionId: 'ok', name: 'Allow', kind: 'allow_once' as const }],
+      };
+
+      // Act
+      const kept = models.exactRequests.ofRequest(
+        translation.permissionRequestFrom(params),
+        translation.reviewInputFrom(params),
+        "floor's folder",
+      );
+
+      // Assert
+      expect(kept).toBe(digest);
+    });
+
+    it('takes no path from an input key that names none', () => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          content: [{ type: 'content', content: { type: 'text', text: 'x' } }],
+          rawInput: { path: '', file: 7, paths: [null], text: '/w/a' },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toBeUndefined();
     });
 
     const asked = (toolCall: Record<string, unknown>) =>

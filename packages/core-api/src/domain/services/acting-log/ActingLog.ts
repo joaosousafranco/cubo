@@ -27,6 +27,8 @@ export type ActingRecord = {
   readonly detail?: string;
   /** How many characters the text leaves out. */
   readonly detailCut?: number;
+  /** Part of the request was not read, so the text is not all it did. */
+  readonly partlyUnread?: true;
   /** How it went ahead: you allowed it (ask), it told you (tell), or it just went (go). */
   readonly level: AutonomyLevel;
   readonly at: string;
@@ -59,7 +61,7 @@ export class ActingLog implements PermissionWatcher {
   }
 
   goneAhead(action: GoneAhead): void {
-    const { task, kind, level, title, titleCut, detail, detailCut } = action;
+    const { task, kind, level, title, titleCut, detail, detailCut, partlyUnread } = action;
     if (level === 'tell' && kind !== 'plan') {
       this.events.publish({
         type: 'notice',
@@ -86,6 +88,7 @@ export class ActingLog implements PermissionWatcher {
       ...(titleCut ? { titleCut } : {}),
       ...(detail ? { detail } : {}),
       ...(detailCut ? { detailCut } : {}),
+      ...(partlyUnread ? { partlyUnread } : {}),
       level,
       at: this.clock.now(),
     };

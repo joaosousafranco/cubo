@@ -7,4 +7,8 @@ export class FakeHostPlatform implements HostPlatform {
   isWindows(): boolean {
     return this.windows;
   }
+
+  isMac(): boolean {
+    return false;
+  }
 }

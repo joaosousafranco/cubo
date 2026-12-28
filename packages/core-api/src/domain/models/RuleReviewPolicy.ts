@@ -44,6 +44,27 @@ export const PATH_KEYS: readonly string[] = [
   'absolute_path',
   'notebook_path',
 ];
+/**
+ * Keys of a tool's input that say where a move sends a file. Apart from `PATH_KEYS`, which also say whether an edit
+ * shows what it changes.
+ */
+export const DESTINATION_KEYS: readonly string[] = [
+  'new_path',
+  'newPath',
+  'new_file_path',
+  'newFilePath',
+  'destination',
+  'destination_path',
+  'destinationPath',
+  'target_path',
+  'targetPath',
+  'move_path',
+  'movePath',
+  'dest',
+  'dst',
+];
+/** As `DESTINATION_KEYS`, for a move alone: in another edit these may hold its text. */
+export const MOVE_DESTINATION_KEYS: readonly string[] = ['to', 'target'];
 /** Keys of a tool's input that hold the command of a request that runs one. */
 export const COMMAND_KEYS: readonly string[] = ['command', 'cmd', 'script', 'code'];
 /** The same request of a task, under the same rules, is decided as it was. */

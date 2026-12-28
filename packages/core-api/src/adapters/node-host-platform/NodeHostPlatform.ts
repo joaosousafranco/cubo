@@ -7,4 +7,8 @@ export class NodeHostPlatform implements HostPlatform {
   isWindows(): boolean {
     return process.platform === 'win32';
   }
+
+  isMac(): boolean {
+    return process.platform === 'darwin';
+  }
 }
