@@ -49,7 +49,7 @@ export class WrittenOutTexts {
     return this.writtenOut(name)
       .replace(/\t/g, ' ')
       .replace(/[\n\r]/g, (mark) => this.escapeOf(mark))
-      .replace(/[\u201C\u201D]/g, "'");
+      .replace(/["\u201C\u201D\u201F\uFF02]/g, "'");
   }
 
   private escapeOf(mark: string): string {
