@@ -191,6 +191,20 @@ describe('UncheckedRequests', () => {
       ['a prompt in French', typed('Mot de passe : ')],
       ['a prompt in Portuguese that asks for a code', typed('Código de verificação: ')],
       ['a line run at the prompt', typed('Password: ', { command: 'made-up-Zq9value' })],
+      ['a prompt that ends in an arrow', typed('Enter password (hidden) >')],
+      ['a prompt that ends in words', typed('$ login\nType your password and press Enter')],
+      ['a passphrase prompt with no mark', typed('Enter passphrase')],
+      ['a PIN prompt with no mark', typed('Enter your PIN and press #')],
+      ['a code prompt with no mark', typed('Type the verification code >')],
+      ['a one-time code prompt in brackets', typed('One-time code (6 digits)')],
+      ['a prompt in Portuguese with no mark', typed('Introduza a palavra-passe e prima Enter')],
+      ['a prompt in German with an arrow', typed('Kennwort >')],
+      ['a prompt in Spanish with no mark', typed('Escriba su contraseña')],
+      ['a prompt in French with an arrow', typed('Mot de passe »')],
+      ['a long line that names a password', typed(`Password ${'.'.repeat(5000)}`)],
+      ['a token prompt that ends in an arrow', typed('token>')],
+      ['a secret prompt that ends in an arrow', typed('Client secret >')],
+      ['a key prompt that ends in an arrow', typed('Paste your API key > ')],
     ])('does not check what is typed at %s', (_case, input) => {
       // Act
       const cause = unchecked.causeFor(aHarness(), input);
@@ -203,6 +217,17 @@ describe('UncheckedRequests', () => {
       ['a shell prompt', typed('$ ', { keys: 'ls' })],
       ['a password asked for earlier', typed('Password: \nWelcome\n$ ', { keys: 'ls' })],
       ['a screen with nothing typed', typed('Password: ', {})],
+      ['output that names a token', typed('Refreshed the token', { keys: 'ls' })],
+      ['output that names a secret', typed('secret scan passed.', { keys: 'ls' })],
+      ['output that names a key', typed('api_key loaded (1)', { keys: 'ls' })],
+      ['a count of tokens', typed('token count: 12', { keys: 'ls' })],
+      ['an arrow prompt that names nothing secret', typed('mysql>', { keys: 'ls' })],
+      ['a word that only holds the letters of a PIN', typed('pinging host >', { keys: 'ls' })],
+      ['an exit code', typed('Process exited with code 1', { keys: 'ls' })],
+      [
+        'a long line that names a token far from its end',
+        typed(`token${'.'.repeat(5000)}>`, { keys: 'ls' }),
+      ],
     ])('checks %s', (_case, input) => {
       // Act
       const cause = unchecked.causeFor(aHarness(), input);

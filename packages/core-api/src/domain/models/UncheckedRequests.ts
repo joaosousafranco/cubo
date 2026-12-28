@@ -29,9 +29,11 @@ const MCP_TITLE = /^mcp(?:__|\.)\S+$/;
 /** One of the office's web tools, with or without its server's name in front. */
 const OWN_WEB_TOOL = /(?:^|[_.:/-])(web_[a-z]+)$/;
 
-/** A last line of a screen that asks for something secret. */
-const PASSWORD_PROMPT =
-  /(?:pass(?:word|wort|phrase|code)|kennwort|contrase(?:ñ|n\u0303|n)a|mot\sde\spasse|palavra-(?:passe|chave)|senha|c(?:ó|o)digo de (?:verifica|seguran)|\bPIN\b|verification code|one-time (?:password|code)|\bOTP\b|\btoken\b|\bsecret\b|api[ _-]?key)[^\n]{0,200}[:?]$/i;
+/** A password, passphrase, PIN or code named on a screen's last line: a prompt for one, however the line ends. */
+const PASSWORD_WORDS =
+  /pass(?:word|wort|phrase|code)|kennwort|contrase(?:ñ|n\u0303|n)a|mot\sde\spasse|palavra-(?:passe|chave)|senha|c(?:ó|o)digo de (?:verifica|seguran)|\bPIN\b|verification code|one-time (?:password|code)|\bOTP\b/i;
+/** Words ordinary output holds too: the line must also end as a prompt does. */
+const SECRET_PROMPT = /(?:\btoken\b|\bsecret\b|api[ _-]?key)[^\n]{0,200}[:?>]$/i;
 
 /** What holds more words of a command than the command itself: its arguments, and keys typed into a tab. */
 const MORE_WORD_KEYS: readonly string[] = [...ARGUMENT_KEYS, 'keys'];
@@ -87,7 +89,14 @@ export class UncheckedRequests {
     const given = input?.input;
     const screen = this.textIn(given, 'screen');
     const typed = this.textIn(given, 'keys') ?? this.textIn(given, 'command');
-    return screen !== undefined && typed !== undefined && PASSWORD_PROMPT.test(screen.trimEnd());
+    return screen !== undefined && typed !== undefined && this.asksForASecret(screen);
+  }
+
+  /** Whether the last line a tab shows asks for something secret. */
+  private asksForASecret(screen: string): boolean {
+    const shown = screen.trimEnd();
+    const last = shown.slice(shown.lastIndexOf('\n') + 1);
+    return PASSWORD_WORDS.test(last) || SECRET_PROMPT.test(last);
   }
 
   /** Whether a command of the request, by the words in it, takes a password or keeps one. */
