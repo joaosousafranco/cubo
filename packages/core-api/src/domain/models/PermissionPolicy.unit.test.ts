@@ -556,6 +556,194 @@ describe('PermissionPolicy', () => {
     });
   });
 
+  describe('never less strict than a reading of the line as one', () => {
+    // The patterns the dial read a command with before it read git word by word. They are the minimum.
+    const COMMIT =
+      /\bgit\s+(?:(?:-c|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source))\s+[^-\s]\S*\s+|-\S+\s+)*(?:commit|push|tag|merge|rebase|cherry-pick)\b/i;
+    const minimum: readonly (readonly [ActionKind, RegExp])[] = [
+      ['pullRequest', /\bpull[- ]request\b|\bmerge[- ]request\b|\b(?:pr|mr)\s+create\b/i],
+      ['commit', COMMIT],
+      [
+        'network',
+        /\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|ci)\b|\bnpx\s|\bpip3?\s+install\b|\buv\s+(?:add|pip)\b|\bcargo\s+(?:add|install)\b|\bgo\s+(?:get|install)\b|\bgem\s+install\b|\b(?:apt|apt-get|brew|choco|winget)\s+install\b|\bdotnet\s+(?:add|restore)\b|\bcurl\b|\bwget\b|\binvoke-webrequest\b|\bgit\s+(?:clone|fetch|pull)\b/i,
+      ],
+      [
+        'delete',
+        /(?:^|[\s;&|`(])(?:rm|rmdir|del|rd)\s|\bremove-item\b|\bgit\s+(?:clean|reset\s+--hard)\b/i,
+      ],
+    ];
+    const oldRow = (title: string): ActionKind =>
+      minimum.find(([, pattern]) => pattern.test(title))?.[0] ?? 'run';
+    const ALL_GO: Record<ActionKind, AutonomyLevel> = {
+      read: 'go',
+      edit: 'go',
+      run: 'go',
+      network: 'go',
+      commit: 'go',
+      pullRequest: 'go',
+      outside: 'go',
+      delete: 'go',
+      schedule: 'go',
+      shape: 'go',
+    };
+    const weighs = (title: string, row: ActionKind, parts?: readonly (readonly string[])[]) => {
+      const onlyAsking = { ...ALL_GO, [row]: 'ask' as const };
+      const asked = {
+        ...request('execute'),
+        title,
+        ...(parts ? { commandParts: parts } : {}),
+      };
+      return (
+        models.permissionPolicy.dialDecision({ levels: onlyAsking, planFirst: false }, asked)
+          .level === 'ask'
+      );
+    };
+
+    it.each<[string, ActionKind]>([
+      ['git commit -m x', 'commit'],
+      ['git push origin main', 'commit'],
+      ['git tag v1', 'commit'],
+      ['git merge topic', 'commit'],
+      ['git rebase main', 'commit'],
+      ['git cherry-pick abc', 'commit'],
+      ['git clone u', 'network'],
+      ['git fetch', 'network'],
+      ['git pull', 'network'],
+      ['git clean -fd', 'delete'],
+      ['git reset --hard', 'delete'],
+      ['git status', 'run'],
+      ['GIT PUSH', 'commit'],
+      ['git --no-pager push', 'commit'],
+      ['git -c a=b commit -m x', 'commit'],
+      ['git -C x push', 'commit'],
+      ['git --git-dir x --work-tree y tag v1', 'commit'],
+      ['git --namespace=n merge t', 'commit'],
+      ['git -c merge status', 'commit'],
+      ['git commit -m "drop the rm step"', 'commit'],
+      ['bash -c "git push"', 'commit'],
+      ["sh -c 'cd z; rm -r x'", 'delete'],
+      ['echo "curl x"', 'network'],
+      ['git -c user.name="A" commit', 'commit'],
+      ['gh pr create --fill', 'pullRequest'],
+      ['npm install && rm -r x', 'network'],
+      ['rm -r x; git push', 'commit'],
+      ['curl u | git fetch', 'network'],
+      ['ls; rm a', 'delete'],
+      ['git status\ngit push', 'commit'],
+      ['git\npush', 'commit'],
+      ['git reset\n--hard', 'delete'],
+      ['cd x\nrm -r y', 'delete'],
+      ['bash -c "cd z; rm -r x"; git -C "a b" push', 'delete'],
+      ['bash -c "curl u"; git -C "a b" push', 'network'],
+      ['bash -c "npm install"\ngit -C "a b" push', 'network'],
+      ["sh -c 'git pull'; git -C 'a b' tag v1", 'network'],
+      ["sh -c 'git clean'; git -C 'a b' commit", 'delete'],
+    ])('weighs for %j at least the %s row', (title, row) => {
+      // Arrange
+      const before = oldRow(title);
+
+      // Act
+      const weighed = weighs(title, row);
+
+      // Assert
+      expect({ before, weighed }).toEqual({ before: row, weighed: true });
+    });
+
+    it.each<[string, readonly string[], ActionKind]>([
+      ['Run command', ['git', 'push'], 'run'],
+      ['git push', ['git push'], 'commit'],
+      ['rm -r x', ['ls'], 'delete'],
+      ['curl u', ['git', '-C', 'a b', 'push'], 'network'],
+      ['bash -c "cd z; rm x"', ['git', '-C', 'a b', 'push'], 'delete'],
+    ])('keeps for %j, given also in parts %j, at least the %s row', (title, words, row) => {
+      // Arrange
+      const before = oldRow(title);
+
+      // Act
+      const weighed = weighs(title, row, [words]);
+
+      // Assert
+      expect({ before, weighed }).toEqual({ before: row, weighed: true });
+    });
+
+    const VERBS = [
+      'commit',
+      'push',
+      'tag',
+      'merge',
+      'rebase',
+      'cherry-pick',
+      'clone',
+      'fetch',
+      'pull',
+      'clean',
+      'reset --hard',
+      'status',
+    ];
+    const OPTIONS_BEFORE = [
+      '',
+      '--no-pager ',
+      '-C x ',
+      '-c a=b ',
+      '-c merge ',
+      '-C "a b" ',
+      "-C 'a b' ",
+      '-C a\\ b ',
+      '--git-dir x ',
+      '--git-dir="a b" ',
+      '--work-tree y ',
+      '--namespace n ',
+      '--config-env k=V ',
+      '--super-prefix p ',
+      '--attr-source s ',
+      '-c -x ',
+      '-C\nx\n',
+    ];
+    const BESIDE = [
+      '',
+      'ls',
+      'curl u',
+      'rm a',
+      'bash -c "cd z; rm a"',
+      'bash -c "curl u"',
+      "sh -c 'git push'",
+      'echo "gh pr create"',
+    ];
+    const JOINS = ['; ', ' && ', ' | ', '\n'];
+    const gitCommands = VERBS.flatMap((verb) =>
+      OPTIONS_BEFORE.map((options) => `git ${options}${verb}`),
+    );
+    const lines = gitCommands.flatMap((git) =>
+      BESIDE.flatMap((other) =>
+        other === ''
+          ? [git, `"${git}"`, `bash -c '${git}'`]
+          : JOINS.flatMap((join) => [`${other}${join}${git}`, `${git}${join}${other}`]),
+      ),
+    );
+
+    it('keeps the minimum row of every verb, option, quoting and pair of commands', () => {
+      // Arrange
+      const read = lines.filter((line) => oldRow(line) !== 'run');
+
+      // Act
+      const lost = read.filter((line) => !weighs(line, oldRow(line)));
+
+      // Assert
+      expect({ lost, read: read.length > 1000 }).toEqual({ lost: [], read: true });
+    });
+
+    it('finds word by word every commit the one pattern found', () => {
+      // Arrange
+      const commits = lines.filter((line) => COMMIT.test(line));
+
+      // Act
+      const missed = commits.filter((line) => !weighs(line, 'commit'));
+
+      // Assert
+      expect({ missed, commits: commits.length > 500 }).toEqual({ missed: [], commits: true });
+    });
+  });
+
   describe('dialDecision', () => {
     it.each<[RunMode, ToolKind | undefined, string, string | undefined, AutonomyLevel]>([
       ['manual', 'read', 'Read', 'once', 'go'],
