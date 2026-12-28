@@ -93,7 +93,8 @@ export type InstallPlanView = {
  * - `declined`: the package was declined before the install began;
  * - `approval-expired`: the install did not begin within a day of the approval;
  * - `task-closed`: every task that asked for it closed before the install began;
- * - `office-error`: the office itself failed while it ran the install.
+ * - `office-error`: the office itself failed while it ran the install;
+ * - `not-recorded`: the office could not save that the install was beginning, so it did not begin it.
  */
 export const TOOL_INSTALL_ENDS = [
   'source-changed',
@@ -116,6 +117,7 @@ export const TOOL_INSTALL_ENDS = [
   'approval-expired',
   'task-closed',
   'office-error',
+  'not-recorded',
 ] as const;
 export type ToolInstallEnd = (typeof TOOL_INSTALL_ENDS)[number];
 
@@ -173,4 +175,6 @@ export type ToolProposalView = {
     readonly ids: Readonly<Record<string, string>>;
   };
   readonly createdAt: string;
+  /** A failed install that a newer proposal of the tool replaced: it no longer waits for the user. */
+  readonly replaced?: true;
 };

@@ -39,8 +39,8 @@ const WINGET_RESTART = [
 ] as const;
 
 const WINGET_FAILURES: Readonly<Record<number, InstallWhy>> = {
-  // UPDATE_NOT_APPLICABLE and PACKAGE_ALREADY_INSTALLED: something is installed, maybe not the approved version. The
-  // record decides.
+  // UPDATE_NOT_APPLICABLE and PACKAGE_ALREADY_INSTALLED: something is there already and was left as it is. The record
+  // decides.
   [0x8a15002b]: 'other-version',
   [0x8a150061]: 'other-version',
   // INSTALL_REBOOT_REQUIRED_FOR_INSTALL: it failed, and may work after a restart.
@@ -105,7 +105,10 @@ export class WindowsInstaller implements Installer {
     return this.confirmed(plan, run);
   }
 
-  /** A run winget ended with "already there" succeeded only when its record holds the approved version. */
+  /**
+   * A run winget ended with "already there" succeeded when its record holds a version, the approved one or an older one
+   * it was told to leave: the card says which.
+   */
   private async confirmed(
     plan: InstallPlan,
     [done, failure]: Result<InstallDone, InstallFailure>,
@@ -118,7 +121,7 @@ export class WindowsInstaller implements Installer {
     if (failure.why !== 'other-version') return Fail(failure);
     const [version, unread] = await this.installedVersion(plan);
     if (unread) return Fail(new InstallFailure('unchecked', failure.output));
-    return version === plan.version ? Ok(true) : Fail(failure);
+    return version ? Ok(true) : Fail(failure);
   }
 
   async installedVersion(plan: InstallPlan): Promise<Result<string | undefined, InstallFailure>> {

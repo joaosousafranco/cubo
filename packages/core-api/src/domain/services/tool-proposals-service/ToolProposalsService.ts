@@ -265,6 +265,19 @@ export class ToolProposalsService {
     return why === 'state' ? 'newer' : undefined;
   }
 
+  /**
+   * A failed install that a newer proposal of the tool on its floor replaced. It waits for nothing, and a skip only
+   * removes it: the newer one is where the user decides.
+   */
+  replaced({ state, floorId, tool, createdAt }: ToolProposal): boolean {
+    return (
+      state === 'failed' &&
+      this.list().some(
+        (other) => other.floorId === floorId && other.tool === tool && other.createdAt > createdAt,
+      )
+    );
+  }
+
   /** Why a proposal cannot be approved, whatever digest is sent. */
   private refusedApproval(proposal: ToolProposal): ProposalRefusal | undefined {
     const { state, plan, floorId, tool } = proposal;
@@ -294,7 +307,7 @@ export class ToolProposalsService {
         (['pending', 'approved', 'installing'].includes(other.state) ||
           (other.state === 'installed' && other.createdAt > proposal.createdAt)),
     );
-    if (state !== 'pending' && newer) {
+    if (this.replaced(proposal) || (state !== 'pending' && newer)) {
       return new ProposalRefusal('state', `A newer proposal of ${tool} replaced this one.`);
     }
     return this.refusedAsDeclined(floorId, tool, this.coveredBy(proposal));
@@ -326,8 +339,8 @@ export class ToolProposalsService {
   }
 
   /**
-   * Just before the run, checks the approval again. It begins (with the plan to run) or ends here, without running.
-   * Nothing when there is no approval left to act on.
+   * Just before the run, checks the approval again. It begins (with the plan to run) or ends here, without running: an
+   * install that cannot be recorded as begun does not start. Nothing when there is no approval left to act on.
    */
   private async begin(
     proposalId: string,
@@ -336,9 +349,13 @@ export class ToolProposalsService {
     if (proposal?.state !== 'approved') return undefined;
     const why = this.blockedNow(proposal);
     if (why === undefined) {
-      return { proposal: await this.settle(proposal, 'installing', {}), plan: proposal.plan };
+      const [installing, unsaved] = await this.move(proposal, 'installing');
+      return unsaved
+        ? { proposal: await this.settle(proposal, 'failed', { why: 'not-recorded' }) }
+        : { proposal: installing, plan: proposal.plan };
     }
-    const to = why === 'approval-expired' ? 'expired' : 'failed';
+    const ends = { 'approval-expired': 'expired', declined: 'declined' } as const;
+    const to = why === 'approval-expired' || why === 'declined' ? ends[why] : 'failed';
     return { proposal: await this.settle(proposal, to, { why }) };
   }
 
@@ -377,7 +394,10 @@ export class ToolProposalsService {
 
   /** Tells each task that asked for the tool how the approval ended, in the office's own words. A closed one is not told. */
   private async report({ tool, state, install, taskIds }: ToolProposal): Promise<void> {
-    let text = this.decisionMessages.notInstalled(tool);
+    let text =
+      state === 'declined'
+        ? this.decisionMessages.declined(tool)
+        : this.decisionMessages.notInstalled(tool);
     if (state === 'installed') {
       text = install?.unconfirmed
         ? this.decisionMessages.unconfirmed(tool)
@@ -497,7 +517,15 @@ export class ToolProposalsService {
   ): Promise<Result<ToolProposal, ProposalFailure>> {
     const proposal = this.proposals.get(proposalId);
     if (!proposal) return Fail(new ProposalRefusal('state', 'That proposal is gone.'));
-    const [moved, failure] = await this.move(proposal, to);
+    if (this.replaced(proposal)) {
+      // Only a skip removes it: a decline would be answered as done with nothing declined.
+      return to === 'skipped'
+        ? this.clear(proposal)
+        : Fail(
+            new ProposalRefusal('state', `A newer proposal of ${proposal.tool} replaced this one.`),
+          );
+    }
+    const [moved, failure] = await this.move(proposal, to, this.notBegun(proposal, to));
     if (failure) return Fail(failure);
     await this.tell(moved, to);
     if (to === 'declined') {
@@ -505,6 +533,22 @@ export class ToolProposalsService {
       if (missed) return Fail(missed);
     }
     return Ok(moved);
+  }
+
+  /** A queued approval declined before its install begins records why nothing ran. */
+  private notBegun({ state, install }: ToolProposal, to: ToolProposalState): Partial<ToolProposal> {
+    return state === 'approved' && to === 'declined' && install
+      ? { install: { ...install, why: 'declined' } }
+      : {};
+  }
+
+  /** Removes a replaced proposal: no task is told and no skip is kept. */
+  private async clear(proposal: ToolProposal): Promise<Result<ToolProposal, ProposalFailure>> {
+    const [, failure] = await this.repository.remove(proposal.id);
+    if (failure) return Fail(failure);
+    this.proposals.delete(proposal.id);
+    this.events.publish({ type: 'office.changed' });
+    return Ok(proposal);
   }
 
   /** Declines what still waits on the floor for a declined package. One that cannot be saved does not stop the others. */
