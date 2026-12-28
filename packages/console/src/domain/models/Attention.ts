@@ -99,9 +99,16 @@ export class Attention {
     private readonly review: Review,
   ) {}
 
-  /** The same request, whoever makes it: its title and its detail, exactly, as `Rm a` is not `rm a`. */
-  askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
-    return `permission:${request.title}\n${request.detail ?? ''}`;
+  /**
+   * The same request, whoever makes it: its title, how much of it was cut and its detail, exactly, as `Rm a` is not
+   * `rm a`. Written as JSON, so that no text of one part reads as the start of the next.
+   */
+  askKey({
+    title,
+    titleCut,
+    detail,
+  }: Pick<PermissionRequestView, 'title' | 'titleCut' | 'detail'>): string {
+    return `permission:${JSON.stringify([title, titleCut ?? 0, detail ?? ''])}`;
   }
 
   /** Whether a tool proposal waits for you: a failed install does not once a newer proposal replaced it. */

@@ -85,9 +85,9 @@ describe('Attention', () => {
       ]),
     ).toEqual([
       ['question', 'question:t5', '2026-12-12T10:04:00.000Z', undefined],
-      ['permission', 'permission:Edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
+      ['permission', 'permission:["Edit a.ts",0,"diff"]', '2026-12-12T10:03:00.000Z', ['t3']],
       ['rule', 'rule:r1', '2026-12-12T10:02:00.000Z', undefined],
-      ['permission', 'permission:run npm test\n', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
+      ['permission', 'permission:["run npm test",0,""]', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
       ['failed', 'failed:t4', '2026-12-12T10:00:00.000Z', undefined],
     ]);
   });
@@ -140,7 +140,7 @@ describe('Attention', () => {
     ];
 
     // Assert
-    expect(facts).toEqual(['permission: A  b \nc', 6, 0]);
+    expect(facts).toEqual(['permission:[" A  b ",0,"c"]', 6, 0]);
   });
 
   it.each([
@@ -153,6 +153,63 @@ describe('Attention', () => {
 
     // Assert
     expect(new Set(keys).size).toBe(2);
+  });
+
+  const whole = 'x'.repeat(300);
+  it('gives a request with a cut title its own row beside the one whose title ends at the cut', () => {
+    // Arrange
+    const at = '2026-12-12T10:00:00.000Z';
+    const uncut = request(whole, at, `${whole}; git push`);
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 't1', status: 'waiting', pendingPermission: uncut }),
+        aTask({ id: 't2', status: 'waiting', pendingPermission: { ...uncut, titleCut: 10 } }),
+      ],
+    });
+
+    // Act
+    const rows = attention.decisions(snapshot);
+
+    // Assert
+    expect(rows.map((row) => row.kind === 'permission' && row.asks.map((a) => a.task.id))).toEqual([
+      ['t1'],
+      ['t2'],
+    ]);
+  });
+
+  it.each([
+    [
+      'being cut or not',
+      { title: whole, titleCut: 10, detail: `${whole}; git push` },
+      { title: whole, detail: `${whole}; git push` },
+    ],
+    [
+      'how much of the title was cut',
+      { title: whole, titleCut: 1, detail: 'd' },
+      { title: whole, titleCut: 2, detail: 'd' },
+    ],
+    [
+      'where the title ends and the text starts',
+      { title: 'a\nb', detail: 'c' },
+      { title: 'a', detail: 'b\nc' },
+    ],
+  ])('keeps apart two requests that differ only in %s', (_, one, other) => {
+    // Act
+    const keys = [attention.askKey(one), attention.askKey(other)];
+
+    // Assert
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it.each([
+    ['cut', { title: whole, titleCut: 10, detail: `${whole}; git push` }],
+    ['not cut', { title: 'rm a', detail: 'b' }],
+  ])('keys two requests exactly alike, %s, as one', (_, alike) => {
+    // Act
+    const keys = [attention.askKey(alike), attention.askKey({ ...alike })];
+
+    // Assert
+    expect(new Set(keys).size).toBe(1);
   });
 
   it('tells health and decisions apart from the other notices', () => {
@@ -342,7 +399,7 @@ describe('Attention', () => {
 
     // Assert
     expect(shown).toEqual({
-      keys: ['permission:Run tests?\n', 'question:desk-replied'],
+      keys: ['permission:["Run tests?",0,""]', 'question:desk-replied'],
       bell: { decisions: 2, tone: 'warning' },
     });
   });
@@ -569,7 +626,7 @@ describe('Attention', () => {
       ),
     ).toEqual([
       'question:here-question',
-      'permission:Run npm test\n:here-ask@2026-12-12T10:04:00.000Z',
+      'permission:["Run npm test",0,""]:here-ask@2026-12-12T10:04:00.000Z',
       'failed:here-failed',
     ]);
   });
