@@ -240,6 +240,9 @@ describe('WorkshopRules', () => {
     'notas/.cursor/rules.md',
     '.mcp.json',
     'notas/.MCP.json',
+    '.mcp.json.',
+    '.mcp.json ',
+    '.mcp.j\u017Fon',
   ])('refuses the relative name %s', (path) => {
     // Act
     const answer = models.workshopRules.workshopDecision(

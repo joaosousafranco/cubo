@@ -38,8 +38,9 @@ const NAME = String.raw`[\p{L}\p{M}\p{N}_-][\p{L}\p{M}\p{N}_ .-]*`;
  * nor the file that names tool servers: a harness reads its own settings from those.
  */
 const PLAIN_RELATIVE_PATH = new RegExp(
-  String.raw`^(?:\.[/\\])*(?:${NAME}[/\\])*(?!\.[mM][cC][pP]\.[jJ][sS][oO][nN]$)\.?${NAME}$`,
-  'u',
+  String.raw`^(?:\.[/\\])*(?:${NAME}[/\\])*(?!\.mcp\.json[ .]*$)\.?${NAME}$`,
+  // Without case, as a system may take one name for another.
+  'iu',
 );
 
 /** The words of a list as prose: `a, b or c`. */
