@@ -1,14 +1,17 @@
 import type { LimitTarget, RuleKind, SentenceOutcome } from '@cubo/contract/kernel/Rules';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
+import type { HostPlatform } from '../ports/HostPlatform';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CommandLine } from './CommandLine';
 import { CommandPattern } from './CommandPattern';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CommandReadings } from './CommandReadings';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RequestKinds } from './RequestKinds';
 import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
-import type { CommandWords, PermissionRequest, Reported } from './Task';
+import type { CommandWords, NamedFiles, PermissionRequest, Reported } from './Task';
 
 const MAX_TITLE = 80;
 /** A shorter sentence says too little for a reviewer to judge a request by. */
@@ -24,6 +27,9 @@ const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
 };
 
 const EDIT_KINDS = ['edit', 'delete', 'move'];
+
+/** Where a path limit reads a request's files: on which system, and under which second folder, if any. */
+export type LimitPlace = { readonly host?: HostPlatform; readonly otherRoot?: string };
 
 /** A pattern that names one of these speaks of how commands are joined, so it sees the whole line. */
 const JOINING = /[|;&<>()$`]/;
@@ -41,6 +47,7 @@ export class RuleMatching {
   constructor(
     private readonly commandLine: CommandLine,
     private readonly commandReadings: CommandReadings,
+    private readonly requestKinds: RequestKinds,
   ) {}
 
   isBuiltInRule(ruleId: string): boolean {
@@ -107,23 +114,28 @@ export class RuleMatching {
   }
 
   /**
-   * The limit a request breaks, if any: an edit, delete or move of a path that matches a path limit (relative to the task's
-   * folder, or as written when it lies outside it), or a command that matches a command limit. Command limits apply to
-   * every request that names its command, whatever its kind.
+   * The limit a request breaks, if any: an edit, delete or move of a path, or a move to one, that matches a path limit
+   * (relative to the task's folder when inside it, else to the second one given, or as written), or a command that matches
+   * a command limit. Command limits apply to every request that names its command, whatever its kind.
    */
   brokenLimit(
     rules: readonly Rule[],
-    request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail' | 'paths'> & CommandWords,
+    request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail' | 'paths'> &
+      CommandWords &
+      Pick<NamedFiles, 'destinations'>,
     root: string,
+    { host, otherRoot }: LimitPlace = {},
   ): Rule | undefined {
     const limits = rules.filter((rule) => rule.kind === 'limit');
     const kind = request.toolKind;
     if (kind !== undefined && EDIT_KINDS.includes(kind)) {
-      const paths = (request.paths ?? []).map((path) => this.relativeTo(root, path));
-      const edited = limits.find(
-        (rule) =>
-          rule.limitOn === 'path' && paths.some((path) => this.globPattern(rule.text).test(path)),
-      );
+      const paths = [...(request.paths ?? []), ...(request.destinations ?? [])];
+      const names = this.namesOf(root, otherRoot, paths, host);
+      const edited = limits.find((rule) => {
+        if (rule.limitOn !== 'path') return false;
+        const pattern = this.globPattern(rule.text);
+        return names.some((name) => pattern.test(name));
+      });
       if (edited) return edited;
     }
     if (kind !== 'execute' && request.command === undefined) return undefined;
@@ -181,8 +193,8 @@ export class RuleMatching {
     request: Pick<PermissionRequest, 'title' | 'toolKind' | 'partlyUnread'> & Reported,
     digest?: string,
   ): Rule | undefined {
-    const { title, toolKind, reportedKind, asAsked, partlyUnread } = request;
-    if (partlyUnread || (toolKind ?? reportedKind) === 'switch_mode') return undefined;
+    const { title, asAsked, partlyUnread } = request;
+    if (partlyUnread || this.requestKinds.of(request) === 'switch_mode') return undefined;
     const asked = asAsked?.title ?? title;
     const exact = rules.find(
       (rule) => rule.kind === 'exact' && digest !== undefined && rule.digest === digest,
@@ -218,19 +230,86 @@ export class RuleMatching {
     return blocks.length === 0 ? '' : `${blocks.join('\n\n')}\n\n`;
   }
 
-  private relativeTo(root: string, path: string): string {
+  /**
+   * What a path limit reads for the paths a request names: each as written and as what it names, so `.` and `..` never
+   * hide a file from its limit. One inside the task's own folder is read from there alone; any other from the second
+   * folder too. Text is compared in one Unicode form, however it was typed.
+   */
+  private namesOf(
+    root: string,
+    otherRoot: string | undefined,
+    paths: readonly string[],
+    host: HostPlatform | undefined,
+  ): readonly string[] {
+    const windows = host?.isWindows() ?? false;
+    const caseless = windows || (host?.isMac() ?? false);
+    const folderOf = (given: string) => {
+      const written = given.normalize();
+      return { written, whole: this.resolved(written, written, windows) };
+    };
+    const own = folderOf(root);
+    const other = otherRoot === undefined ? undefined : folderOf(otherRoot);
+    return paths.flatMap((path) => {
+      const given = path.normalize();
+      const whole = this.resolved(own.whole, given, windows);
+      const read = (folder: typeof own) => [
+        ...this.relativeTo(folder.written, given, caseless),
+        ...this.relativeTo(folder.whole, whole, caseless),
+      ];
+      if (other === undefined || this.isUnder(own.whole, whole, caseless)) return read(own);
+      return [...read(own), ...read(other)];
+    });
+  }
+
+  private isUnder(root: string, path: string, caseless: boolean): boolean {
+    const prefix = `${root.replace(/\/+$/, '')}/`;
+    return caseless ? path.toLowerCase().startsWith(prefix.toLowerCase()) : path.startsWith(prefix);
+  }
+
+  /**
+   * The path from the folder, or as it is when it lies outside. Where the system takes a folder in another case for the
+   * same one, a path under it that way is read both ways.
+   */
+  private relativeTo(root: string, path: string, caseless: boolean): readonly string[] {
     const slashed = path.replace(/\\/g, '/');
-    const base = root.replace(/\\/g, '/').replace(/\/+$/, '');
-    return slashed.startsWith(`${base}/`) ? slashed.slice(base.length + 1) : slashed;
+    const prefix = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/`;
+    const rest = slashed.slice(prefix.length);
+    if (slashed.startsWith(prefix)) return [rest];
+    return caseless && slashed.toLowerCase().startsWith(prefix.toLowerCase())
+      ? [rest, slashed]
+      : [slashed];
+  }
+
+  /**
+   * The whole path a path names, a relative one read from `root`, with its empty, `.` and `..` parts worked out. A `..`
+   * never goes above where the path starts, nor above the share of a network path, which only Windows names with two
+   * leading slashes.
+   */
+  private resolved(root: string, path: string, windows: boolean): string {
+    const given = path.replace(/\\/g, '/');
+    const whole = /^(?:\/|[A-Za-z]:)/.test(given) ? given : `${root.replace(/\\/g, '/')}/${given}`;
+    // A network path starts with its host and share; a drive's path with the drive.
+    const network = windows && /^\/*/.exec(whole)![0].length === 2;
+    const start = network ? '//' : whole.startsWith('/') ? '/' : '';
+    const kept = start === '//' ? 2 : /^[A-Za-z]:/.test(whole) ? 1 : 0;
+    const parts: string[] = [];
+    for (const part of whole.split('/')) {
+      if (part === '..') parts.splice(Math.max(kept, parts.length - 1), 1);
+      else if (part !== '' && part !== '.') parts.push(part);
+    }
+    return `${start}${parts.join('/')}`;
   }
 
   private escapeRegExp(text: string): string {
     return text.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
 
-  /** A path pattern: `**` any folders, `*` within one name, `?` one character; it matches the whole path. */
+  /**
+   * A path pattern: `**` any folders, `*` within one name, `?` one character; it matches the whole path. A pattern that
+   * starts with `**` and a slash matches no folder too, so it holds a file at the top of the folder.
+   */
   globPattern(pattern: string): RegExp {
-    const slashed = pattern.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    const slashed = pattern.normalize().trim().replace(/\\/g, '/').replace(/^\.\//, '');
     const source = slashed
       .split('**')
       .map((part) =>
@@ -239,8 +318,9 @@ export class RuleMatching {
           .map((piece) => this.escapeRegExp(piece).replace(/\?/g, '[^/]'))
           .join('[^/]*'),
       )
-      .join('.*');
-    return new RegExp(`^${source}$`, 'i');
+      .join('.*')
+      .replace(/^\.\*\//, '(?:.*/)?');
+    return new RegExp(`^${source}$`, 'is');
   }
 
   /**

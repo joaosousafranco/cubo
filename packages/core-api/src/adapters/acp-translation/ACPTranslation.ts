@@ -16,7 +16,13 @@ import { z } from 'zod';
 import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
 import type { ReviewInput } from '../../domain/models/ReviewInput';
-import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from '../../domain/models/RuleReviewPolicy';
+import {
+  DESCRIPTION_KEYS,
+  DESTINATION_KEYS,
+  MOVE_DESTINATION_KEYS,
+  PATH_KEYS,
+  TIMEOUT_KEYS,
+} from '../../domain/models/RuleReviewPolicy';
 import type { AgentPermissionRequest, AskedCommand, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
 import { NestedInput } from '../acp-nested-input/NestedInput';
@@ -271,8 +277,9 @@ export class ACPTranslation {
     completed: CompletedCall = { toolCall: params.toolCall },
   ): AgentPermissionRequest {
     const { toolCall: filled, reportedKind, tooLong } = completed;
-    const asked = this.requestFrom(params.toolCall, params.options);
-    const full = filled === params.toolCall ? asked : this.requestFrom(filled, params.options);
+    const asked = this.requestFrom(params.toolCall, params.options, reportedKind);
+    const full =
+      filled === params.toolCall ? asked : this.requestFrom(filled, params.options, reportedKind);
     const changed = asked.title !== full.title || asked.detail !== full.detail;
     const read = `${asked.title}\n${asked.detail ?? ''}`;
     const unchanged = full.command === undefined && read === `${full.title}\n${full.detail ?? ''}`;
@@ -300,10 +307,17 @@ export class ACPTranslation {
   private requestFrom(
     toolCall: acp.ToolCallUpdate,
     options: readonly acp.PermissionOption[],
+    reportedKind?: acp.ToolKind,
   ): AgentPermissionRequest {
     const text = this.textFrom(toolCall);
     const { detail, detailCut } = this.onCard(text);
-    const paths = (toolCall.locations ?? []).map((location) => location.path);
+    const paths = this.pathsOf(toolCall);
+    const locations = (toolCall.locations ?? []).map((location) => location.path);
+    const destinationKeys =
+      (toolCall.kind ?? reportedKind) === 'move'
+        ? [...DESTINATION_KEYS, ...MOVE_DESTINATION_KEYS]
+        : DESTINATION_KEYS;
+    const destinations = this.namedUnder(destinationKeys, toolCall);
     return {
       id: toolCall.toolCallId,
       title: toolCall.title ?? toolCall.name ?? 'Permission requested',
@@ -316,10 +330,36 @@ export class ACPTranslation {
       ...(detail ? { detail } : {}),
       ...(detailCut === undefined ? {} : { detailCut }),
       ...(paths.length > 0 ? { paths } : {}),
+      ...(paths.length > 0 && locations.length === 0 ? { unlocated: true as const } : {}),
+      ...(locations.length > 0 ? { locations } : {}),
+      ...(destinations.length > 0 ? { destinations } : {}),
       ...this.withLineRead(this.commandWordsOf(toolCall), toolCall, detailCut),
       ...this.commandPartsOf(toolCall),
       ...this.startsOf(toolCall, detail),
     };
+  }
+
+  /**
+   * Every file a request names: its locations, its changes and the paths in its input. Not every harness gives locations,
+   * and a limit on paths reads all of these.
+   */
+  private pathsOf(toolCall: acp.ToolCallUpdate): readonly string[] {
+    const { locations, content } = toolCall;
+    const paths = [
+      ...(locations ?? []).map((location) => location.path),
+      ...(content ?? []).flatMap((item) => (item.type === 'diff' ? [item.path] : [])),
+      ...this.namedUnder(PATH_KEYS, toolCall),
+    ];
+    return [...new Set(paths)];
+  }
+
+  /** The paths the input gives under these keys, one or a list of them. */
+  private namedUnder(keys: readonly string[], { rawInput }: acp.ToolCallUpdate): readonly string[] {
+    const record = inputRecord.safeParse(rawInput);
+    if (!record.success) return [];
+    return keys
+      .flatMap((key) => [record.data[key]].flat())
+      .filter((path): path is string => typeof path === 'string' && path !== '');
   }
 
   /** The command and its arguments as words still apart, for the dial: a list keeps its own. */

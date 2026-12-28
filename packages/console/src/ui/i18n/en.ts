@@ -433,6 +433,10 @@ export const en = {
         'The agent could not resume this chat’s session, so it does not remember what was said before.',
       worktreeInPlace:
         'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
+      workshopWriteRefused:
+        'Cubo refused a change the agent asked for: a workshop only lets it write a file that Cubo can see is in the workshop’s own folder.',
+      workshopWriteRefusedSize:
+        'Cubo refused a change the agent asked for: it was too large for Cubo to read in full.',
       accessCancelled:
         'You stopped this task: Cubo may not use its folder. Restart it once your account has the access back.',
       accessInPlace:
@@ -2286,6 +2290,7 @@ export const en = {
     request: 'Request',
     requestPlaceholder: 'Run npm test',
     goesAhead: 'Any request with exactly this title goes ahead without asking:',
+    madeOn: 'Made {{at}}',
     goesAheadExact: 'This exact request goes ahead without asking.',
     oldRequest: 'Request:',
     byTitleHint:
@@ -2431,6 +2436,7 @@ export const en = {
     },
   },
   acting: {
+    partlyUnread: 'Part of this request was not read, so this is not all it did.',
     hint: 'What people did under your name, outside the office: commits and pushes, pull requests, writes through connectors.',
     none: 'Nothing has been done as you on this floor yet.',
     list: 'Done as you',
@@ -3032,7 +3038,9 @@ export const en = {
     allowAll: 'Allow all',
     allow: 'Allow',
     partlyUnread:
-      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do.',
+      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
+    otherTitle:
+      'One of your rules has this title, but the agent asked under another one, so the rule does not cover this request.',
     always: 'Always on this floor',
     alwaysHint:
       'Allows this very request from now on: the same title, text, kind, tool input and files. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',

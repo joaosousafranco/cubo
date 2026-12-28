@@ -258,6 +258,7 @@ function PermissionRow({
       {decision.partlyUnread && (
         <p className="text-xs font-medium">{t('attention.partlyUnread')}</p>
       )}
+      {decision.otherTitle && <p className="text-xs font-medium">{t('attention.otherTitle')}</p>}
       {decision.detail && (
         <pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
           {cutText(t, decision.detail, decision.detailCut)}

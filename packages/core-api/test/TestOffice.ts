@@ -245,7 +245,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.ruleMatching,
     models.taskLifecycle,
-    { isWindows: () => false },
+    { isWindows: () => false, isMac: () => false },
     addresses,
   );
   const actingRecords = new InMemoryRepository<ActingRecord>();
@@ -287,6 +287,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     }),
     new WrittenOutTexts(),
     models.exactRequests,
+    models.requestKinds,
   );
   const usageStore = new InMemoryUsageStore();
   const usage = new UsageLedger(usageStore, clock, events, models.usageEntries, models.usageReport);

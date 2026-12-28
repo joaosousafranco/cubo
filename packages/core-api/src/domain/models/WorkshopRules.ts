@@ -28,7 +28,7 @@ import {
 } from './Playbook';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
-import type { PermissionRequest } from './Task';
+import type { NamedFiles, PermissionRequest } from './Task';
 import { DRAFT_FILES, type RuleDraft } from './Workshop';
 
 /** The words of a list as prose: `a, b or c`. */
@@ -191,25 +191,69 @@ export class WorkshopRules {
     );
   }
 
+  /** As `isInside`, for a path a request names; of the relative ones, only the workshop's own draft. */
+  private writesInside(path: string, folder: string, kind: WorkshopKind): boolean {
+    // Rooted or on a drive: not relative.
+    if (/^(?:[/\\]|[A-Za-z]:[/\\])/.test(path)) return this.isInside(path, folder);
+    return path === DRAFT_FILES[kind] || path === `./${DRAFT_FILES[kind]}`;
+  }
+
+  /** Every file a request names, as a write of them would have to be allowed. */
+  private allInside(
+    request: Pick<PermissionRequest, 'paths'> & NamedFiles,
+    folder: string,
+    kind: WorkshopKind,
+  ): boolean {
+    const named = [...(request.paths ?? []), ...(request.destinations ?? [])];
+    return named.every((path) => this.writesInside(path, folder, kind));
+  }
+
+  /** Whether part of a request was not read and nothing that was read is a reason to refuse it. */
+  unreadOnly(
+    request: Pick<PermissionRequest, 'paths' | 'partlyUnread'> & NamedFiles,
+    folder: string,
+    kind: WorkshopKind,
+  ): boolean {
+    return request.partlyUnread === true && this.allInside(request, folder, kind);
+  }
+
   /**
    * A workshop agent's answer to a request: reading and searching go ahead, and so does writing inside its own folder;
-   * anything else is refused, so it changes nothing of the office or the user's work.
+   * anything else, or a write part of which was not read, is refused, so it changes nothing of the office or the user's
+   * work.
    */
   workshopDecision(
-    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths'>,
+    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths' | 'partlyUnread'> &
+      NamedFiles,
     folder: string,
+    kind: WorkshopKind,
   ): PermissionDecision {
     // Nobody is there to choose between two ways of allowing once.
     if (request.options.filter((option) => option.kind === 'allow_once').length > 1) {
       return this.permissionPolicy.readOnlyDecision({ options: request.options });
     }
-    const writes =
-      request.toolKind === 'edit' || request.toolKind === 'delete' || request.toolKind === 'move';
-    const paths = request.paths ?? [];
-    if (!writes || paths.length === 0 || !paths.every((path) => this.isInside(path, folder))) {
+    const inside = (request.paths?.length ?? 0) > 0 && this.allInside(request, folder, kind);
+    if (!this.writes(request) || request.partlyUnread || request.unlocated || !inside) {
       return this.permissionPolicy.readOnlyDecision(request);
     }
     return this.permissionPolicy.readOnlyDecision({ ...request, toolKind: 'read' });
+  }
+
+  /** Whether a request to write was answered with anything but an allow, so the file it was for stays as it was. */
+  refusedWrite(
+    request: Pick<PermissionRequest, 'toolKind' | 'options'>,
+    decision: PermissionDecision,
+  ): boolean {
+    const allowed =
+      decision.outcome === 'selected' &&
+      request.options.some(
+        (option) => option.id === decision.optionId && option.kind === 'allow_once',
+      );
+    return this.writes(request) && !allowed;
+  }
+
+  private writes({ toolKind }: Pick<PermissionRequest, 'toolKind'>): boolean {
+    return toolKind === 'edit' || toolKind === 'delete' || toolKind === 'move';
   }
 
   private isRuleKind(value: string): value is DraftedKind {
