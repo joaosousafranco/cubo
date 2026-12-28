@@ -13,6 +13,7 @@ import {
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
 import type {
+  CommandWords,
   PermissionOption,
   PermissionOptionKind,
   PermissionRequest,
@@ -55,7 +56,10 @@ export type GoneAhead = {
 
 /** Knows the limits a task may not break: the one a request breaks, if any. */
 export type LimitKeeper = {
-  broken(task: Task, request: PermissionRequest): Promise<{ readonly title: string } | undefined>;
+  broken(
+    task: Task,
+    request: PermissionRequest & CommandWords,
+  ): Promise<{ readonly title: string } | undefined>;
   /** A request you allowed for good: it goes ahead without asking, after limits and abilities. */
   allowed(task: Task, request: PermissionRequest): Promise<{ readonly title: string } | undefined>;
 };
@@ -88,14 +92,16 @@ export class PermissionDesk {
 
   async ask(
     taskId: string,
-    request: Omit<PermissionRequest, 'requestedAt'>,
+    request: Omit<PermissionRequest, 'requestedAt'> & CommandWords,
   ): Promise<PermissionDecision> {
     const task = this.journal.get(taskId);
     if (!task) {
       return CANCELLED;
     }
+    // What the limits match against goes no further than them: not to the console, the journal or the director.
+    const { command, commandContext, commandLabel, otherShell, ...asked } = request;
     const full: PermissionRequest = {
-      ...request,
+      ...asked,
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
       requestedAt: this.clock.now(),
     };
@@ -129,7 +135,8 @@ export class PermissionDesk {
       });
       return this.refusalOf(full);
     }
-    const limit = await this.limits.broken(task, full);
+    const words = { command, commandContext, commandLabel, otherShell };
+    const limit = await this.limits.broken(task, { ...full, ...words });
     if (limit) {
       this.journal.addEntry(taskId, {
         kind: 'permission',
@@ -137,7 +144,7 @@ export class PermissionDesk {
         outcome: 'auto-denied',
         rule: limit.title,
       });
-      return this.refusalOf(full);
+      return { ...this.refusalOf(full), limit: limit.title };
     }
     const [agentType] = await this.agentTypes.get(task.agentTypeId);
     const refusal = agentType ? this.permissionPolicy.abilityRefusal(agentType, full) : undefined;

@@ -453,13 +453,53 @@ describe('PermissionDesk', () => {
           entry.kind === 'permission' ? [entry.outcome, entry.rule] : entry.kind,
         ),
       }).toEqual({
-        refused: { outcome: 'selected', optionId: 'never' },
-        cancelled: { outcome: 'cancelled' },
+        refused: { outcome: 'selected', optionId: 'never', limit: 'Never force-push' },
+        cancelled: { outcome: 'cancelled', limit: 'Never force-push' },
         entries: [
           ['auto-denied', 'Never force-push'],
           ['auto-denied', 'Never force-push'],
         ],
       });
+    });
+
+    const words = {
+      command: 'echo secret-command',
+      commandContext: ['secret-context'],
+      otherShell: true as const,
+    };
+
+    it('matches the command words against limits, and neither keeps them nor shows them', async () => {
+      // Arrange
+      const { journal } = await dialed();
+      const broken = vi.fn(async () => undefined);
+      const permissions = deskOf(journal, new FixedClock(), {
+        limits: { broken, allowed: async () => undefined },
+      });
+
+      // Act
+      void permissions.ask('task-1', { ...run('Run a command'), ...words });
+      await flush();
+
+      // Assert
+      expect(broken).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(words));
+      expect(
+        JSON.stringify([journal.get('task-1'), (await journal.transcript('task-1'))[0]]),
+      ).not.toContain('secret-');
+    });
+
+    it('asks the director about a question without the command words', async () => {
+      // Arrange
+      const { journal } = await dialed();
+      const answerMidTurn = vi.fn(async (): Promise<MidTurnDecision> => ({ kind: 'user' }));
+      const permissions = deskOf(journal, new FixedClock(), { answerMidTurn });
+
+      // Act
+      void permissions.ask('task-1', { ...run('Which one?'), ...words, question: true });
+      await flush();
+
+      // Assert
+      expect(answerMidTurn).toHaveBeenCalledOnce();
+      expect(JSON.stringify(answerMidTurn.mock.calls)).not.toContain('secret-');
     });
 
     it('always leaves an agent’s question to you, whatever the dial or the limits, and tells nobody it went ahead', async () => {

@@ -71,7 +71,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         browsers,
         mock<TaskTerminalAccess>({
           seat: async () => ({ floorId: 'floor-1', name: 'Ada', cwd: folder }),
-          approve: async () => true,
+          decide: async () => ({ allowed: true }),
         }),
         new PageScripts(),
         new WebKeys(),

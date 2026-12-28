@@ -26,14 +26,14 @@ const SOURCE = {
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
-async function setup(tasks: Task[] = [aTask({ status: 'idle' })], allow = true) {
+async function setup(tasks: Task[] = [aTask({ status: 'idle' })], allow = true, limit?: string) {
   const office = testOffice({ tasks });
   await office.tasksService.recover();
   const approvals: { taskId: string; title: string; detail: string }[] = [];
   const access = mock<TaskTerminalAccess>({
-    approve: async (taskId: string, title: string, detail: string) => {
+    decide: async (taskId: string, title: string, detail: string) => {
       approvals.push({ taskId, title, detail });
-      return allow;
+      return limit ? { allowed: false, limit } : { allowed: allow };
     },
   });
   const [repeat, next, stop, status] = new ScheduleTools(
@@ -91,6 +91,23 @@ describe('ScheduleTools', () => {
             'gh pr view 42\n\nThe office runs this in the task’s folder before each run, and starts the run only when what it prints changed.',
         },
       ],
+    });
+  });
+
+  it('says a limit refused a check, not the user', async () => {
+    // Arrange
+    const { repeat } = await setup(undefined, false, 'No pushes');
+
+    // Act
+    const reply = await repeat.call(
+      { taskId: 'task-1' },
+      { instruction: 'Review PR 42', everySeconds: 300, check: 'gh pr view 42' },
+    );
+
+    // Assert
+    expect(reply).toEqual({
+      text: 'Not scheduled: The office refused this, not the user: the limit “No pushes” stops it. Do not try to get around it.',
+      isError: true,
     });
   });
 
