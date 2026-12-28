@@ -815,12 +815,17 @@ export class PermissionDesk {
     level: AutonomyLevel,
     request: PermissionRequest,
   ): void {
+    const title = this.cut(request.title, CARD_TITLE_MAX);
+    // A title that is cut is kept whole in the text, as on its card.
+    const text = (title === request.title ? [request.detail] : [request.title, request.detail])
+      .filter(Boolean)
+      .join('\n\n');
     this.watcher.goneAhead({
       task,
       kind,
       level,
-      title: this.listedAs(request.title, CARD_TITLE_MAX),
-      ...(request.detail ? { detail: this.listedAs(request.detail, ACTED_DETAIL_MAX) } : {}),
+      title: this.writtenOut(title),
+      ...(text ? { detail: this.listedAs(text, ACTED_DETAIL_MAX) } : {}),
     });
   }
 

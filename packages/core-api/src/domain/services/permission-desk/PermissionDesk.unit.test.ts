@@ -2949,6 +2949,22 @@ describe('PermissionDesk', () => {
     });
 
     it.each([
+      ['a request', undefined, (title: string) => `${title}\n\nwhy`],
+      ['a request with no text', '', (title: string) => title],
+    ])('keeps the whole of a title it cut in the text listed for %s', async (_, detail, kept) => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const { permissions } = await working({ runMode: 'yolo' }, { goneAhead });
+      const title = `git push ${'a'.repeat(CARD_TITLE_MAX)} --mirror`;
+
+      // Act
+      await permissions.ask('task-1', { ...REQUEST, title, detail: detail ?? 'why' });
+
+      // Assert
+      expect(goneAhead).toHaveBeenCalledWith(expect.objectContaining({ detail: kept(title) }));
+    });
+
+    it.each([
       ['allowed by you', 'ok', 'allowed'],
       ['refused by you', 'no', 'denied'],
       ['withdrawn', undefined, 'cancelled'],
