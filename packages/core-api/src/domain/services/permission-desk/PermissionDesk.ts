@@ -1,4 +1,4 @@
-import type { ActionKind, AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
+import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -53,7 +53,12 @@ type Waiting = {
   readonly resolve: (decision: PermissionDecision) => void;
   /** What allowing it lets the harness start in a terminal without asking again. */
   readonly starts?: AskedCommand;
+  /** Set on the card of a terminal: what it starts is listed once it has started, not when it is allowed. */
+  readonly ofTerminal?: true;
 };
+
+/** A request listed as done under your name, kept so the program that does it is not listed again. */
+type Listed = { readonly request: PermissionRequest; readonly starts?: AskedCommand };
 
 /** A command a harness is about to start in a terminal, with the folder it would run in and the task's own. */
 export type CommandToStart = {
@@ -99,6 +104,8 @@ export class PermissionDesk {
   private readonly queued = new Map<string, Waiting[]>();
   /** The commands the person allowed in the turn running, each for one start. */
   private readonly allowed = new Map<string, AskedCommand[]>();
+  /** The requests listed as done as you in the turn running, each covering one start. */
+  private readonly listed = new Map<string, Listed[]>();
   /** Tasks whose turn was cancelled: nothing more of it starts. */
   private readonly halted = new Set<string>();
   private terminalAsks = 0;
@@ -197,29 +204,35 @@ export class PermissionDesk {
         ...(standing ? { rule: standing.title } : {}),
       });
       this.tellGoneAhead(task, dial.kind, dial.level, full);
+      this.noteListed(task.id, dial.kind, full, starts);
       // A standing rule reads every request on an open dial: whether it approves a plan is the task's own dial's call.
       if (this.isPlan(task, full)) await this.approvePlan(task);
       return dial.decision;
     }
-    return this.wait(task, full, dial.kind, full.toolKind === 'execute' ? starts : undefined);
+    return this.wait(
+      task,
+      full,
+      dial.kind,
+      full.toolKind === 'execute' && starts ? { starts } : {},
+    );
   }
 
   /**
    * Whether a command a harness is about to start in a terminal may start: in a task whose dial asks for it, the person
    * is asked, unless they just allowed that very command. Limits are read before this, by `checkCommand`. A card shows
-   * the command, its arguments and folder, and of the environment only the names.
+   * the command, its arguments and folder, and of the environment only the names. Gives the level it may start at.
    */
   async commandToStart(
     taskId: string,
     run: CommandToStart,
-  ): Promise<Result<void, CommandNotAllowedFailure | TaskNotFoundFailure>> {
+  ): Promise<Result<AutonomyLevel, CommandNotAllowedFailure | TaskNotFoundFailure>> {
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
     if (this.ended(task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
-    if (this.usePass(taskId, run)) return Ok(undefined);
+    if (this.usePass(taskId, run)) return Ok('ask');
     const request: PermissionRequest = {
       id: 'terminal',
-      title: [run.command, ...run.args].join(' '),
+      title: this.lineOf(run),
       toolKind: 'execute',
       options: this.terminalOptions('terminal'),
       requestedAt: this.clock.now(),
@@ -234,18 +247,81 @@ export class PermissionDesk {
     // Stopped while the rules were read.
     if (this.ended(this.journal.get(taskId)!))
       return Fail(new CommandNotAllowedFailure('withdrawn'));
-    if (dial.decision) return Ok(undefined);
+    if (dial.decision) return Ok(dial.level);
     this.terminalAsks += 1;
     const id = `terminal-${this.terminalAsks}`;
     const decision = await this.wait(
       task,
       { ...request, id, options: this.terminalOptions(id), detail: this.shownOf(run) },
       dial.kind,
+      { ofTerminal: true },
     );
     if (decision.outcome === 'cancelled') return Fail(new CommandNotAllowedFailure('withdrawn'));
     return decision.optionId === `allow:${id}`
-      ? Ok(undefined)
+      ? Ok('ask')
       : Fail(new CommandNotAllowedFailure('denied'));
+  }
+
+  /**
+   * A terminal's program has started. One that acts under your name is listed as a request that does so is, unless such
+   * a request was just listed for it.
+   */
+  commandStarted(taskId: string, run: CommandToStart, level: AutonomyLevel): void {
+    const task = this.journal.get(taskId);
+    if (!task || this.useListing(taskId, run)) return;
+    const request: PermissionRequest = {
+      id: 'terminal',
+      title: this.lineOf(run),
+      toolKind: 'execute',
+      detail: this.shownOf(run),
+      options: [],
+      requestedAt: this.clock.now(),
+    };
+    const kind = this.permissionPolicy.actionKindOf({ ...request, detail: undefined }, false);
+    if (kind !== 'plan' && AS_YOU_KINDS.includes(kind))
+      this.tellGoneAhead(task, kind, level, request);
+  }
+
+  private noteListed(
+    taskId: string,
+    kind: ActionKind | 'plan',
+    request: PermissionRequest,
+    starts?: AskedCommand,
+  ): void {
+    if (request.toolKind !== 'execute' || kind === 'plan' || !AS_YOU_KINDS.includes(kind)) return;
+    const entry: Listed = { request, ...(starts ? { starts } : {}) };
+    this.listed.set(taskId, [...(this.listed.get(taskId) ?? []), entry]);
+  }
+
+  /**
+   * Spends the listing of the request this start does: the one that names this very command. A request that shows no
+   * variables stands only for a start with none of its own, and one that only shows a line only for a start in the
+   * task's folder. Anything else is listed again, as a second entry is better than a missing one.
+   */
+  private useListing(taskId: string, run: CommandToStart): boolean {
+    const listings = this.listed.get(taskId) ?? [];
+    const line = this.lineOf(run);
+    const noVariables = Object.keys(run.env).length === 0;
+    const bare = noVariables && run.cwd === run.taskFolder;
+    const at = listings.findIndex(({ request, starts }) =>
+      starts
+        ? this.sameCommand(starts, run) && (starts.env !== undefined || noVariables)
+        : bare &&
+          [request.title, request.detail ?? ''].some((text) => this.unquoted(text) === line),
+    );
+    if (at < 0) return false;
+    listings.splice(at, 1);
+    return true;
+  }
+
+  private lineOf({ command, args }: CommandToStart): string {
+    return [command, ...args].join(' ');
+  }
+
+  /** A card may show its command line between backticks. */
+  private unquoted(text: string): string {
+    const line = text.trim();
+    return line.length > 1 && line.startsWith('`') && line.endsWith('`') ? line.slice(1, -1) : line;
   }
 
   /** Each card's answers are its own, so an answer meant for the card before it never settles this one. */
@@ -301,12 +377,14 @@ export class PermissionDesk {
   turnStarted(taskId: string): void {
     this.halted.delete(taskId);
     this.allowed.delete(taskId);
+    this.listed.delete(taskId);
   }
 
   /** The turn ended: what still waits is withdrawn and the passes it gave are gone. */
   turnEnded(taskId: string): void {
     this.withdraw(taskId);
     this.allowed.delete(taskId);
+    this.listed.delete(taskId);
   }
 
   /**
@@ -387,14 +465,14 @@ export class PermissionDesk {
     task: Task,
     asked: PermissionRequest,
     kind: ActionKind | 'plan',
-    starts?: AskedCommand,
+    extra: Pick<Waiting, 'starts' | 'ofTerminal'> = {},
   ): Promise<PermissionDecision> {
     // Only a top-level task records an intended change, so only its plan shows one to approve.
     const topLevel = !task.parentTaskId && !task.desk;
     const request: PermissionRequest =
       kind === 'plan' && topLevel ? { ...asked, planApproval: true } : asked;
     return new Promise((resolve) => {
-      const entry: Waiting = { request, kind, resolve, ...(starts ? { starts } : {}) };
+      const entry: Waiting = { request, kind, resolve, ...extra };
       if (this.waiting.has(task.id))
         this.queued.set(task.id, [...(this.queued.get(task.id) ?? []), this.apart(task.id, entry)]);
       else this.show(task.id, entry);
@@ -554,8 +632,10 @@ export class PermissionDesk {
       this.clock.now(),
     );
     this.journal.save(settled!);
-    if (outcome === 'allowed' && !pending.request.question)
+    if (outcome === 'allowed' && !pending.request.question && !pending.ofTerminal) {
       this.tellGoneAhead(settled!, pending.kind, 'ask', pending.request);
+      this.noteListed(taskId, pending.kind, pending.request, pending.starts);
+    }
     if (outcome === 'allowed' && pending.kind === 'plan') void this.approvePlan(settled!);
     if (outcome === 'allowed' && pending.starts && !pending.request.question)
       this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), pending.starts]);
@@ -583,6 +663,7 @@ export class PermissionDesk {
   cancel(taskId: string): void {
     this.halted.add(taskId);
     this.allowed.delete(taskId);
+    this.listed.delete(taskId);
     this.withdraw(taskId);
   }
 

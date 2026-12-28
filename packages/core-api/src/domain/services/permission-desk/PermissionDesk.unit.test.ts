@@ -22,7 +22,7 @@ import type { FloorLead, MidTurnDecision } from '../floor-lead/FloorLead';
 import type { RulesService } from '../rules-service/RulesService';
 import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { TaskJournal } from '../task-journal/TaskJournal';
-import { type LimitKeeper, PermissionDesk } from './PermissionDesk';
+import { type CommandToStart, type LimitKeeper, PermissionDesk } from './PermissionDesk';
 
 const models = new TestModels();
 
@@ -71,7 +71,7 @@ function deskOf(
   );
 }
 
-async function desk(tasks: Task[]) {
+async function desk(tasks: Task[], given: Parameters<typeof deskOf>[2] = {}) {
   const clock = new FixedClock();
   const journal = new TaskJournal(
     new InMemoryRepository(tasks),
@@ -84,7 +84,7 @@ async function desk(tasks: Task[]) {
     models.transcript,
   );
   await journal.load();
-  return { journal, permissions: deskOf(journal, clock) };
+  return { journal, permissions: deskOf(journal, clock, given) };
 }
 
 describe('PermissionDesk', () => {
@@ -2010,6 +2010,185 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect(refused).toEqual(new TaskNotFoundFailure('gone'));
+    });
+  });
+
+  describe('a program started in a terminal, under “Acting as you”', () => {
+    const PUSH = {
+      command: 'git',
+      args: ['push'],
+      cwd: '/work/task',
+      taskFolder: '/work/task',
+      env: { TOKEN: 'hidden-value' },
+    };
+    const CARD = { ...REQUEST, title: 'git push' };
+    const NAMED = { ...CARD, starts: { command: 'git', args: ['push'] } };
+
+    async function watched(overrides: Partial<Task> = {}) {
+      const goneAhead = vi.fn();
+      const { journal, permissions } = await desk([aTask({ status: 'working', ...overrides })], {
+        goneAhead,
+      });
+      const listed = () =>
+        goneAhead.mock.calls.map(([act]) => [act.kind, act.level, act.title, act.detail]);
+      return { journal, permissions, goneAhead, listed };
+    }
+
+    /** What the harness's terminal does: asks whether it may start, then says it started. */
+    async function start(permissions: PermissionDesk, run: CommandToStart = PUSH) {
+      const [level] = await permissions.commandToStart('task-1', run);
+      permissions.commandStarted('task-1', run, level!);
+    }
+
+    const shown = JSON.stringify(
+      { command: 'git', args: ['push'], cwd: '/work/task', environment: ['TOKEN'] },
+      null,
+      2,
+    );
+
+    it('lists it as a request is, without any value of its environment', async () => {
+      // Arrange
+      const { permissions, goneAhead, listed } = await watched({ runMode: 'yolo' });
+
+      // Act
+      await start(permissions);
+
+      // Assert
+      expect(listed()).toEqual([['commit', 'go', 'git push', shown]]);
+      expect(JSON.stringify(goneAhead.mock.calls)).not.toContain('hidden-value');
+    });
+
+    it('lists a program you allowed on its card only once it starts, as allowed by you', async () => {
+      // Arrange
+      const { permissions, listed } = await watched();
+      const starting = permissions.commandToStart('task-1', PUSH);
+      await flush();
+      permissions.answer('task-1', 'allow:terminal-1');
+      const [level] = await starting;
+      const before = listed();
+
+      // Act
+      permissions.commandStarted('task-1', PUSH, level!);
+
+      // Assert
+      expect({ before, after: listed() }).toEqual({
+        before: [],
+        after: [['commit', 'ask', 'git push', shown]],
+      });
+    });
+
+    it.each([
+      ['you allowed it on a card that names it', {}, NAMED],
+      ['the dial let its request go', { runMode: 'yolo' as const }, NAMED],
+      ['you allowed a card that only shows its line', {}, { ...CARD, title: '`git push`' }],
+      [
+        'its line is all the card’s text shows',
+        { runMode: 'yolo' as const },
+        { ...CARD, title: 'Publish', detail: 'git push' },
+      ],
+    ])('lists it once when %s just before', async (_, overrides, card) => {
+      // Arrange
+      const { journal, permissions, listed } = await watched(overrides);
+      const asked = permissions.ask('task-1', card);
+      await flush();
+      permissions.answer('task-1', 'ok');
+      await asked;
+
+      // Act
+      const run = { ...PUSH, env: {} };
+      const starting = permissions.commandToStart('task-1', run);
+      await flush();
+      const again = journal.get('task-1')!.pendingPermission;
+      if (again) permissions.answer('task-1', again.options[0]!.id);
+      const [level] = await starting;
+      permissions.commandStarted('task-1', run, level!);
+
+      // Assert
+      expect(listed()).toHaveLength(1);
+    });
+
+    it.each([
+      ['in another folder', { ...PUSH, env: {}, cwd: '/elsewhere' }],
+      ['with variables the card never showed', PUSH],
+    ])('lists a start %s besides a card that only shows its line', async (_, run) => {
+      // Arrange
+      const { permissions, listed } = await watched({ runMode: 'yolo' });
+      await permissions.ask('task-1', CARD);
+
+      // Act
+      await start(permissions, run);
+
+      // Assert
+      expect(listed()).toHaveLength(2);
+    });
+
+    it('lists a start with variables a card that names the command never showed', async () => {
+      // Arrange
+      const { permissions, listed } = await watched({ runMode: 'yolo' });
+      await permissions.ask('task-1', NAMED);
+
+      // Act
+      await start(permissions, PUSH);
+
+      // Assert
+      expect(listed()).toHaveLength(2);
+    });
+
+    it('lists a second start of the same line, as the request stood for one', async () => {
+      // Arrange
+      const { permissions, listed } = await watched({ runMode: 'yolo' });
+      await permissions.ask('task-1', NAMED);
+
+      // Act
+      await start(permissions, { ...PUSH, env: {} });
+      await start(permissions, { ...PUSH, env: {} });
+
+      // Assert
+      expect(listed()).toHaveLength(2);
+    });
+
+    it.each([
+      ['another command', { ...PUSH, args: ['push', 'origin'] }],
+      ['the same command in another folder', { ...PUSH, cwd: '/elsewhere' }],
+    ])('lists %s besides the request', async (_, run) => {
+      // Arrange
+      const { permissions, listed } = await watched({ runMode: 'yolo' });
+      await permissions.ask('task-1', NAMED);
+
+      // Act
+      await start(permissions, run);
+
+      // Assert
+      expect(listed()).toHaveLength(2);
+    });
+
+    it.each([
+      ['turn that started after', (desk: PermissionDesk) => desk.turnStarted('task-1')],
+      ['turn that ended', (desk: PermissionDesk) => desk.turnEnded('task-1')],
+      ['turn that was cancelled', (desk: PermissionDesk) => desk.cancel('task-1')],
+    ])('forgets what a request listed in a %s', async (_, over) => {
+      // Arrange
+      const { permissions, listed } = await watched({ runMode: 'yolo' });
+      await permissions.ask('task-1', NAMED);
+      over(permissions);
+      permissions.turnStarted('task-1');
+
+      // Act
+      await start(permissions);
+
+      // Assert
+      expect(listed()).toHaveLength(2);
+    });
+
+    it('lists nothing for a program that does not act as you', async () => {
+      // Arrange
+      const { permissions, listed } = await watched({ runMode: 'yolo' });
+
+      // Act
+      await start(permissions, { ...PUSH, command: 'npm', args: ['test'] });
+
+      // Assert
+      expect(listed()).toEqual([]);
     });
   });
 });

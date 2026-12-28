@@ -57,13 +57,14 @@ export class TaskTerminals {
         });
         if (refused) return Fail(refused);
         const cwd = run.cwd ?? owner.cwd;
-        const [, notAllowed] = await this.permissions.commandToStart(owner.taskId, {
+        const toStart = {
           command: run.command,
           args: run.args,
           env: run.env,
           cwd,
           taskFolder: owner.cwd,
-        });
+        };
+        const [level, notAllowed] = await this.permissions.commandToStart(owner.taskId, toStart);
         if (notAllowed) return Fail(notAllowed);
         const [tab, failure] = await this.terminals.start(
           owner.floorId,
@@ -74,6 +75,7 @@ export class TaskTerminals {
           },
         );
         if (failure) return Fail(failure);
+        this.permissions.commandStarted(owner.taskId, toStart, level);
         limits.set(tab.id, run.outputByteLimit);
         return Ok(tab.id);
       },

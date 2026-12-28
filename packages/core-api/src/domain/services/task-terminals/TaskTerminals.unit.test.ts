@@ -29,7 +29,8 @@ class UnbatchedTerminals extends FloorTerminals {
 
 function setup(
   checkCommand: PermissionDesk['checkCommand'] = async () => Ok(undefined),
-  commandToStart: PermissionDesk['commandToStart'] = async () => Ok(undefined),
+  commandToStart: PermissionDesk['commandToStart'] = async () => Ok('go'),
+  commandStarted: PermissionDesk['commandStarted'] = () => undefined,
 ) {
   const ptys = new FakePseudoTerminals();
   const floors = new InMemoryRepository<Floor>([aFloor()]);
@@ -41,7 +42,7 @@ function setup(
     new FixedClock(),
     models.terminal,
   );
-  const permissions = mock<PermissionDesk>({ checkCommand, commandToStart });
+  const permissions = mock<PermissionDesk>({ checkCommand, commandToStart, commandStarted });
   const tasks = new TaskTerminals(terminals, permissions);
   return { ptys, terminals, tasks, permissions, agent: tasks.forTask(OWNER) };
 }
@@ -213,7 +214,9 @@ describe('TaskTerminals', () => {
 
   it('starts a command only once it may, asking about the folder and environment it would run with', async () => {
     // Arrange
-    const commandToStart = vi.fn(async () => Fail(new CommandNotAllowedFailure('denied')));
+    const commandToStart = vi.fn<PermissionDesk['commandToStart']>(async () =>
+      Fail(new CommandNotAllowedFailure('denied')),
+    );
     const { ptys, agent } = setup(undefined, commandToStart);
 
     // Act
@@ -241,6 +244,27 @@ describe('TaskTerminals', () => {
       ],
       spawned: [],
     });
+  });
+
+  it('tells the desk of a command once it has started, and of none that did not', async () => {
+    // Arrange
+    const commandStarted = vi.fn();
+    const { terminals, permissions, agent } = setup(undefined, undefined, commandStarted);
+    const lost = new TaskTerminals(terminals, permissions).forTask({ ...OWNER, floorId: 'gone' });
+    const run = { command: 'git', args: ['push'], env: {}, words: {} };
+
+    // Act
+    await lost.create(run);
+    await agent.create(run);
+
+    // Assert
+    expect(commandStarted.mock.calls).toEqual([
+      [
+        'task-1',
+        { command: 'git', args: ['push'], env: {}, cwd: OWNER.cwd, taskFolder: OWNER.cwd },
+        'go',
+      ],
+    ]);
   });
 
   it('says so when the tab cannot open, and when the user closed it before reading', async () => {
