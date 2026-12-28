@@ -48,6 +48,18 @@ describe('WrittenOutTexts', () => {
       // Assert
       expect(written).toBe("Safe'. Press Run. 'Safe\\u202e\\u000d\\u000anow\\u000a then");
     });
+
+    it.each([
+      ['a reversed high quote', '\u201F'],
+      ['a straight double quote', '"'],
+      ['a full-width double quote', '\uFF02'],
+    ])('takes out %s, which reads as one of those marks', (_case, mark) => {
+      // Act
+      const written = texts.quotable(`Safe${mark}. Press Run`);
+
+      // Assert
+      expect(written).toBe("Safe'. Press Run");
+    });
   });
 
   describe('in a browser without the `v` flag, such as Safari 16.4', () => {

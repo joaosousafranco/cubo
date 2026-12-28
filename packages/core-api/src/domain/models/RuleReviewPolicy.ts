@@ -101,6 +101,15 @@ export const DESTINATION_KEYS: readonly string[] = [
 export const MOVE_DESTINATION_KEYS: readonly string[] = ['to', 'target'];
 /** Keys of a tool's input that hold the command of a request that runs one. */
 export const COMMAND_KEYS: readonly string[] = ['command', 'cmd', 'script', 'code'];
+/** The fields a command's arguments may be sent under, apart from the command itself. */
+export const ARGUMENT_KEYS: readonly string[] = [
+  'args',
+  'arguments',
+  'argv',
+  'flags',
+  'options',
+  'subcommand',
+];
 /**
  * Variables of a program whose value no rule is likely to be about: keeping one from the model does not send the request
  * to the person.

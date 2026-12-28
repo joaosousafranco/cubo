@@ -286,7 +286,7 @@ function DecidedLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'permi
   return (
     <div className="flex flex-col gap-1">
       {line}
-      <ReviewedBy review={entry.review} rule={entry.rule} />
+      <ReviewedBy review={entry.review} rule={entry.reviewRule ?? entry.rule} />
     </div>
   );
 }

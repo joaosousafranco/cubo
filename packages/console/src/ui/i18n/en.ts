@@ -267,6 +267,13 @@ export const en = {
     decline: 'Decline',
     cut_one: '… (cut: {{count}} more character)',
     cut_other: '… (cut: {{count}} more characters)',
+    cutDenyOnly: 'The command is too long to show in full, so it cannot be allowed from here.',
+    middleLeftOut_one:
+      'Too long to show whole: {{count}} character is left out of the middle of the text.',
+    middleLeftOut_other:
+      'Too long to show whole: {{count}} characters are left out of the middle of the text.',
+    cutMiddle_one: '… (cut here: {{count}} character left out of the middle) …',
+    cutMiddle_other: '… (cut here: {{count}} characters left out of the middle) …',
     compaction: {
       sized: 'Cubo compacted the context: {{before}} → {{after}}',
       done: 'Cubo compacted the context',
@@ -2321,7 +2328,14 @@ export const en = {
     reasonWithheld: 'Reason withheld: it quoted the action.',
     couldNotDecide: 'The rule reviewer could not decide:',
     mayApply: 'May fall under your rule:',
-    unchecked: 'This request was not held against these rules that block:',
+    unchecked: 'These Block rules were not fully checked for this request:',
+    confirm: {
+      question: 'Allow although these rules were not fully checked?',
+      cancel: 'Cancel',
+      allow: 'Allow anyway',
+    },
+    uncheckedCard:
+      'These Block rules were not fully checked for this request, and could have refused it:',
     cause: {
       timeout: 'it took too long.',
       cancelled: 'the check was stopped.',
@@ -2337,7 +2351,7 @@ export const en = {
       changed: 'what the request is about kept changing while it was checked.',
       unclear: 'it could not tell what the action does.',
       invisible: 'the request holds characters that show nothing or reorder text.',
-      password: 'keys typed at a password prompt are secret, so no model reads them.',
+      password: 'it may hold a password, so no model was asked.',
     },
     noModel: 'no model was asked',
     defaultModel: 'default model',
@@ -3124,6 +3138,11 @@ export const en = {
     waiting: 'waiting {{minutes}} min',
     waitingNow: 'just now',
     allowAll: 'Allow all',
+    allowOthers: 'Allow the others',
+    cutSome_one:
+      '{{count}} of these has a command too long to show in full, so it cannot be allowed from here.',
+    cutSome_other:
+      '{{count}} of these have commands too long to show in full, so they cannot be allowed from here.',
     allow: 'Allow',
     partlyUnread:
       'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
@@ -3179,6 +3198,10 @@ export const en = {
       'Not approved: the plan changed, so nothing ran. Read the card as it is now and approve again; if it looks the same, reload the page.',
     ProposalRefusal_key:
       'Not approved: the office cannot read its proposal key, so it cannot check this plan. Nothing changed. Restart Cubo; if this goes on, check the file global/proposal-key in its data folder.',
+    FloorRuleLimitFailure: 'A floor has at most {{limit}} rules in your own words.',
+    OfficeRuleLimitFailure: 'The office keeps at most {{limit}} rules of its own.',
+    SentenceMarksFailure:
+      'A rule in your own words may not hold control characters or characters that change the direction of text.',
     SpecPicksNeededFailure:
       'Changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
     SpecPicksNeededFailure_one:

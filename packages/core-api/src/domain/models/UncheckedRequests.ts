@@ -5,9 +5,13 @@ import { Injectable } from '@nestjs/common';
 import { Browser } from './Browser';
 import type { Harness } from './Harness';
 import type { ReviewInput } from './ReviewInput';
+import { BLANK, COMMAND_GAPS } from './ReviewRedaction';
 import {
+  ARGUMENT_KEYS,
   BROWSER_SERVER,
   BROWSER_TOOL,
+  COMMAND_KEYS,
+  MAX_REVIEW_INPUT,
   PAGE_ADDRESS,
   PAGE_STEPS,
   UNCHECKED_WEB_TOOLS,
@@ -29,6 +33,25 @@ const OWN_WEB_TOOL = /(?:^|[_.:/-])(web_[a-z]+)$/;
 const PASSWORD_PROMPT =
   /(?:pass(?:word|wort|phrase|code)|kennwort|contrase(?:ñ|n\u0303|n)a|mot\sde\spasse|palavra-(?:passe|chave)|senha|c(?:ó|o)digo de (?:verifica|seguran)|\bPIN\b|verification code|one-time (?:password|code)|\bOTP\b|\btoken\b|\bsecret\b|api[ _-]?key)[^\n]{0,200}[:?]$/i;
 
+/** What holds more words of a command than the command itself: its arguments, and keys typed into a tab. */
+const MORE_WORD_KEYS: readonly string[] = [...ARGUMENT_KEYS, 'keys'];
+/**
+ * Commands written to take a password: from their input, from an argument, or to keep one. One goes to the person, and no
+ * model is sent it. The words between a program and its flag are read as for hiding a password, its quoted parts whole.
+ */
+const PASSWORD_COMMANDS: readonly RegExp[] = [
+  /--password-stdin|--token-stdin|--with-token|\bchpasswd\b|SetEnvironmentVariable/i,
+  /\bsetx(?:\.exe)?(?=\s)/i,
+  new RegExp(`-pass(?:in|out)${BLANK}{1,8}["']?pass:`),
+  ...COMMAND_GAPS.flatMap((gap) => [
+    String.raw`\bsudo\b${gap}${BLANK}(?:-[A-Za-z]{0,8}S[A-Za-z]{0,8}|--stdin)(?![\w-])`,
+    String.raw`\b(?:docker|podman|helm)\b${gap}\blogin(?![\w-])${gap}${BLANK}(?:-p|--password(?![\w-]))`,
+    String.raw`\baws\b${gap}\bconfigure${BLANK}{1,8}set\b${gap}aws_(?:secret_access_key|session_token)(?![\w-])`,
+    String.raw`\bsecurity\b${gap}\badd-generic-password(?![\w-])${gap}${BLANK}-w`,
+    String.raw`\bhtpasswd\b${gap}${BLANK}-[A-Za-z]{0,8}b[A-Za-z]{0,8}(?![\w-])`,
+  ]).map((shape) => new RegExp(shape)),
+];
+
 /**
  * The requests that go to the person without any model being asked about them, on a floor with rules written as
  * sentences, for what they are rather than for what they hold.
@@ -45,7 +68,7 @@ export class UncheckedRequests {
     const { manual, plan } = harness?.modeMap ?? {};
     if (!harness || (!manual && !plan) || UNJUDGED_HARNESS_IDS.includes(harness.id))
       return 'harness';
-    if (this.typesAPassword(input)) return 'password';
+    if (this.typesAPassword(input) || this.writesAPassword(input)) return 'password';
     // Temporary: acting on a web page is not checked yet. Take this out with `UNCHECKED_WEB_TOOLS`.
     return this.actsOnAPage(input) ? 'web-action' : undefined;
   }
@@ -65,6 +88,37 @@ export class UncheckedRequests {
     const screen = this.textIn(given, 'screen');
     const typed = this.textIn(given, 'keys') ?? this.textIn(given, 'command');
     return screen !== undefined && typed !== undefined && PASSWORD_PROMPT.test(screen.trimEnd());
+  }
+
+  /** Whether a command of the request, by the words in it, takes a password or keeps one. */
+  private writesAPassword(input: ReviewInput | undefined): boolean {
+    if (!input) return false;
+    const text = this.commandText(input);
+    // Longer than the reviewer is sent: it goes to the person as too long, so it is not read for this.
+    if (text.length > MAX_REVIEW_INPUT) return false;
+    return PASSWORD_COMMANDS.some((shape) => shape.test(text));
+  }
+
+  /**
+   * The words a request would run, or is titled with: a command and its arguments on one line, each other source on its
+   * own. What a file would hold is no command.
+   */
+  private commandText({ title, input }: ReviewInput): string {
+    const given = [input, this.valueIn(input, 'arguments')];
+    const lines = given.map((each) => this.wordsOf(each).join(' '));
+    return [title, typeof input === 'string' ? input : '', ...lines].join('\n');
+  }
+
+  /** The command first, then what else holds its words, in the order sent. */
+  private wordsOf(given: unknown): readonly string[] {
+    if (typeof given !== 'object' || given === null) return [];
+    const entries = Object.entries(given);
+    return [
+      ...entries.filter(([key]) => COMMAND_KEYS.includes(key)),
+      ...entries.filter(([key]) => MORE_WORD_KEYS.includes(key)),
+    ]
+      .flatMap(([, value]) => value)
+      .filter((word) => typeof word === 'string');
   }
 
   /** The tools a request names, as each harness names them, with what each is given. */

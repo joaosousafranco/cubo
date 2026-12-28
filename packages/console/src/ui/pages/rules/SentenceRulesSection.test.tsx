@@ -38,6 +38,24 @@ const input = () => screen.getByRole('textbox', { name: 'Rule' });
 const sent = (client: FakeOfficeClient) =>
   client.commands.map((command) => [command.name, command.input]);
 
+describe('rules in your own words, from an example', () => {
+  it.each([
+    ['Block deleting folders outside the task folder', 'Block', 'Ask me'],
+    ['Ask me before anything that spends money', 'Ask me', 'Block'],
+  ])('picks what “%s” says it does', async (example, outcome, before) => {
+    // Arrange
+    const { user } = renderRules();
+    const picker = () => screen.getByRole('radiogroup', { name: 'What the rule does' });
+    await user.click(within(picker()).getByRole('radio', { name: before }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: example }));
+
+    // Assert
+    expect(within(picker()).getByRole('radio', { name: outcome })).toBeChecked();
+  });
+});
+
 describe('rules in your own words', () => {
   describe('Render', () => {
     it('says what they are, that they are no security boundary, and that there are none yet', () => {
@@ -68,6 +86,16 @@ describe('rules in your own words', () => {
       expect(within(section()).getByRole('note')).toHaveTextContent(
         'Your harness doesn’t ask before some actions in this run mode',
       );
+    });
+
+    it('names a rule’s controls with no quotation mark of its own', () => {
+      // Act
+      renderRules({ rules: [aSentence({ text: 'Ask before “this” goes out' })] });
+
+      // Assert
+      expect(
+        screen.getByRole('switch', { name: "Ask before 'this' goes out is on" }),
+      ).toBeInTheDocument();
     });
 
     it('shows a rule as written, on one line in quotes, with what hides in it written out', () => {

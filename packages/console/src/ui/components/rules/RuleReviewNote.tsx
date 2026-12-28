@@ -2,6 +2,7 @@ import type { PermissionReview, ReviewFailureCause } from '@cubo/contract/kernel
 import { useTranslation } from 'react-i18next';
 
 import { Quoted } from './Quoted';
+import { UncheckedBlocks } from './UncheckedBlocks';
 
 /** What Cubo says of each way a check comes to no verdict: a cause without words does not compile. */
 const CAUSES = {
@@ -29,7 +30,16 @@ const VERDICTS = {
 } as const;
 
 /** What a check came to: the verdict, the rule named and the reviewer's words, or why it could not decide. */
-export function RuleReviewNote({ review, rule }: { review: PermissionReview; rule?: string }) {
+export function RuleReviewNote({
+  review,
+  rule,
+  onCard,
+}: {
+  review: PermissionReview;
+  rule?: string;
+  /** A waiting card says which rules went unchecked above its answers, not in this note. */
+  onCard?: boolean;
+}) {
   const { t } = useTranslation();
   const { verdict, cause, reason, reasonWithheld, mayApply, unchecked } = review;
   const named = verdict === 'ask' || verdict === 'block' ? rule : undefined;
@@ -56,17 +66,8 @@ export function RuleReviewNote({ review, rule }: { review: PermissionReview; rul
           {t('ruleReview.mayApply')} <Quoted text={sentence} />
         </p>
       ))}
-      {unchecked && (
-        <div>
-          <p>{t('ruleReview.unchecked')}</p>
-          <ul aria-label={t('ruleReview.unchecked')} className="list-disc pl-5">
-            {[...new Set(unchecked)].map((sentence) => (
-              <li key={sentence}>
-                <Quoted text={sentence} />
-              </li>
-            ))}
-          </ul>
-        </div>
+      {unchecked && !onCard && (
+        <UncheckedBlocks heading={t('ruleReview.unchecked')} rules={unchecked} />
       )}
     </div>
   );

@@ -56,7 +56,11 @@ export type AgentPermissionRequest = Omit<
 > &
   CommandWords &
   Reported &
+  CutText &
   NamedFiles & { readonly starts?: AskedCommand };
+
+/** The text of a request whose card holds it cut: all of it, for the desk to show where it must be read whole. */
+export type CutText = { readonly wholeDetail?: string };
 
 /** What a request says of the files it names, apart from the list of them a card keeps. */
 export type NamedFiles = {
@@ -142,6 +146,8 @@ export type PermissionRequest = {
   readonly pageUnread?: true;
   /** How many characters the text leaves out, set where it is cut. */
   readonly detailCut?: number;
+  /** Where in `detail` the left-out characters were, when they are not its end. */
+  readonly detailCutAt?: number;
   /** Part of what it would do was too long or too deeply nested to read: it is never judged as the whole. */
   readonly partlyUnread?: true;
   /**

@@ -1,6 +1,7 @@
 import type {
   FloorView,
   OfficeSnapshot,
+  PermissionRequestView,
   RuleView,
   StaffMemberView,
 } from '@cubo/contract/contract/OfficeSnapshot';
@@ -24,6 +25,15 @@ export class SentenceRules {
   /** Whether a proposed rule is the user's to accept: not one the office would refuse. */
   waits(snapshot: Pick<OfficeSnapshot, 'sentenceRules'>, rule: RuleView): boolean {
     return !!rule.suggested && (rule.kind !== 'sentence' || this.inForce(snapshot));
+  }
+
+  /** The rules that block which a waiting request was not fully checked against, each said once. */
+  uncheckedBlocks(
+    snapshot: Pick<OfficeSnapshot, 'sentenceRules'>,
+    requests: readonly Pick<PermissionRequestView, 'review'>[],
+  ): readonly string[] {
+    if (!this.inForce(snapshot)) return [];
+    return [...new Set(requests.flatMap((request) => request.review?.unchecked ?? []))];
   }
 
   problem(sentence: string): SentenceProblem | undefined {

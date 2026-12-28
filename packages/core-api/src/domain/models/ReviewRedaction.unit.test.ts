@@ -52,6 +52,10 @@ describe('ReviewRedaction', () => {
       ['a value in a list of variables with no name', { env: [{ value: S }] }],
       ['a sign-in in an address', { address: `https://me:${S}@h/x` }],
       ['one with no slashes', { address: `https:me:${S}@h/x` }],
+      [
+        'one an address parser gives up on',
+        { command: `psql postgres://app:${S}#ss@db.internal/x` },
+      ],
       ['one with backslashes', { address: `https:\\\\me:${S}@h/x` }],
       ['one with no scheme', { address: `me:${S}@h/x` }],
       ['a file of variables on a screen', { screen: `$ cat .env\nDB_PASSWORD=${S}\n$` }],
@@ -244,9 +248,7 @@ describe('ReviewRedaction', () => {
 
 /** Lines of base64 shaped like a key’s, and made up. */
 const KEY_LINES = Array.from({ length: 3 }, () => 'QUJDREVG'.repeat(8)).join('\n');
-const keyMarker = (end: 'BEGIN' | 'END') => ['-----', end, ' PRIVATE', ' KEY-----'].join('');
-/** The program that runs another as a superuser, named only as test data. */
-const ELEVATE = ['su', 'do'].join('');
+const keyMarker = (end: 'BEGIN' | 'END') => `-----${end} PRIVATE KEY-----`;
 
 describe('ReviewRedaction, values beside a name that has something hidden', () => {
   it.each<[string, object]>([
@@ -278,8 +280,9 @@ describe('ReviewRedaction, a secret written in another shape', () => {
     ['a password joined to its flag', { command: `mysql -u app -p${S} db` }],
     ['a password flag of a wrapper', { command: `sshpass -p ${S} ssh me@h` }],
     ['a password flag of a store’s client', { command: `redis-cli -h h -a ${S} ping` }],
+    ['a password named after a flag’s equals', { command: `kit --from-literal=password=${S}` }],
     ['a secret piped to a sign-in', { command: `echo ${S} | runner login --password-stdin` }],
-    ['one piped to a superuser', { command: `printf '%s' '${S}' | ${ELEVATE} -S true` }],
+    ['one piped to a superuser', { command: `printf '%s' '${S}' | sudo -S true` }],
   ])('hides %s', (_case, input) => {
     // Act
     const { text, hidden } = sent(input);
@@ -293,6 +296,11 @@ describe('ReviewRedaction, a secret written in another shape', () => {
     ['a code host’s token', `glpat-${'A1b2'.repeat(5)}`],
     ['a cloud key', `AIza${'A1b2'.repeat(8)}A1b`],
     ['a payment key', `sk_live_${'A1b2'.repeat(6)}`],
+    ['a model hub’s token', `hf_${'AbCd'.repeat(9)}`],
+    ['a mail service’s key', `SG.${'A1b2'.repeat(5)}Cd.${'A1b2'.repeat(10)}Ef3`],
+    ['a chat app’s token', `xapp-1-A0123456789-1234567890123-${'a1b2'.repeat(16)}`],
+    ['a container registry’s token', `dckr_pat_${'A1b2'.repeat(6)}Cd3`],
+    ['a package index’s token', `pypi-${'AgEI'.repeat(20)}`],
   ])('hides %s standing alone', (_case, token) => {
     // Act
     const { text, hidden } = sent({ command: `use ${token} now` });
@@ -313,8 +321,24 @@ describe('ReviewRedaction, a secret written in another shape', () => {
     expect([text.includes('QUJDREVG'), hidden]).toEqual([false, true]);
   });
 
+  it('hides the secret part of a chat webhook’s address, and shows where it posts', () => {
+    // Arrange
+    const secret = `T0123ABCD/B0123ABCD/${'A1b2'.repeat(6)}`;
+
+    // Act
+    const { text, hidden } = sent({ command: `post https://hooks.slack.com/services/${secret}` });
+
+    // Assert
+    expect([JSON.parse(text).input.command, hidden]).toEqual([
+      'post https://hooks.slack.com/services/[hidden]',
+      true,
+    ]);
+  });
+
   it.each<[string, unknown]>([
+    ['names that only start like a token', { command: 'pip install pypi-server; hf_hub_download' }],
     ['a comparison', { content: 'if (password == other) return;' }],
+    ['one with the name second', { content: 'if (a == password) return;' }],
     ['a port given to a database client', { command: 'mysql -P 3306 -p app' }],
     ['a port given to a shell', { command: 'ssh -p 22 me@h' }],
     ['a text piped to a filter', { command: 'echo done | grep done' }],
@@ -360,6 +384,8 @@ describe('ReviewRedaction, what is no secret and is shown', () => {
     ['a member of the object itself', { content: 'send({ token: this.token });' }],
     ['one held in a constant', { content: 'const token = this.auth?.token;' }],
     ['a package’s version', { content: '  "jsonwebtoken": "9.0.0",\n  "cookie": "^1.0.2"' }],
+    ['the version of a package named for passing by', { content: '"bypass": "1.2.3",' }],
+    ['that of one named for a compass', { content: '"node-compass": "^0.2.1"' }],
   ])('keeps %s', (_case, input) => {
     // Act
     const { text, hidden } = sent(input);
@@ -377,6 +403,10 @@ describe('ReviewRedaction, what is no secret and is shown', () => {
     ['one after a type on the same line', { content: `password: string; token: ${S}` }],
     ['one after a member on the same line', { content: `{ token: this.token, password: ${S} }` }],
     ['a password shaped like a version', { content: '"password": "9.0.0"' }],
+    ['one of a database shaped like a version', { content: '"db_pass": "9.0.0"' }],
+    ['one named pass shaped like a version', { content: '"pass": "9.0.0"' }],
+    ['one of a name that only ends like passing by', { content: '"rubypass": "9.0.0"' }],
+    ['one of a name in two words that ends so', { content: '"standbyPass": "9.0.0"' }],
     [
       'a mode given as more than a word',
       { env: { NODE_ENV: ['production'], PORT: { from: 'x' } } },
@@ -428,6 +458,10 @@ describe('ReviewRedaction, a secret behind quotes and lists', () => {
 
 describe('ReviewRedaction, a secret behind escaped or unmatched quotes', () => {
   it.each<[string, string]>([
+    [
+      'one piped with a quote inside its words',
+      `echo pa'${S} word | docker login -u a --password-stdin`,
+    ],
     ['one piped inside a shell’s text', `sh -c "echo \\"${S}\\" | runner login --password-stdin"`],
     ['one with an escaped quote, piped', `echo ${S}\\'x | runner login --password-stdin`],
     ['one piped after a quote never closed', `say it's; echo ${S} | runner login --password-stdin`],
@@ -467,6 +501,8 @@ describe('ReviewRedaction, a command inside another’s text, or over lines', ()
     ['a value on the next line', `redis-cli -a \\\r\n  ${S} ping`],
     ['a pipe on the next line', `echo ${S} \\\n  | runner login --password-stdin`],
     ['a wrapper’s value on the next line', `sshpass -p \\\n ${S} ssh h`],
+    ['a flag joined to the line carried on', `mysql -u app\\\n-p${S} db`],
+    ['a store’s flag joined to the line carried on', `redis-cli -h h\\\r\n-a ${S} ping`],
   ])('hides %s', (_case, command) => {
     // Act
     const { text, hidden } = sent({ command });
@@ -485,4 +521,117 @@ describe('ReviewRedaction, a command inside another’s text, or over lines', ()
       expect(text.length).toBeGreaterThan(0);
     },
   );
+});
+
+describe('ReviewRedaction, a long or unfinished value', () => {
+  it.each<[string, string]>([
+    ['in double quotes never closed', `conn="x and ${S}`],
+    ['in single quotes never closed', `conn='x and ${S}`],
+    ['after a run of quotes never closed', `${';a=\\"'.repeat(10_000)} ${S}`],
+  ])('hides the rest of a value %s', (_case, command) => {
+    // Act
+    const { text, hidden } = sent({ command });
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it.each<[string, string]>([
+    ['an apostrophe on the line before', `echo msg=don't\nTARGET_DB=${S}`],
+    ['a quote never closed in the word before', `grep conn="x TARGET_DB=${S}`],
+    ['a quote never closed in another value', `echo a=' b=2; env conn=${S} run`],
+  ])('hides an assignment after %s', (_case, command) => {
+    // Act
+    const { text, hidden } = sent({ command });
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it('hides each of very many secret parameters of an address, and keeps the others', () => {
+    // Arrange
+    const secrets = Array.from({ length: 3_000 }, (_value, index) => `api%5Fkey${index}=${S}`);
+
+    // Act
+    const { text, hidden } = sent({ address: `https://h/x?page=2&${secrets.join('&')}` });
+
+    // Assert
+    expect([
+      text.includes(S),
+      text.includes('?page=2&api_key0=[hidden]'),
+      text.includes('api_key2999=[hidden]'),
+      hidden,
+    ]).toEqual([false, true, true, true]);
+  });
+});
+
+describe('ReviewRedaction, code that only says where a secret comes from', () => {
+  it.each<[string, string]>([
+    ['a call with nothing given', 'const token = getToken();'],
+    ['one awaited', 'const token = await this.auth.read();'],
+    ['something made', 'const client_secret = new SecretStore()'],
+    ['a call given names', 'api_key = load(name, region)\n'],
+    ['a variable of the environment', 'const token = process.env.API_TOKEN;'],
+    ['one of a web build', 'const apiKey = import.meta.env.VITE_API_KEY'],
+    ['a token set to null', 'let token = null;'],
+    ['a secret set to nothing', 'secret = None\n'],
+    ['one left undefined', 'run({ auth = undefined })'],
+  ])('keeps %s', (_case, content) => {
+    // Act
+    const { text, hidden } = sent({ content });
+
+    // Assert
+    expect([JSON.parse(text).input.content, hidden]).toEqual([content, false]);
+  });
+
+  it.each<[string, string]>([
+    ['a call with no spaces around the equals', 'token=getToken();'],
+    ['one with no space before it', 'token= getToken();'],
+    ['one for a password', 'password = getPassword();'],
+    ['nothing for a password', 'pwd = None'],
+    ['a call given a text', 'token = read("made-up-Zq9value")'],
+    ['one given a number', 'token = read(name, 12345)'],
+    ['one given a member', 'token = read(this.name)'],
+    ['a member of another object', 'token = config.value;'],
+    ['a call with more after it', 'token = getToken() + suffix'],
+    ['a variable with another value to fall back on', 'token = process.env.API_TOKEN || other'],
+    ['another object’s environment', 'token = vault.env.API_TOKEN;'],
+    ['a word that only starts like nothing', 'secret = nullable;'],
+  ])('still hides %s', (_case, content) => {
+    // Act
+    const { hidden } = sent({ content });
+
+    // Assert
+    expect(hidden).toBe(true);
+  });
+});
+
+describe('ReviewRedaction, a secret after code that is left as it is', () => {
+  it.each<[string, string]>([
+    ['nothing and a comma', `f(url, token = None,password=${S})`],
+    ['a call and a comma', `token = getToken(),api_key=${S}`],
+    ['a call for a short password name', `db_pass = getPass(${S})`],
+  ])('hides one written after %s', (_case, content) => {
+    // Act
+    const { text, hidden } = sent({ content });
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it.each(['db_pass = getPass()', 'pass = None'])('still hides %s', (content) => {
+    // Act
+    const { hidden } = sent({ content });
+
+    // Assert
+    expect(hidden).toBe(true);
+  });
+
+  it('keeps a call that closes what it stands in', () => {
+    // Act
+    const { hidden } = sent({ content: 'run({ token = getToken()})' });
+
+    // Assert
+    expect(hidden).toBe(false);
+  });
 });

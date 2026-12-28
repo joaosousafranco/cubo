@@ -14,6 +14,7 @@ import type {
 
 import type { OfficeSelectors } from './OfficeSelectors';
 import type { Review } from './Review';
+import type { SentenceRules } from './SentenceRules';
 
 /** One person's request inside a group of identical ones. */
 export type Ask = { readonly task: TaskView; readonly request: PermissionRequestView };
@@ -27,6 +28,7 @@ export type Decision =
       readonly title: string;
       readonly detail?: string;
       readonly detailCut?: number;
+      readonly detailCutAt?: number;
       readonly partlyUnread?: true;
       readonly linkAddress?: string;
       readonly formAddress?: string;
@@ -104,6 +106,7 @@ export class Attention {
   constructor(
     private readonly selectors: OfficeSelectors,
     private readonly review: Review,
+    private readonly sentences: SentenceRules,
   ) {}
 
   /**
@@ -140,8 +143,10 @@ export class Attention {
     }
     const permissions: Decision[] = [...groups].map(([key, asks]) => {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
-      const { title, titleCut, detail, detailCut, partlyUnread, otherTitle } = asks[0]!.request;
-      const { linkAddress, formAddress, pageAddress, pageUnread } = asks[0]!.request;
+      // A request rules were not fully checked for holds all of its text: the row is allowed with it, so it shows it.
+      const { request } = asks.find((ask) => ask.request.review?.unchecked) ?? asks[0]!;
+      const { title, titleCut, detail, detailCut, detailCutAt, partlyUnread, otherTitle } = request;
+      const { linkAddress, formAddress, pageAddress, pageUnread } = request;
       return {
         kind: 'permission',
         key,
@@ -149,6 +154,7 @@ export class Attention {
         ...(titleCut ? { titleCut } : {}),
         ...(detail ? { detail } : {}),
         ...(detailCut ? { detailCut } : {}),
+        ...(detailCutAt === undefined ? {} : { detailCutAt }),
         ...(partlyUnread ? { partlyUnread } : {}),
         ...(linkAddress ? { linkAddress } : {}),
         ...(formAddress ? { formAddress } : {}),
@@ -170,7 +176,7 @@ export class Attention {
       .map((task) => ({ kind: 'failed', key: `failed:${task.id}`, task, since: task.updatedAt }));
     const rules: Decision[] = snapshot.rules
       // One the office would refuse waits for nothing: a sentence rule while such rules are not in force.
-      .filter((rule) => rule.suggested && (rule.kind !== 'sentence' || snapshot.sentenceRules))
+      .filter((rule) => this.sentences.waits(snapshot, rule))
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
     const proposals: Decision[] = snapshot.eventTriggerProposals.flatMap((proposal) => {
       const task = open.find((each) => each.id === proposal.taskId);

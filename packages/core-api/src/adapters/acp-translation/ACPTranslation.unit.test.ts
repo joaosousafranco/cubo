@@ -1984,6 +1984,7 @@ describe('ACPTranslation, how a tool’s input is written on the card', () => {
       true,
       JSON.stringify(rawInput, null, 2).length - 1999,
     ]);
+    expect(request.wholeDetail).toBe(JSON.stringify(rawInput, null, 2));
   });
 
   it('says nothing of a cut for a text shown whole', () => {
@@ -1992,6 +1993,7 @@ describe('ACPTranslation, how a tool’s input is written on the card', () => {
 
     // Assert
     expect(request).not.toHaveProperty('detailCut');
+    expect(request).not.toHaveProperty('wholeDetail');
   });
 });
 

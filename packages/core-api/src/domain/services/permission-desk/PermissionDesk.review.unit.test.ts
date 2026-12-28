@@ -17,6 +17,7 @@ import type { Rule } from '../../models/Rule';
 import type { RuleReviewVerdict } from '../../models/RuleReviewVerdict';
 import type { Task } from '../../models/Task';
 import { UncheckedRequests } from '../../models/UncheckedRequests';
+import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { FloorLead } from '../floor-lead/FloorLead';
@@ -26,10 +27,12 @@ import type { SpecChangeService } from '../spec-change-service/SpecChangeService
 import { TaskJournal } from '../task-journal/TaskJournal';
 import {
   type CommandToStart,
+  CUT_UNANSWERABLE,
   MAX_QUEUED_CARDS,
   PermissionDesk,
   QUEUE_FULL_REFUSAL,
   RULE_REFUSAL_TOLD,
+  WHOLE_DETAIL_MAX,
 } from './PermissionDesk';
 
 const models = new TestModels();
@@ -920,6 +923,51 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       ]);
     });
 
+    it('says which model was asked last when it keeps changing', async () => {
+      // Arrange
+      const desked = await office({
+        verdict: { kind: 'none', review: review({ model: 'small-1', ms: 700 }) },
+      });
+      let looks = 0;
+
+      // Act
+      await desked.outcome(
+        desked.permissions.ask('task-1', REQUEST, screen('a'), () => screen(`${++looks}`)),
+      );
+
+      // Assert
+      expect(desked.unjudged.mock.calls.map((call) => call.slice(1))).toEqual([
+        ['changed', review({ model: 'small-1', ms: 700 })],
+      ]);
+    });
+
+    it.each<[string, ReviewInput, string]>([
+      [
+        'asks for a password',
+        { title: 'Send', input: { screen: 'Password:', keys: 'typed' } },
+        'password',
+      ],
+      ['acts on a web page', { title: 'Click', tool: 'web_click' }, 'web-action'],
+    ])(
+      'asks the person, and no model again, when what is there now %s',
+      async (_case, now, cause) => {
+        // Arrange
+        const desked = await office();
+
+        // Act
+        const decided = await desked.outcome(
+          desked.permissions.ask('task-1', REQUEST, screen('a'), () => now),
+        );
+
+        // Assert
+        expect([decided, desked.check.mock.calls.length, desked.card()?.review?.cause]).toEqual([
+          'card',
+          1,
+          cause,
+        ]);
+      },
+    );
+
     it('does not look again after a block', async () => {
       // Arrange
       const desked = await office({ verdict: BLOCK });
@@ -986,6 +1034,228 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       expect(desked.card()?.otherTitle).toBe(otherTitle);
     });
 
+    const CUT = {
+      ...REQUEST,
+      command: 'npm test && ls',
+      detail: 'Runs the…',
+      detailCut: 9,
+      wholeDetail: 'Runs the tests.\u202E',
+    };
+    const notFullyChecked: RuleReviewVerdict = {
+      kind: 'failed',
+      review: review({ verdict: 'failed', cause: 'error', unchecked: [SENTENCE] }),
+    };
+
+    it('shows all the command and text of a request that block rules were not fully checked for', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', CUT, INPUT));
+
+      // Assert
+      expect(desked.card()).toMatchObject({
+        detail: 'npm test && ls\n\nRuns the tests.\\u202e',
+      });
+      expect(desked.card()).not.toHaveProperty('detailCut');
+      expect(desked.card()).not.toHaveProperty('wholeDetail');
+    });
+
+    it.each<[string, object, string | undefined]>([
+      [
+        'says the command once where the text holds it',
+        { command: 'tests' },
+        'Runs the tests.\\u202e',
+      ],
+      [
+        'keeps the text as it is where nothing was cut and no command is named',
+        { command: undefined, detailCut: undefined, wholeDetail: undefined },
+        'Runs the…',
+      ],
+      [
+        'adds nothing where there is neither',
+        { command: undefined, detail: undefined, detailCut: undefined, wholeDetail: undefined },
+        undefined,
+      ],
+    ])('%s', async (_case, change, detail) => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', { ...CUT, ...change }, INPUT));
+
+      // Assert
+      expect(desked.card()?.detail).toBe(detail);
+    });
+
+    const HALF = WHOLE_DETAIL_MAX / 2;
+    const long = (length: number) => `START${'x'.repeat(length - 8)}END`;
+    const asked = (detail: string) => ({
+      ...CUT,
+      command: undefined,
+      wholeDetail: detail,
+    });
+
+    it('shows both ends of a text longer than a card holds, and says how much of its middle is left out', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+      const whole = long(WHOLE_DETAIL_MAX + 12_345);
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', asked(whole), INPUT));
+
+      // Assert
+      const card = desked.card()!;
+      expect(card.detail).toBe(`${whole.slice(0, HALF)}${whole.slice(-HALF)}`);
+      expect(card).toMatchObject({ detailCut: 12_345, detailCutAt: HALF });
+    });
+
+    it('keeps a text of just the length a card holds whole', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', asked(long(WHOLE_DETAIL_MAX)), INPUT));
+
+      // Assert
+      expect(desked.card()?.detail).toBe(long(WHOLE_DETAIL_MAX));
+      expect(desked.card()).not.toHaveProperty('detailCut');
+      expect(desked.card()).not.toHaveProperty('detailCutAt');
+    });
+
+    it('counts the title it puts in the text, and what is written out, within the length a card holds', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+      const title = 'T'.repeat(WHOLE_DETAIL_MAX);
+
+      // Act
+      await desked.outcome(
+        desked.permissions.ask('task-1', { ...asked('\u202E the end'), title }, INPUT),
+      );
+
+      // Assert
+      const card = desked.card()!;
+      expect(card.detail).toHaveLength(WHOLE_DETAIL_MAX);
+      expect(card.detail!.endsWith('\\u202e the end')).toBe(true);
+      expect(card.detailCut).toBe(`${title}\n\n\\u202e the end`.length - WHOLE_DETAIL_MAX);
+    });
+
+    it('puts the command first where the middle of a text that says it is left out', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+      const filler = 'x'.repeat(HALF);
+      const whole = `${filler}rm the-lot${filler}`;
+
+      // Act
+      await desked.outcome(
+        desked.permissions.ask('task-1', { ...asked(whole), command: 'rm the-lot' }, INPUT),
+      );
+
+      // Assert
+      expect(desked.card()?.detail?.startsWith('rm the-lot\n\nxxx')).toBe(true);
+    });
+
+    it.each<[string, string, string]>([
+      ['the title put in the text', 'T'.repeat(HALF), ''],
+      ['the title, longer than half a card holds', 'T'.repeat(HALF + 10), ''],
+      ['what is written out', 'Run it', '\u202E'.repeat(100)],
+    ])(
+      'puts the command first where %s takes a text past the length',
+      async (_case, title, tail) => {
+        // Arrange
+        const desked = await office({ verdict: notFullyChecked });
+        const command = 'rm the-lot';
+        const side = 'x'.repeat((WHOLE_DETAIL_MAX - command.length - 200) / 2);
+
+        // Act
+        await desked.outcome(
+          desked.permissions.ask(
+            'task-1',
+            { ...asked(`${side}${command}${side}${tail}`), command, title },
+            INPUT,
+          ),
+        );
+
+        // Assert
+        expect(desked.card()?.detailCutAt).toBeDefined();
+        expect(desked.card()?.detail?.startsWith(`${command}\n\n`)).toBe(true);
+      },
+    );
+
+    it('never cuts a character in half', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+      const side = 'a'.repeat(HALF - 1);
+      const whole = `${side}\u{1F600}${'b'.repeat(10)}\u{1F600}${side}`;
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', asked(whole), INPUT));
+
+      // Assert
+      expect(desked.card()).toMatchObject({
+        detail: `${side}${side}`,
+        detailCut: 14,
+        detailCutAt: HALF - 1,
+      });
+    });
+
+    const cutCard = async (options = OPTIONS) => {
+      const desked = await office({ verdict: notFullyChecked });
+      const request = { ...asked(long(WHOLE_DETAIL_MAX + 1)), options };
+      const asking = desked.permissions.ask('task-1', request, INPUT);
+      const decided = await desked.outcome(asking);
+      return { desked, decided };
+    };
+
+    it('offers only to deny a request whose text the card cannot hold', async () => {
+      // Act
+      const { desked } = await cutCard();
+
+      // Assert
+      expect(desked.card()?.options.map((option) => option.id)).toEqual(['no']);
+    });
+
+    it('takes no answer that allows a cut card, however it is sent, and still takes a refusal', async () => {
+      // Arrange
+      const { desked } = await cutCard();
+      const { id } = desked.card()!;
+
+      // Act
+      const allowed = desked.permissions.answer('task-1', id, 'ok');
+      const waiting = desked.card()?.id;
+      const denied = desked.permissions.answer('task-1', id, 'no');
+
+      // Assert
+      expect([allowed, waiting, denied]).toEqual([
+        Fail(new UnknownPermissionOptionFailure('ok')),
+        id,
+        Ok(undefined),
+      ]);
+    });
+
+    it('refuses a request too long to show that offers no way to deny it, and says why', async () => {
+      // Act
+      const { desked, decided } = await cutCard(OPTIONS.slice(0, 1));
+
+      // Assert
+      expect([decided, desked.card()]).toEqual([{ outcome: 'cancelled' }, undefined]);
+      expect(await desked.entries()).toEqual([
+        expect.objectContaining({ outcome: 'auto-denied', rule: CUT_UNANSWERABLE }),
+      ]);
+    });
+
+    it('leaves the card cut where no block rule went unchecked', async () => {
+      // Arrange
+      const desked = await office({ verdict: failed('error') });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', CUT, INPUT));
+
+      // Assert
+      expect(desked.card()).toMatchObject({ detail: 'Runs the…', detailCut: 9 });
+      expect(desked.card()).not.toHaveProperty('wholeDetail');
+    });
+
     it('keeps the check on a refusal for a full line', async () => {
       // Arrange
       const desked = await office({ verdict: ASK });
@@ -1001,6 +1271,7 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
           outcome: 'auto-denied',
           rule: QUEUE_FULL_REFUSAL,
           review: ASK.kind === 'ask' ? ASK.review : undefined,
+          reviewRule: SENTENCE,
         }),
       ]);
     });

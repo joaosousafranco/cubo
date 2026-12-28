@@ -270,6 +270,14 @@ export const pt: Dictionary = {
     decline: 'Recusar',
     cut_one: '… (cortado: mais {{count}} carácter)',
     cut_other: '… (cortado: mais {{count}} caracteres)',
+    cutDenyOnly:
+      'O comando é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado a partir daqui.',
+    middleLeftOut_one:
+      'Demasiado longo para mostrar por inteiro: falta {{count}} carácter do meio do texto.',
+    middleLeftOut_other:
+      'Demasiado longo para mostrar por inteiro: faltam {{count}} caracteres do meio do texto.',
+    cutMiddle_one: '… (cortado aqui: falta {{count}} carácter do meio) …',
+    cutMiddle_other: '… (cortado aqui: faltam {{count}} caracteres do meio) …',
     compaction: {
       sized: 'O Cubo compactou o contexto: {{before}} → {{after}}',
       done: 'O Cubo compactou o contexto',
@@ -2365,7 +2373,14 @@ export const pt: Dictionary = {
     reasonWithheld: 'Motivo ocultado: citava a ação.',
     couldNotDecide: 'O revisor de regras não conseguiu decidir:',
     mayApply: 'Pode enquadrar-se na sua regra:',
-    unchecked: 'Este pedido não foi confrontado com estas regras que bloqueiam:',
+    unchecked: 'Estas regras de bloqueio não foram verificadas por completo para este pedido:',
+    confirm: {
+      question: 'Autorizar apesar de estas regras não terem sido verificadas por completo?',
+      cancel: 'Cancelar',
+      allow: 'Autorizar mesmo assim',
+    },
+    uncheckedCard:
+      'Estas regras de bloqueio não foram verificadas por completo para este pedido e podiam tê-lo recusado:',
     cause: {
       timeout: 'demorou demasiado.',
       cancelled: 'a verificação foi parada.',
@@ -2381,8 +2396,7 @@ export const pt: Dictionary = {
       changed: 'aquilo a que o pedido se refere continuou a mudar durante a verificação.',
       unclear: 'não conseguiu perceber o que a ação faz.',
       invisible: 'o pedido contém caracteres que não se veem ou que reordenam o texto.',
-      password:
-        'as teclas escritas num pedido de palavra-passe são secretas, por isso nenhum modelo as lê.',
+      password: 'pode conter uma palavra-passe, por isso nenhum modelo foi consultado.',
     },
     noModel: 'nenhum modelo foi consultado',
     defaultModel: 'modelo predefinido',
@@ -3190,6 +3204,11 @@ export const pt: Dictionary = {
     waiting: 'à espera há {{minutes}} min',
     waitingNow: 'agora mesmo',
     allowAll: 'Autorizar todos',
+    allowOthers: 'Autorizar os restantes',
+    cutSome_one:
+      '{{count}} destes pedidos tem um comando demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado a partir daqui.',
+    cutSome_other:
+      '{{count}} destes pedidos têm comandos demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados a partir daqui.',
     allow: 'Autorizar',
     partlyUnread:
       'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
@@ -3245,6 +3264,10 @@ export const pt: Dictionary = {
       'Não foi aprovado: o plano mudou, por isso nada correu. Leia o cartão como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_key:
       'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
+    FloorRuleLimitFailure: 'Um piso tem no máximo {{limit}} regras nas suas palavras.',
+    OfficeRuleLimitFailure: 'O escritório guarda no máximo {{limit}} regras próprias.',
+    SentenceMarksFailure:
+      'Uma regra nas suas palavras não pode conter caracteres de controlo nem caracteres que mudem a direção do texto.',
     SpecPicksNeededFailure:
       'Há alterações à especificação do piso desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     SpecPicksNeededFailure_one:

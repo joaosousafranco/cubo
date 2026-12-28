@@ -27,7 +27,7 @@ export const REVIEW_FAILURE_CAUSES = [
   'unclear',
   // No rule applied, and the request holds characters that show nothing or reorder text.
   'invisible',
-  // Keys typed where a password is asked for: they are a secret, so no model is asked.
+  // Keys typed where a password is asked for, or a command written to take one: no model is asked.
   'password',
 ] as const;
 
@@ -53,6 +53,9 @@ export type PermissionReview = {
   readonly checks?: { readonly used: number; readonly limit: number };
   /** A failed check: the sentences of the rules that block, which this request was not held against in full. */
   readonly unchecked?: readonly string[];
-  /** A failed check: the sentences of the asking rules the reviewer named, though it could not tell what runs. */
+  /**
+   * The sentences of the asking rules the reviewer named though it could not tell what runs. Only with verdict `failed`
+   * and cause `unclear`, on a floor that also has blocking rules, beside `unchecked`.
+   */
   readonly mayApply?: readonly string[];
 };

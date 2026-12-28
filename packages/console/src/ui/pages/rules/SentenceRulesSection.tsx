@@ -20,11 +20,12 @@ import { OutcomePicker } from './OutcomePicker';
 import { RuleScope } from './RuleScope';
 import { RuleScopeFields } from './RuleScopeFields';
 
+/** Each example with what its own words say the rule does. */
 const EXAMPLES = [
-  'sentenceRules.example.email',
-  'sentenceRules.example.delete',
-  'sentenceRules.example.publish',
-  'sentenceRules.example.money',
+  { key: 'sentenceRules.example.email', outcome: 'ask' },
+  { key: 'sentenceRules.example.delete', outcome: 'block' },
+  { key: 'sentenceRules.example.publish', outcome: 'ask' },
+  { key: 'sentenceRules.example.money', outcome: 'ask' },
 ] as const;
 
 const PROBLEMS = {
@@ -35,7 +36,7 @@ const PROBLEMS = {
 /** A rule's sentence as the name of its controls. */
 function useRuleName(): (rule: RuleView) => string {
   const texts = useInjection(WrittenOutTexts);
-  return (rule) => oneLine(texts.writtenOut(rule.text));
+  return (rule) => texts.quotable(oneLine(rule.text));
 }
 
 function RemoveRule({ rule }: { rule: RuleView }) {
@@ -143,19 +144,20 @@ function SentenceRuleForm({ floor }: { floor: FloorView }) {
       )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{t('sentenceRules.examples')}</span>
-        {EXAMPLES.map((example) => (
+        {EXAMPLES.map(({ key, outcome: said }) => (
           <Button
-            key={example}
+            key={key}
             type="button"
             size="sm"
             variant="outline"
             className="h-auto min-h-8 max-w-full py-1 text-left text-xs font-normal whitespace-normal"
             onClick={() => {
-              write(t(example));
+              write(t(key));
+              setOutcome(said);
               input.current?.focus();
             }}
           >
-            {t(example)}
+            {t(key)}
           </Button>
         ))}
       </div>
