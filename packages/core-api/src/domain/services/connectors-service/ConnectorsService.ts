@@ -23,7 +23,12 @@ import { PermissionDesk } from '../permission-desk/PermissionDesk';
 import { TaskJournal } from '../task-journal/TaskJournal';
 
 /** A connection's sign-in, kept apart from it and never shown: the token, key or password itself. */
-export type ConnectorSecret = { readonly id: string; readonly value: string };
+export type ConnectorSecret = {
+  readonly id: string;
+  readonly value: string;
+  /** Made anew each time a sign-in is kept, and no part of it: what was allowed as one account is asked again as another. */
+  readonly marker?: string;
+};
 
 /** A connection as the office shows it: whether it holds a sign-in, never the sign-in. */
 export type ConnectorWithSignIn = Connector & { readonly signedIn: boolean };
@@ -95,7 +100,11 @@ export class ConnectorsService {
     const [, storeFailure] = await this.connectors.save(connector);
     if (storeFailure) return Fail(storeFailure);
     if (secret?.trim()) {
-      const [, secretFailure] = await this.secrets.save({ id: connector.id, value: secret.trim() });
+      const [, secretFailure] = await this.secrets.save({
+        id: connector.id,
+        value: secret.trim(),
+        marker: this.ids.newId('conn'),
+      });
       if (secretFailure) {
         await this.connectors.remove(connector.id);
         return Fail(secretFailure);
@@ -144,7 +153,7 @@ export class ConnectorsService {
     if (failure) return Fail(failure);
     const value = secret?.trim();
     const kept = value
-      ? this.secrets.save({ id: connectorId, value })
+      ? this.secrets.save({ id: connectorId, value, marker: this.ids.newId('conn') })
       : this.secrets.remove(connectorId);
     const [, secretFailure] = await kept;
     if (secretFailure) return Fail(secretFailure);
@@ -244,6 +253,8 @@ export class ConnectorsService {
     input: Readonly<Record<string, unknown>>,
   ): Promise<string | undefined> {
     const title = `${connector.name}: ${operation}`;
+    const [secret, failure] = await this.secrets.get(connector.id);
+    if (failure) return `The office could not read the sign-in of "${connector.name}".`;
     const decision = await this.permissions.ask(
       taskId,
       {
@@ -262,6 +273,8 @@ export class ConnectorsService {
           connectionId: connector.id,
           kind: connector.kind,
           address: connector.address,
+          signIn: connector.signIn,
+          ...(secret?.marker ? { signInMarker: secret.marker } : {}),
           operation,
           arguments: input,
         },

@@ -217,21 +217,35 @@ describe('RuleMatching', () => {
   });
 
   describe('allowedBy', () => {
-    const typed = aRule({ id: 'tests', kind: 'allow', byTitle: true, text: 'Run  the tests' });
+    const typed = aRule({ id: 'tests', kind: 'allow', byTitle: true, text: 'run the tests' });
     const exact = aRule({ id: 'exact', kind: 'exact', digest: 'd-1', text: 'npm test' });
 
-    it('matches a rule you typed by its title, whatever its case and spacing', () => {
+    it.each([
+      ['as written', 'run the tests', 'tests'],
+      ['in another case', 'Run the tests', undefined],
+      ['with other spacing', 'run  the tests', undefined],
+      ['with a space around it', ' run the tests ', undefined],
+      ['with a line break for a space', 'run the\ntests', undefined],
+    ])('matches a rule you typed by its title, letter for letter: %s', (_, title, expected) => {
       // Arrange
       const rules = [aRule({ text: 'run the tests' }), typed];
 
       // Act
-      const found = [
-        models.ruleMatching.allowedBy(rules, { title: ' run the TESTS ' })?.id,
-        models.ruleMatching.allowedBy(rules, { title: 'Run the build' }),
-      ];
+      const found = models.ruleMatching.allowedBy(rules, { title })?.id;
 
       // Assert
-      expect(found).toEqual(['tests', undefined]);
+      expect(found).toBe(expected);
+    });
+
+    it('takes the exact rule over a typed one, so its command is not asked about twice', () => {
+      // Arrange
+      const rules = [{ ...typed, text: 'npm test' }, exact];
+
+      // Act
+      const found = models.ruleMatching.allowedBy(rules, { title: 'npm test' }, 'd-1');
+
+      // Assert
+      expect(found).toBe(exact);
     });
 
     it('allows nothing from a rule that only holds a title', () => {

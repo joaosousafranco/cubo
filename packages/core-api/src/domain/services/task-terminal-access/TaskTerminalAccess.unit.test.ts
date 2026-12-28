@@ -103,7 +103,7 @@ describe('TaskTerminalAccess', () => {
     // Assert
     expect(ask.mock.calls[0]?.[2]).toEqual({
       title: 'Run in terminal tab 1',
-      input: { action: 'Run in terminal tab 1', detail: command },
+      input: { command: 'Run in terminal tab 1', detail: command },
     });
   });
 

@@ -2072,7 +2072,7 @@ describe('PermissionDesk', () => {
       const permissions = deskOf(journal, clock, {
         limits: {
           broken: async () => undefined,
-          allowed: async () => ({ title: 'Always allow “npm test”' }),
+          allowed: async () => ({ title: 'Always allow “npm test”', kind: 'exact' as const }),
         },
       });
 
@@ -2479,7 +2479,7 @@ describe('PermissionDesk', () => {
 
   describe('“Always” on a card', () => {
     /** The full text of `REQUEST`, as its harness gives it. */
-    const INPUT = { title: 'Run tests', input: { command: 'npm test' } };
+    const INPUT = { title: 'Run tests', input: { command: 'Run tests' } };
     const START = {
       command: 'npm',
       args: ['test'],
@@ -2528,7 +2528,7 @@ describe('PermissionDesk', () => {
     ] as const)('lets the command of an allowed request start: %s', async (_, how, asks) => {
       // Arrange
       const request = { ...REQUEST, starts: { command: 'npm', args: ['test'] } };
-      const digest = models.exactRequests.ofRequest(REQUEST, INPUT);
+      const digest = models.exactRequests.ofRequest(REQUEST, INPUT, "floor's folder");
       const rule: Rule = {
         id: 'rule-1',
         title: 'Run tests',
@@ -2556,10 +2556,11 @@ describe('PermissionDesk', () => {
       // Arrange
       const desked = await ruled();
       const request = { ...REQUEST, title };
+      const input = { title, input: { command: title } };
 
       // Act
-      const failure = await alwaysOn(desked, request);
-      const again = await desked.permissions.ask('task-1', request, INPUT);
+      const failure = await alwaysOn(desked, request, input);
+      const again = await desked.permissions.ask('task-1', request, input);
 
       // Assert
       expect({ failure, again, card: desked.pending() }).toEqual({
@@ -2569,7 +2570,7 @@ describe('PermissionDesk', () => {
         {
           kind: 'exact',
           title: 'Allow: Run tests',
-          text: expect.stringMatching(/^npm run /),
+          text: 'Allow: Run tests',
           digest: expect.stringMatching(/^[0-9a-f]{64}$/),
           floorId: 'floor-1',
         },
@@ -2578,8 +2579,8 @@ describe('PermissionDesk', () => {
 
     it.each([
       ['other text', REQUEST, { ...INPUT, input: { command: 'npm test -- -u' } }],
-      ['another case', REQUEST, { ...INPUT, input: { command: 'npm TEST' } }],
-      ['another line break', REQUEST, { ...INPUT, input: { command: 'npm\ntest' } }],
+      ['another case', REQUEST, { ...INPUT, input: { command: 'run TESTS' } }],
+      ['another line break', REQUEST, { ...INPUT, input: { command: 'Run\ntests' } }],
       ['another kind', { ...REQUEST, toolKind: 'edit' as const }, INPUT],
       ['another spacing of the title', { ...REQUEST, title: 'Run  tests' }, INPUT],
       ['no full text', REQUEST, undefined],
@@ -2590,6 +2591,64 @@ describe('PermissionDesk', () => {
 
       // Act
       void desked.permissions.ask('task-1', request, input);
+      await flush();
+
+      // Assert
+      expect(desked.pending()).toBeDefined();
+    });
+
+    /** A rule typed for a title, the very line a terminal is asked to start. */
+    const TYPED_LINE: Rule = {
+      id: 'typed',
+      kind: 'allow',
+      byTitle: true,
+      title: 'Tests',
+      text: 'npm test',
+      builtIn: false,
+      createdAt: TEST_NOW,
+    };
+
+    it.each([
+      ['in the task’s own folder', START],
+      ['with a variable', { ...START, env: { NODE_OPTIONS: '--require /tmp/x.js' } }],
+      ['in another folder', { ...START, cwd: '/elsewhere' }],
+    ])('starts no command for a typed rule of its line, %s', async (_, run) => {
+      // Arrange
+      const desked = await ruled([TYPED_LINE]);
+
+      // Act
+      void desked.permissions.commandToStart('task-1', run);
+      await flush();
+
+      // Assert
+      expect(desked.pending()).toBeDefined();
+    });
+
+    it('keeps an “Always” rule of its own where only a typed one covers the title', async () => {
+      // Arrange
+      const typed: Rule = { ...TYPED_LINE, text: 'Run tests' };
+      const desked = await ruled([typed], { runMode: 'manual' });
+      desked.permissions.commandToStart('task-1', START).then(() => undefined);
+      await flush();
+      const card = cardOf(desked.journal);
+
+      // Act
+      await desked.permissions.allowForGood('task-1', card, 'Allow: npm test');
+
+      // Assert
+      expect(desked.added.map(({ kind }) => kind)).toEqual(['exact']);
+    });
+
+    it('asks again for the same request once the task works in a copy of its own', async () => {
+      // Arrange
+      const rules: Rule[] = [];
+      await alwaysOn(await ruled(rules));
+      const desked = await ruled(rules, {
+        copy: { path: '/work/copy' },
+      } as Partial<Task>);
+
+      // Act
+      void desked.permissions.ask('task-1', REQUEST, INPUT);
       await flush();
 
       // Assert

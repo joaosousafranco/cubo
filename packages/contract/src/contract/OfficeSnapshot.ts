@@ -245,6 +245,8 @@ export type WorkshopView = {
   readonly compacting?: true;
   /** The office's latest compactions of its context, the newest last. */
   readonly compactions?: readonly CompactionRecord[];
+  /** Saving its draft keeps a rule that lets through any request with a title: the screen says so. */
+  readonly coversByTitle?: true;
   /** The values its draft needs the user to type when they save (never the values themselves). */
   readonly secretFields?: readonly WorkshopSecretField[];
 };
@@ -565,8 +567,6 @@ export type RuleView = {
   readonly off?: boolean;
   /** An allow rule you typed, covering any request with its title; one without it needs confirming again. */
   readonly byTitle?: true;
-  /** Which request an "Always" rule allows; never its text. */
-  readonly digest?: string;
   readonly builtIn: boolean;
   readonly createdAt: string;
 };

@@ -171,14 +171,9 @@ export class RuleMatching {
     return (read ?? [command]).some(found);
   }
 
-  /** A request's words, the same whatever its case and spacing: what an allow rule holds. */
-  requestWords(title: string): string {
-    return title.trim().replace(/\s+/g, ' ').toLowerCase();
-  }
-
   /**
-   * The rule that lets a request go ahead: one made with "Always" for its very digest, or one you typed for its title.
-   * No rule approves a plan.
+   * The rule that lets a request go ahead: one made with "Always" for its very digest, or else one you typed for its
+   * title, letter for letter. No rule approves a plan.
    */
   allowedBy(
     rules: readonly Rule[],
@@ -186,11 +181,12 @@ export class RuleMatching {
     digest?: string,
   ): Rule | undefined {
     if (request.toolKind === 'switch_mode') return undefined;
-    const words = this.requestWords(request.title);
-    return rules.find((rule) =>
-      rule.kind === 'exact'
-        ? digest !== undefined && rule.digest === digest
-        : rule.kind === 'allow' && rule.byTitle && this.requestWords(rule.text) === words,
+    const exact = rules.find(
+      (rule) => rule.kind === 'exact' && digest !== undefined && rule.digest === digest,
+    );
+    return (
+      exact ??
+      rules.find((rule) => rule.kind === 'allow' && rule.byTitle && rule.text === request.title)
     );
   }
 

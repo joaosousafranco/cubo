@@ -147,20 +147,20 @@ describe('WorkshopDialog', () => {
   });
 
   it.each([
-    ['an allow rule', '---\nkind: allow\ntitle: Tests\n---\nnpm test', true],
-    ['another rule', '---\nkind: instruction\ntitle: Tests\n---\nTest first.', false],
-  ])('says what saving %s covers', async (_, draft, warned) => {
+    ['a draft the office reads as an allow rule', { coversByTitle: true as const }, true],
+    ['any other draft', {}, false],
+  ])('says what saving %s covers', async (_, read, warned) => {
     // Act
     renderWithOffice(
       <Open request={{ kind: 'workshop', workshopKind: 'rule', workshopId: 'w-1' }} />,
-      { snapshot: aSnapshot({ workshops: [aWorkshop({ kind: 'rule', draft })] }) },
+      { snapshot: aSnapshot({ workshops: [aWorkshop({ kind: 'rule', draft: 'x', ...read })] }) },
     );
     await screen.findByRole('dialog', { name: 'lint' });
 
     // Assert
     expect(
       screen.queryByText(
-        'This covers any request with this title, whatever it would run or change.',
+        'This covers any request with exactly this title, upper and lower case and spacing included, whatever it would run or change. Agents choose their own titles. It never starts a terminal command.',
       ) !== null,
     ).toBe(warned);
   });

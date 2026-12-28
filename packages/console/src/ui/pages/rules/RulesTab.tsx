@@ -322,9 +322,12 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
       {lead ? (
         <p className="text-sm">
           <span className="text-muted-foreground">{lead} </span>
-          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap">
-            {shown.text}
-          </code>
+          {/* A rule for one exact request keeps no text of it: its title, above, is all there is to show. */}
+          {rule.kind !== 'exact' && (
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap">
+              {shown.text}
+            </code>
+          )}
         </p>
       ) : (
         <p className="whitespace-pre-wrap text-sm text-muted-foreground">{shown.text}</p>

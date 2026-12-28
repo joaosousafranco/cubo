@@ -9,7 +9,7 @@ import { AgentTypesRepository } from '../../../repositories/agent-types-reposito
 import { AlwaysNotOfferedFailure } from '../../models/AlwaysNotOfferedFailure';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { ExactRequests } from '../../models/ExactRequests';
+import { ExactRequests, type TaskFolderKind } from '../../models/ExactRequests';
 import type { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import type { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
@@ -240,7 +240,7 @@ export class PermissionDesk {
       });
       return refusal;
     }
-    const exact = this.exactRequests.ofRequest(full, reviewInput);
+    const exact = this.exactRequests.ofRequest(full, reviewInput, this.folderKind(task));
     const ruled = await this.ruled(taskId, full, { commandParts, caretless }, exact);
     // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
     if (!ruled || this.ended(ruled.task)) return CANCELLED;
@@ -296,6 +296,7 @@ export class PermissionDesk {
     request: PermissionRequest,
     words: Pick<CommandWords, 'commandParts' | 'caretless'>,
     exact: string | undefined,
+    covering: readonly RuleKind[] = ['exact', 'allow'],
   ) {
     const found = await this.limits.allowed(this.journal.get(taskId)!, request, exact);
     const task = this.journal.get(taskId);
@@ -303,12 +304,22 @@ export class PermissionDesk {
     const pin = this.pinOf(task);
     // Pinned careful, a standing rule covers reads only.
     const standing =
-      found && this.permissionPolicy.standingCovers(pin, request) ? found : undefined;
+      found &&
+      covering.includes(found.kind ?? 'allow') &&
+      this.permissionPolicy.standingCovers(pin, request)
+        ? found
+        : undefined;
     const dial = this.permissionPolicy.dialDecision(
       standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
       { ...request, ...words },
     );
     return { task, standing, dial };
+  }
+
+  /** Whether the task works in a copy of its own, its parent's included, or in the floor's folder. */
+  private folderKind(task: Task): TaskFolderKind {
+    const parent = task.parentTaskId ? this.journal.get(task.parentTaskId) : undefined;
+    return this.taskLifecycle.folderOf(task, parent) ? 'own copy' : "floor's folder";
   }
 
   /** Whether an event trigger holds the task to careful mode. */
@@ -336,8 +347,9 @@ export class PermissionDesk {
       options: this.terminalOptions('terminal'),
       requestedAt: this.clock.now(),
     };
-    const exact = this.exactRequests.ofStart(run);
-    const ruled = await this.ruled(taskId, request, this.dialWordsOf(run), exact);
+    const exact = this.exactRequests.ofStart(run, this.folderKind(task));
+    // A rule typed for a title says nothing of a command's folder or variables: only “Always” starts one.
+    const ruled = await this.ruled(taskId, request, this.dialWordsOf(run), exact, ['exact']);
     if (!ruled) return Fail(new TaskNotFoundFailure(taskId));
     // Stopped while the rules were read.
     if (this.ended(ruled.task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
@@ -345,14 +357,15 @@ export class PermissionDesk {
     if (dial.decision) return Ok(dial.level);
     this.terminalAsks += 1;
     const id = `terminal-${this.terminalAsks}`;
+    const cardId = this.ids.newId('permission');
     const asking = this.wait(
       ruled.task,
       {
         ...request,
-        id: this.ids.newId('permission'),
+        id: cardId,
         options: this.terminalOptions(id),
         detail: this.shownOf(run),
-        digest: this.exactRequests.startSameAs(run),
+        digest: this.exactRequests.startSameAs(cardId, run),
       },
       dial.kind,
       { ofTerminal: true, ...(exact ? { exact } : {}) },
@@ -809,10 +822,11 @@ export class PermissionDesk {
     const { request, exact } = pending;
     if (!exact) return Fail(new AlwaysNotOfferedFailure(taskId));
     const task = this.journal.get(taskId)!;
-    if (await this.limits.allowed(task, request, exact)) return Ok(undefined);
+    // A typed rule of its title starts no command, so it does not stand in for this one.
+    if ((await this.limits.allowed(task, request, exact))?.kind === 'exact') return Ok(undefined);
     const [, failure] = await this.limits.add({
       kind: 'exact',
-      ...this.exactRequests.shown(title, request),
+      ...this.exactRequests.shown(title),
       digest: exact,
       floorId: task.floorId,
     });

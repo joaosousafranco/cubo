@@ -236,5 +236,9 @@ export class TestModels {
   readonly workshopRules = new WorkshopRules(this.permissionPolicy, this.skillFiles);
   readonly worktreeNames = new WorktreeNames();
   readonly ruleReviewing = new RuleReviewing(this.payloadSecrets);
-  readonly exactRequests = new ExactRequests(this.ruleReviewing, this.payloadSecrets);
+  readonly exactRequests = new ExactRequests(
+    this.ruleReviewing,
+    this.payloadSecrets,
+    new FixedProposalKey(),
+  );
 }

@@ -65,7 +65,9 @@ const FORMATS: Readonly<Record<WorkshopKind, string>> = {
     'Frontmatter keys: kind (limit, check, instruction or allow), title (at most 80 characters) and, for a limit or an',
     'allow, limit-on (path or command).',
     'The text is: for an instruction, what every matching task must do; for a check, the command that must pass; for a',
-    'limit or an allow, the glob pattern of the path or command it stops or allows (`*` matches anything).',
+    'limit, the glob pattern of the path or command it stops (`*` matches anything); for an allow, the title of the',
+    'request it lets through, exactly as its card shows it, upper and lower case and spacing included (`*` matches only',
+    'itself).',
   ].join('\n'),
   playbook: [
     'A playbook is a PLAYBOOK.md: the way a task is worked, step by step. Frontmatter between two `---` lines, then',
@@ -197,6 +199,10 @@ export class WorkshopRules {
     request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths'>,
     folder: string,
   ): PermissionDecision {
+    // Nobody is there to choose between two ways of allowing once.
+    if (request.options.filter((option) => option.kind === 'allow_once').length > 1) {
+      return this.permissionPolicy.readOnlyDecision({ options: request.options });
+    }
     const writes =
       request.toolKind === 'edit' || request.toolKind === 'delete' || request.toolKind === 'move';
     const paths = request.paths ?? [];

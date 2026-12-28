@@ -213,7 +213,7 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
         </h3>
         <Draft workshop={workshop} />
         {/* Saving it is you writing the rule, so it says what that rule covers. */}
-        {workshop.kind === 'rule' && /^kind:\s*allow\s*$/m.test(workshop.draft ?? '') && (
+        {workshop.coversByTitle && (
           <p className="text-xs text-muted-foreground">{t('rules.byTitleHint')}</p>
         )}
         {workshop.secretFields && workshop.secretFields.length > 0 && (

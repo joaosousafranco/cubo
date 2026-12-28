@@ -182,7 +182,7 @@ describe('RulesSection', () => {
         command: 'No commands matching git push*--force',
         path: 'No edits to .env*',
         check: 'Must pass npm run build',
-        allowed: 'Any request with this title goes ahead without asking: npm test',
+        allowed: 'Any request with exactly this title goes ahead without asking: npm test',
         builtInText: true,
         scope: ['Every floor', 'Software Engineer', 'Added by you'],
         unknownType: true,
@@ -314,7 +314,7 @@ describe('RulesSection', () => {
       id: 'exact',
       kind: 'exact',
       title: 'Allow: npm test',
-      text: 'npm test',
+      text: 'Allow: npm test',
       floorId: 'floor-1',
     });
     const OLD = aRule({
@@ -339,11 +339,11 @@ describe('RulesSection', () => {
 
       // Assert
       expect({
-        covers: item.getByText('npm test').closest('p')?.textContent,
+        covers: item.getByText(/goes ahead without asking/).closest('p')?.textContent,
         edit: item.queryByRole('button', { name: /Edit/ }),
         sent: sent(client),
       }).toEqual({
-        covers: 'This exact request goes ahead without asking: npm test',
+        covers: 'This exact request goes ahead without asking. ',
         edit: null,
         sent: [
           ['rules.update', { ruleId: 'exact', off: true }],
@@ -366,7 +366,7 @@ describe('RulesSection', () => {
         mark: item.getByText('Needs confirming again') !== null,
         how:
           item.getByText(
-            'It no longer lets anything through: press “Always” on the next card, or write the rule again, then remove this one.',
+            'It no longer lets anything through: write the rule again, or press “Always on this floor” on the next card if it offers that. Then remove this one.',
           ) !== null,
         switch: item.queryByRole('switch'),
         edit: item.queryByRole('button', { name: /Edit/ }),
@@ -389,7 +389,7 @@ describe('RulesSection', () => {
       await user.type(within(form).getByLabelText('Title'), 'Tests');
       await user.type(within(form).getByLabelText('Request'), 'npm test');
       const said = within(form).getByText(
-        'This covers any request with this title, whatever it would run or change.',
+        'This covers any request with exactly this title, upper and lower case and spacing included, whatever it would run or change. Agents choose their own titles. It never starts a terminal command.',
       );
 
       // Act

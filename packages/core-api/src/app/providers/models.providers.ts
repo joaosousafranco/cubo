@@ -36,7 +36,6 @@ import { EventFilter } from '../../domain/models/EventFilter';
 import { EventLogs } from '../../domain/models/EventLogs';
 import { EventPayload } from '../../domain/models/EventPayload';
 import { EventPin } from '../../domain/models/EventPin';
-import { ExactRequests } from '../../domain/models/ExactRequests';
 import { Fingerprint } from '../../domain/models/Fingerprint';
 import { FloorChatPersona } from '../../domain/models/FloorChatPersona';
 import { FloorChatText } from '../../domain/models/FloorChatText';
@@ -208,7 +207,6 @@ export const modelsProviders: Provider[] = [
   RepositorySkills,
   Review,
   Rewind,
-  ExactRequests,
   RuleMatching,
   CommandLine,
   CommandReadings,

@@ -1,7 +1,14 @@
-import { TestModels } from '../../../test/TestModels';
-import type { ReviewInput } from './ReviewInput';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
-const { exactRequests } = new TestModels();
+import { TestModels } from '../../../test/TestModels';
+import type { ProposalKey } from '../ports/ProposalKey';
+import { ExactRequests } from './ExactRequests';
+import type { ReviewInput } from './ReviewInput';
+import { StorageFailure } from './StorageFailure';
+
+const models = new TestModels();
+const { exactRequests } = models;
+const FOLDER = "floor's folder";
 
 const REQUEST = {
   title: 'npm test',
@@ -20,45 +27,152 @@ const START = {
   taskFolder: '/work',
 };
 
+const written = (input: unknown) => JSON.stringify(input, null, 2);
+
+/** A request whose card shows its input written out. */
+function shownAs(input: unknown, toolKind: 'execute' | 'edit' | 'other' = 'execute') {
+  return {
+    request: { ...REQUEST, toolKind, detail: written(input) },
+    input: { title: REQUEST.title, input } satisfies ReviewInput,
+  };
+}
+
+const offered = ({ request, input }: ReturnType<typeof shownAs>) =>
+  exactRequests.ofRequest(request, input, FOLDER);
+
+const deep = () => {
+  let value: unknown = 'x';
+  for (let level = 0; level < 100_000; level += 1) value = [value];
+  return value;
+};
+
+function withoutKey() {
+  const key: ProposalKey = { key: () => Fail(new StorageFailure(new Error('no key'))) };
+  return new ExactRequests(models.ruleReviewing, models.payloadSecrets, key);
+}
+
 describe('ExactRequests', () => {
   describe('ofRequest', () => {
     it('keeps the same digest for the same request, whatever the order of its input', () => {
       // Arrange
-      const one = { title: 'npm test', input: { command: 'npm test', timeout: 5 } };
-      const other = { title: 'npm test', input: { timeout: 5, command: 'npm test' } };
+      const one = { command: 'npm test', timeout: 5 };
+      const other = { timeout: 5, command: 'npm test' };
 
       // Act
-      const digests = [one, other].map((input) => exactRequests.ofRequest(REQUEST, input));
+      const digests = [one, other].map((input) => offered(shownAs(input)));
 
       // Assert
       expect(digests[0]).toMatch(/^[0-9a-f]{64}$/);
       expect(digests[1]).toBe(digests[0]);
     });
 
+    it('keeps the same digest however the card lays the input out', () => {
+      // Arrange
+      const input = { command: 'npm test', flags: ['a'] };
+      const { request, input: full } = shownAs(input);
+
+      // Act
+      const digests = [written(input), JSON.stringify(input)].map((detail) =>
+        exactRequests.ofRequest({ ...request, detail }, full, FOLDER),
+      );
+
+      // Assert
+      expect(digests[0]).toBeDefined();
+      expect(digests[1]).toBe(digests[0]);
+    });
+
     it.each([
-      ['another title', { ...REQUEST, title: 'npm run test' }, INPUT],
-      ['another case', { ...REQUEST, title: 'NPM test' }, INPUT],
-      ['another kind', { ...REQUEST, toolKind: 'edit' as const }, INPUT],
+      ['the command itself', 'npm test'],
+      ['the command between backticks', '`npm test`'],
+    ])('leaves the card’s text out of the digest when it is %s', (_, detail) => {
+      // Act
+      const digest = exactRequests.ofRequest({ ...REQUEST, detail }, INPUT, FOLDER);
+
+      // Assert
+      expect(digest).toBe(exactRequests.ofRequest(REQUEST, INPUT, FOLDER));
+    });
+
+    it('leaves the card’s text out of the digest when it repeats what the tool would show', () => {
+      // Arrange
+      const content = [{ type: 'content', content: { type: 'text', text: 'Runs the tests' } }];
+      const input = { ...INPUT, content };
+
+      // Act
+      const digests = [{ ...REQUEST, detail: 'Runs the tests' }, REQUEST].map((request) =>
+        exactRequests.ofRequest(request, input, FOLDER),
+      );
+
+      // Assert
+      expect(digests[1]).toBe(digests[0]);
+    });
+
+    it.each([
+      ['a picture beside its text', [{ type: 'content', content: { type: 'image' } }]],
+      ['a terminal beside its text', [{ type: 'terminal', terminalId: 't' }]],
+    ])('keeps a card’s text that is not what the tool would show, with %s', (_, content) => {
+      // Arrange
+      const input = { ...INPUT, content };
+
+      // Act
+      const digests = ['Why', 'Why else'].map((detail) =>
+        exactRequests.ofRequest({ ...REQUEST, detail }, input, FOLDER),
+      );
+
+      // Assert
+      expect(digests[0]).toBeDefined();
+      expect(digests[1]).not.toBe(digests[0]);
+    });
+
+    it.each([
+      ['the command as the whole input', 'npm test'],
+      ['a part of the input, with no command', { detail: 'npm test' }],
+    ])('keeps a card’s text of its own beside %s', (_, input) => {
+      // Arrange
+      const request = { ...REQUEST, toolKind: 'other' as const };
+
+      // Act
+      const digests = ['Why', 'Why else'].map((detail) =>
+        exactRequests.ofRequest({ ...request, detail }, { title: 'x', input }, FOLDER),
+      );
+
+      // Assert
+      expect(digests[0]).toBeDefined();
+      expect(digests[1]).not.toBe(digests[0]);
+    });
+
+    const base = () => exactRequests.ofRequest(REQUEST, INPUT, FOLDER);
+    const allow = (name: string) => [{ ...REQUEST.options[0]!, name }, REQUEST.options[1]!];
+
+    it.each([
+      ['another title', { ...REQUEST, title: '`npm test`' }, INPUT],
+      ['another kind', { ...REQUEST, toolKind: 'other' as const }, INPUT],
       ['another row of the dial', { ...REQUEST, actionKind: 'outside' as const }, INPUT],
       ['another text', { ...REQUEST, detail: 'x' }, INPUT],
       ['another path', { ...REQUEST, paths: ['a.ts'] }, INPUT],
-      ['other input', REQUEST, { ...INPUT, input: { command: 'npm test -- -u' } }],
-      ['a line break', REQUEST, { ...INPUT, input: { command: 'npm\ntest' } }],
       ['another tool', REQUEST, { ...INPUT, tool: 'Bash' }],
+      ['another one-time allow', { ...REQUEST, options: allow('Allow the whole folder') }, INPUT],
+      [
+        'other words about it',
+        REQUEST,
+        { ...INPUT, input: { command: 'npm test', description: 'x' } },
+      ],
     ])('differs for %s', (_, request, input) => {
       // Act
-      const digest = exactRequests.ofRequest(request, input);
+      const digest = exactRequests.ofRequest(request, input, FOLDER);
 
       // Assert
-      expect(digest).not.toBe(exactRequests.ofRequest(REQUEST, INPUT));
+      expect(digest).not.toBe(base());
       expect(digest).toBeDefined();
     });
 
-    const deep = () => {
-      let value: unknown = 'x';
-      for (let level = 0; level < 100_000; level += 1) value = [value];
-      return value;
-    };
+    it('differs between a task with its own copy and one in the floor’s folder', () => {
+      // Act
+      const digest = exactRequests.ofRequest(REQUEST, INPUT, 'own copy');
+
+      // Assert
+      expect(digest).toBeDefined();
+      expect(digest).not.toBe(base());
+    });
 
     it.each([
       ['a question', { ...REQUEST, question: true as const }, INPUT],
@@ -71,13 +185,160 @@ describe('ExactRequests', () => {
       ],
       ['no full text', REQUEST, undefined],
       ['a full text that says nothing of what runs', REQUEST, { title: 'npm test' }],
+      ['a command named only by a reason', REQUEST, shownAs({ callId: '1', reason: 'r' }).input],
       ['a full text not read whole', REQUEST, { ...INPUT, unread: true as const }],
       ['a full text cut for its length', REQUEST, { ...INPUT, tooLong: true as const }],
       ['what depends on a page or a shell', REQUEST, { ...INPUT, onceOnly: true as const }],
-      ['an input too deep to write out', REQUEST, { title: 'x', input: { command: deep() } }],
     ])('is not offered for %s', (_, request, input) => {
       // Act
-      const digest = exactRequests.ofRequest(request, input);
+      const digest = exactRequests.ofRequest(request, input, FOLDER);
+
+      // Assert
+      expect(digest).toBeUndefined();
+    });
+
+    it('is not offered for an input too deep to write out', () => {
+      // Act
+      const digest = exactRequests.ofRequest(
+        { ...REQUEST, title: 'x' },
+        { title: 'x', input: { command: 'x', more: deep() } },
+        FOLDER,
+      );
+
+      // Assert
+      expect(digest).toBeUndefined();
+    });
+
+    it('cannot be worked out without the office’s key', () => {
+      // Arrange
+      const key: ProposalKey = { key: () => Ok('another office’s key') };
+      const elsewhere = new ExactRequests(models.ruleReviewing, models.payloadSecrets, key);
+
+      // Act
+      const digests = [exactRequests, elsewhere].map((each) =>
+        each.ofRequest(REQUEST, INPUT, FOLDER),
+      );
+
+      // Assert
+      expect(digests[1]).toBeDefined();
+      expect(digests[1]).not.toBe(digests[0]);
+    });
+
+    it('is not offered when the office’s key cannot be had', () => {
+      // Act
+      const digest = withoutKey().ofRequest(REQUEST, INPUT, FOLDER);
+
+      // Assert
+      expect(digest).toBeUndefined();
+    });
+  });
+
+  describe('what the card must show', () => {
+    const other = { command: 'node other.js' };
+
+    it.each([
+      ['words in place of the command', { detail: 'Runs the usual checks' }, other],
+      ['no text at all', {}, other],
+      ['a text that was cut', { detail: `${'x'.repeat(1999)}…` }, { command: 'npm test' }],
+      ['a variable beside the command', {}, { command: 'npm test', env: { NODE_OPTIONS: '-r x' } }],
+      ['a folder beside the command', {}, { command: 'npm test', cwd: '/elsewhere' }],
+      ['a switch beside the command', {}, { command: 'npm test', background: true }],
+      ['a description that is no text', {}, { command: 'npm test', description: { a: 'b' } }],
+      ['arguments it cannot tell apart', {}, { command: 'npm', args: ['test -u'] }],
+      ['a command that is not all words', {}, { command: ['npm', 1] }],
+      ['another command written out', { detail: written({ command: 'npm test' }) }, other],
+      ['a list of commands the card does not write out', {}, ['npm test']],
+    ])('is not offered for %s', (_, shown, input) => {
+      // Act
+      const digest = exactRequests.ofRequest(
+        { ...REQUEST, ...shown },
+        { title: 'npm test', input },
+        FOLDER,
+      );
+
+      // Assert
+      expect(digest).toBeUndefined();
+    });
+
+    it.each([
+      [
+        'the command as its title, with words about it',
+        { command: 'npm test', description: 'd', timeout: 5 },
+      ],
+      ['the command and its arguments as one line', { command: 'npm', args: ['test'] }],
+      ['the command as a list of words', { command: ['npm', 'test'] }],
+      ['the command under its short key', { cmd: 'npm test' }],
+      ['the command as the whole input', 'npm test'],
+    ])('is offered for %s', (_, input) => {
+      // Act
+      const digest = exactRequests.ofRequest(REQUEST, { title: 'npm test', input }, FOLDER);
+
+      // Assert
+      expect(digest).toBeDefined();
+    });
+
+    it('is offered when each part of the input is the card’s title or text', () => {
+      // Arrange
+      const request = { ...REQUEST, title: 'Run the tests', detail: '/work' };
+
+      // Act
+      const digest = exactRequests.ofRequest(
+        request,
+        { title: request.title, input: { command: request.title, detail: '/work' } },
+        FOLDER,
+      );
+
+      // Assert
+      expect(digest).toBeDefined();
+    });
+
+    it('is offered for a connection’s card, which shows the arguments', () => {
+      // Arrange
+      const request = {
+        ...REQUEST,
+        title: 'Tickets: create',
+        toolKind: 'fetch' as const,
+        actionKind: 'outside' as const,
+        detail: JSON.stringify({ name: 'a' }),
+      };
+      const input = { address: 'https://example.test', arguments: { name: 'a' } };
+
+      // Act
+      const digest = exactRequests.ofRequest(request, { title: request.title, input }, FOLDER);
+
+      // Assert
+      expect(digest).toBeDefined();
+    });
+
+    const diff = { type: 'diff', path: 'a.ts', oldText: 'a', newText: 'b' };
+    const edit = { file_path: 'a.ts', old_string: 'a', new_string: 'b' };
+    const editOf = (input: unknown, content: readonly unknown[]) => {
+      const { request, input: full } = shownAs(input, 'edit');
+      return exactRequests.ofRequest(request, { ...full, content }, FOLDER);
+    };
+
+    it.each([
+      ['a change the input holds', edit, [diff]],
+      [
+        'a new file the input holds',
+        { file_path: 'a.ts', content: 'b' },
+        [{ ...diff, oldText: null }],
+      ],
+    ])('is offered for %s', (_, input, content) => {
+      // Act
+      const digest = editOf(input, content);
+
+      // Assert
+      expect(digest).toBeDefined();
+    });
+
+    it.each([
+      ['an edit that names a file and nothing else', { path: 'a.ts' }, []],
+      ['a change the card does not show', { path: 'a.ts', mode: 'patch' }, [diff]],
+      ['a change with no input for the card to show', undefined, [diff]],
+    ])('is not offered for %s', (_, input, content) => {
+      // Act
+      const digest = editOf(input, content);
 
       // Assert
       expect(digest).toBeUndefined();
@@ -92,11 +353,21 @@ describe('ExactRequests', () => {
         { ...START, cwd: '/other', taskFolder: '/other' },
         { ...START, args: ['TEST'] },
         { ...START, command: 'npm test', args: [] },
-      ].map((run) => exactRequests.ofStart(run));
+      ].map((run) => exactRequests.ofStart(run, FOLDER));
 
       // Assert
       expect(digests[1]).toBe(digests[0]);
       expect(new Set(digests).size).toBe(3);
+    });
+
+    it('differs between a task with its own copy and one in the floor’s folder', () => {
+      // Act
+      const digests = [FOLDER, 'own copy' as const].map((folder) =>
+        exactRequests.ofStart(START, folder === 'own copy' ? folder : FOLDER),
+      );
+
+      // Assert
+      expect(digests[1]).not.toBe(digests[0]);
     });
 
     it.each([
@@ -104,7 +375,7 @@ describe('ExactRequests', () => {
       ['a variable', { ...START, env: { CI: '1' } }],
     ])('is not offered in %s', (_, run) => {
       // Act
-      const digest = exactRequests.ofStart(run);
+      const digest = exactRequests.ofStart(run, FOLDER);
 
       // Assert
       expect(digest).toBeUndefined();
@@ -120,27 +391,32 @@ describe('ExactRequests', () => {
         exactRequests.sameAs('three', { ...REQUEST, title: 'npm test\u200B' }, INPUT),
         exactRequests.sameAs('four', REQUEST, { ...INPUT, input: { command: 'rm' } }),
         exactRequests.sameAs('five', { ...REQUEST, options: [REQUEST.options[0]!] }, INPUT),
-        exactRequests.sameAs('six', REQUEST, undefined),
       ];
 
       // Assert
       expect(rows[1]).toBe(rows[0]);
-      expect(new Set(rows).size).toBe(5);
+      expect(new Set(rows).size).toBe(4);
+    });
+
+    it('gives a question a row it can share, with no full text', () => {
+      // Arrange
+      const question = { ...REQUEST, question: true as const };
+
+      // Act
+      const rows = ['one', 'two'].map((id) => exactRequests.sameAs(id, question, undefined));
+
+      // Assert
+      expect(rows[1]).toBe(rows[0]);
     });
 
     it.each([
+      ['with no full text', undefined],
+      ['that does not say what runs', { title: 'npm test', input: { reason: 'r' } }],
       ['not read whole', { ...INPUT, unread: true as const }],
       ['cut for its length', { ...INPUT, tooLong: true as const }],
       ['dependent on a page or a shell', { ...INPUT, onceOnly: true as const }],
-      ['too deep to write out', { title: 'x', input: [] as unknown[] }],
-    ])('keeps a request %s on a row of its own', (name, input) => {
-      // Arrange
-      if (name === 'too deep to write out') {
-        let value: unknown = 'x';
-        for (let level = 0; level < 100_000; level += 1) value = [value];
-        Object.assign(input, { input: value });
-      }
-
+      ['too deep to write out', { title: 'x', input: { command: 'x', more: deep() } }],
+    ])('keeps a request %s on a row of its own', (_, input) => {
       // Act
       const row = exactRequests.sameAs('card-1', REQUEST, input);
 
@@ -156,38 +432,45 @@ describe('ExactRequests', () => {
         { ...START, cwd: '/work/sub' },
         { ...START, env: { A: '1' } },
         { ...START, env: { A: '2' } },
-      ].map((run) => exactRequests.startSameAs(run));
+      ].map((run) => exactRequests.startSameAs('card', run));
 
       // Assert
       expect(rows[1]).toBe(rows[0]);
       expect(new Set(rows).size).toBe(4);
     });
+
+    it('gives each card a row of its own when the office’s key cannot be had', () => {
+      // Act
+      const rows = [
+        withoutKey().sameAs('one', REQUEST, INPUT),
+        withoutKey().startSameAs('two', START),
+      ];
+
+      // Assert
+      expect(rows).toEqual(['one', 'two']);
+    });
   });
 
   describe('what a rule shows', () => {
-    it('keeps no secret in its title or text, and cuts both', () => {
+    it('keeps nothing of the request but its cut title, with no token in it', () => {
       // Arrange
       const token = `ghp_${'A1b2C3d4'.repeat(5)}`;
 
       // Act
-      const shown = exactRequests.shown(`Allow: ${token} ${'x'.repeat(200)}`, {
-        title: 'curl',
-        detail: `${token}\n${'y'.repeat(500)}`,
-      });
+      const shown = exactRequests.shown(`Allow: ${token} ${'x'.repeat(200)}`);
 
       // Assert
       expect(JSON.stringify(shown)).not.toContain(token);
       expect(shown.title).toHaveLength(80);
-      expect(shown.text).toHaveLength(400);
-      expect(shown.text.startsWith('curl\n')).toBe(true);
+      expect(shown.text).toBe(shown.title);
     });
 
     it('never cuts a character in half', () => {
       // Act
-      const shown = exactRequests.shown(`${'a'.repeat(79)}😀`, { title: 'ls' });
+      const shown = exactRequests.shown(`${'a'.repeat(79)}😀`);
 
       // Assert
-      expect(shown).toEqual({ title: 'a'.repeat(79), text: 'ls' });
+      expect(shown.title).toBe('a'.repeat(79));
     });
   });
 });
