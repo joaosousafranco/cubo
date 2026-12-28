@@ -380,7 +380,7 @@ describe('TranscriptEntryView', () => {
       });
 
       // Assert
-      expect(screen.getByText(/Allowed/)).toHaveTextContent('Allowed · Always');
+      expect(screen.getByText(/Allowed/)).toHaveTextContent('Allowed · The agent calls it: Always');
     });
 
     it('says when the floor director answered for you', () => {
@@ -391,6 +391,7 @@ describe('TranscriptEntryView', () => {
         title: 'Which rounding?',
         outcome: 'allowed',
         optionName: 'Per invoice',
+        question: true,
         answeredBy: 'Marta',
         at: NOW,
       });
@@ -399,6 +400,62 @@ describe('TranscriptEntryView', () => {
       expect(screen.getByText(/Allowed/)).toHaveTextContent(
         'Allowed · Per invoice · answered by Marta, the floor director',
       );
+    });
+
+    it.each([
+      ['allowed', 'Reject', 'Allowed · The agent calls it: Reject'],
+      ['allowed', ' allow ', 'Allowed'],
+      ['denied', 'Reject', 'Denied'],
+      ['denied', 'Allow', 'Denied · The agent calls it: Allow'],
+      ['auto-allowed', 'Yes\u202E', 'Allowed by the run mode · The agent calls it: Yes\\u202e'],
+      ['auto-allowed', '  ', 'Allowed by the run mode'],
+    ] as const)(
+      'says what was decided in the office’s words, and marks the agent’s (%s, %j)',
+      (outcome, optionName, expected) => {
+        // Act
+        render({ kind: 'permission', id: 'e', title: 'Run', outcome, optionName, at: NOW });
+
+        // Assert
+        expect(screen.getByText(/^(Allowed|Denied)/).textContent).toBe(expected);
+      },
+    );
+
+    it('says it in Portuguese', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      render({
+        kind: 'permission',
+        id: 'e',
+        title: 'Run',
+        outcome: 'allowed',
+        optionName: 'Reject',
+        at: NOW,
+      });
+      const line = screen.getByText(/^Permitido/).textContent;
+      await act(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(line).toBe('Permitido · O agente chama-lhe: Reject');
+    });
+
+    it('marks line breaks and writes hidden characters out in a decided line and a tool’s line', () => {
+      // Act
+      render({
+        kind: 'permission',
+        id: 'e',
+        title: 'cd app\nls x\u202E',
+        outcome: 'allowed',
+        at: NOW,
+      });
+      render(aToolEntry({ title: 'cat a\n\u200Bcat b' }));
+
+      // Assert
+      expect([
+        screen.getByText(/cd app/).textContent,
+        screen.getByText(/cat a/).textContent,
+      ]).toEqual(['cd app ⏎ ls x\\u202e', 'cat a ⏎ \\u200bcat b']);
     });
 
     it('shows an answer that named no option', () => {

@@ -247,7 +247,7 @@ export const docsEn = {
           s2: 'Pick one of the quick answers, or {needs.other} to write your own.',
           s3: 'Send the answers: they go back as one message.',
           t1: 'Permissions an agent asks for also wait there, and so does a command its harness wants to start in a terminal; the autonomy dial decides which reach you. A command you have just allowed starts without a second question, once. Only the very same command counts. A task shows one card at a time, and the next appears once you answer. Only a paired console can answer them.',
-          t2: 'On a permission card the answers read {attention.allow} and {attention.deny}. When the agent calls an answer something else, its own words show under the button’s name.',
+          t2: 'On a permission card the answers read {attention.allow} and {attention.deny}. When the agent calls an answer something else, its own words show under the button’s name. The conversation’s line about a decided request does the same, saying what was decided and then the agent’s word for it.',
         },
         palette: {
           q: 'Is there a quicker way to find things?',
@@ -312,7 +312,7 @@ export const docsEn = {
           q: 'Where does what needs me show up?',
           a: 'The bell in the top bar counts what waits for you across all floors.',
           s1: 'Choose {attention.title} in the top bar.',
-          s2: 'Under {attention.decide}, answer approvals and questions: {attention.allow} or {attention.deny}.',
+          s2: 'Under {attention.decide}, answer approvals and questions: {attention.allow} or {attention.deny}. When a request can be allowed in more than one way, its row has no {attention.allow}: choose {attention.openTask} and answer on the card.',
           s3: 'Read {attention.updates} and {attention.health} when you have time.',
           t1: 'The bell is red for an error and amber for a warning.',
           t2: 'Choose {attention.allowAll} to answer the same request from several people at once.',

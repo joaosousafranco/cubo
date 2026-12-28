@@ -291,6 +291,24 @@ describe('CatchUpDialog', () => {
     });
   });
 
+  it('writes a proposed rule’s title out, on one line', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      floors: [],
+      tasks: [],
+      rules: [aRule({ suggested: true, title: 'Keep\nit\u202E small' })],
+    });
+
+    // Act
+    renderCatchUp('day', snapshot);
+    await settle();
+
+    // Assert
+    expect(screen.getByText(/Rule proposed/).textContent).toBe(
+      'Rule proposed: Keep ⏎ it\\u202e small',
+    );
+  });
+
   it('says when the stretch was quiet, counts the tokens, and leaves out rules with no floor to open', async () => {
     // Arrange
     const quiet = aSnapshot({ floors: [], tasks: [], rules: [], notices: [] });

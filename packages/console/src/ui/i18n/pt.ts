@@ -3088,6 +3088,7 @@ export const pt: Dictionary = {
     always: 'Sempre neste piso',
     alwaysHint:
       'O escritório guarda esta regra e continua a verificar os seus limites em cada pedido.',
+    chooseOnCard: 'Há mais do que uma forma de autorizar isto: abra a tarefa e escolha.',
     denyAll: 'Recusar todos',
     deny: 'Recusar',
     oneByOne: 'Um a um',

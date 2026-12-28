@@ -797,6 +797,7 @@ export class PermissionDesk {
       ...this.entryTitle(pending.request.title),
       outcome,
       optionName: option.name,
+      ...(pending.request.question ? { question: true } : {}),
       ...(answeredBy ? { answeredBy } : {}),
     });
     const [settled] = this.taskLifecycle.permissionSettled(

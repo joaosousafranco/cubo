@@ -78,6 +78,8 @@ export type TranscriptEntry =
       readonly titleCut?: number;
       readonly outcome: PermissionOutcome;
       readonly optionName?: string;
+      /** It was a question of the agent's: the option's name is the answer itself. */
+      readonly question?: boolean;
       /** The limit the office refused it under. */
       readonly rule?: string;
       /** Who answered the question for the user: the floor director's name. */

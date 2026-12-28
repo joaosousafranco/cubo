@@ -408,6 +408,36 @@ describe('RequestCard answers', () => {
       ]);
     });
 
+    it('keeps each answer’s description whatever characters the agent put in its id', () => {
+      // Arrange
+      const request = aPermission({
+        options: [
+          { id: 'allow once', name: 'Yes', kind: 'allow_once' },
+          { id: 'allow once ', name: 'Nope', kind: 'reject_once' },
+        ],
+      });
+
+      // Act
+      renderCard(request);
+
+      // Assert
+      answersAre([
+        ['Allow', 'The agent calls it: Yes'],
+        ['Deny', 'The agent calls it: Nope'],
+      ]);
+    });
+
+    it('adds no description for a name that is empty', () => {
+      // Act
+      renderCard(aPermission({}, ['', '   ']));
+
+      // Assert
+      answersAre([
+        ['Allow', ''],
+        ['Deny', ''],
+      ]);
+    });
+
     it('shows every line of a title, the later ones marked in one, with nothing scrolled away', () => {
       // Act
       renderCard(aPermission({ title: 'one\n\n\n\n\n\n\n\ntwo\n3\n4\n5\n6\n  7' }));

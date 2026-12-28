@@ -901,6 +901,7 @@ describe('PermissionDesk', () => {
             kind: 'permission',
             outcome: 'allowed',
             optionName: 'Per invoice',
+            question: true,
             answeredBy: 'Marta',
           }),
         });

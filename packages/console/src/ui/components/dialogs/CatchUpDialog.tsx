@@ -1,4 +1,5 @@
 import type { UsageReportView } from '@cubo/contract/contract/Usage';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -99,6 +100,7 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
   const catchUpReport = useInjection(CatchUpReport);
   const tokenUsage = useInjection(TokenUsage);
   const { t, i18n } = useTranslation();
+  const texts = useInjection(WrittenOutTexts);
   const snapshot = useSnapshot();
   const store = useInjection(OfficeStore);
   const preferences = useInjection(PreferencesService);
@@ -179,7 +181,7 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
         const ruleFloor = decision.rule.floorId ?? firstFloor;
         return {
           key: decision.key,
-          text: t('catchUp.rule', { title: decision.rule.title }),
+          text: t('catchUp.rule', { title: oneLine(texts.writtenOut(decision.rule.title)) }),
           ...(ruleFloor ? { to: '/library?tab=rules' } : {}),
         };
       }

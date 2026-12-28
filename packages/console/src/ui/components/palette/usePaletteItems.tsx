@@ -1,5 +1,6 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Autonomy } from '@cubo/contract/kernel/Autonomy';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import {
   AppWindow,
@@ -279,6 +280,7 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
   const selectors = useInjection(OfficeSelectors);
   const floorLeads = useInjection(FloorLeads);
   const repeats = useInjection(Repeats);
+  const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const navigate = useNavigate();
@@ -346,7 +348,7 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
       case 'rule':
         return {
           icon: ScrollText,
-          title: item.text,
+          title: texts.writtenOut(item.text),
           detail: t(`palette.ruleKind.${item.rule.kind}`),
         };
       case 'file':

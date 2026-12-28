@@ -529,6 +529,19 @@ describe('CommandPalette', () => {
       });
     });
 
+    it('writes a rule’s title out', async () => {
+      // Arrange
+      const rules = [{ ...SNAPSHOT.rules[1]!, title: 'Finance\u202E tone' }];
+
+      // Act
+      await openAndType('finance', { snapshot: { ...SNAPSHOT, rules } });
+
+      // Assert
+      expect(options().map((option) => option.textContent)).toContain(
+        'Finance\\u202e toneInstructionRule',
+      );
+    });
+
     it('shows a task’s status and floor and a person’s role, and opens a task’s room, remembered for next time', async () => {
       // Arrange
       const { user } = await openAndType('vat');

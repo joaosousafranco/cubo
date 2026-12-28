@@ -1,5 +1,7 @@
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import type { WorkshopKind, WorkshopPreferences } from '@cubo/contract/kernel/Workshops';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import type { Failure } from '@jsfsi-core/ts-crossplatform';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -95,6 +97,7 @@ export class Workshops {
     private readonly floorChatText: FloorChatText,
     private readonly workshopRules: WorkshopRules,
     private readonly contexts: WorkshopContexts,
+    private readonly written: WrittenOutTexts,
   ) {}
 
   /** Clears what a run that ended left behind. */
@@ -340,9 +343,16 @@ export class Workshops {
       commandParts: _parts,
       ...asked
     } = request;
+    // For reading only, as on a task's card: the answer goes back by the option's id.
+    const { title, detail } = asked;
+    const shown = {
+      ...asked,
+      title: this.written.writtenOut(title),
+      ...(detail === undefined ? {} : { detail: this.written.writtenOut(detail) }),
+    };
     return new Promise((resolve) => {
       this.questions.set(workshopId, {
-        question: { ...asked, id: this.ids.newId('permission'), requestedAt: this.clock.now() },
+        question: { ...shown, id: this.ids.newId('permission'), requestedAt: this.clock.now() },
         resolve,
       });
       this.events.publish({ type: 'office.changed' });

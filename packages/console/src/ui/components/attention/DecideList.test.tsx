@@ -293,6 +293,82 @@ describe('DecideList', () => {
     ]);
   });
 
+  it('ends an “Always” rule’s name that was cut in “…”, without splitting a character', async () => {
+    // Arrange
+    const request = aRequest({ title: `${'a'.repeat(71)}😀${'b'.repeat(20)}` });
+    const { user, client } = render({
+      tasks: [asking('task-1', 'staff-1', { pendingPermission: request })],
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Always on this floor' }));
+
+    // Assert
+    await eventually(() => expect(client.commands).toHaveLength(2));
+    expect(client.commands[0]?.input).toMatchObject({ title: `Allow: ${'a'.repeat(71)}…` });
+  });
+
+  const TWO_WAYS = aRequest({
+    id: 'card-two',
+    options: [
+      { id: 'this', name: 'Allow this file', kind: 'allow_once' },
+      { id: 'all', name: 'Allow the folder', kind: 'allow_once' },
+      { id: 'no', name: 'Reject', kind: 'reject_once' },
+    ],
+  });
+
+  it('does not choose between two ways to allow once: the card is opened to answer', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [asking('task-1', 'staff-1', { pendingPermission: TWO_WAYS })],
+    });
+    const offered = screen.getAllByRole('button').map((button) => button.textContent);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Deny' }));
+
+    // Assert
+    expect({ offered, commands: client.commands.map((command) => command.input) }).toEqual({
+      offered: ['Open task', 'Deny'],
+      commands: [{ taskId: 'task-1', cardId: 'card-two', optionId: 'no' }],
+    });
+  });
+
+  it('opens the card of each such request in a group, and answers the others', async () => {
+    // Arrange
+    const plain = aRequest({
+      id: 'card-plain',
+      options: [{ id: 'yes', name: 'Allow', kind: 'allow_once' }, TWO_WAYS.options[2]!],
+    });
+    const { user } = render({
+      tasks: [
+        asking('task-1', 'staff-1', { pendingPermission: TWO_WAYS }),
+        asking('task-2', 'staff-2', { pendingPermission: plain }),
+      ],
+    });
+    const together = screen.getAllByRole('button').map((button) => button.textContent);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'One by one' }));
+    const rows = screen
+      .getAllByRole('listitem')
+      .filter((item) => !item.hasAttribute('data-row'))
+      .map((item) =>
+        within(item)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      );
+
+    // Assert
+    expect({ together, rows }).toEqual({
+      together: ['Deny all', 'One by one'],
+      rows: [
+        ['Open task', 'Deny'],
+        ['Allow', 'Deny'],
+      ],
+    });
+  });
+
   it('answers one by one with each request’s own options, and goes back to answering them together', async () => {
     // Arrange
     const { user, client } = render({

@@ -133,9 +133,9 @@ export function RequestCard({
       )}
       {aside}
       <div className="flex flex-wrap gap-2">
-        {request.options.map((option) => {
+        {request.options.map((option, index) => {
           const answer = answerLabel(t, texts, request.question, option);
-          const called = answer.called === undefined ? undefined : `${note}-${option.id}`;
+          const called = answer.called === undefined ? undefined : `${note}-${index}`;
           const describedBy = [called, option.recommended && note].filter(Boolean).join(' ');
           return (
             <Button

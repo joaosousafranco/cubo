@@ -3025,6 +3025,7 @@ export const en = {
     always: 'Always on this floor',
     alwaysHint: 'The office keeps this rule and still checks its limits on every call.',
     denyAll: 'Deny all',
+    chooseOnCard: 'There is more than one way to allow this: open the task and choose.',
     deny: 'Deny',
     oneByOne: 'One by one',
     together: 'Together',

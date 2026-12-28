@@ -31,3 +31,9 @@ export function titleLines(text: string): string {
   const last = oneLine(lines.slice(TITLE_LINES_MAX - 1).join('\n'));
   return [...lines.slice(0, TITLE_LINES_MAX - 1), ...(last ? [last] : [])].join('\n');
 }
+
+/** A name within `max` characters, ending in “…” when some were left off, never with half of a character. */
+export function cutName(name: string, max: number): string {
+  if (name.length <= max) return name;
+  return `${name.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}

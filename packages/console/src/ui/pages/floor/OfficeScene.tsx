@@ -26,6 +26,7 @@ import { TaskTree } from '../../../domain/models/TaskTree';
 import { WorkSigns } from '../../../domain/models/WorkSigns';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
+import { oneLine } from '../../components/drawer/cutText';
 import { Avatar } from '../../components/people/Avatar';
 import { PersonHover } from '../../components/people/PersonHover';
 import { detailText, moreText } from '../../components/people/StatusBadge';
@@ -1106,7 +1107,7 @@ function bubbleText(
     case 'needsYou':
       return `${t('state.needsYou')} · ${
         bubble.need === 'approve'
-          ? t('need.approve', { title: bubble.title })
+          ? t('need.approve', { title: oneLine(bubble.title) })
           : t(`need.${bubble.need}`)
       }`;
     case 'readyForReview':

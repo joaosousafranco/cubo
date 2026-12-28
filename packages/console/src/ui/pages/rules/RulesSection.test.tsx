@@ -82,6 +82,20 @@ describe('RulesSection', () => {
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     });
 
+    it('shows a rule’s text of several lines as lines', () => {
+      // Act
+      renderSection({
+        rules: [aRule({ id: 'two', kind: 'check', suggested: false, text: 'npm ci\nnpm test' })],
+      });
+
+      // Assert
+      const text = screen.getByText(/npm ci/);
+      expect({ text: text.textContent, classes: text.className.split(' ') }).toEqual({
+        text: 'npm ci\nnpm test',
+        classes: expect.arrayContaining(['whitespace-pre-wrap']),
+      });
+    });
+
     it('shows the rules that reach the floor in four kinds, built-in ones in your language', () => {
       // Act
       renderSection({

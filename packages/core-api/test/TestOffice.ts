@@ -1010,6 +1010,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.floorChatText,
     models.workshopRules,
     new WorkshopContexts(models.compaction),
+    new WrittenOutTexts(),
   );
   const visitors = new VisitorsService(
     floors,

@@ -249,7 +249,7 @@ export const docsPt: typeof docsEn = {
           s2: 'Escolha uma das respostas rápidas, ou {needs.other} para escrever a sua.',
           s3: 'Envie as respostas: seguem numa só mensagem.',
           t1: 'As permissões que um agente pede também esperam aí, tal como um comando que o seu harness queira iniciar num terminal; o seletor de autonomia decide quais chegam até si. Um comando que acabou de permitir arranca sem uma segunda pergunta, uma vez. Só conta exatamente o mesmo comando. Cada tarefa mostra um cartão de cada vez; o seguinte aparece depois de responder. Só uma consola emparelhada lhes pode responder.',
-          t2: 'Num cartão de autorização, as respostas são {attention.allow} e {attention.deny}. Quando o agente dá outro nome a uma resposta, as palavras dele aparecem por baixo do nome do botão.',
+          t2: 'Num cartão de autorização, as respostas são {attention.allow} e {attention.deny}. Quando o agente dá outro nome a uma resposta, as palavras dele aparecem por baixo do nome do botão. A linha da conversa sobre um pedido já decidido faz o mesmo: diz o que foi decidido e depois a palavra do agente.',
         },
         palette: {
           q: 'Há uma forma mais rápida de encontrar as coisas?',
@@ -314,7 +314,7 @@ export const docsPt: typeof docsEn = {
           q: 'Onde aparece o que precisa de mim?',
           a: 'O sino na barra de topo conta o que o espera em todos os pisos.',
           s1: 'Escolha {attention.title} na barra de topo.',
-          s2: 'Em {attention.decide}, responda a aprovações e perguntas: {attention.allow} ou {attention.deny}.',
+          s2: 'Em {attention.decide}, responda a aprovações e perguntas: {attention.allow} ou {attention.deny}. Quando um pedido pode ser autorizado de mais do que uma forma, a linha não tem {attention.allow}: escolha {attention.openTask} e responda no cartão.',
           s3: 'Leia {attention.updates} e {attention.health} quando tiver tempo.',
           t1: 'O sino fica vermelho para um erro e âmbar para um aviso.',
           t2: 'Escolha {attention.allowAll} para responder ao mesmo pedido de várias pessoas de uma vez.',
