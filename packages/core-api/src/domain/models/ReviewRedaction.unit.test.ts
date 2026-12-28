@@ -280,6 +280,7 @@ describe('ReviewRedaction, a secret written in another shape', () => {
     ['a password joined to its flag', { command: `mysql -u app -p${S} db` }],
     ['a password flag of a wrapper', { command: `sshpass -p ${S} ssh me@h` }],
     ['a password flag of a store’s client', { command: `redis-cli -h h -a ${S} ping` }],
+    ['a password named after a flag’s equals', { command: `kit --from-literal=password=${S}` }],
     ['a secret piped to a sign-in', { command: `echo ${S} | runner login --password-stdin` }],
     ['one piped to a superuser', { command: `printf '%s' '${S}' | sudo -S true` }],
   ])('hides %s', (_case, input) => {
@@ -337,6 +338,7 @@ describe('ReviewRedaction, a secret written in another shape', () => {
   it.each<[string, unknown]>([
     ['names that only start like a token', { command: 'pip install pypi-server; hf_hub_download' }],
     ['a comparison', { content: 'if (password == other) return;' }],
+    ['one with the name second', { content: 'if (a == password) return;' }],
     ['a port given to a database client', { command: 'mysql -P 3306 -p app' }],
     ['a port given to a shell', { command: 'ssh -p 22 me@h' }],
     ['a text piped to a filter', { command: 'echo done | grep done' }],
@@ -382,6 +384,8 @@ describe('ReviewRedaction, what is no secret and is shown', () => {
     ['a member of the object itself', { content: 'send({ token: this.token });' }],
     ['one held in a constant', { content: 'const token = this.auth?.token;' }],
     ['a package’s version', { content: '  "jsonwebtoken": "9.0.0",\n  "cookie": "^1.0.2"' }],
+    ['the version of a package named for passing by', { content: '"bypass": "1.2.3",' }],
+    ['that of one named for a compass', { content: '"node-compass": "^0.2.1"' }],
   ])('keeps %s', (_case, input) => {
     // Act
     const { text, hidden } = sent(input);
@@ -399,6 +403,8 @@ describe('ReviewRedaction, what is no secret and is shown', () => {
     ['one after a type on the same line', { content: `password: string; token: ${S}` }],
     ['one after a member on the same line', { content: `{ token: this.token, password: ${S} }` }],
     ['a password shaped like a version', { content: '"password": "9.0.0"' }],
+    ['one of a database shaped like a version', { content: '"db_pass": "9.0.0"' }],
+    ['one named pass shaped like a version', { content: '"pass": "9.0.0"' }],
     [
       'a mode given as more than a word',
       { env: { NODE_ENV: ['production'], PORT: { from: 'x' } } },

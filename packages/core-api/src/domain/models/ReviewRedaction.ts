@@ -75,6 +75,8 @@ const SPACED_EQUALS = /[ \t]=[ \t]+$/;
 /** A release of a package, as a manifest names one beside it. */
 const VERSION = /^"(?:[\^~]|[<>]=?)?\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?"$/;
 const PASSWORD_NAME = /pass(?:word|wd|phrase|code|(?![a-z]))|pwd/i;
+/** Words that only end like a password’s name: the packages so named have versions like any other. */
+const ONLY_ENDS_IN_PASS = /(?:by|com)pass(?![a-z])/gi;
 
 /** A header, or a line of a screen or a file: `Name: value`. */
 const LABELLED = new RegExp(
@@ -84,7 +86,7 @@ const LABELLED = new RegExp(
 /** With spaces around it, an `=` that only compares, or makes an arrow, is left alone. */
 const EQUALS = String.raw`(?:=[ \t]{0,16}|[ \t]{1,16}=(?![=>~])[ \t]{0,16})`;
 const ASSIGNED = new RegExp(
-  String.raw`((?:^|[?&#;\s"'\x60{,])[\w.-]{0,64}?${SECRET}[\w.-]{0,64}${EQUALS})("[^"]*"|'[^']*'|[^\s&#"'\x60;|]+)`,
+  String.raw`((?:^|[?&#;=\s"'\x60{,])[\w.-]{0,64}?${SECRET}[\w.-]{0,64}${EQUALS})("[^"]*"|'[^']*'|[^\s&#"'\x60;|]+)`,
   'gi',
 );
 /** A name and its value in JSON written inside a text, however often its quotes are escaped. */
@@ -286,7 +288,9 @@ export class ReviewRedaction {
         NUMBERS.test(`${before.split(/[\s=]+/).at(-1)}${value}`) ? all : hide(all, before, value),
       )
       .replace(LABELLED, (all, before: string, value: string) =>
-        VERSION.test(value) && before.includes('"') && !PASSWORD_NAME.test(before)
+        VERSION.test(value) &&
+        before.includes('"') &&
+        !PASSWORD_NAME.test(before.replace(ONLY_ENDS_IN_PASS, ''))
           ? all
           : hide(all, before, value),
       )
