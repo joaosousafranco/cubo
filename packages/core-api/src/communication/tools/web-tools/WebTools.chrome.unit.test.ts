@@ -152,8 +152,10 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
     }
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
+    // Every test starts with the file's one tab, however the one before it ended.
+    for (const extra of browsers.list('floor-1').slice(1)) await browsers.close(extra.id);
     const missed = unrun;
     unrun = undefined;
     expect(missed, 'the script meant to run before the act').toBeUndefined();
@@ -745,30 +747,25 @@ for (const name of ['focus', 'input'])
     // Act
     await call('web_type', { ref, text: 'shoes', tab: 1 });
     const [heard] = await change('heard')();
-    await call('web_close', { tab: 2 });
 
     // Assert
     expect(heard).toEqual(['focus', 'input']);
   });
 
   it('gives a tab the focus only once something is typed or chosen in it', async () => {
-    // Arrange: a tab behind another has no focus.
+    // Arrange: a tab behind another has no focus. It is read while in front: Chrome is slow to answer one behind.
     await call('web_open', { url: 'data:text/html,<input aria-label="Name">' });
-    const tab = browsers.list('floor-1').at(-1)!.number;
-    await call('web_open');
-    const behind = browsers.numbered('floor-1', tab)!;
+    const behind = browsers.list('floor-1').at(-1)!;
+    const tab = behind.number;
     const focused = async () => (await browsers.evaluate(behind.id, 'document.hasFocus()'))[0];
-    const found = await call('web_find', { text: 'Name', tab });
-    const ref = Number(/\[ref=(\d+)\]/.exec(JSON.stringify(found))?.[1]);
+    const ref = await refOf('Name');
     await call('web_read', { tab });
+    await call('web_open');
     const read = await focused();
 
     // Act
     await call('web_type', { ref, text: 'Ada', tab });
     const typed = await focused();
-    for (const extra of browsers.list('floor-1').slice(1)) {
-      await call('web_close', { tab: extra.number });
-    }
 
     // Assert
     expect([read, typed]).toEqual([false, true]);
