@@ -369,6 +369,12 @@ describe('RuleMatching', () => {
     it.each([
       ['C:\\work\\app', 'C:\\..\\work\\app\\package-lock.json'],
       ['C:\\work\\app', '..\\app\\package-lock.json'],
+      ['\\\\host\\share\\app', './package-lock.json'],
+      ['\\\\host\\share\\app', 'a/../package-lock.json'],
+      ['\\\\host\\share\\app', '\\\\host\\share\\app\\x\\..\\package-lock.json'],
+      ['\\\\host\\share\\app', '\\\\host\\share\\..\\app\\package-lock.json'],
+      ['/work/x/../app/', '/work/app/package-lock.json'],
+      ['/work/./app', 'package-lock.json'],
     ])('reads under %s the path %s for what it names', (root, path) => {
       // Act
       const broken = models.ruleMatching.brokenLimit(

@@ -123,9 +123,10 @@ export class RuleMatching {
     const kind = request.toolKind;
     if (kind !== undefined && EDIT_KINDS.includes(kind)) {
       // As written, and as what it names: `.` and `..` never hide a file from its limit.
+      const base = this.resolved(root, root);
       const paths = (request.paths ?? []).flatMap((path) => [
         this.relativeTo(root, path),
-        this.relativeTo(root, this.resolved(root, path)),
+        this.relativeTo(base, this.resolved(root, path)),
       ]);
       const edited = limits.find(
         (rule) =>
@@ -233,18 +234,20 @@ export class RuleMatching {
 
   /**
    * The whole path a path names, a relative one read from `root`, with its empty, `.` and `..` parts worked out. A `..`
-   * never goes above where the path starts.
+   * never goes above where the path starts, nor above the share of a network path.
    */
   private resolved(root: string, path: string): string {
     const given = path.replace(/\\/g, '/');
     const whole = /^(?:\/|[A-Za-z]:)/.test(given) ? given : `${root.replace(/\\/g, '/')}/${given}`;
-    const kept = /^[A-Za-z]:/.test(whole) ? 1 : 0;
+    // A network path starts with its host and share; a drive's path with the drive.
+    const start = /^\/*/.exec(whole)![0].length === 2 ? '//' : whole.startsWith('/') ? '/' : '';
+    const kept = start === '//' ? 2 : /^[A-Za-z]:/.test(whole) ? 1 : 0;
     const parts: string[] = [];
     for (const part of whole.split('/')) {
       if (part === '..') parts.splice(Math.max(kept, parts.length - 1), 1);
       else if (part !== '' && part !== '.') parts.push(part);
     }
-    return `${whole.startsWith('/') ? '/' : ''}${parts.join('/')}`;
+    return `${start}${parts.join('/')}`;
   }
 
   private escapeRegExp(text: string): string {
