@@ -3,6 +3,7 @@ import { screen } from '@testing-library/react';
 import { aSnapshot, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
+import { needText } from '../people/StatusBadge';
 import { cutText } from './cutText';
 import { RequestCard } from './PermissionCard';
 import { TranscriptEntryView } from './TranscriptEntryView';
@@ -23,6 +24,22 @@ describe('cut texts', () => {
 
     // Act
     const shown = cutText(t, text, more);
+
+    // Assert
+    expect(shown).toBe(expected);
+  });
+
+  it.each([
+    [en, undefined, 'approve echo'],
+    [en, 40, 'approve echo… (cut: 40 more characters)'],
+    [pt, undefined, 'aprovar echo'],
+    [pt, 40, 'aprovar echo… (cortado: mais 40 caracteres)'],
+  ])('says it in what a task that needs the user waits for (%#)', (t, titleCut, expected) => {
+    // Arrange
+    const display = { state: 'needsYou' as const, need: 'approve' as const, title: 'echo' };
+
+    // Act
+    const shown = needText(t, { ...display, ...(titleCut ? { titleCut } : {}) });
 
     // Assert
     expect(shown).toBe(expected);

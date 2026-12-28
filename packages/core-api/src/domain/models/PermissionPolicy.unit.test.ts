@@ -732,6 +732,39 @@ describe('PermissionPolicy', () => {
       expect({ lost, read: read.length > 1000 }).toEqual({ lost: [], read: true });
     });
 
+    // A shell's words: what is quoted or escaped stays in one, without the quotes or the backslash.
+    const wordsOf = (command: string) =>
+      (command.match(/(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g) ?? []).map((word) =>
+        word.replace(/"([^"]*)"|'([^']*)'|\\(.)/g, '$1$2$3'),
+      );
+    const inParts = gitCommands.flatMap((git) =>
+      BESIDE.flatMap((other) => {
+        const own = { line: git, parts: [wordsOf(git)] };
+        if (other === '') {
+          return [own, { line: `bash -c '${git}'`, parts: [['bash', '-c', git]] }];
+        }
+        const beside = { line: other, parts: [wordsOf(other)] };
+        return [
+          [beside, own],
+          [own, beside],
+        ].map(([first, second]) => ({
+          line: `${first!.line}; ${second!.line}`,
+          parts: [...first!.parts, ...second!.parts],
+        }));
+      }),
+    );
+
+    it('keeps the minimum row of the joined line when the same commands come in parts', () => {
+      // Arrange
+      const read = inParts.filter(({ line }) => oldRow(line) !== 'run');
+
+      // Act
+      const lost = read.filter(({ line, parts }) => !weighs('Run command', oldRow(line), parts));
+
+      // Assert
+      expect({ lost, read: read.length > 1000 }).toEqual({ lost: [], read: true });
+    });
+
     it('finds word by word every commit the one pattern found', () => {
       // Arrange
       const commits = lines.filter((line) => COMMIT.test(line));
