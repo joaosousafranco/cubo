@@ -1,5 +1,6 @@
 import type { PermissionRequestView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { TaskNeed } from '@cubo/contract/kernel/TaskStates';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import {
   AlertTriangle,
@@ -32,7 +33,7 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
-import { cutText } from '../drawer/cutText';
+import { cutName, cutText, oneLine, titleLines } from '../drawer/cutText';
 import { DecidedNote, type DecidedSay, type Said } from '../drawer/DecidedNote';
 import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
@@ -47,6 +48,9 @@ import { cn } from '../primitives/utils';
 import { LazyEventProposalCard } from '../repeat/LazyEventProposalCard';
 
 type Answer = 'allow' | 'deny';
+
+/** The most characters of a rule's name, as the office takes it. */
+const RULE_TITLE_MAX = 80;
 
 /** Who asks what, by what the task needs from you. */
 const ASKED: Readonly<
@@ -71,6 +75,19 @@ function optionFor(request: PermissionRequestView, answer: Answer): string | und
 /** Whether an option answers once: the office never shows or sends an "always" answer. */
 function isOnce(option: PermissionRequestView['options'][number]): boolean {
   return option.kind === 'allow_once' || option.kind === 'reject_once';
+}
+
+/** Whether a request can be allowed once in more than one way: a row never picks one of them for the user. */
+function needsChoice(request: PermissionRequestView): boolean {
+  return request.options.filter((each) => each.kind === OPTION_KIND.allow).length > 1;
+}
+
+/** The once-answers a row offers for a request: no allow where the user has to choose which, on its card. */
+function offered(
+  request: PermissionRequestView,
+  option: PermissionRequestView['options'][number],
+): boolean {
+  return isOnce(option) && !(option.kind === 'allow_once' && needsChoice(request));
 }
 
 /** What picking a row does, where the list offers it: the floor's rail shows the row's person and opens its task. */
@@ -136,12 +153,22 @@ function Row({
 }
 
 /** Where the row's task stands, in the words every view uses: needs you (and what for), or failed. */
-function StateTag({ children, tone }: { children: ReactNode; tone: 'warning' | 'error' }) {
+function StateTag({
+  children,
+  tone,
+  brief,
+}: {
+  children: ReactNode;
+  tone: 'warning' | 'error';
+  /** Two lines at most, where the row says the whole of it below. */
+  brief?: boolean;
+}) {
   return (
     <p
       data-state-tag
       className={cn(
         'text-xs font-semibold',
+        brief && 'line-clamp-2 break-words',
         tone === 'warning' ? 'text-foreground' : 'text-destructive',
       )}
     >
@@ -174,9 +201,12 @@ function PermissionRow({
     decision.asks.map((ask) => selectors.personById(snapshot, ask.task.staffId)?.name),
   );
   const [note, setNote] = useState('');
-  const [oneByOne, setOneByOne] = useState(false);
+  const [picked, setPicked] = useState<boolean>();
   const { people, tasks } = attention.askers(decision.asks);
   const single = decision.asks.length === 1;
+  const mustChoose = decision.asks.some((ask) => needsChoice(ask.request));
+  // Such a group starts one by one: that is where the card to choose on is opened.
+  const oneByOne = !single && (picked ?? mustChoose);
   const first = decision.asks[0]!;
   const nameOf = (ask: Ask) => names[decision.asks.indexOf(ask)] ?? t('toast.someone');
   const shownTitle = cutText(t, decision.title, decision.titleCut);
@@ -198,7 +228,7 @@ function PermissionRow({
   };
   const always = async () => {
     // The card may show the title cut: the office makes each rule from the request it holds.
-    const title = t('rules.allowTitle', { title: decision.title }).slice(0, 80);
+    const title = cutName(t('rules.allowTitle', { title: decision.title }), RULE_TITLE_MAX);
     for (const ask of decision.asks) {
       await run('rules.allowCard', { taskId: ask.task.id, cardId: ask.request.id, title });
     }
@@ -207,11 +237,13 @@ function PermissionRow({
 
   return (
     <Row icon={<ShieldQuestion />} tone="warning" task={first.task}>
-      <StateTag tone="warning">
-        {t('state.needsYou')} · {t('need.approve', { title: shownTitle })}
+      <StateTag tone="warning" brief>
+        {t('state.needsYou')} · {t('need.approve', { title: oneLine(shownTitle) })}
       </StateTag>
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <p className="font-medium break-words">{shownTitle}</p>
+        <p className="min-w-0 font-medium break-words whitespace-pre-wrap">
+          {cutText(t, titleLines(decision.title), decision.titleCut)}
+        </p>
         <p className="text-xs text-muted-foreground">
           {single
             ? t('attention.asks', { name: nameOf(first), task: first.task.title })
@@ -237,6 +269,7 @@ function PermissionRow({
         onChange={(event) => setNote(event.target.value)}
         className="h-8 text-sm"
       />
+      {mustChoose && <p className="text-xs text-muted-foreground">{t('attention.chooseOnCard')}</p>}
       {oneByOne ? (
         <ul className="flex flex-col gap-2">
           {decision.asks.map((ask) => (
@@ -247,25 +280,28 @@ function PermissionRow({
               <span className="min-w-40 flex-1">
                 {t('attention.asks', { name: nameOf(ask), task: ask.task.title })}
               </span>
-              {ask.request.options.filter(isOnce).map((option) => (
-                <Button
-                  key={option.id}
-                  size="sm"
-                  variant={option.kind.startsWith('allow') ? 'default' : 'outline'}
-                  {...singlePress(
-                    () =>
-                      void run('tasks.answer', {
-                        taskId: ask.task.id,
-                        cardId: ask.request.id,
-                        optionId: option.id,
-                        ...(note.trim() ? { note: note.trim() } : {}),
-                      }),
-                  )}
-                >
-                  {/* A one-time answer reads "Allow" or "Deny" as on a single card, whatever the agent calls it. */}
-                  {option.kind === 'allow_once' ? t('attention.allow') : t('attention.deny')}
-                </Button>
-              ))}
+              {needsChoice(ask.request) && <OpenTask task={ask.task} />}
+              {ask.request.options
+                .filter((option) => offered(ask.request, option))
+                .map((option) => (
+                  <Button
+                    key={option.id}
+                    size="sm"
+                    variant={option.kind.startsWith('allow') ? 'default' : 'outline'}
+                    {...singlePress(
+                      () =>
+                        void run('tasks.answer', {
+                          taskId: ask.task.id,
+                          cardId: ask.request.id,
+                          optionId: option.id,
+                          ...(note.trim() ? { note: note.trim() } : {}),
+                        }),
+                    )}
+                  >
+                    {/* A one-time answer reads "Allow" or "Deny" as on a single card, whatever the agent calls it. */}
+                    {option.kind === 'allow_once' ? t('attention.allow') : t('attention.deny')}
+                  </Button>
+                ))}
             </li>
           ))}
         </ul>
@@ -275,21 +311,27 @@ function PermissionRow({
         key={decision.asks.map((ask) => ask.request.id).join(' ')}
         className="flex flex-wrap gap-2"
       >
-        <Button
-          size="sm"
-          data-action="allow"
-          {...singlePress(() => void answer(decision.asks, 'allow'))}
-        >
-          {single ? t('attention.allow') : t('attention.allowAll')}
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          title={t('attention.alwaysHint')}
-          {...singlePress(() => void always())}
-        >
-          {t('attention.always')}
-        </Button>
+        {!mustChoose ? (
+          <>
+            <Button
+              size="sm"
+              data-action="allow"
+              {...singlePress(() => void answer(decision.asks, 'allow'))}
+            >
+              {single ? t('attention.allow') : t('attention.allowAll')}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              title={t('attention.alwaysHint')}
+              {...singlePress(() => void always())}
+            >
+              {t('attention.always')}
+            </Button>
+          </>
+        ) : (
+          single && <OpenTask task={first.task} />
+        )}
         <Button
           size="sm"
           variant="outline"
@@ -303,7 +345,7 @@ function PermissionRow({
             size="sm"
             variant="ghost"
             aria-pressed={oneByOne}
-            onClick={() => setOneByOne((now) => !now)}
+            onClick={() => setPicked(!oneByOne)}
           >
             {oneByOne ? t('attention.together') : t('attention.oneByOne')}
           </Button>
@@ -448,6 +490,7 @@ function DecisionRow({
   const { run } = useInjection(OfficeStore);
   const selectors = useInjection(OfficeSelectors);
   const held = useNameOf('task' in decision ? decision.task.staffId : undefined);
+  const texts = useInjection(WrittenOutTexts);
   const name = held ?? t('toast.someone');
   switch (decision.kind) {
     case 'tool':
@@ -530,8 +573,8 @@ function DecisionRow({
           <p className="text-xs text-muted-foreground">
             {t('attention.rule', { name: decision.rule.proposedBy?.name ?? t('rules.colleague') })}
           </p>
-          <p className="font-medium">{decision.rule.title}</p>
-          <p className="text-sm whitespace-pre-wrap">{decision.rule.text}</p>
+          <p className="font-medium">{texts.writtenOut(decision.rule.title)}</p>
+          <p className="text-sm whitespace-pre-wrap">{texts.writtenOut(decision.rule.text)}</p>
           <div className="flex gap-2">
             <Button
               size="sm"

@@ -374,6 +374,18 @@ describe('AutomationsView', () => {
     });
   });
 
+  it('writes a check’s title out where an automation picks it', async () => {
+    // Arrange
+    const { user } = renderView([], { rules: [aRule({ title: 'Lint\u202E all' })] });
+    await user.click(screen.getByRole('button', { name: 'New automation' }));
+
+    // Act
+    type('Starts', 'failingCheck');
+
+    // Assert
+    expect(screen.getByRole('option', { name: 'Lint\\u202e all' })).toBeInTheDocument();
+  });
+
   it('cannot create one with a bad interval, nor on a failing check of a floor without checks', async () => {
     // Arrange
     const { user } = renderView([], { rules: [] });

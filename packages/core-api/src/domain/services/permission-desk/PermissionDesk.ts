@@ -1,4 +1,6 @@
 import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -68,36 +70,6 @@ export type DeskDecision = PermissionDecision & { readonly unasked?: string };
 /** The longest title a card, the journal and what was done as you show whole, and the longest text the last keeps. */
 export const CARD_TITLE_MAX = 300;
 export const ACTED_DETAIL_MAX = 4000;
-/** The scripts whose words may need a joiner between two letters. */
-const JOINING_SCRIPTS = [
-  'Arab',
-  'Beng',
-  'Deva',
-  'Gujr',
-  'Guru',
-  'Khmr',
-  'Knda',
-  'Mlym',
-  'Mong',
-  'Mymr',
-  'Nkoo',
-  'Orya',
-  'Sinh',
-  'Syrc',
-  'Taml',
-  'Telu',
-  'Thaa',
-]
-  .map((script) => String.raw`\p{scx=${script}}`)
-  .join('');
-/**
- * Characters that show as nothing, or turn the text around them, so what is read is not what runs: they are written
- * out. The first group is what is kept: an emoji, a new line, a tab, and a joiner between letters that may need it.
- */
-const UNSEEN = new RegExp(
-  String.raw`(\p{RGI_Emoji}|\r\n|[\n\t]|(?<=[[\p{L}\p{M}]&&[${JOINING_SCRIPTS}]])[\u200C\u200D](?=[\p{L}&&[${JOINING_SCRIPTS}]]))|[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029]`,
-  'gv',
-);
 /** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
 const UNFIT_NAME = /[=\p{Cc}]/u;
 
@@ -188,6 +160,8 @@ export class PermissionDesk {
     private readonly office: OfficeAddresses,
     private readonly ids: IdGenerator,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
+    /** What a card and the journal show: nothing in them reads as other than it is. */
+    private readonly written: WrittenOutTexts,
   ) {}
 
   /**
@@ -554,7 +528,7 @@ export class PermissionDesk {
     for (const [variable, value] of Object.entries(env)) {
       const broken = this.limits.brokenByValue(task, value);
       if (!broken) continue;
-      const rule = `${broken.title} (${this.writtenOut(variable)})`;
+      const rule = `${broken.title} (${this.written.writtenOut(variable)})`;
       this.noteRefused(taskId, title, rule, TERMINAL_TITLE_MAX);
       return Fail(new LimitRefusedFailure(broken.title, variable));
     }
@@ -672,9 +646,9 @@ export class PermissionDesk {
         : detail;
     return {
       ...request,
-      title: this.writtenOut(shown),
+      title: this.written.writtenOut(shown),
       ...(more ? { titleCut: more } : {}),
-      ...(text === undefined ? {} : { detail: this.writtenOut(text) }),
+      ...(text === undefined ? {} : { detail: this.written.writtenOut(text) }),
     };
   }
 
@@ -686,17 +660,7 @@ export class PermissionDesk {
   /** A request's title as the journal keeps it: cut, then written out. */
   private entryTitle(title: string, max = CARD_TITLE_MAX) {
     const { shown, more } = this.cut(title, max);
-    return { title: this.writtenOut(shown), ...(more ? { titleCut: more } : {}) };
-  }
-
-  private writtenOut(text: string): string {
-    return text.replace(UNSEEN, (mark, kept?: string) => kept ?? this.escapeOf(mark));
-  }
-
-  private escapeOf(mark: string): string {
-    const code = mark.codePointAt(0)!;
-    const hex = code.toString(16);
-    return code > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, '0')}`;
+    return { title: this.written.writtenOut(shown), ...(more ? { titleCut: more } : {}) };
   }
 
   private showNext(taskId: string): void {
@@ -833,6 +797,7 @@ export class PermissionDesk {
       ...this.entryTitle(pending.request.title),
       outcome,
       optionName: option.name,
+      ...(pending.request.question ? { question: true } : {}),
       ...(answeredBy ? { answeredBy } : {}),
     });
     const [settled] = this.taskLifecycle.permissionSettled(
@@ -868,9 +833,9 @@ export class PermissionDesk {
       task,
       kind,
       level,
-      title: this.writtenOut(title.shown),
+      title: this.written.writtenOut(title.shown),
       ...(title.more ? { titleCut: title.more } : {}),
-      ...(whole ? { detail: this.writtenOut(text.shown) } : {}),
+      ...(whole ? { detail: this.written.writtenOut(text.shown) } : {}),
       ...(text.more ? { detailCut: text.more } : {}),
     });
   }

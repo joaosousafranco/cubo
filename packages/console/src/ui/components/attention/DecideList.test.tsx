@@ -293,6 +293,107 @@ describe('DecideList', () => {
     ]);
   });
 
+  it('ends an “Always” rule’s name that was cut in “…”, without splitting a character', async () => {
+    // Arrange
+    const request = aRequest({ title: `${'a'.repeat(71)}😀${'b'.repeat(20)}` });
+    const { user, client } = render({
+      tasks: [asking('task-1', 'staff-1', { pendingPermission: request })],
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Always on this floor' }));
+
+    // Assert
+    await eventually(() => expect(client.commands).toHaveLength(2));
+    expect(client.commands[0]?.input).toMatchObject({ title: `Allow: ${'a'.repeat(71)}…` });
+  });
+
+  const TWO_WAYS = aRequest({
+    id: 'card-two',
+    options: [
+      { id: 'this', name: 'Allow this file', kind: 'allow_once' },
+      { id: 'all', name: 'Allow the folder', kind: 'allow_once' },
+      { id: 'no', name: 'Reject', kind: 'reject_once' },
+    ],
+  });
+
+  it('does not choose between two ways to allow once: the card is opened to answer', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [asking('task-1', 'staff-1', { pendingPermission: TWO_WAYS })],
+    });
+    const offered = screen.getAllByRole('button').map((button) => button.textContent);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Deny' }));
+
+    // Assert
+    expect({ offered, commands: client.commands.map((command) => command.input) }).toEqual({
+      offered: ['Open task', 'Deny'],
+      commands: [{ taskId: 'task-1', cardId: 'card-two', optionId: 'no' }],
+    });
+  });
+
+  const PLAIN = aRequest({
+    id: 'card-plain',
+    options: [{ id: 'yes', name: 'Allow', kind: 'allow_once' }, TWO_WAYS.options[2]!],
+  });
+  const eachRowsButtons = () =>
+    screen
+      .queryAllByRole('listitem')
+      .filter((item) => !item.hasAttribute('data-row'))
+      .map((item) =>
+        within(item)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      );
+
+  it.each([
+    { language: 'en', open: 'Open task', allow: 'Allow', deny: 'Deny' },
+    { language: 'pt-PT', open: 'Abrir tarefa', allow: 'Autorizar', deny: 'Recusar' },
+  ])(
+    'starts a group holding such a request one by one, so its card can be opened ($language)',
+    async ({ language, open, allow, deny }) => {
+      // Arrange
+      render({
+        tasks: [
+          asking('task-1', 'staff-1', { pendingPermission: TWO_WAYS }),
+          asking('task-2', 'staff-2', { pendingPermission: PLAIN }),
+        ],
+      });
+
+      // Act
+      await act(() => i18n.changeLanguage(language));
+      const rows = eachRowsButtons();
+      await act(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(rows).toEqual([
+        [open, deny],
+        [allow, deny],
+      ]);
+    },
+  );
+
+  it('lets such a group be answered together, with no allow', async () => {
+    // Arrange
+    const { user } = render({
+      tasks: [
+        asking('task-1', 'staff-1', { pendingPermission: TWO_WAYS }),
+        asking('task-2', 'staff-2', { pendingPermission: PLAIN }),
+      ],
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Together' }));
+
+    // Assert
+    expect({
+      rows: eachRowsButtons(),
+      offered: screen.getAllByRole('button').map((button) => button.textContent),
+    }).toEqual({ rows: [], offered: ['Deny all', 'One by one'] });
+  });
+
   it('answers one by one with each request’s own options, and goes back to answering them together', async () => {
     // Arrange
     const { user, client } = render({
@@ -1284,5 +1385,56 @@ describe('DecideList · a double press or a held key', () => {
 
     // Assert
     expect(client.commands).toEqual([]);
+  });
+});
+describe('DecideList text', () => {
+  it('shows the line breaks of a title, with no box that scrolls it away', () => {
+    // Act
+    render({
+      tasks: [
+        asking('task-1', 'staff-1', {
+          pendingPermission: aRequest({ title: 'cd app\n\n\n\nnpm test' }),
+        }),
+      ],
+    });
+
+    // Assert
+    const title = screen.getByText(/npm test/, { selector: 'p.font-medium' });
+    expect({
+      text: title.textContent,
+      classes: title.className,
+      state: screen.getByText(/npm test/, { selector: '[data-state-tag]' }).className,
+    }).toEqual({
+      text: 'cd app\nnpm test',
+      classes: 'min-w-0 font-medium break-words whitespace-pre-wrap',
+      state: expect.stringContaining('line-clamp-2'),
+    });
+  });
+
+  it('marks the line breaks in the row’s status, which has one line', () => {
+    // Act
+    render({
+      tasks: [
+        asking('task-1', 'staff-1', {
+          pendingPermission: aRequest({ title: 'cd app\nnpm test' }),
+        }),
+      ],
+    });
+
+    // Assert
+    expect(document.querySelector('[data-state-tag]')).toHaveTextContent(
+      'Needs you · approve cd app ⏎ npm test',
+    );
+  });
+
+  it('writes out what would not show in a proposed rule', () => {
+    // Act
+    render({ rules: [aRule({ title: 'Te\u200Bsts', text: 'First\u202E.' })] });
+
+    // Assert
+    expect([
+      screen.getByText(/Te/, { selector: 'p.font-medium' }).textContent,
+      screen.getByText(/First/).textContent,
+    ]).toEqual(['Te\\u200bsts', 'First\\u202e.']);
   });
 });

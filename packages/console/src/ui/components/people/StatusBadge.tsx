@@ -11,7 +11,7 @@ import {
 } from '../../../domain/models/OfficeSelectors';
 import { type StateDetail, TaskTree } from '../../../domain/models/TaskTree';
 import { useOfficeView } from '../../app/OfficeHooks';
-import { cutText } from '../drawer/cutText';
+import { cutText, oneLine } from '../drawer/cutText';
 import { cn } from '../primitives/utils';
 
 /** What a badge can say: a task's state, a person's (no task too), or closed work's ending. */
@@ -59,7 +59,7 @@ export function needText(
   display: Extract<DisplayState, { state: 'needsYou' }>,
 ): string {
   return display.need === 'approve'
-    ? t('need.approve', { title: cutText(t, display.title, display.titleCut) })
+    ? t('need.approve', { title: oneLine(cutText(t, display.title, display.titleCut)) })
     : t(`need.${display.need}`);
 }
 

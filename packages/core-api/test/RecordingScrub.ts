@@ -14,9 +14,12 @@ export type MachineNames = {
  * than write one whose output still shows a name.
  */
 export class RecordingScrub {
+  /** A terminal's title or link: text of its own, which the screen does not show among the rest. */
+  private static readonly TITLE = '\\u001b\\][^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)';
+
   /** A terminal's control sequences: they end in a letter, which must not hide the name that follows. */
   private static readonly ESCAPE =
-    '\\u001b(?:\\][^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)|\\[[0-9;?<>=]*[ -/]*[@-~]|[()][a-z0-9]|.)';
+    `${RecordingScrub.TITLE}|\\u001b(?:\\[[0-9;?<>=]*[ -/]*[@-~]|[()][a-z0-9]|.)`;
 
   private readonly replacements: ReadonlyArray<readonly [RegExp, string]>;
 
@@ -65,8 +68,10 @@ export class RecordingScrub {
     return written;
   }
 
-  /** Whether a terminal's output shows a name once its control sequences are gone. */
+  /** Whether a terminal's output holds a name, in one of its titles or once its control sequences are gone. */
   private names(output: string): boolean {
+    const titles = output.match(new RegExp(RecordingScrub.TITLE, 'g')) ?? [];
+    if (titles.some((title) => this.text(title) !== title)) return true;
     const escapes = new RegExp(RecordingScrub.ESCAPE, 'gi');
     // Gone or blank: a sequence may sit inside a name, or stand between it and the word before.
     return ['', ' '].some((gap) => {

@@ -186,6 +186,22 @@ describe('CatchUpDialog', () => {
     expect(lines).toEqual([line]);
   });
 
+  it('marks the line breaks of a request’s title in its one line', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ status: 'waiting', pendingPermission: { ...REQUEST, title: 'cd app\nnpm test' } }),
+      ],
+    });
+
+    // Act
+    renderCatchUp('left', snapshot);
+    await settle();
+
+    // Assert
+    expect(linesOf('Waiting for you')).toEqual(['cd app ⏎ npm test: one person asks']);
+  });
+
   it('says an agent proposes a change to an automation, which waits for you', async () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -273,6 +289,24 @@ describe('CatchUpDialog', () => {
       ],
       waiting: ['Rule proposed: Keep it small', 'Rule proposed: Finance tone'],
     });
+  });
+
+  it('writes a proposed rule’s title out, on one line', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      floors: [],
+      tasks: [],
+      rules: [aRule({ suggested: true, title: 'Keep\nit\u202E small' })],
+    });
+
+    // Act
+    renderCatchUp('day', snapshot);
+    await settle();
+
+    // Assert
+    expect(screen.getByText(/Rule proposed/).textContent).toBe(
+      'Rule proposed: Keep ⏎ it\\u202e small',
+    );
   });
 
   it('says when the stretch was quiet, counts the tokens, and leaves out rules with no floor to open', async () => {

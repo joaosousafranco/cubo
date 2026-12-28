@@ -1,4 +1,5 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { MessageCircleQuestion, Send } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
@@ -72,6 +73,7 @@ function QuestionsCard({
   actions?: ReactNode;
 }) {
   const replies = useInjection(Answers);
+  const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const noteId = useId();
@@ -161,7 +163,7 @@ function QuestionsCard({
                         className={chip(answers[index] === option)}
                       >
                         {option === recommended && <span aria-hidden="true">★</span>}
-                        {option}
+                        {texts.writtenOut(option)}
                       </button>
                     ))}
                     <button
@@ -178,7 +180,10 @@ function QuestionsCard({
                       <span aria-hidden="true">★</span>{' '}
                       {answers[index] === recommended
                         ? t('needs.recommends', { name: personName })
-                        : t('needs.recommended', { name: personName, answer: recommended })}
+                        : t('needs.recommended', {
+                            name: personName,
+                            answer: texts.writtenOut(recommended),
+                          })}
                     </p>
                   )}
                   {answers[index] === OTHER && ownBox(index, question, true)}

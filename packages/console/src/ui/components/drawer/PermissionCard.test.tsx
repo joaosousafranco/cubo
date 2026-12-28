@@ -246,8 +246,12 @@ describe('PermissionCard', () => {
           .textContent,
         tally: within(change).getByText('0 of 2 scenarios verified').tagName,
         beforeAnswers:
-          change.compareDocumentPosition(within(card).getByRole('button', { name: 'Approve' })) ===
-          Node.DOCUMENT_POSITION_FOLLOWING,
+          change.compareDocumentPosition(
+            within(card).getByRole('button', {
+              name: 'Allow',
+              description: 'The agent calls it: Approve',
+            }),
+          ) === Node.DOCUMENT_POSITION_FOLLOWING,
       }).toEqual({
         requirement: expect.stringContaining('A paid order is confirmed'),
         tally: 'P',
@@ -307,6 +311,143 @@ describe('PermissionCard', () => {
         change: screen.queryByRole('region', { name: 'Intended spec change' }),
         none: screen.queryByText('No spec change recorded'),
       }).toEqual({ change: null, none: null });
+    });
+  });
+});
+
+function aPermission(
+  overrides: Partial<PermissionRequestView> = {},
+  names: readonly [string, string] = ['Allow', 'Reject'],
+): PermissionRequestView {
+  return {
+    id: 'perm-1',
+    title: 'Run the tests',
+    options: [
+      { id: 'yes', name: names[0], kind: 'allow_once' },
+      { id: 'no', name: names[1], kind: 'reject_once' },
+    ],
+    requestedAt: NOW,
+    ...overrides,
+  };
+}
+
+/** The buttons shown: what each holds, and whether the one of that name and description is it. */
+function answersAre(expected: readonly (readonly [name: string, description: string])[]) {
+  expect(screen.getAllByRole('button')).toEqual(
+    expected.map(([name, description]) => screen.getByRole('button', { name, description })),
+  );
+}
+
+describe('RequestCard answers', () => {
+  describe('Render', () => {
+    it('says Allow and Deny by what each answer does, with the harness’s own words second', () => {
+      // Act
+      renderCard(aPermission({}, ['Reject', 'Allow']));
+
+      // Assert
+      answersAre([
+        ['Allow', 'The agent calls it: Reject'],
+        ['Deny', 'The agent calls it: Allow'],
+      ]);
+    });
+
+    it.each([
+      ['the office’s own words', ['Allow', 'Deny'] as const, 'en'],
+      ['the office’s own cards, in Portuguese', ['Allow', 'Reject'] as const, 'pt-PT'],
+      ['other capitals and spaces', [' allow ', 'DENY'] as const, 'en'],
+    ])('adds nothing for names that say the same: %s', async (_case, names, language) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(aPermission({}, names));
+      const shown = screen.getAllByRole('button').map((button) => button.textContent);
+      await act(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(shown).toEqual(language === 'en' ? ['Allow', 'Deny'] : ['Autorizar', 'Recusar']);
+    });
+
+    it('writes out what would not show in the harness’s words, in Portuguese', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderCard(aPermission({}, ['Al\u200Blow', 'Sim\u202E, sempre']));
+
+      // Assert
+      answersAre([
+        ['Autorizar', 'O agente chama-lhe: Al\\u200blow'],
+        ['Recusar', 'O agente chama-lhe: Sim\\u202e, sempre'],
+      ]);
+      await act(() => i18n.changeLanguage('en'));
+    });
+
+    it('says what an answer does though the agent gave it the id of the office’s Decline', () => {
+      // Arrange
+      const request = aPermission({
+        options: [{ id: 'office:decline', name: 'Decline', kind: 'allow_once' }],
+      });
+
+      // Act
+      renderCard(request);
+
+      // Assert
+      answersAre([['Allow', 'The agent calls it: Decline']]);
+    });
+
+    it('keeps a question’s own answers as its buttons, with what would not show written out', () => {
+      // Act
+      renderCard(aQuestion(['Reject', 'A\u200BB']));
+
+      // Assert
+      answersAre([
+        ['Reject', ''],
+        ['A\\u200bB', ''],
+        ['Decline', ''],
+      ]);
+    });
+
+    it('keeps each answer’s description whatever characters the agent put in its id', () => {
+      // Arrange
+      const request = aPermission({
+        options: [
+          { id: 'allow once', name: 'Yes', kind: 'allow_once' },
+          { id: 'allow once ', name: 'Nope', kind: 'reject_once' },
+        ],
+      });
+
+      // Act
+      renderCard(request);
+
+      // Assert
+      answersAre([
+        ['Allow', 'The agent calls it: Yes'],
+        ['Deny', 'The agent calls it: Nope'],
+      ]);
+    });
+
+    it('adds no description for a name that is empty', () => {
+      // Act
+      renderCard(aPermission({}, ['', '   ']));
+
+      // Assert
+      answersAre([
+        ['Allow', ''],
+        ['Deny', ''],
+      ]);
+    });
+
+    it('shows every line of a title, the later ones marked in one, with nothing scrolled away', () => {
+      // Act
+      renderCard(aPermission({ title: 'one\n\n\n\n\n\n\n\ntwo\n3\n4\n5\n6\n  7' }));
+
+      // Assert
+      const title = screen.getByText(/two/);
+      expect({ text: title.textContent, classes: title.className }).toEqual({
+        text: 'one\ntwo\n3\n4\n5\n6 ⏎ 7',
+        classes: 'text-sm font-medium break-words whitespace-pre-wrap',
+      });
     });
   });
 });

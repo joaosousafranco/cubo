@@ -1,5 +1,6 @@
 import type { FloorView, RuleView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { LimitTarget, RuleKind } from '@cubo/contract/kernel/Rules';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
@@ -106,6 +107,7 @@ function RuleForm({
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const texts = useInjection(WrittenOutTexts);
   const types = selectors.listedTypes(useSnapshot(), floor.id);
   const [draft, setDraft] = useState(() => draftOf(rule));
   const [saving, setSaving] = useState(false);
@@ -154,7 +156,7 @@ function RuleForm({
       onSubmit={save}
       aria-label={
         rule
-          ? t('rules.edit', { title: rule.title })
+          ? t('rules.edit', { title: texts.writtenOut(rule.title) })
           : t(SECTIONS.find((s) => s.kind === kind)!.add)
       }
       className="flex flex-col gap-3 rounded-lg border bg-card p-4"
@@ -266,7 +268,11 @@ function RuleScope({ rule }: { rule: RuleView }) {
 function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const shown = useRuleText()(rule);
+  const texts = useInjection(WrittenOutTexts);
+  const read = useRuleText()(rule);
+  // For reading only: the rule is kept, edited and matched as it was written.
+  const shown = { title: texts.writtenOut(read.title), text: texts.writtenOut(read.text) };
+  const title = texts.writtenOut(rule.title);
   const [editing, setEditing] = useState(false);
   if (editing) {
     return (
@@ -300,7 +306,9 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
       {lead ? (
         <p className="text-sm">
           <span className="text-muted-foreground">{lead} </span>
-          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{shown.text}</code>
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap">
+            {shown.text}
+          </code>
         </p>
       ) : (
         <p className="whitespace-pre-wrap text-sm text-muted-foreground">{shown.text}</p>
@@ -309,14 +317,11 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
         <RuleScope rule={rule} />
         {!rule.builtIn && (
           <span className="ml-auto flex gap-1">
-            <IconButton
-              label={t('rules.edit', { title: rule.title })}
-              onClick={() => setEditing(true)}
-            >
+            <IconButton label={t('rules.edit', { title })} onClick={() => setEditing(true)}>
               <Pencil aria-hidden />
             </IconButton>
             <IconButton
-              label={t('rules.remove', { title: rule.title })}
+              label={t('rules.remove', { title })}
               onClick={() => void run('rules.remove', { ruleId: rule.id })}
             >
               <Trash2 aria-hidden />
@@ -332,20 +337,22 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
 function SuggestedRule({ rule }: { rule: RuleView }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const texts = useInjection(WrittenOutTexts);
+  const title = texts.writtenOut(rule.title);
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 p-4">
       <p className="text-xs font-medium text-muted-foreground">
         {t('rules.suggested', { name: rule.proposedBy?.name ?? t('rules.colleague') })}
       </p>
-      <h3 className="font-medium">{rule.title}</h3>
-      <p className="whitespace-pre-wrap text-sm">{rule.text}</p>
+      <h3 className="font-medium">{title}</h3>
+      <p className="whitespace-pre-wrap text-sm">{texts.writtenOut(rule.text)}</p>
       <div className="flex flex-wrap items-center gap-2">
         <RuleScope rule={rule} />
         <span className="ml-auto flex gap-2">
           <Button
             size="sm"
             variant="outline"
-            aria-label={t('rules.dismissRule', { title: rule.title })}
+            aria-label={t('rules.dismissRule', { title })}
             onClick={() => void run('rules.remove', { ruleId: rule.id })}
           >
             <X />
@@ -353,7 +360,7 @@ function SuggestedRule({ rule }: { rule: RuleView }) {
           </Button>
           <Button
             size="sm"
-            aria-label={t('rules.acceptRule', { title: rule.title })}
+            aria-label={t('rules.acceptRule', { title })}
             onClick={() => void run('rules.accept', { ruleId: rule.id })}
           >
             <Check />

@@ -1,4 +1,5 @@
 import type { WorkshopKind, WorkshopSecretField } from '@cubo/contract/kernel/Workshops';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, type Failure, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
@@ -105,6 +106,7 @@ function setup() {
     models.floorChatText,
     models.workshopRules,
     new WorkshopContexts(models.compaction),
+    new WrittenOutTexts(),
   );
   const said = async (id: string) => {
     const [entries] = await workshops.transcript(id);
@@ -264,6 +266,38 @@ describe('Workshops', () => {
       // Assert
       expect(JSON.stringify(workshops.list()[0]?.question)).not.toContain('secret-');
       expect(workshops.list()[0]?.question).not.toHaveProperty('otherShell');
+    });
+
+    it('writes out what would not show in a question’s title and detail', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+
+      // Act
+      void runtime.lastSession.requestPermission({
+        ...question('q'),
+        title: 'Which\u202E one?',
+        detail: 'Pick\u200B one',
+      });
+
+      // Assert
+      expect(workshops.list()[0]?.question).toMatchObject({
+        title: 'Which\\u202e one?',
+        detail: 'Pick\\u200b one',
+      });
+    });
+
+    it('adds no detail to a question that has none', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+      const { detail: _none, ...asked } = question('q');
+
+      // Act
+      void runtime.lastSession.requestPermission(asked);
+
+      // Assert
+      expect(workshops.list()[0]?.question).not.toHaveProperty('detail');
     });
 
     it('takes no answer meant for the question before the one on show', async () => {

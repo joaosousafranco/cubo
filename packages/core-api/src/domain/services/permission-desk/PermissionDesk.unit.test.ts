@@ -1,5 +1,6 @@
 import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { anAgentType, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -90,6 +91,7 @@ function deskOf(
     officeAddresses(),
     new SequentialIds(),
     mock<FloorLead>({ answerMidTurn: given.answerMidTurn ?? (async () => ({ kind: 'user' })) }),
+    new WrittenOutTexts(),
   );
 }
 
@@ -899,6 +901,7 @@ describe('PermissionDesk', () => {
             kind: 'permission',
             outcome: 'allowed',
             optionName: 'Per invoice',
+            question: true,
             answeredBy: 'Marta',
           }),
         });

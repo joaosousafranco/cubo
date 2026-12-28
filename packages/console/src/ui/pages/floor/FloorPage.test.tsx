@@ -1466,6 +1466,25 @@ describe('FloorPage', () => {
       ]);
     });
 
+    it('marks a title’s line breaks in the one line a bubble says', () => {
+      // Arrange
+      const asking = {
+        ...snapshot,
+        tasks: [
+          aTask({
+            status: 'waiting',
+            pendingPermission: { id: 'c', title: 'cd a\nls', options: [], requestedAt: NOW },
+          }),
+        ],
+      };
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: asking });
+
+      // Assert
+      expect(container.querySelector('[data-bubble="hand"]')?.textContent).toContain('cd a ⏎ ls');
+    });
+
     it('shows on the name card how full the context of each person’s work is, tinted near the limits', () => {
       // Arrange
       const filling = {
