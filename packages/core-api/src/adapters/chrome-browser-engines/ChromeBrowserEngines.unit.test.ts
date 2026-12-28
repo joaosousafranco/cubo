@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createContext, runInContext } from 'node:vm';
 
 import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { FakeCdpSocket } from '../../../test/FakeCdpSocket';
@@ -152,7 +151,7 @@ describe('ChromeBrowserEngines', () => {
         'Target.createTarget',
         'Target.attachToTarget',
         'Page.enable',
-        'Page.addScriptToEvaluateOnNewDocument',
+        'Runtime.enable',
       ],
       [{ params: {}, sessionId: 'session-1' }],
     ]);
@@ -412,12 +411,36 @@ describe('ChromeBrowserEngines', () => {
       expect(value).toEqual(result);
     });
 
-    it('runs the office’s own script in a world of its own, which the page’s scripts cannot reach', async () => {
-      // Arrange
-      const socket = fakeChrome({
-        'Page.createIsolatedWorld': { executionContextId: 7 },
+    /** A browser that makes the office's world, numbered 7, and says so as Chrome does, before it answers. */
+    const withWorld = (
+      replies: Replies = {},
+      context: Record<string, unknown> = {},
+      also: (socket: FakeCdpSocket) => void = () => undefined,
+    ) => {
+      const made = { id: 7, uniqueId: 'office.1', name: 'cubo', ...context };
+      const socket: FakeCdpSocket = fakeChrome({
         'Runtime.evaluate': { result: { value: 'read' } },
+        ...replies,
       });
+      const send = socket.send.bind(socket);
+      socket.send = (text) => {
+        const call = JSON.parse(text);
+        if (call.method === 'Page.createIsolatedWorld') {
+          socket.emit(
+            'Runtime.executionContextCreated',
+            { context: { auxData: { type: 'isolated', frameId: 'target-1' }, ...made } },
+            call.sessionId,
+          );
+          also(socket);
+        }
+        send(text);
+      };
+      return socket;
+    };
+
+    it('runs the office’s own script in a world of its own, by the id no other world is ever given', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
       const { page } = await aPage(socket);
 
       // Act
@@ -431,34 +454,56 @@ describe('ChromeBrowserEngines', () => {
       expect(onSession(socket, 'Runtime.evaluate')).toEqual([
         {
           params: {
-            expression: expect.stringContaining('document.title'),
+            expression: 'document.title',
             returnByValue: true,
             awaitPromise: true,
-            contextId: 7,
+            uniqueContextId: 'office.1',
           },
           sessionId: 'session-1',
         },
       ]);
     });
 
-    it('runs it only in the world it marked, whatever else has been given that world’s number', async () => {
+    it.each<[string, Record<string, unknown>]>([
+      ['the page’s own', { name: '', auxData: { type: 'default', frameId: 'target-1' } }],
+      ['another frame’s', { auxData: { type: 'isolated', frameId: 'child' } }],
+      ['of another name', { name: 'other' }],
+      ['not isolated', { auxData: { type: 'default', frameId: 'target-1' } }],
+    ])('runs nothing in a world that is %s', async (_case, context) => {
       // Arrange
-      const socket = fakeChrome({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const socket = withWorld(
+        { 'Page.createIsolatedWorld': { executionContextId: 7 } },
+        context,
+      );
       const { page } = await aPage(socket);
 
       // Act
-      await page.inspect('"read"');
+      const value = await page.inspect('document.title');
 
       // Assert
-      const mark = onSession(socket, 'Page.addScriptToEvaluateOnNewDocument')[0]?.params;
-      const run = onSession(socket, 'Runtime.evaluate')[0]?.params;
-      const office = createContext({});
-      runInContext(`${mark?.source}`, office);
-      expect(mark).toMatchObject({ worldName: 'cubo', runImmediately: true });
-      expect(runInContext(`${run?.expression}`, office)).toBe('read');
-      expect(() => runInContext(`${run?.expression}`, createContext({}))).toThrow(
-        'The page changed while it was read.',
+      expect([value, onSession(socket, 'Runtime.evaluate')]).toEqual([
+        [undefined, new BrowserFailure('The page changed while it was read.')],
+        [],
+      ]);
+    });
+
+    it('forgets its worlds once the page is left', async () => {
+      // Arrange
+      const socket = withWorld(
+        { 'Page.createIsolatedWorld': { executionContextId: 7 } },
+        {},
+        (chrome) => chrome.emit('Runtime.executionContextsCleared', {}, 'session-1'),
       );
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect(value).toEqual([
+        undefined,
+        new BrowserFailure('The page changed while it was read.'),
+      ]);
     });
 
     it.each<[string, Replies, string]>([
@@ -466,7 +511,7 @@ describe('ChromeBrowserEngines', () => {
       ['the script fails in it', { 'Runtime.evaluate': { error: 'Context gone' } }, 'Context gone'],
     ])('says why it could not read the page: %s', async (_case, replies, message) => {
       // Arrange
-      const socket = fakeChrome({
+      const socket = withWorld({
         'Page.createIsolatedWorld': { executionContextId: 7 },
         ...replies,
       });
@@ -1125,7 +1170,7 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(
-        socket.methods().filter((method) => /^(Fetch|Runtime)\.|AutoAttach/.test(method)),
+        socket.methods().filter((method) => /^Fetch\.|runIfWaiting|AutoAttach/.test(method)),
       ).toEqual([]);
     });
 

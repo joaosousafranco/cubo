@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
@@ -44,8 +42,8 @@ const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: t
 
 /** One page of Chrome, reached on its own DevTools session. */
 class ChromePage implements BrowserPage {
-  /** Set in the office's world of every document of the page, and nowhere the page's scripts can see it. */
-  private readonly mark = `cubo_${randomUUID().replaceAll('-', '')}`;
+  /** The unique id of each of the office's worlds in the page, by the number Chrome answers for it. */
+  private readonly worlds = new Map<number, string>();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
   closing = false;
 
@@ -60,14 +58,26 @@ class ChromePage implements BrowserPage {
     return this.cdp.send(method, params, this.sessionId);
   }
 
-  /** Turns on the page's events, and marks the office's world in the document it holds and every one after. */
+  /** Turns on the page's events, its script worlds among them. */
   async prepare(): Promise<void> {
     await this.send('Page.enable');
-    await this.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `globalThis.${this.mark} = true;`,
-      worldName: OFFICE_WORLD,
-      runImmediately: true,
-    });
+    await this.send('Runtime.enable');
+  }
+
+  /** A script world was made in the page: the office's own in the main frame, which has the target's id, is kept. */
+  worldMade(params: Fields): void {
+    const context = this.fields.record(params, 'context');
+    const about = this.fields.record(context, 'auxData');
+    if (
+      this.fields.text(context, 'name') === OFFICE_WORLD &&
+      this.fields.text(about, 'type') === 'isolated' &&
+      this.fields.text(about, 'frameId') === this.id
+    )
+      this.worlds.set(this.fields.number(context, 'id'), this.fields.text(context, 'uniqueId'));
+  }
+
+  worldsGone(): void {
+    this.worlds.clear();
   }
 
   async navigate(url: string): Promise<Result<void, BrowserFailure>> {
@@ -168,17 +178,16 @@ class ChromePage implements BrowserPage {
   }
 
   async inspect(expression: string): Promise<Result<unknown, BrowserFailure>> {
-    // Chrome gives the same world again for one name, until the page is left: the main frame has its target's id.
+    // Chrome gives the same world again for one name, until the page is left.
     const [world, failure] = await this.send('Page.createIsolatedWorld', {
       frameId: this.id,
       worldName: OFFICE_WORLD,
     });
     if (failure) return Fail(failure);
-    // Chrome may give the world's number to one of the page's own once the page is left, so the script checks the mark.
-    const guarded =
-      `globalThis.${this.mark} === true ? (${expression}) : ` +
-      `(() => { throw new Error('The page changed while it was read.'); })()`;
-    return this.run(guarded, { contextId: this.fields.number(world, 'executionContextId') });
+    // A world's number may be given to one of the page's own once the page is left; its unique id never is.
+    const uniqueContextId = this.worlds.get(this.fields.number(world, 'executionContextId'));
+    if (!uniqueContextId) return Fail(new BrowserFailure('The page changed while it was read.'));
+    return this.run(expression, { uniqueContextId });
   }
 
   private async run(
@@ -315,6 +324,10 @@ class ChromeEngine implements BrowserEngine {
     await this.chrome.exited;
   }
 
+  private pageOn(sessionId: string | undefined): ChromePage | undefined {
+    return [...this.pages.values()].find((page) => page.sessionIdIs(sessionId));
+  }
+
   /** A page of a followed browser, shown once. */
   private async show(info: Fields): Promise<void> {
     const targetId = this.fields.text(info, 'targetId');
@@ -418,7 +431,15 @@ class ChromeEngine implements BrowserEngine {
       return;
     }
     if (method === 'Page.screencastFrame') {
-      [...this.pages.values()].find((page) => page.sessionIdIs(sessionId))?.framed(params);
+      this.pageOn(sessionId)?.framed(params);
+      return;
+    }
+    if (method === 'Runtime.executionContextCreated') {
+      this.pageOn(sessionId)?.worldMade(params);
+      return;
+    }
+    if (method === 'Runtime.executionContextsCleared') {
+      this.pageOn(sessionId)?.worldsGone();
       return;
     }
     const info = this.fields.record(params, 'targetInfo');

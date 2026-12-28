@@ -3,10 +3,11 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 
 import { listeningOffice } from '../../../test/ListeningOffice';
 import type { BrowserFrame } from '../../domain/models/Browser';
+import type { CdpSocket } from '../cdp-connection/CdpConnection';
 import { CdpFields } from '../cdp-fields/CdpFields';
 import { CdpSockets } from '../cdp-sockets/CdpSockets';
 import { ChromeLocations } from '../chrome-locations/ChromeLocations';
@@ -168,6 +169,99 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       reached: [],
     });
   });
+  it('reads a sandboxed page in the office’s world, and never in a page’s own after a move to another site', async () => {
+    // Arrange: two names of one local server are two sites, each with scripts of its own; the first is sandboxed.
+    const site = createServer((request, response) =>
+      response
+        .writeHead(200, {
+          'content-type': 'text/html',
+          ...(request.url === '/sandbox' ? { 'content-security-policy': 'sandbox' } : {}),
+        })
+        .end(
+          `<h1>Here</h1><script>window.ofThePage = 1</script>` +
+            // Enough worlds of the page's own that a number left behind on the other site names one of them.
+            `<iframe srcdoc="<script>window.ofThePage = 1</script>"></iframe>`.repeat(
+              request.url === '/other' ? 40 : 12,
+            ),
+        ),
+    );
+    const port = await new Promise<number>((resolve) =>
+      site.listen(0, () => {
+        const address = site.address();
+        resolve(typeof address === 'object' && address ? address.port : 0);
+      }),
+    );
+    // Holds the script back once the world it goes to is known, while the page moves on, as a slow read would.
+    let holding = false;
+    let held: (send: () => void) => void = () => undefined;
+    const sockets = new CdpSockets();
+    const slow = mock<CdpSockets>({
+      open: async (endpoint: string) => {
+        const [socket, failure] = await sockets.open(endpoint);
+        if (!socket) return Fail(failure);
+        return Ok<CdpSocket>({
+          send: (text) => {
+            if (holding && JSON.parse(text).method === 'Runtime.evaluate') {
+              holding = false;
+              held(() => socket.send(text));
+            } else socket.send(text);
+          },
+          close: () => socket.close(),
+          onClose: (listener) => socket.onClose(listener),
+          onMessage: (listener) => socket.onMessage(listener),
+        });
+      },
+    });
+    const folder = mkdtempSync(join(tmpdir(), 'xpo-real-chrome-'));
+    const engines = new ChromeBrowserEngines(
+      new ChromeLocations(),
+      new ChromeProcess(new ProfileHolders(new NodeProcesses())),
+      slow,
+      new QuietRemover(),
+      new CdpFields(),
+      listeningOffice(),
+    );
+    const [engine, failure] = await engines.launch(join(folder, 'profile'), {
+      changed: () => undefined,
+      opened: () => undefined,
+      closed: () => undefined,
+      ended: () => undefined,
+    });
+    if (!engine) throw new Error(String(failure?.message));
+    const [page] = await engine.newPage('about:blank');
+    if (!page) throw new Error('no page');
+    const read = '[document.querySelector("h1")?.textContent, typeof window.ofThePage]';
+
+    // Act
+    await page.navigate(`http://localhost:${port}/sandbox`);
+    const sandboxed = await page.inspect(read);
+    await page.navigate(`http://localhost:${port}/plain`);
+    const plain = await page.inspect(read);
+    const waiting = new Promise<() => void>((resolve) => {
+      held = resolve;
+    });
+    holding = true;
+    const overtaken = page.inspect(read);
+    const release = await waiting;
+    await page.navigate(`http://127.0.0.1:${port}/other`);
+    await page.evaluate(
+      `new Promise((done) => document.readyState === 'complete' ? done() : addEventListener('load', done))`,
+    );
+    release();
+    const late = await overtaken;
+    await engine.close();
+    site.closeAllConnections();
+    await new Promise((resolve) => site.close(resolve));
+    rmSync(folder, { recursive: true, force: true });
+
+    // Assert
+    expect([sandboxed, plain, late[0]]).toEqual([
+      [['Here', 'undefined'], undefined],
+      [['Here', 'undefined'], undefined],
+      undefined,
+    ]);
+  });
+
   it('keeps pages off the browser’s own debugging endpoint, over HTTP and over its WebSocket', async () => {
     // Arrange: a site, and the real Chrome's debugging address, taken from the launch.
     const site = createServer((_request, response) =>
