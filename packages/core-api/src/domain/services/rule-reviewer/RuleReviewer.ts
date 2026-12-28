@@ -215,9 +215,7 @@ export class RuleReviewer {
         if (this.rulesService.version !== version) return this.underCurrentRules(asked);
       }
       const root = this.rootOf(task);
-      const run = this.journal.get(root)?.repeat?.runs;
-      const spent = this.used.get(root);
-      const used = spent && spent.run === run ? spent.count : 0;
+      const { run, count: used } = this.usedBy(root);
       if (used >= TASK_REVIEW_BUDGET) return settled(this.spentOut(used));
       this.used.set(root, { run, count: used + 1 });
       const judge = { harnessId, checks: { used: used + 1, limit: TASK_REVIEW_BUDGET } };
@@ -230,6 +228,18 @@ export class RuleReviewer {
       return { verdict, stale };
     };
     return key === undefined ? asking() : this.shared(key, asked, asking);
+  }
+
+  /**
+   * The checks of the run a root task is in. Only a later run starts the count again: a schedule stopped, or set again,
+   * is no new run.
+   */
+  private usedBy(root: string): Used {
+    const run = this.journal.get(root)?.repeat?.runs;
+    const spent = this.used.get(root);
+    if (run === undefined) return { run: spent?.run, count: spent?.count ?? 0 };
+    const later = spent?.run !== undefined && run > spent.run;
+    return { run, count: later ? 0 : (spent?.count ?? 0) };
   }
 
   /**

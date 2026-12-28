@@ -2236,4 +2236,34 @@ describe('RuleReviewer, the checks of a task that repeats', () => {
       { kind: 'none', review: { checks: { used: 1 } } },
     ]);
   });
+
+  it.each([
+    ['its schedule is stopped', [undefined]],
+    ['its schedule is stopped and set again', [undefined, 0]],
+  ])('keeps the count of the run when %s', async (_case, later) => {
+    // Arrange
+    const repeat = {
+      instruction: 'Check the inbox',
+      everySeconds: 600,
+      paused: false,
+      runs: 1,
+      quietRuns: 0,
+    };
+    const task = aTask({ repeat });
+    const { addRule, check, journal } = await setup({ task });
+    await addRule(ASK_RULE);
+    await check(aRequest({ title: 'first' }));
+
+    // Act
+    const used = [];
+    for (const [index, runs] of later.entries()) {
+      journal.save({ ...task, repeat: runs === undefined ? undefined : { ...repeat, runs } });
+      used.push(await check(aRequest({ title: `later ${index}` })));
+    }
+
+    // Assert
+    expect(used).toMatchObject(
+      later.map((_runs, index) => ({ review: { checks: { used: index + 2 } } })),
+    );
+  });
 });
