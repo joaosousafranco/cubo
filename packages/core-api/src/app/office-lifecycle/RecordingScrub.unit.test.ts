@@ -97,6 +97,37 @@ describe('RecordingScrub', () => {
     expect(write).toThrow('The recording still names this machine');
   });
 
+  it.each([
+    ['a title split over two chunks', ['\u001b]0;jd', 'oe\u0007$ ']],
+    ['a title ended the other way', ['\u001b]2;code on jdoe-lap', 'top\u001b\\']],
+    ['a link split over two chunks', ['\u001b]8;;file:///Users/j', 'doe/a\u0007a']],
+  ])('refuses to write a terminal title that still names the machine: %s', (_case, chunks) => {
+    // Arrange
+    const events = chunks.map((data) => ({ type: 'terminal', tabId: 't1', data }));
+
+    // Act
+    const write = () => scrub.json({ events });
+
+    // Assert
+    expect(write).toThrow('The recording still names this machine');
+  });
+
+  it('writes terminal titles that are already neutral, split or whole', () => {
+    // Arrange
+    const events = [
+      '\u001b]0;user@host: /home/user\u0007',
+      '\u001b]0;us',
+      'er@host\u001b\\$ ',
+      '\u001b]8;;file://host/home/user/a\u0007a\u001b]8;;\u0007',
+    ].map((data) => ({ type: 'terminal', tabId: 't1', data }));
+
+    // Act
+    const written = scrub.json({ events });
+
+    // Assert
+    expect(JSON.parse(written)).toEqual({ events });
+  });
+
   it('reads each tab’s output apart', () => {
     // Arrange
     const events = [
