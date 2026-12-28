@@ -215,14 +215,17 @@ export class Palette {
           playbook,
         }),
       ),
-      ...snapshot.rules.map(
-        (rule): PaletteEntry<never> => ({
-          kind: 'rule',
-          key: `rule:${rule.id}`,
-          text: rule.title,
-          rule,
-        }),
-      ),
+      ...snapshot.rules
+        // A sentence rule the office does not check is not one to find.
+        .filter((rule) => rule.kind !== 'sentence' || snapshot.sentenceRules)
+        .map(
+          (rule): PaletteEntry<never> => ({
+            kind: 'rule',
+            key: `rule:${rule.id}`,
+            text: rule.title,
+            rule,
+          }),
+        ),
     ];
   }
 
