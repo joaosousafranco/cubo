@@ -5,6 +5,8 @@ import {
   type AppRunner,
   MAX_WALL_SCREENS,
 } from '@cubo/contract/kernel/Apps';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -87,6 +89,7 @@ export class AppsService {
     dataFolder: OfficeDataFolder,
     private readonly appRules: AppRules,
     private readonly rules: RulesService,
+    private readonly written: WrittenOutTexts,
   ) {
     this.appsHome = dataFolder.globalPath('apps');
   }
@@ -321,7 +324,9 @@ export class AppsService {
     const [app, missing] = this.find(appId);
     if (missing) return Fail(missing);
     if (!app.grants.page || app.pageHtml === undefined) {
-      return Fail(new InvalidAppFailure(`${app.title} may not show its page.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} may not show its page.`),
+      );
     }
     return Ok(app.pageHtml);
   }
@@ -334,7 +339,9 @@ export class AppsService {
     const [app, missing] = this.find(appId);
     if (missing) return Fail(missing);
     if (!this.appRules.availableOn(app, floorId))
-      return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} is not on that floor.`),
+      );
     return Ok(this.appRules.stateOn(app, floorId) ?? null);
   }
 
@@ -363,23 +370,40 @@ export class AppsService {
     if (missing) return Fail(missing);
     const floorId = on ?? app.floorId;
     if (!this.appRules.availableOn(app, floorId))
-      return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} is not on that floor.`),
+      );
     const command = app.commands.find((each) => each.name === commandName);
-    if (!command) return Fail(new InvalidAppFailure(`${app.title} has no command ${commandName}.`));
+    if (!command)
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} has no command ${commandName}.`),
+      );
     const badInput = this.appRules.inputProblem(input);
     if (badInput !== undefined) return Fail(new InvalidAppFailure(badInput));
     if (!app.grants.commands.includes(command.name)) {
-      return Fail(new InvalidAppFailure(`${command.title} of ${app.title} is switched off.`));
+      return Fail(
+        new InvalidAppFailure(
+          `${this.written.quotable(command.title)} of ${this.written.quotable(app.title)} is switched off.`,
+        ),
+      );
     }
     if (by === 'tool' && !app.grants.tools) {
-      return Fail(new InvalidAppFailure(`People may not run ${app.title}'s commands.`));
+      return Fail(
+        new InvalidAppFailure(`People may not run ${this.written.quotable(app.title)}'s commands.`),
+      );
     }
     if (by === 'automation' && !app.grants.automations) {
-      return Fail(new InvalidAppFailure(`Automations may not run ${app.title}'s commands.`));
+      return Fail(
+        new InvalidAppFailure(
+          `Automations may not run ${this.written.quotable(app.title)}'s commands.`,
+        ),
+      );
     }
     const key = `${app.id}:${command.name}`;
     if (this.running.has(key))
-      return Fail(new InvalidAppFailure(`${command.title} is running already.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(command.title)} is running already.`),
+      );
     const [floor, floorFailure] = await this.floors.get(floorId);
     if (floorFailure) return Fail(floorFailure);
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
@@ -507,9 +531,11 @@ export class AppsService {
     if (missing) return Fail(missing);
     const floorId = on ?? app.floorId;
     if (!this.appRules.availableOn(app, floorId))
-      return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} is not on that floor.`),
+      );
     if (!app.lead || !app.grants.lead)
-      return Fail(new InvalidAppFailure(`${app.title} has no lead to ask.`));
+      return Fail(new InvalidAppFailure(`${this.written.quotable(app.title)} has no lead to ask.`));
     if (!request.trim()) return Fail(new InvalidAppFailure('Say what the lead should do.'));
     return this.startLead(app, request.trim(), floorId, app.lead);
   }
@@ -622,7 +648,9 @@ export class AppsService {
     const [app, missing] = this.find(appId);
     if (missing) return Fail(missing);
     if (!this.appRules.availableOn(app, floorId))
-      return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} is not on that floor.`),
+      );
     const hung = this.list().filter(
       (each) => each.id !== app.id && this.appRules.onWallOf(each, floorId),
     );
