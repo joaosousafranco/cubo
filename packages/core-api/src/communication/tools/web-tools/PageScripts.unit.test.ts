@@ -530,3 +530,54 @@ describe('onPage, the element with focus', () => {
     expect(answer).toEqual({ label, unread: true });
   });
 });
+
+describe('onPage, a focused element with a long label', () => {
+  const focusedButton = (name: string) => {
+    show(`<button>${name}</button>`);
+    document.querySelector('button')!.focus();
+    return onPage({ do: 'focused' });
+  };
+  /** What a button's label holds besides its name. */
+  const AROUND = '- button "" [ref=1]'.length;
+
+  it('gives a label of up to 4000 characters whole', () => {
+    // Arrange
+    const name = 'n'.repeat(4_000 - AROUND);
+
+    // Act
+    const answer = focusedButton(name);
+
+    // Assert
+    expect(answer).toEqual({ label: `- button "${name}" [ref=1]` });
+  });
+
+  it('cuts a longer one, and says that not all of it was read', () => {
+    // Arrange
+    const name = 'n'.repeat(4_001 - AROUND);
+    const label = `- button "${name}" [ref=1]`;
+
+    // Act
+    const answer = focusedButton(name);
+
+    // Assert
+    expect(answer).toEqual({
+      label: `${label.slice(0, 4_000)}\n[… cut at 4000 characters]`,
+      unread: true,
+    });
+  });
+
+  it('cuts the label of a frame just as short', () => {
+    // Arrange
+    show(`<iframe tabindex="0" title="${'t'.repeat(5_000)}"></iframe>`);
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const answer = onPage({ do: 'focused' });
+
+    // Assert
+    expect(answer).toEqual({
+      label: `a frame: "${'t'.repeat(4_000 - 'a frame: "'.length)}\n[… cut at 4000 characters]`,
+      unread: true,
+    });
+  });
+});

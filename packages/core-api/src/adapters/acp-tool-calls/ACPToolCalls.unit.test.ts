@@ -1,4 +1,6 @@
 import type * as acp from '@agentclientprotocol/sdk';
+import { PayloadSecrets } from '../../domain/models/PayloadSecrets';
+import { RuleReviewing } from '../../domain/models/RuleReviewing';
 import { MAX_REVIEW_INPUT } from '../../domain/models/RuleReviewPolicy';
 import { ACPToolCalls, REMEMBERED_CALLS } from './ACPToolCalls';
 
@@ -72,6 +74,39 @@ describe('ACPToolCalls', () => {
 
       // Assert
       expect(full).toMatchObject({ rawInput: { part: 2 }, content: [DIFF] });
+    });
+
+    it('fills in the files a call names, so one it shows no change for leaves the request missing', () => {
+      // Arrange
+      const calls = new ACPToolCalls();
+      const locations = [{ path: '/work/a.ts' }, { path: '/work/big.ts' }];
+      calls.note(started({ rawInput: {}, content: [DIFF], locations }));
+      calls.note(changed({ status: 'in_progress' }));
+
+      // Act
+      const { toolCall } = calls.completed({ toolCallId: 'call-1' });
+      const whole = new RuleReviewing(new PayloadSecrets()).saysWhatRuns({
+        title: 'Edit files',
+        content: toolCall.content ?? [],
+        locations: toolCall.locations ?? [],
+      });
+
+      // Assert
+      expect([toolCall.locations, whole]).toEqual([locations, false]);
+    });
+
+    it('keeps the files the request names itself, and fills an empty list', () => {
+      // Arrange
+      const calls = new ACPToolCalls();
+      calls.note(started({ locations: [{ path: '/work/a.ts' }] }));
+
+      // Act
+      const named = [[{ path: '/work/own.ts' }], []].map(
+        (locations) => calls.completed({ toolCallId: 'call-1', locations }).toolCall.locations,
+      );
+
+      // Assert
+      expect(named).toEqual([[{ path: '/work/own.ts' }], [{ path: '/work/a.ts' }]]);
     });
 
     it('gives no title to a call that was reported without one', () => {
@@ -196,6 +231,7 @@ describe('ACPToolCalls, a report longer than the reviewer is sent', () => {
   it.each<[string, Partial<acp.ToolCall>]>([
     ['input', { rawInput: { text: long } }],
     ['diff', { content: [{ type: 'diff', path: '/a', newText: long }] }],
+    ['list of files', { locations: [{ path: long }] }],
   ])(
     'keeps of a %s only that it was too long, for a request that leaves it out',
     (_case, report) => {
@@ -228,15 +264,22 @@ describe('ACPToolCalls, a report longer than the reviewer is sent', () => {
     expect(full).toEqual({ toolCall: { ...own, title: 'Edit files' } });
   });
 
-  it('keeps no title that long', () => {
+  it('keeps of a title that long only that it was too long', () => {
     // Arrange
     const calls = new ACPToolCalls();
     calls.note(started({ title: `${long}x` }));
+    calls.note(changed({ status: 'in_progress' }));
 
     // Act
-    const full = calls.completed({ toolCallId: 'call-1' });
+    const full = [
+      calls.completed({ toolCallId: 'call-1' }),
+      calls.completed({ toolCallId: 'call-1', title: 'Own' }),
+    ];
 
     // Assert
-    expect(full).toEqual({ toolCall: { toolCallId: 'call-1' } });
+    expect(full).toEqual([
+      { toolCall: { toolCallId: 'call-1' }, tooLong: true },
+      { toolCall: { toolCallId: 'call-1', title: 'Own' } },
+    ]);
   });
 });

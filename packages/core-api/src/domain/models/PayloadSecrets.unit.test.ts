@@ -1,3 +1,4 @@
+import { MixedRunShape } from './MixedRunShape';
 import { PayloadSecrets } from './PayloadSecrets';
 
 const secrets = new PayloadSecrets();
@@ -516,5 +517,23 @@ describe('PayloadSecrets', () => {
       // Assert
       expect(shown).toEqual(['id-[hidden]', '-eyJ-eyJ.[hidden]', 'a.[hidden]']);
     });
+  });
+});
+
+describe('PayloadSecrets, keys told from names by what they hold', () => {
+  it('looks for both through MixedRunShape, which reads each run once', () => {
+    // Arrange
+    const replaced = vi.spyOn(MixedRunShape.prototype, 'replaced');
+    const apiKey = `sk-${'Ab1x'.repeat(10)}`;
+    const chatToken = `xoxb-${'1234567890'.repeat(3)}`;
+
+    // Act
+    secrets.hideKnown(`${apiKey} ${chatToken}`, []);
+
+    // Assert
+    expect(replaced.mock.results.map(({ value }) => value)).toEqual([
+      `[hidden] ${chatToken}`,
+      '[hidden] [hidden]',
+    ]);
   });
 });

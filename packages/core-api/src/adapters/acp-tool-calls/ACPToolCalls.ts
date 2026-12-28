@@ -9,8 +9,9 @@ export const REMEMBERED_CALLS = 64;
 const TOO_LONG = Symbol('too long');
 
 type Reported = {
-  readonly title?: string;
+  readonly title?: string | typeof TOO_LONG;
   readonly rawInput?: unknown;
+  readonly locations?: readonly acp.ToolCallLocation[] | typeof TOO_LONG;
   readonly diffs: readonly acp.ToolCallContent[] | typeof TOO_LONG;
 };
 
@@ -28,7 +29,7 @@ export class ACPToolCalls {
 
   note(update: acp.SessionUpdate): void {
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return;
-    const { toolCallId, status, title, rawInput, content } = update;
+    const { toolCallId, status, title, rawInput, content, locations } = update;
     if (update.sessionUpdate === 'tool_call') {
       this.calls.delete(toolCallId);
       this.ended.delete(toolCallId);
@@ -43,9 +44,10 @@ export class ACPToolCalls {
     const known = this.calls.get(toolCallId);
     const diffs = this.diffsOf(content);
     this.calls.set(toolCallId, {
-      title: title && title.length <= MAX_REVIEW_INPUT ? title : known?.title,
+      title: title ? this.keptTitle(title) : known?.title,
       rawInput: rawInput === undefined || rawInput === null ? known?.rawInput : this.kept(rawInput),
       diffs: diffs.length > 0 ? this.kept(diffs) : (known?.diffs ?? []),
+      locations: locations?.length ? this.kept(locations) : known?.locations,
     });
     this.keepNewest(this.calls);
   }
@@ -62,17 +64,23 @@ export class ACPToolCalls {
     if (!known) return { toolCall };
     const lacksInput = toolCall.rawInput === undefined || toolCall.rawInput === null;
     const lacksDiff = this.diffsOf(toolCall.content).length === 0;
-    const tooLong =
-      (lacksInput && known.rawInput === TOO_LONG) || (lacksDiff && known.diffs === TOO_LONG);
+    const lacksLocations = !toolCall.locations?.length;
     const title = toolCall.title ?? known.title;
+    const tooLong =
+      title === TOO_LONG ||
+      (lacksInput && known.rawInput === TOO_LONG) ||
+      (lacksDiff && known.diffs === TOO_LONG) ||
+      (lacksLocations && known.locations === TOO_LONG);
+    const locations = lacksLocations && known.locations !== TOO_LONG ? known.locations : undefined;
     const rawInput = lacksInput ? known.rawInput : toolCall.rawInput;
     const diffs = lacksDiff && known.diffs !== TOO_LONG ? known.diffs : [];
     return {
       toolCall: {
         ...toolCall,
-        ...(title === undefined ? {} : { title }),
+        ...(title === undefined || title === TOO_LONG ? {} : { title }),
         ...(rawInput === undefined || rawInput === TOO_LONG ? {} : { rawInput }),
         ...(diffs.length > 0 ? { content: [...diffs, ...(toolCall.content ?? [])] } : {}),
+        ...(locations ? { locations: [...locations] } : {}),
       },
       ...(tooLong ? { tooLong } : {}),
     };
@@ -81,6 +89,10 @@ export class ACPToolCalls {
   /** A report as it came, or only that it was too long. */
   private kept<T>(report: T): T | typeof TOO_LONG {
     return JSON.stringify(report).length > MAX_REVIEW_INPUT ? TOO_LONG : report;
+  }
+
+  private keptTitle(title: string): string | typeof TOO_LONG {
+    return title.length > MAX_REVIEW_INPUT ? TOO_LONG : title;
   }
 
   private keepNewest(kept: Map<string, Reported> | Set<string>): void {

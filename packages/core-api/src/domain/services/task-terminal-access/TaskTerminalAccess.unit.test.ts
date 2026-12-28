@@ -151,4 +151,21 @@ describe('TaskTerminalAccess', () => {
       onceOnly: true,
     });
   });
+
+  it('passes on that part of what a live tool would do could not be read', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const action = { tool: 'web_press', input: { key: 'Enter' }, unread: true as const };
+
+    // Act
+    await access.decide('task-1', 'Press a key in browser tab 1', 'Enter', action);
+
+    // Assert
+    expect(ask.mock.calls[0]?.[2]).toEqual({
+      title: 'Press a key in browser tab 1',
+      ...action,
+      onceOnly: true,
+    });
+  });
 });

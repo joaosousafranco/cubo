@@ -287,16 +287,22 @@ export class PageScripts {
         while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
         if (!element || element === root || element === document.documentElement)
           return { label: 'the page itself: nothing has focus' };
+        // A label is cut far past what a button, link or field has; a cut one was not read whole.
+        const LABEL_LIMIT = 4000;
+        const labelled = (label: string) => ({
+          label: clip(label, LABEL_LIMIT),
+          ...(label.length > LABEL_LIMIT ? { unread: true } : {}),
+        });
         // What has focus inside a frame is not read, so the keys may go anywhere in it.
         if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') {
           const name = squash(element.getAttribute('title') ?? element.getAttribute('name'));
           return {
-            label: `a frame: "${name}" ${element.getAttribute('src') ?? ''}`,
+            ...labelled(`a frame: "${name}" ${element.getAttribute('src') ?? ''}`),
             unread: true,
           };
         }
         const role = roleOf(element) ?? element.tagName.toLowerCase();
-        return { label: described(element, role, mark(element)) };
+        return labelled(described(element, role, mark(element)));
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());
