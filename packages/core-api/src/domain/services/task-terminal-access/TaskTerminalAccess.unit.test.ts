@@ -57,6 +57,25 @@ describe('TaskTerminalAccess', () => {
     expect(seat).toEqual({ floorId: 'floor-1', name: 'An agent', cwd: '/work/orders-api' });
   });
 
+  it('seats a sub-task in its parent’s folder', async () => {
+    // Arrange
+    const worktree = {
+      repository: '/work/orders-api',
+      path: '/work/orders-api.worktrees/fix',
+      branch: 'xp/fix',
+    };
+    const { access } = await accessFor([
+      aTask({ id: 'parent', status: 'idle', worktree }),
+      aTask({ status: 'idle', parentTaskId: 'parent' }),
+    ]);
+
+    // Act
+    const seat = await access.seat('task-1');
+
+    // Assert
+    expect(seat?.cwd).toBe('/work/orders-api.worktrees/fix');
+  });
+
   it('seats nobody for a task it does not know, or on a floor that closed', async () => {
     // Arrange
     const { access } = await accessFor([aTask({ status: 'idle', floorId: 'gone' })]);

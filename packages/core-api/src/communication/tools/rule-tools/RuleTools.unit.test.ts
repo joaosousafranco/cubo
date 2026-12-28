@@ -24,7 +24,7 @@ function setup(staff: StaffMember[] = [aStaffMember()]) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
-    { isWindows: () => false },
+    { isWindows: () => false, isMac: () => false },
     new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] })),
   );
   const tasks = new Map([

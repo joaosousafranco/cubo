@@ -53,7 +53,18 @@ export type AgentPermissionRequest = Omit<
   | 'pageUnread'
 > &
   CommandWords &
-  Reported & { readonly starts?: AskedCommand };
+  Reported &
+  NamedFiles & { readonly starts?: AskedCommand };
+
+/** What a request says of the files it names, apart from the list of them a card keeps. */
+export type NamedFiles = {
+  /** It names files and gives no location of its own: the limits read them; they alone never open a workshop's folder. */
+  readonly unlocated?: true;
+  /** The locations it gives, as sent: what “Always” matches. */
+  readonly locations?: readonly string[];
+  /** Where a move sends a file. */
+  readonly destinations?: readonly string[];
+};
 
 /**
  * Where a request was filled in from its call's earlier reports, what it said itself, for the dial and the limits: a
@@ -131,6 +142,8 @@ export type PermissionRequest = {
   readonly detailCut?: number;
   /** Part of what it would do was too long or too deeply nested to read: it is never judged as the whole. */
   readonly partlyUnread?: true;
+  /** A typed rule has the card's title, and does not cover it: the agent asked under another one. */
+  readonly otherTitle?: true;
   /** The files it would touch, as the agent gave them. */
   readonly paths?: readonly string[];
   readonly options: readonly PermissionOption[];

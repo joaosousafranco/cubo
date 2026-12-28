@@ -333,6 +333,8 @@ export type PermissionRequestView = {
   readonly detailCut?: number;
   /** Part of what it would do could not be read, so it is not all here. */
   readonly partlyUnread?: true;
+  /** A typed rule has the card's title, and does not cover it: the agent asked under another one. */
+  readonly otherTitle?: true;
   readonly options: readonly {
     readonly id: string;
     readonly name: string;
@@ -597,6 +599,8 @@ export type ActingView = {
   readonly detail?: string;
   /** How many more characters the whole text has than the one here. */
   readonly detailCut?: number;
+  /** Part of the request was not read, so the text is not all it did. */
+  readonly partlyUnread?: true;
   readonly level: AutonomyLevel;
   readonly at: string;
 };

@@ -23,12 +23,15 @@ import {
   PermissionPolicy,
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RequestKinds } from '../../models/RequestKinds';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type { RulePlace } from '../../models/Rule';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   AskedCommand,
   CommandWords,
+  NamedFiles,
   PermissionOption,
   PermissionOptionKind,
   PermissionRequest,
@@ -119,6 +122,8 @@ export type GoneAhead = {
   readonly detail?: string;
   /** How many characters the text leaves out. */
   readonly detailCut?: number;
+  /** Part of the request was not read, so the text is not all it did. */
+  readonly partlyUnread?: true;
 };
 
 /** Knows the limits a task may not break: the one a request breaks, if any. */
@@ -177,6 +182,7 @@ export class PermissionDesk {
     private readonly written: WrittenOutTexts,
     /** When a request is the very one you allowed for good, or the very one another card holds. */
     private readonly exactRequests: ExactRequests,
+    private readonly requestKinds: RequestKinds,
   ) {}
 
   /**
@@ -187,7 +193,8 @@ export class PermissionDesk {
     taskId: string,
     request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
       CommandWords &
-      Reported & { readonly starts?: AskedCommand },
+      Reported &
+      NamedFiles & { readonly starts?: AskedCommand },
     reviewInput?: ReviewInput,
   ): Promise<DeskDecision> {
     const task = this.journal.get(taskId);
@@ -207,6 +214,11 @@ export class PermissionDesk {
       // What the reports filled in is for deciding here: the card shows the request as filled in.
       asAsked,
       reportedKind,
+      // For a workshop alone.
+      unlocated: _unlocated,
+      // For “Always” and the limits, never for a card.
+      locations,
+      destinations,
       // What “Always” covers is the office's to say.
       always: _always,
       digest: _digest,
@@ -226,7 +238,7 @@ export class PermissionDesk {
     const digest = this.exactRequests.sameAs(held.id, { ...held, ...reported }, reviewInput);
     const full = { ...held, digest };
     // What a limit, an ability or the office's address reads: the kind the reports gave where the request names none.
-    const kind = full.toolKind ?? reportedKind;
+    const kind = this.requestKinds.of({ ...full, reportedKind });
     const kinded = kind ? { ...full, toolKind: kind } : full;
     // Where nobody could answer it, or one id would name two answers, it is refused.
     const unanswerable = this.unanswerable(request.options, full.options);
@@ -242,7 +254,7 @@ export class PermissionDesk {
       return this.refusalOf(full);
     }
     const words = { command, commandContext, commandLabel, otherShell, caretless };
-    const limit = await this.limitOn(task, kinded, words);
+    const limit = await this.limitOn(task, { ...kinded, destinations }, words);
     if (limit) return { ...this.refusalOf(full), limit };
     const [agentType] = await this.agentTypes.get(task.agentTypeId);
     const refusal = agentType ? this.permissionPolicy.abilityRefusal(agentType, kinded) : undefined;
@@ -255,7 +267,12 @@ export class PermissionDesk {
       return refusal;
     }
     const read = { ...full, ...reported };
-    const exact = this.exactRequests.ofRequest(read, reviewInput, this.folderKind(task));
+    const exact = this.exactRequests.ofRequest(
+      { ...read, locations },
+      reviewInput,
+      this.folderKind(task),
+    );
+    const otherTitle = await this.coveredButForItsTitle(taskId, read, { commandParts, caretless });
     const ruled = await this.ruled(taskId, read, { commandParts, caretless }, exact);
     // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
     if (!ruled || this.ended(ruled.task)) return CANCELLED;
@@ -286,8 +303,9 @@ export class PermissionDesk {
       ...(full.toolKind === 'execute' && starts && !full.partlyUnread ? { starts } : {}),
       ...(exact ? { exact } : {}),
     };
+    const card = otherTitle ? { ...full, otherTitle } : full;
     return (
-      this.wait(ruled.task, full, dial.kind, passing) ?? {
+      this.wait(ruled.task, card, dial.kind, passing) ?? {
         ...this.refusalOf(full),
         unasked: QUEUE_FULL_TOLD,
       }
@@ -301,6 +319,22 @@ export class PermissionDesk {
   ): string | undefined {
     if (new Set(offered.map(({ id }) => id)).size < offered.length) return SHARED_ANSWER_ID;
     return offered.length > 0 && once.length === 0 ? NO_ONCE_ANSWER : undefined;
+  }
+
+  /**
+   * Whether a rule typed for the title on the card would have let the request go ahead, had the agent asked under that
+   * title: the card says so, as it otherwise shows a title a rule names and asks all the same.
+   */
+  private async coveredButForItsTitle(
+    taskId: string,
+    request: PermissionRequest & Reported,
+    words: Pick<CommandWords, 'commandParts' | 'caretless'>,
+  ): Promise<true | undefined> {
+    const { title, asAsked } = request;
+    if (!asAsked || asAsked.title === title) return undefined;
+    const asShown = { ...request, asAsked: { ...asAsked, title } };
+    const ruled = await this.ruled(taskId, asShown, words, undefined, ['allow']);
+    return ruled?.standing && ruled.dial.decision?.outcome === 'selected' ? true : undefined;
   }
 
   /**
@@ -615,11 +649,15 @@ export class PermissionDesk {
   /** The title of the limit a request breaks, if any, noted in the task as refused. */
   private async limitOn(
     task: Task,
-    request: PermissionRequest,
+    request: PermissionRequest & Pick<NamedFiles, 'destinations'>,
     words: CommandWords,
     titleMax?: number,
   ): Promise<string | undefined> {
-    const limit = await this.limits.broken(task, { ...request, ...words });
+    const limit = await this.limits.broken(
+      task,
+      { ...request, ...words },
+      this.journal.parentOf(task),
+    );
     if (!limit) return undefined;
     this.noteRefused(task.id, request.title, limit.title, titleMax);
     return limit.title;
@@ -922,6 +960,7 @@ export class PermissionDesk {
       ...(title.more ? { titleCut: title.more } : {}),
       ...(whole ? { detail: this.written.writtenOut(text.shown) } : {}),
       ...(left ? { detailCut: left } : {}),
+      ...(request.partlyUnread ? { partlyUnread: true as const } : {}),
     });
   }
 

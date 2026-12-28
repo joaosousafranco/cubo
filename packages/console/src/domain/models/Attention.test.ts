@@ -620,6 +620,7 @@ describe('Attention, a request part of which was not read', () => {
       formAddress: 'https://example.com/send',
       pageAddress: 'https://example.com/shop',
       pageUnread: true as const,
+      otherTitle: true as const,
       options: [],
       requestedAt: '2026-12-12T10:00:00.000Z',
     };
@@ -638,6 +639,7 @@ describe('Attention, a request part of which was not read', () => {
       formAddress: 'https://example.com/send',
       pageAddress: 'https://example.com/shop',
       pageUnread: true,
+      otherTitle: true,
     });
   });
 });

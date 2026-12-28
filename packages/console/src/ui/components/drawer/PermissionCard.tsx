@@ -128,6 +128,7 @@ export function RequestCard({
         {cutText(t, titleLines(request.title), request.titleCut)}
       </p>
       {request.partlyUnread && <p className="text-xs font-medium">{t('attention.partlyUnread')}</p>}
+      {request.otherTitle && <p className="text-xs font-medium">{t('attention.otherTitle')}</p>}
       {request.detail && (
         <pre className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
           {cutText(t, request.detail, request.detailCut)}

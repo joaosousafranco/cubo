@@ -206,6 +206,7 @@ function setup(
     mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
     new WrittenOutTexts(),
     models.exactRequests,
+    models.requestKinds,
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
   const staffer = new FakeStaffer(journal);
