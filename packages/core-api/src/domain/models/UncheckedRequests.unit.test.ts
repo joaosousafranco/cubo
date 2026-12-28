@@ -47,7 +47,6 @@ describe('UncheckedRequests', () => {
 
     it.each<[string, ReviewInput]>([
       ['another of the office’s tools', act('terminal_run')],
-      ['a harness’s own tool of the same name', { title: 'Act', tool: 'web_click' }],
       ['a request that names no tool', { title: 'Act', onceOnly: true }],
     ])('checks %s', (_case, input) => {
       // Act
@@ -85,8 +84,77 @@ describe('UncheckedRequests', () => {
     it.each<[string, ReviewInput]>([
       ['a web address', go('web_go', { to: 'https://example.com' })],
       ['a bare host', go('web_open', { address: 'localhost:3000/pay' })],
-      ['a step back', go('web_go', { to: 'back' })],
       ['a blank tab', go('web_open', { address: 'A blank page' })],
+    ])('checks %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBeUndefined();
+    });
+  });
+
+  describe('happy path, a web action held by its tool’s name, whoever asks', () => {
+    const asked = (tool: string, input: unknown = {}): ReviewInput => ({
+      title: 'Permission requested',
+      tool,
+      input,
+    });
+
+    it.each<[string, ReviewInput]>([
+      ['the office’s web tool asked by a harness', { title: 'Act', tool: 'web_click' }],
+      ['one under the office’s server', asked('mcp__cubo__web_eval')],
+      ['one named with the server in front', asked('cubo_web_select')],
+      ['a click of the test browser', asked('mcp__browser__browser_click')],
+      ['a script of the test browser', asked('mcp__browser__browser_evaluate')],
+      ['any other tool of the test browser', asked('mcp__browser__browser_snapshot')],
+      ['a browser server the office does not know', asked('mcp__playwright__click')],
+      ['another of them', asked('mcp__chrome-devtools__fill')],
+      ['a browser tool under a server of another name', asked('mcp__qa__browser_type')],
+      ['a browser tool with no server', asked('puppeteer_click')],
+      ['one only its title names', { title: 'mcp.playwright.click' }],
+      [
+        'one Codex describes by server and tool',
+        { title: 'browser: browser_click', input: { server: 'browser', tool: 'browser_click' } },
+      ],
+      [
+        'the office’s web tool as Codex describes it',
+        { title: 'cubo: web_type', input: { server: 'cubo', tool: 'web_type', arguments: {} } },
+      ],
+      [
+        'an approval that names only a browser server',
+        { title: 'Approval', input: { serverName: 'browser' } },
+      ],
+      ['a step back', asked('web_go', { address: 'https://example.com', to: 'back' })],
+      ['a step forward', asked('web_go', { to: ' Forward ' })],
+      ['a reload', asked('mcp__cubo__web_go', { url: 'reload' })],
+      ['a harness’s script address', asked('mcp__cubo__web_open', { url: 'javascript:alert(1)' })],
+      [
+        'a reload Codex describes',
+        {
+          title: 'cubo: web_go',
+          input: { server: 'cubo', tool: 'web_go', arguments: { url: 'reload' } },
+        },
+      ],
+    ])('does not check %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBe('web-action');
+    });
+
+    it.each<[string, ReviewInput]>([
+      ['a tool of another server', asked('mcp__shop__publish')],
+      ['hovering over a page', asked('mcp__cubo__web_hover')],
+      ['reading a page', asked('mcp__cubo__web_read')],
+      ['a harness going to an address', asked('mcp__cubo__web_go', { url: 'https://example.com' })],
+      ['a command titled with the word browser', { title: 'open -a browser', tool: 'Bash' }],
+      [
+        'a server and tool that are no browser’s',
+        { title: 'x', input: { server: 'shop', tool: 'list' } },
+      ],
+      ['an input whose server is no text', { title: 'x', input: { server: 1, tool: 'web_click' } }],
     ])('checks %s', (_case, input) => {
       // Act
       const cause = unchecked.causeFor(aHarness(), input);

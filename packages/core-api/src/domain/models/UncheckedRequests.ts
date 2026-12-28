@@ -6,11 +6,24 @@ import { Browser } from './Browser';
 import type { Harness } from './Harness';
 import type { ReviewInput } from './ReviewInput';
 import {
+  BROWSER_SERVER,
+  BROWSER_TOOL,
   PAGE_ADDRESS,
+  PAGE_STEPS,
   UNCHECKED_WEB_TOOLS,
   UNJUDGED_HARNESS_IDS,
   WEB_ADDRESS_KEYS,
 } from './RuleReviewPolicy';
+
+/** A tool a request names, the server it is on where that is said, and what it is given. */
+type Call = { readonly server?: string; readonly tool: string; readonly given: unknown };
+
+/** A tool of an MCP server, as harnesses write it: `mcp__server__tool` or `mcp.server.tool`. */
+const MCP_NAME = /^mcp(?:__|\.)(.+?)(?:__|\.)(.+)$/;
+/** A title that is nothing but such a name. */
+const MCP_TITLE = /^mcp(?:__|\.)\S+$/;
+/** One of the office's web tools, with or without its server's name in front. */
+const OWN_WEB_TOOL = /(?:^|[_.:/-])(web_[a-z]+)$/;
 
 /**
  * The requests that go to the person without any model being asked about them, on a floor with rules written as
@@ -32,20 +45,60 @@ export class UncheckedRequests {
     return this.actsOnAPage(input) ? 'web-action' : undefined;
   }
 
-  /** One of the office's own web tools that acts on a page, going to an address that runs on one included. */
-  private actsOnAPage(input: ReviewInput | undefined): boolean {
-    const tool = input?.onceOnly ? input.tool : undefined;
-    if (!tool) return false;
-    if (UNCHECKED_WEB_TOOLS.includes(tool)) return true;
-    const key = WEB_ADDRESS_KEYS[tool];
-    if (!key) return false;
-    const to = this.addressIn(input?.input, key);
-    return to === undefined || !PAGE_ADDRESS.test(this.browser.addressOf(to));
+  /**
+   * Whether the request is to act on a web page, or to use a browser the office does not know, by the name of its tool:
+   * the office's own requests and a harness's alike.
+   */
+  actsOnAPage(input: ReviewInput | undefined): boolean {
+    if (!input) return false;
+    return this.callsIn(input).some((call) => this.holds(call));
   }
 
-  private addressIn(given: unknown, key: string): string | undefined {
-    if (typeof given !== 'object' || given === null) return undefined;
-    const value: unknown = Object.entries(given).find(([name]) => name === key)?.[1];
+  /** The tools a request names, as each harness names them, with what each is given. */
+  private callsIn({ tool, title, input }: ReviewInput): readonly Call[] {
+    const named = [tool, MCP_TITLE.test(title) ? title : undefined]
+      .filter((name) => name !== undefined)
+      .map((name) => this.callOf(name, input));
+    // Codex says which server and tool in the input, or for an approval the server alone.
+    const server = this.textIn(input, 'server');
+    const called = this.textIn(input, 'tool');
+    const approved = this.textIn(input, 'serverName');
+    return [
+      ...named,
+      ...(server !== undefined && called !== undefined
+        ? [{ server, tool: called, given: this.valueIn(input, 'arguments') }]
+        : []),
+      ...(approved === undefined ? [] : [{ server: approved, tool: '', given: undefined }]),
+    ];
+  }
+
+  private callOf(name: string, given: unknown): Call {
+    const [, server, tool] = MCP_NAME.exec(name) ?? [];
+    return server === undefined || tool === undefined
+      ? { tool: name, given }
+      : { server, tool, given };
+  }
+
+  private holds({ server, tool, given }: Call): boolean {
+    if ((server !== undefined && BROWSER_SERVER.test(server)) || BROWSER_TOOL.test(tool))
+      return true;
+    const own = OWN_WEB_TOOL.exec(tool)?.[1];
+    if (!own) return false;
+    if (UNCHECKED_WEB_TOOLS.includes(own)) return true;
+    const keys = WEB_ADDRESS_KEYS[own];
+    if (!keys) return false;
+    const to = keys.map((key) => this.textIn(given, key)).find((value) => value !== undefined);
+    if (to === undefined || PAGE_STEPS.includes(to.trim().toLowerCase())) return true;
+    return !PAGE_ADDRESS.test(this.browser.addressOf(to));
+  }
+
+  private textIn(given: unknown, key: string): string | undefined {
+    const value = this.valueIn(given, key);
     return typeof value === 'string' ? value : undefined;
+  }
+
+  private valueIn(given: unknown, key: string): unknown {
+    if (typeof given !== 'object' || given === null) return undefined;
+    return Object.entries(given).find(([name]) => name === key)?.[1];
   }
 }

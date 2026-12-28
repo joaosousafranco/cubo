@@ -23,6 +23,8 @@ export const REVIEW_FAILURE_CAUSES = [
   'web-action',
   // What the request is about (a terminal's screen) kept changing while it was checked.
   'changed',
+  // The reviewer could not tell what the action does.
+  'unclear',
 ] as const;
 
 export type ReviewFailureCause = (typeof REVIEW_FAILURE_CAUSES)[number];

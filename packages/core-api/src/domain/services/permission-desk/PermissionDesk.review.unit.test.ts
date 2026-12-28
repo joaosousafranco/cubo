@@ -103,6 +103,8 @@ type Given = {
   readonly verdict?: RuleReviewVerdict;
   /** No rule written as a sentence applies. */
   readonly noRules?: true;
+  /** Whether such rules apply, where that changes during a test. */
+  readonly appliesRules?: () => boolean;
   readonly harness?: Harness;
   readonly limit?: { readonly title: string };
   readonly standing?: Rule;
@@ -115,6 +117,7 @@ async function office({
   task = taskAt('go'),
   verdict = NONE,
   noRules,
+  appliesRules = () => !noRules,
   harness = aHarness(),
   limit,
   standing,
@@ -161,7 +164,7 @@ async function office({
     new WrittenOutTexts(),
     models.exactRequests,
     models.requestKinds,
-    mock<RuleReviewer>({ applies: () => !noRules, check, forget, unjudged }),
+    mock<RuleReviewer>({ applies: appliesRules, check, forget, unjudged }),
     new UncheckedRequests(models.browser),
     new InMemoryRepository<Harness>([harness]),
   );
@@ -381,6 +384,92 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
         'web-action',
         [],
       ]);
+    });
+  });
+
+  describe('happy path, a question in a form', () => {
+    const question = { ...REQUEST, question: true as const };
+
+    it.each<[string, true | undefined, number]>([
+      ['goes to the person alone on a floor with such rules', undefined, 0],
+      ['goes to the floor’s director too on a floor with none', true, 1],
+    ])('%s', async (_case, noRules, asked) => {
+      // Arrange
+      const desked = await office({ ...(noRules ? { noRules } : {}) });
+
+      // Act
+      void desked.permissions.ask('task-1', question, 'none');
+      await flush();
+
+      // Assert
+      expect([desked.card()?.question, desked.answerMidTurn.mock.calls.length]).toEqual([
+        true,
+        asked,
+      ]);
+    });
+
+    it('takes no answer of the director’s once such a rule is added', async () => {
+      // Arrange
+      const slow = later<Awaited<ReturnType<FloorLead['answerMidTurn']>>>();
+      const rules = { none: true };
+      const desked = await office({ appliesRules: () => !rules.none });
+      desked.answerMidTurn.mockReturnValueOnce(slow.promise);
+      void desked.permissions.ask('task-1', question, 'none');
+      await flush();
+
+      // Act
+      rules.none = false;
+      slow.settle({ kind: 'answered', optionId: 'ok', by: 'Ada' });
+      await flush();
+
+      // Assert
+      expect(desked.card()?.question).toBe(true);
+    });
+  });
+
+  describe('happy path, a harness asking to use a web tool', () => {
+    it.each<[string, ReviewInput]>([
+      [
+        'the test browser’s click',
+        { title: 'Click', tool: 'mcp__browser__browser_click', input: { element: 'Pay' } },
+      ],
+      [
+        'typing into a page under the office’s name',
+        { title: 'Type', tool: 'mcp__cubo__web_type', input: { ref: 1, text: 'made-up' } },
+      ],
+    ])('asks the person, and no model, for %s', async (_case, input) => {
+      // Arrange
+      const desked = await office();
+
+      // Act
+      const decided = await desked.outcome(
+        desked.permissions.ask('task-1', { ...REQUEST, command: undefined }, input),
+      );
+
+      // Assert
+      expect([decided, desked.card()?.review?.cause, desked.check.mock.calls]).toEqual([
+        'card',
+        'web-action',
+        [],
+      ]);
+    });
+
+    it('holds it where the harness calls it reading', async () => {
+      // Arrange
+      const desked = await office();
+      const read = { ...REQUEST, toolKind: 'read' as const, command: undefined };
+
+      // Act
+      const decided = await desked.outcome(
+        desked.permissions.ask('task-1', read, {
+          title: 'Evaluate',
+          tool: 'mcp__browser__browser_evaluate',
+          input: {},
+        }),
+      );
+
+      // Assert
+      expect([decided, desked.card()?.review?.cause]).toEqual(['card', 'web-action']);
     });
   });
 

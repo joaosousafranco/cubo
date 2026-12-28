@@ -1414,7 +1414,7 @@ describe('WebTools, what the rule reviewer is given', () => {
     // Arrange
     const task = aTask();
     const askMeasured = vi.fn<OfficeOracle['askMeasured']>(async () =>
-      Ok({ text: '{"rules":[],"reason":"Typing."}', ms: 1 }),
+      Ok({ text: '{"rules":[],"unclear":false,"reason":"Typing."}', ms: 1 }),
     );
     const reviewer = new RuleReviewer(
       mock<RulesService>({

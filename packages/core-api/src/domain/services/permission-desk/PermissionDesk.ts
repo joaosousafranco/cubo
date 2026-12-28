@@ -403,8 +403,9 @@ export class PermissionDesk {
     const autonomy = this.permissionPolicy.autonomyOf(task, this.pinOf(task));
     const dial = this.permissionPolicy.dialDecision(autonomy, { ...request, ...asked.words });
     const unchecked = dial.kind === 'plan' || UNREVIEWED_ROWS.includes(dial.kind);
-    // A command is checked whatever row the dial puts it on.
-    if (unchecked && !asked.runs) return UNREVIEWED;
+    // A command is checked, and an action on a page held, whatever row the dial puts it on.
+    if (unchecked && !asked.runs && !this.uncheckedRequests.actsOnAPage(asked.reviewInput))
+      return UNREVIEWED;
     const row = dial.kind === 'plan' || unchecked ? 'run' : dial.kind;
     const running: Checking = { controller: new AbortController() };
     this.hold(task.id, running);
@@ -1005,7 +1006,7 @@ export class PermissionDesk {
   /**
    * Puts a request on the task's card; a task that cannot wait on one has it withdrawn. A question asked inside the
    * session goes to the floor's director as well, without keeping it waiting any longer, unless the task is pinned to
-   * careful mode (an event trigger's): then only the user answers.
+   * careful mode (an event trigger's) or a rule in the person’s own words applies to it: then only the user answers.
    */
   private show(taskId: string, entry: Waiting): void {
     const task = this.journal.get(taskId)!;
@@ -1025,7 +1026,7 @@ export class PermissionDesk {
       request.question &&
       !request.access &&
       task.status !== 'starting' &&
-      this.pinOf(task) === 'free'
+      this.directorMayAnswer(task)
     )
       void this.askDirector(task, request);
   }
@@ -1094,9 +1095,9 @@ export class PermissionDesk {
     try {
       const decision = await this.lead.answerMidTurn(task, request);
       if (!this.waitsFor(task.id, request)) return;
-      // The task may have been pinned to careful mode while the director thought: then the answer is the user's alone.
+      // The task may have been pinned, or such a rule added, while the director thought.
       const current = this.journal.get(task.id);
-      if (!current || this.pinOf(current) !== 'free') return;
+      if (!current || !this.directorMayAnswer(current)) return;
       if (decision.kind === 'answered') {
         this.settle(task.id, request.id, decision.optionId, decision.by);
         return;
@@ -1106,6 +1107,11 @@ export class PermissionDesk {
     } catch {
       // The question just waits for the user.
     }
+  }
+
+  /** A form may ask for what a rule is about, and no rule is checked on it: with such rules it is the user’s alone. */
+  private directorMayAnswer(task: Task): boolean {
+    return this.pinOf(task) === 'free' && !this.reviewer.applies(task);
   }
 
   /** Whether this very request is the one the task waits on. */

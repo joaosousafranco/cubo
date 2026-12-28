@@ -21,11 +21,16 @@ export const UNCHECKED_WEB_TOOLS: readonly string[] = [
   'web_select',
   'web_eval',
 ];
-/** The office's web tools that go to an address, with the key of their input that holds it. */
-export const WEB_ADDRESS_KEYS: Readonly<Record<string, string>> = {
-  web_open: 'address',
-  web_go: 'to',
+/** The office's web tools that go to an address, with the keys of their input that may hold it. */
+export const WEB_ADDRESS_KEYS: Readonly<Record<string, readonly string[]>> = {
+  web_open: ['address', 'url'],
+  web_go: ['to', 'url'],
 };
+/** What `web_go` takes in place of an address: each runs the page again, and whatever it was sent. */
+export const PAGE_STEPS: readonly string[] = ['back', 'forward', 'reload'];
+/** A server, or a tool, named like one that drives a browser: all of it is held, as the office knows none of them. */
+export const BROWSER_SERVER = /browser|playwright|puppeteer|selenium|webdriver|chrome|stagehand/i;
+export const BROWSER_TOOL = /(?:^|[_.:/-])(?:browser|puppeteer|playwright)[_-]/i;
 /** An address that only shows a page. Any other, `javascript:` among them, can act on the one that is open. */
 export const PAGE_ADDRESS = /^(https?:|about:blank$)/i;
 /** Harnesses that send too little of what they ask (a title or names alone) for it to be judged. */

@@ -148,7 +148,8 @@ export class RuleReviewer {
 
   /** A block stands whatever the rules become; "no rule applies", hidden or not, and "ask" do not. */
   private holdsOnlyForItsRules(verdict: RuleReviewVerdict): boolean {
-    if (verdict.kind === 'failed') return verdict.review.cause === 'hidden';
+    if (verdict.kind === 'failed')
+      return verdict.review.cause === 'hidden' || verdict.review.cause === 'unclear';
     return verdict.kind === 'none' || verdict.kind === 'ask';
   }
 
@@ -316,6 +317,10 @@ export class RuleReviewer {
       const [said, unreadable] = this.reviewing.answer(text, aliased);
       if (unreadable) return failed('unreadable', cost);
       const verdict = this.reviewing.verdict(said.cited);
+      // A block it names stands. Otherwise, not telling is no answer to a rule it did not name.
+      const blocks = aliased.some((rule) => rule.outcome === 'block');
+      if (said.unclear && verdict !== 'block' && (verdict === 'none' || blocks))
+        return failed('unclear', cost);
       // What was hidden may be what a rule is about, so finding none says nothing.
       if (verdict === 'none' && sent.hidden) return failed('hidden', cost);
       const review = {

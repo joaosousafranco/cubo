@@ -72,7 +72,7 @@ type Answered = Result<OracleAnswer, OracleAskFailure>;
 
 const answered = (rules: string[], overrides: Partial<OracleAnswer> = {}): Answered =>
   Ok({
-    text: JSON.stringify({ rules, reason: 'It publishes.' }),
+    text: JSON.stringify({ rules, unclear: false, reason: 'It publishes.' }),
     tokens: TOKENS,
     modelId: 'sonnet',
     ms: 1,
@@ -320,7 +320,7 @@ describe('RuleReviewer', () => {
       const { addRule, check, askMeasured } = await setup();
       await addRule(ASK_RULE);
       askMeasured.mockResolvedValue(
-        answered([], { text: JSON.stringify({ rules: ['r1'], reason }) }),
+        answered([], { text: JSON.stringify({ rules: ['r1'], unclear: false, reason }) }),
       );
 
       // Act
@@ -383,7 +383,9 @@ describe('RuleReviewer', () => {
       const { addRule, check, askMeasured } = await setup({ secrets: Ok(['office-secret-1']) });
       await addRule(ASK_RULE);
       askMeasured.mockResolvedValue(
-        answered([], { text: '{"rules":["r1"],"reason":"Sends (office-secret-1)."}' }),
+        answered([], {
+          text: '{"rules":["r1"],"unclear":false,"reason":"Sends (office-secret-1)."}',
+        }),
       );
 
       // Act
@@ -802,7 +804,7 @@ describe('RuleReviewer', () => {
       runtime.lastSession.emit({
         type: 'message',
         role: 'agent',
-        text: '{"rules":[],"reason":"x"}',
+        text: '{"rules":[],"unclear":false,"reason":"x"}',
       });
       runtime.lastSession.finishTurn();
       const verdict = await checking;
@@ -1901,5 +1903,104 @@ describe('RuleReviewer, an address with a sign-in', () => {
 
     // Assert
     expect(verdict).toMatchObject({ kind: 'failed', review: { cause: 'hidden' } });
+  });
+});
+
+describe('RuleReviewer, a model that cannot tell what an action does', () => {
+  const cannotTell = (rules: string[]) =>
+    answered(rules, {
+      text: JSON.stringify({ rules, unclear: true, reason: 'It is encoded.' }),
+    });
+
+  it.each<[string, string[]]>([
+    ['only a block rule', []],
+    ['a block rule and an asking one, naming the asking one', ['r2']],
+  ])('counts the check as failed with %s, and names the block rule', async (_case, cited) => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    if (cited.length > 0) await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(cannotTell(cited));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict).toMatchObject({
+      kind: 'failed',
+      review: { cause: 'unclear', unchecked: [BLOCK_RULE] },
+    });
+  });
+
+  it('lets a block it names stand', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    askMeasured.mockResolvedValue(cannotTell(['r1']));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict.kind).toBe('block');
+  });
+
+  it('asks the person under the asking rule it names, where no rule blocks', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(cannotTell(['r1']));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict.kind).toBe('ask');
+  });
+
+  it('counts it as failed with an asking rule it does not name', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(cannotTell([]));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict).toMatchObject({ kind: 'failed', review: { cause: 'unclear' } });
+  });
+
+  it('counts a reply that does not say as a failed check', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    askMeasured.mockResolvedValue(answered([], { text: '{"rules":[],"reason":"x"}' }));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict).toMatchObject({
+      kind: 'failed',
+      review: { cause: 'unreadable', unchecked: [BLOCK_RULE] },
+    });
+  });
+
+  it('asks again when the rules change while it cannot tell, so a new block still blocks', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured.mockImplementationOnce(async () => {
+      await addRule(BLOCK_RULE, 'block');
+      return cannotTell([]);
+    });
+    askMeasured.mockResolvedValue(answered(['r2']));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict.kind).toBe('block');
   });
 });
