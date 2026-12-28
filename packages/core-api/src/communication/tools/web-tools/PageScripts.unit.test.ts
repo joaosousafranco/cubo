@@ -491,6 +491,18 @@ describe('onPage, the element with focus', () => {
     expect(answer).toEqual({ label: '- button "Send" [ref=1]' });
   });
 
+  it('names an element with no role by its tag', () => {
+    // Arrange
+    show('<div tabindex="0">Drop files</div>');
+    document.querySelector('div')!.focus();
+
+    // Act
+    const answer = onPage({ do: 'focused' });
+
+    // Assert
+    expect(answer).toEqual({ label: '- div "Drop files" [ref=1]' });
+  });
+
   it('says so when nothing has focus', () => {
     // Arrange
     show('<button>Pay</button>');
