@@ -571,8 +571,8 @@ export class PageScripts {
 
     /**
      * A field's value without the signs a page adds as it writes it, each only when the text asked for has
-     * none of its kind: a currency, brackets, slashes, hyphens inside, decimals that are nothing, and the one kind of
-     * sign that parts the thousands of a properly grouped number. A minus in front, and any other point or comma, stay.
+     * none of its kind: a currency, brackets, slashes, hyphens inside, decimals that are nothing, and what parts the
+     * thousands of a properly grouped number, with one kind of sign. A minus in front, and any other point or comma, stay.
      */
     const figures = (held: string, asked: string): string => {
       const added = (sign: string) => (asked.includes(sign) ? sign : '');
@@ -593,10 +593,10 @@ export class PageScripts {
       if (exact) return held === wanted;
       const bare = (text: string) => text.toLowerCase().replace(/\s+/g, '');
       const asked = bare(wanted);
-      if (!asked) return !/[\p{L}\p{N}]/u.test(held);
       // Brackets around the whole of a figure may say it is negative, so unasked ones are a difference.
       const inBrackets = /^\P{N}*\([^()\p{N}]*\p{N}[^()]*\)\P{N}*$/u;
       if (!asked.includes('(') && inBrackets.test(bare(held))) return false;
+      if (!asked) return !/[\p{L}\p{N}]/u.test(held);
       return figures(bare(held), asked) === asked;
     };
 
