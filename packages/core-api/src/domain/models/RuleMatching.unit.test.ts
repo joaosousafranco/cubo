@@ -492,6 +492,26 @@ describe('RuleMatching', () => {
     });
 
     it.each([
+      ['mac', undefined],
+      ['windows', undefined],
+      ['linux', 'floor'],
+    ] as const)('knows its own folder in another case as %s names it', (system, broken) => {
+      // Arrange
+      const limit = aRule({ id: 'floor', kind: 'limit', limitOn: 'path', text: 't/**' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit(
+        [limit],
+        editOf('/floors/t/copy/Files/a.ts'),
+        '/floors/t/copy/files',
+        { host: hostOf(system), otherRoot: '/floors' },
+      );
+
+      // Assert
+      expect(held?.id).toBe(broken);
+    });
+
+    it.each([
       ['by a `..` out of its own folder', '/copies/task-1/../../work/app/package-lock.json'],
       ['by its whole path', '/work/app/package-lock.json'],
     ])('holds a limit on a file of the floor’s folder reached %s', (_case, path) => {
