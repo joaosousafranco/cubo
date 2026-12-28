@@ -13,6 +13,7 @@ import { IntendedChange } from '../spec/IntendedChange';
 import { answerLabel } from './answerLabel';
 import { cutText, titleLines } from './cutText';
 import { FolderAccessCard } from './FolderAccessCard';
+import { PageAddresses } from './PageAddresses';
 import { singlePress } from './singlePress';
 
 /** The question a task's agent is waiting on, with its own answers as buttons. */
@@ -133,6 +134,12 @@ export function RequestCard({
           {cutText(t, request.detail, request.detailCut)}
         </pre>
       )}
+      <PageAddresses
+        page={request.pageAddress}
+        link={request.linkAddress}
+        form={request.formAddress}
+        unread={request.pageUnread}
+      />
       {aside}
       <div className="flex flex-wrap gap-2">
         {request.options.map((option, index) => {

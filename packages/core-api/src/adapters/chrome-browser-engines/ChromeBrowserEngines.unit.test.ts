@@ -406,6 +406,171 @@ describe('ChromeBrowserEngines', () => {
       expect(value).toEqual(result);
     });
 
+    /** A browser that makes the office's world, numbered 7, and says so as Chrome does, before it answers. */
+    const withWorld = (
+      replies: Replies = {},
+      context: Record<string, unknown> = {},
+      also: (socket: FakeCdpSocket) => void = () => undefined,
+    ) => {
+      const made = { id: 7, uniqueId: 'office.1', name: 'cubo', ...context };
+      const socket: FakeCdpSocket = fakeChrome({
+        'Runtime.evaluate': { result: { value: 'read' } },
+        ...replies,
+      });
+      const send = socket.send.bind(socket);
+      socket.send = (text) => {
+        const call = JSON.parse(text);
+        if (call.method === 'Page.createIsolatedWorld') {
+          socket.emit(
+            'Runtime.executionContextCreated',
+            { context: { auxData: { type: 'isolated', frameId: 'target-1' }, ...made } },
+            call.sessionId,
+          );
+          also(socket);
+        }
+        send(text);
+      };
+      return socket;
+    };
+
+    it('runs the office’s own script in a world of its own, by the id no other world is ever given', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect([value, onSession(socket, 'Page.createIsolatedWorld')]).toEqual([
+        ['read', undefined],
+        [{ params: { frameId: 'target-1', worldName: 'cubo' }, sessionId: 'session-1' }],
+      ]);
+      expect(onSession(socket, 'Runtime.evaluate')).toEqual([
+        {
+          params: {
+            expression: 'document.title',
+            returnByValue: true,
+            awaitPromise: true,
+            uniqueContextId: 'office.1',
+          },
+          sessionId: 'session-1',
+        },
+      ]);
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['the page’s own', { name: '', auxData: { type: 'default', frameId: 'target-1' } }],
+      ['another frame’s', { auxData: { type: 'isolated', frameId: 'child' } }],
+      ['of another name', { name: 'other' }],
+      ['not isolated', { auxData: { type: 'default', frameId: 'target-1' } }],
+    ])('runs nothing in a world that is %s', async (_case, context) => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } }, context);
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect([value, onSession(socket, 'Runtime.evaluate')]).toEqual([
+        [undefined, new BrowserFailure('The page changed while it was read.')],
+        [],
+      ]);
+    });
+
+    const LOOK = [
+      'Runtime.discardConsoleEntries',
+      'Runtime.enable',
+      'Page.createIsolatedWorld',
+      'Runtime.disable',
+    ];
+
+    it('hears of worlds only while it looks for its own, with none of the page’s logs', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+      const before = socket.sent.length;
+
+      // Act
+      await page.inspect('document.title');
+
+      // Assert
+      expect(socket.methods().slice(before)).toEqual([...LOOK, 'Runtime.evaluate']);
+    });
+
+    it('looks for its world once at a time, so one read never stops another hearing of it', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+      const before = socket.sent.length;
+
+      // Act
+      const values = await Promise.all([page.inspect('1'), page.inspect('2')]);
+
+      // Assert
+      const looks = socket
+        .methods()
+        .slice(before)
+        .filter((method) => method !== 'Runtime.evaluate');
+      expect([values, looks]).toEqual([
+        [
+          ['read', undefined],
+          ['read', undefined],
+        ],
+        [...LOOK, ...LOOK],
+      ]);
+    });
+
+    it('stops hearing of worlds when it cannot start to', async () => {
+      // Arrange
+      const socket = withWorld({ 'Runtime.enable': { error: 'Detached' } });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect([value, socket.methods().at(-1)]).toEqual([
+        [undefined, new BrowserFailure('Detached')],
+        'Runtime.disable',
+      ]);
+    });
+
+    it('forgets its worlds once the page is left', async () => {
+      // Arrange
+      const socket = withWorld(
+        { 'Page.createIsolatedWorld': { executionContextId: 7 } },
+        {},
+        (chrome) => chrome.emit('Runtime.executionContextsCleared', {}, 'session-1'),
+      );
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect(value).toEqual([undefined, new BrowserFailure('The page changed while it was read.')]);
+    });
+
+    it.each<[string, Replies, string]>([
+      ['no world can be made', { 'Page.createIsolatedWorld': { error: 'No frame' } }, 'No frame'],
+      ['the script fails in it', { 'Runtime.evaluate': { error: 'Context gone' } }, 'Context gone'],
+    ])('says why it could not read the page: %s', async (_case, replies, message) => {
+      // Arrange
+      const socket = withWorld({
+        'Page.createIsolatedWorld': { executionContextId: 7 },
+        ...replies,
+      });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect(value).toEqual([undefined, new BrowserFailure(message)]);
+    });
+
     it.each([
       [{ data: 'cG5n' }, ['cG5n', undefined]],
       [{}, ['', undefined]],
@@ -1052,7 +1217,7 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(
-        socket.methods().filter((method) => /^(Fetch|Runtime)\.|AutoAttach/.test(method)),
+        socket.methods().filter((method) => /^Fetch\.|runIfWaiting|AutoAttach/.test(method)),
       ).toEqual([]);
     });
 

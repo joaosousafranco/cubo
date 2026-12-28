@@ -31,6 +31,8 @@ export type LiveAction = {
   readonly unread?: true;
   /** Reads it anew, where what it is about can change while it is checked against the user's rules. */
   readonly again?: () => LiveAction;
+  /** The address of the page it acts on an element of; the card shows it, and says when not all was read. */
+  readonly page?: string;
 };
 
 /**
@@ -74,6 +76,7 @@ export class TaskTerminalAccess {
     detail: string,
     live?: LiveAction,
   ): Promise<{ readonly allowed: boolean; readonly limit?: string; readonly unasked?: string }> {
+    const { linkAddress, formAddress } = live?.input ?? {};
     const decision = await this.permissions.ask(
       taskId,
       {
@@ -81,13 +84,17 @@ export class TaskTerminalAccess {
         title,
         toolKind: 'execute',
         detail,
+        ...(typeof linkAddress === 'string' ? { linkAddress } : {}),
+        ...(typeof formAddress === 'string' ? { formAddress } : {}),
+        ...(live?.page ? { pageAddress: live.page } : {}),
+        ...(live?.page && live.unread ? { pageUnread: true as const } : {}),
         options: [
           { id: 'allow', name: 'Allow', kind: 'allow_once' },
           { id: 'reject', name: 'Reject', kind: 'reject_once' },
         ],
       },
       // The title says what the office would do with the detail, so it is part of what the tool is given.
-      live ? this.fullText(title, live) : { title, input: { command: title, detail } },
+      live ? this.reviewOf(title, live) : { title, input: { command: title, detail } },
       ...(live?.again ? [this.reading(title, live.again)] : []),
     );
     return {
@@ -97,11 +104,15 @@ export class TaskTerminalAccess {
     };
   }
 
-  private fullText(title: string, { again: _again, ...live }: LiveAction): ReviewInput {
+  /** What the rule reviewer is given of a live tool; the page is in its input already. */
+  private reviewOf(
+    title: string,
+    { page: _page, again: _again, ...live }: LiveAction,
+  ): ReviewInput {
     return { title, ...live, onceOnly: true };
   }
 
   private reading(title: string, again: () => LiveAction): () => ReviewInput {
-    return () => this.fullText(title, again());
+    return () => this.reviewOf(title, again());
   }
 }

@@ -37,6 +37,7 @@ import { cutName, cutText, oneLine, titleLines } from '../drawer/cutText';
 import { DecidedNote, type DecidedSay, type Said } from '../drawer/DecidedNote';
 import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
+import { PageAddresses } from '../drawer/PageAddresses';
 import { RequestCard } from '../drawer/PermissionCard';
 import { PlaybookStepActions } from '../drawer/PlaybookSteps';
 import { singlePress } from '../drawer/singlePress';
@@ -264,6 +265,12 @@ function PermissionRow({
           {cutText(t, decision.detail, decision.detailCut)}
         </pre>
       )}
+      <PageAddresses
+        page={decision.pageAddress}
+        link={decision.linkAddress}
+        form={decision.formAddress}
+        unread={decision.pageUnread}
+      />
       <Input
         data-action="reply"
         aria-label={single ? t('attention.note', { name: nameOf(first) }) : t('attention.noteAll')}

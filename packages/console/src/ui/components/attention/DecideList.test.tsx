@@ -558,6 +558,46 @@ describe('DecideList', () => {
     expect(screen.getByText(/^Part of this request was not read/)).toBeInTheDocument();
   });
 
+  it('says on its row where the link of a request really goes', () => {
+    // Arrange
+    const request = aRequest({ linkAddress: 'https://example.com/pay' });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText('https://example.com/pay').closest('p')?.textContent).toBe(
+      'Link goes to: https://example.com/pay',
+    );
+  });
+
+  it('says on its row where the form of a request is sent', () => {
+    // Arrange
+    const request = aRequest({ formAddress: 'https://example.com/send' });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText('https://example.com/send').closest('p')?.textContent).toBe(
+      'Form is sent to: https://example.com/send',
+    );
+  });
+
+  it('says on its row which page a request acts on, and that part of it was not read', () => {
+    // Arrange
+    const request = aRequest({ pageAddress: 'https://example.com/shop', pageUnread: true });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText('https://example.com/shop').closest('p')?.textContent).toBe(
+      'Page: https://example.com/shop',
+    );
+    expect(screen.getByText('Part of this was not read.')).toBeInTheDocument();
+  });
+
   it('says on its row that the agent asked under another title than a rule has', () => {
     // Arrange
     const request = aRequest({ otherTitle: true });

@@ -1,3 +1,4 @@
+import { ADDRESS_LOGIN } from '@cubo/contract/kernel/AddressLogin';
 import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -35,6 +36,32 @@ const SETTLE_TRIES = 20;
 export const POLL_MS = 250;
 const TEXT_LIMIT = 20000;
 const FIND_LIMIT = 30;
+/** How often one action is asked about while the page keeps changing what it would act on. */
+const MAX_ASKS = 3;
+/** What a card's title says when it asks again. */
+const CHANGED = ' (the page changed)';
+const NOT_COMPLETED =
+  'was not completed. What the page does on a press alone may already have happened.';
+/** The reason a read gives for what lies over an element, followed by which element it is. */
+const COVERED = 'covered:';
+const KEPT_CHANGING =
+  'The page kept changing what this would act on, so it was not done. Do not try this action again; tell the user.';
+/** A click's reads: a form's address is said only when what is clicked sends it. */
+const CLICK = { click: true } as const;
+/** Off the page: the button let go there clicks nothing. */
+const AWAY = { x: -1, y: -1 };
+/** A username and password in an address written among other words, after its scheme: never shown on a card. */
+const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
+/** The addresses whose login the browser takes apart from the rest: only that of these is left out of a typed one. */
+const WEB_SCHEMES = ['http:', 'https:', 'ftp:', 'ws:', 'wss:'];
+/** What runs, or is read as written, and names no host: a card shows it whole. */
+const AS_WRITTEN = /^(?:javascript|data|mailto|tel|facetime|npm|node|blob|about|file):/i;
+/** `user:password@host`, typed with no scheme. */
+const TYPED_LOGIN = /^[^\s/?#@:]+:[^\s/?#]*@(?=[a-z\d.-]+(?::\d+)?(?:[/?#]|$))/i;
+/** A label with no name, as the page script writes it: `- role [ref=N]` and what follows. */
+const NAMELESS = /^(- [a-z]+)(?= \[ref=\d+\])/;
+/** The name, in its quotes, of a label that has one. */
+const NAME = /^- [a-z]+ ("(?:[^"\\]|\\.)*") \[ref=\d+\]/;
 
 const tab = z
   .number()
@@ -56,39 +83,68 @@ const seenShape = {
   text: z.string().optional(),
   link: z.string().optional(),
   form: z.string().optional(),
+  control: z.string().optional(),
 };
+/** Why not all of an element was read. */
+const unreadShape = z.array(z.string()).optional();
 const pointShape = z.union([
   z.object({ found: z.literal(false) }),
   z.object({
     found: z.literal(true),
+    url: z.string().optional(),
     label: z.string(),
     x: z.number(),
     y: z.number(),
     visible: z.boolean(),
-    unread: z.boolean().optional(),
+    unread: unreadShape,
+    /** A click there would go into a frame or embedded content. */
+    blocked: z.boolean().optional(),
+    /** The press made just before landed on the element. */
+    landed: z.boolean().optional(),
+    focused: z.boolean().optional(),
     ...seenShape,
   }),
 ]);
 const focusShape = z.object({ found: z.boolean(), editable: z.boolean() });
 const focusedShape = z.object({
+  url: z.string().optional(),
   label: z.string(),
-  unread: z.boolean().optional(),
+  unread: unreadShape,
   ...seenShape,
 });
 const selectShape = z.object({
   found: z.boolean(),
   chosen: z.array(z.string()),
   missing: z.array(z.string()),
+  /** Choices that show as one option and are the value of another. */
+  split: z.array(z.string()).optional(),
 });
 
 type Seen = { readonly [Field in keyof typeof seenShape]?: string | undefined };
 
-type Point = Seen & {
+/** What an element is, says and leads to, as read on the page at one moment. */
+type Read = Seen & {
+  readonly url?: string | undefined;
+  readonly label?: string | undefined;
+  readonly unread?: readonly string[] | undefined;
+};
+
+type Point = Read & {
   readonly label: string;
   readonly x: number;
   readonly y: number;
-  readonly unread?: boolean | undefined;
+  readonly focused?: boolean | undefined;
+  readonly blocked?: boolean | undefined;
+  readonly landed?: boolean | undefined;
 };
+
+/**
+ * How a click ended: as usual, with something over the element that came there as it was pressed, or with something over
+ * it that the press may have gone to instead.
+ */
+type Clicked = 'clicked' | 'came-over' | 'covered';
+
+type Focused = z.output<typeof focusedShape>;
 
 /**
  * The floor browser for agents, Playwright-like: the same tabs the user watches live in the dock. Reading a page,
@@ -156,7 +212,7 @@ export class WebTools extends ToolFamily {
           const [, denied] = await this.allowed(
             taskId,
             'Open a browser tab',
-            url || 'A blank page',
+            url ? this.shownAddress(url) : 'A blank page',
             { tool: 'web_open', input: { address: url || 'A blank page' } },
           );
           if (denied) return Fail(denied);
@@ -189,7 +245,7 @@ export class WebTools extends ToolFamily {
           const [, denied] = await this.allowed(
             taskId,
             `Go to an address in browser tab ${open.number}`,
-            url,
+            this.shownAddress(url),
             { tool: 'web_go', input: { address: open.url, to: url } },
           );
           if (denied) return Fail(denied);
@@ -271,28 +327,44 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { ref: at, double, tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
-          const [point, missing] = await this.pointed(open, at);
+          const [point, missing] = await this.pointed(open, at, CLICK);
           if (missing) return Fail(missing);
-          const [, denied] = await this.allowed(
-            taskId,
-            `Click in browser tab ${open.number}`,
-            point.label,
-            {
+          // Read under the pointer before the first question, so a button that changes on hover is asked about once.
+          const [hovered, adrift] = await this.clickable(open, at, point);
+          if (adrift) return Fail(adrift);
+          const card = (on: Point, again: string) => {
+            const { label } = this.named(on, point);
+            return this.allowed(taskId, `Click in browser tab ${open.number}${again}`, label, {
               tool: 'web_click',
               input: {
-                address: open.url,
-                label: point.label,
-                ...this.seenFields(point),
+                address: on.url ?? open.url,
+                label,
+                ...this.seenFields(on),
                 double: double === true,
               },
-              ...this.unreadOf(point),
-            },
-          );
+              ...this.pageOf(on, open),
+            });
+          };
+          const [, denied] = await card(hovered, '');
           if (denied) return Fail(denied);
-          const [, failure] = await this.inputs(open, this.clicks(point, double ? 2 : 1));
-          return failure
-            ? Fail(failure)
-            : Ok(`Clicked ${point.label}. ${await this.settled(open)}`);
+          const [target, moved] = await this.landed(
+            hovered,
+            (on) => this.clickable(open, at, on),
+            (on, now) => this.sameRead(on, now),
+            (on) => card(on, CHANGED),
+          );
+          if (moved) return Fail(moved);
+          const [ended, failure] = await this.clicks(open, at, target, double ? 2 : 1);
+          if (failure) return Fail(failure);
+          const { label } = this.named(target, point);
+          const said = {
+            clicked: `Clicked ${label}.`,
+            'came-over': `Pressed ${label}: something came over it as it was pressed; take a web_snapshot.`,
+            covered:
+              `Pressed ${label}: something lies over it, so the press may not have reached it; take a ` +
+              'web_snapshot.',
+          }[ended];
+          return Ok(`${said} ${await this.settled(open)}`);
         },
       }),
       this.define({
@@ -305,7 +377,7 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const [point, missing] = await this.pointed(open, at);
           if (missing) return Fail(missing);
-          const [, failure] = await this.inputs(open, this.clicks(point, 0));
+          const [, failure] = await this.inputs(open, [this.move(point)]);
           return failure ? Fail(failure) : Ok(`The pointer is over ${point.label}.`);
         },
       }),
@@ -326,43 +398,45 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const [point, missing] = await this.pointed(open, at);
           if (missing) return Fail(missing);
-          const [, denied] = await this.allowed(
-            taskId,
-            `Type in browser tab ${open.number}`,
-            `${point.label}: ${text}`,
-            {
+          const card = (on: Point, title: string) =>
+            this.allowed(taskId, title, `${on.label}: ${text}`, {
               tool: 'web_type',
               input: {
-                address: open.url,
-                label: point.label,
-                ...this.seenFields(point),
+                address: on.url ?? open.url,
+                label: on.label,
+                ...this.seenFields(on),
                 text,
                 append: append === true,
                 submit: submit === true,
               },
-              ...this.unreadOf(point),
-            },
-          );
+              ...this.pageOf(on, open),
+            });
+          const [, denied] = await card(point, `Type in browser tab ${open.number}`);
           if (denied) return Fail(denied);
-          const [focus, unfocused] = await this.ask(
-            open,
-            { do: 'focus', ref: at, clear: !append },
-            focusShape,
+          const [field, unready] = await this.landed(
+            point,
+            () => this.focusedField(open, at, point.label, !append),
+            (on, now) => this.sameRead(on, now),
+            (on) => card(on, `Type in browser tab ${open.number}${CHANGED}`),
           );
-          if (unfocused) return Fail(unfocused);
-          if (!focus.found || !focus.editable)
-            return Fail(new ToolRefusal(`${point.label} is not a field to type in.`));
+          if (unready) return Fail(unready);
           const typing: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
-          const [, failure] = await this.inputs(open, [
-            ...typing,
-            ...(submit ? this.keys.enter : []),
-          ]);
+          const [, failure] = await this.inputs(open, typing);
           if (failure) return Fail(failure);
-          return Ok(
-            submit
-              ? `Typed into ${point.label} and pressed Enter. ${await this.settled(open)}`
-              : `Typed into ${point.label}.`,
+          if (!submit) return Ok(`Typed into ${field.label}.`);
+          // Enter is an action of its own: what the field now holds has changed, but not where it may send it.
+          const [, held] = await this.landed(
+            field,
+            () => this.stillHolding(open, at),
+            (on, now) => this.sameRoute(on, now),
+            (on) => card(on, `Press Enter in browser tab ${open.number}${CHANGED}`),
           );
+          if (held)
+            return Fail(new ToolRefusal(`Typed, but Enter was not pressed. ${held.message}`));
+          const [, unsent] = await this.inputs(open, this.keys.enter);
+          return unsent
+            ? Fail(unsent)
+            : Ok(`Typed into ${field.label} and pressed Enter. ${await this.settled(open)}`);
         },
       }),
       this.define({
@@ -380,26 +454,34 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const strokes = this.keys.keyStrokes(key);
           if (!strokes) return Fail(new ToolRefusal(`"${key}" is not a key web_press knows.`));
-          const [focused, unknown] = await this.ask(
-            open,
-            { do: 'focused', limit: MAX_REVIEW_INPUT },
-            focusedShape,
-          );
-          const [, denied] = await this.allowed(
-            taskId,
-            `Press a key in browser tab ${open.number}`,
-            key,
-            {
-              tool: 'web_press',
-              input: {
-                address: open.url,
-                key,
-                ...(focused ? { focus: focused.label, ...this.seenFields(focused) } : {}),
+          const card = ({ focused }: { focused: Focused | undefined }, again: string) =>
+            this.allowed(
+              taskId,
+              `Press a key in browser tab ${open.number}${again}`,
+              // Asked again, the card says what the key would go to now: the key alone reads as before.
+              again ? `${key} → ${focused?.label ?? 'what has the focus could not be read'}` : key,
+              {
+                tool: 'web_press',
+                input: {
+                  address: focused?.url ?? open.url,
+                  key,
+                  ...(focused ? { focus: focused.label, ...this.seenFields(focused) } : {}),
+                },
+                page: focused?.url ?? open.url,
+                ...(!focused || focused.unread ? { unread: true } : {}),
               },
-              ...(unknown || focused.unread ? { unread: true } : {}),
-            },
-          );
+            );
+          const [keyTarget, gone] = await this.keyTarget(open);
+          if (gone) return Fail(gone);
+          const [, denied] = await card(keyTarget, '');
           if (denied) return Fail(denied);
+          const [, moved] = await this.landed(
+            keyTarget,
+            () => this.keyTarget(open),
+            (on, now) => this.sameRead(on.focused ?? {}, now.focused ?? {}),
+            (on) => card(on, CHANGED),
+          );
+          if (moved) return Fail(moved);
           const [, failure] = await this.inputs(open, strokes);
           return failure ? Fail(failure) : Ok(`Pressed ${key}. ${await this.settled(open)}`);
         },
@@ -418,28 +500,45 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const [point, missing] = await this.pointed(open, at);
           if (missing) return Fail(missing);
-          const [, denied] = await this.allowed(
-            taskId,
-            `Choose in browser tab ${open.number}`,
-            `${point.label}: ${values.join(', ')}`,
-            {
-              tool: 'web_select',
-              input: {
-                address: open.url,
-                label: point.label,
-                ...this.seenFields(point),
-                values,
+          const card = (on: Point, again: string) =>
+            this.allowed(
+              taskId,
+              `Choose in browser tab ${open.number}${again}`,
+              `${on.label}: ${values.join(', ')}`,
+              {
+                tool: 'web_select',
+                input: {
+                  address: on.url ?? open.url,
+                  label: on.label,
+                  ...this.seenFields(on),
+                  values,
+                },
+                ...this.pageOf(on, open),
               },
-              ...this.unreadOf(point),
-            },
-          );
+            );
+          const [, denied] = await card(point, '');
           if (denied) return Fail(denied);
+          const [, moved] = await this.landed(
+            point,
+            () => this.pointed(open, at),
+            (on, now) => this.sameRead(on, now),
+            (on) => card(on, CHANGED),
+          );
+          if (moved) return Fail(moved);
           const [chosen, failure] = await this.ask(
             open,
             { do: 'select', ref: at, values },
             selectShape,
           );
           if (failure) return Fail(failure);
+          if (chosen.split?.length) {
+            return Fail(
+              new ToolRefusal(
+                `${chosen.split.join(', ')} shows as one option of ${point.label} and is the value of another, so ` +
+                  'nothing was chosen. Give the value of the option you mean.',
+              ),
+            );
+          }
           if (chosen.chosen.length === 0 && chosen.missing.length === values.length) {
             return Fail(
               new ToolRefusal(`${point.label} has none of those options, or is not a drop-down.`),
@@ -507,7 +606,7 @@ export class WebTools extends ToolFamily {
             taskId,
             `Run a script in browser tab ${open.number}`,
             expression,
-            { tool: 'web_eval', input: { address: open.url, expression } },
+            { tool: 'web_eval', input: { address: open.url, expression }, page: open.url },
           );
           if (denied) return Fail(denied);
           const [value, failure] = await this.browsers.evaluate(open.id, expression);
@@ -537,7 +636,7 @@ export class WebTools extends ToolFamily {
           const [, denied] = await this.allowed(
             taskId,
             `Close browser tab ${open.number}`,
-            `${open.title} — ${open.url}`,
+            `${open.title.replace(LOGIN, '$1')} — ${this.shownAddress(open.url)}`,
             { tool: 'web_close', input: { address: open.url, pageTitle: open.title } },
           );
           if (denied) return Fail(denied);
@@ -570,6 +669,26 @@ export class WebTools extends ToolFamily {
     return URL.parse(address)?.protocol === 'file:';
   }
 
+  /**
+   * An address as the agent typed it, for a card: with no username or password, and all the rest as it is. In words that
+   * are searched for, every address loses its login.
+   */
+  private shownAddress(typed: string): string {
+    const rest = typed.replace(/^\s*(?:view-source:\s*)*/i, '');
+    const viewed = typed.slice(0, typed.length - rest.length);
+    const url = URL.parse(this.browser.addressOf(rest));
+    if (url && WEB_SCHEMES.includes(url.protocol) && (url.username || url.password)) {
+      url.username = '';
+      url.password = '';
+      return `${viewed}${url.href}`;
+    }
+    if (AS_WRITTEN.test(rest)) return typed;
+    const unsigned = this.browser.searches(rest)
+      ? rest.replace(LOGIN, '$1')
+      : rest.replace(ADDRESS_LOGIN, '$1');
+    return `${viewed}${unsigned.replace(TYPED_LOGIN, '')}`;
+  }
+
   private where(open: BrowserTab): string {
     return `tab ${open.number}: ${open.title} — ${open.url}`;
   }
@@ -581,31 +700,230 @@ export class WebTools extends ToolFamily {
       : text;
   }
 
-  private clicks({ x, y }: Point, count: number): BrowserInput[] {
-    const sent: BrowserInput[] = [
-      { kind: 'mouse', type: 'mouseMoved', x, y, button: 'none', clickCount: 0, modifiers: 0 },
-    ];
+  private move({ x, y }: Pick<Point, 'x' | 'y'>, button: 'none' | 'left' = 'none'): BrowserInput {
+    return { kind: 'mouse', type: 'mouseMoved', x, y, button, clickCount: 0, modifiers: 0 };
+  }
+
+  private button(
+    type: 'mousePressed' | 'mouseReleased',
+    { x, y }: Pick<Point, 'x' | 'y'>,
+    clickCount: number,
+  ): BrowserInput {
+    return { kind: 'mouse', type, x, y, button: 'left', clickCount, modifiers: 0 };
+  }
+
+  /**
+   * Clicks where the element was last read, once or twice. Each press is judged while the button is down: what is at
+   * that point is read again, and the button let go off the page, clicking nothing, when it would no longer reach the
+   * same things. A press that landed on the element stands when the only change is what now lies over it, as when it
+   * opens a menu.
+   */
+  private async clicks(
+    open: BrowserTab,
+    at: number,
+    target: Point,
+    count: number,
+  ): Promise<Result<Clicked, ToolRefusal>> {
+    let ended: Clicked = 'clicked';
     for (let clickCount = 1; clickCount <= count; clickCount += 1) {
-      sent.push({
-        kind: 'mouse',
-        type: 'mousePressed',
-        x,
-        y,
-        button: 'left',
-        clickCount,
-        modifiers: 0,
-      });
-      sent.push({
-        kind: 'mouse',
-        type: 'mouseReleased',
-        x,
-        y,
-        button: 'left',
-        clickCount,
-        modifiers: 0,
-      });
+      // The first click may have changed what is there: a second is not even pressed on something else.
+      if (clickCount > 1 && !(await this.stillThere(open, at, target)))
+        return Fail(
+          new ToolRefusal(
+            'The page changed after the first click, so the second click was not made. Take a new web_snapshot.',
+          ),
+        );
+      const [, unarmed] = await this.ask(open, { do: 'arm' }, z.boolean());
+      if (unarmed) return Fail(unarmed);
+      const [, unpressed] = await this.inputs(open, [
+        this.button('mousePressed', target, clickCount),
+      ]);
+      if (unpressed) return Fail(unpressed);
+      const now = await this.underPress(open, at, target);
+      const reaches = now !== undefined && !now.blocked && this.sameRoute(target, now);
+      const cameOver =
+        !reaches &&
+        now?.landed === true &&
+        !now.blocked &&
+        this.sameRoute(this.uncovered(target), this.uncovered(now));
+      const under = now?.unread?.some((why) => why.startsWith(COVERED)) === true;
+      const onIt = now?.landed === true;
+      const [, failure] = await this.inputs(
+        open,
+        reaches || cameOver
+          ? [this.button('mouseReleased', target, clickCount)]
+          : [this.move(AWAY, 'left'), this.button('mouseReleased', AWAY, clickCount)],
+      );
+      if (failure) return Fail(failure);
+      if (!reaches && !cameOver) {
+        const what = clickCount > 1 ? 'the second click' : 'the click';
+        return Fail(
+          new ToolRefusal(
+            now !== undefined && target.link !== undefined && now.link !== target.link
+              ? `The link changed under the pointer as it was pressed, so ${what} ${NOT_COMPLETED} To follow the ` +
+                  'link, open it with web_go.'
+              : `The page changed under the pointer as it was pressed, so ${what} ${NOT_COMPLETED} Take a new ` +
+                  'web_snapshot.',
+          ),
+        );
+      }
+      // Something else over it now than was approved: what the page did with the click is not known.
+      if (under && cameOver) ended = 'came-over';
+      else if (under && !onIt) ended = 'covered';
     }
-    return sent;
+    return Ok(ended);
+  }
+
+  /** What is at the point pressed, as the button is down; none when the page cannot be read. */
+  private async underPress(
+    open: BrowserTab,
+    at: number,
+    target: Point,
+  ): Promise<Point | undefined> {
+    const [now] = await this.pointed(open, at, { ...CLICK, at: { x: target.x, y: target.y } });
+    return now;
+  }
+
+  /** A read without what lies over the element. */
+  private uncovered(read: Read): Read {
+    return { ...read, unread: read.unread?.filter((why) => !why.startsWith(COVERED)) };
+  }
+
+  /** Whether what is at the point pressed still reaches what it did; not when the page cannot be read. */
+  private async stillThere(open: BrowserTab, at: number, target: Point): Promise<boolean> {
+    const now = await this.underPress(open, at, target);
+    return now !== undefined && !now.blocked && this.sameRoute(target, now);
+  }
+
+  /**
+   * An approved action is judged again as it lands: what it acts on is read once more and, when that is not what was
+   * approved, asked about again, a few times at most. Answers what it was last read to be, to act on.
+   */
+  private async landed<T>(
+    approved: T,
+    read: (on: T) => Promise<Result<T, ToolRefusal>>,
+    same: (on: T, now: T) => boolean,
+    askAgain: (now: T) => Promise<Result<void, ToolRefusal>>,
+  ): Promise<Result<T, ToolRefusal>> {
+    let on = approved;
+    for (let asks = 1; ; asks += 1) {
+      const [now, unreadable] = await read(on);
+      if (unreadable) return Fail(unreadable);
+      if (same(on, now)) return Ok(now);
+      if (asks === MAX_ASKS) return Fail(new ToolRefusal(KEPT_CHANGING));
+      on = now;
+      const [, denied] = await askAgain(on);
+      if (denied) return Fail(denied);
+    }
+  }
+
+  /** Whether two reads show the same element doing the same thing on the same page, wherever it now is on screen. */
+  private sameRead(approved: Read, now: Read): boolean {
+    const words = ({ label, text }: Read) => JSON.stringify([label, text]);
+    return words(approved) === words(now) && this.sameRoute(approved, now);
+  }
+
+  /** Whether two reads would send the same things to the same places. */
+  private sameRoute(approved: Read, now: Read): boolean {
+    const route = ({ url, link, form, control, unread }: Read) =>
+      JSON.stringify([url, link, form, control, unread ?? []]);
+    return route(approved) === route(now);
+  }
+
+  /** Puts the pointer over an element and reads it as it then is; a page may move it, or change it, under the pointer. */
+  private async aimed(
+    open: BrowserTab,
+    at: number,
+    from: Point,
+  ): Promise<Result<Point, ToolRefusal>> {
+    const [, lost] = await this.inputs(open, [this.move(from)]);
+    if (lost) return Fail(lost);
+    const [now, missing] = await this.pointed(open, at, CLICK);
+    if (missing || (now.x === from.x && now.y === from.y)) return missing ? Fail(missing) : Ok(now);
+    const [, strayed] = await this.inputs(open, [this.move(now)]);
+    return strayed ? Fail(strayed) : this.pointed(open, at, CLICK);
+  }
+
+  /** As `aimed`, refusing what a click would not reach because a frame, which takes its own clicks, is in the way. */
+  private async clickable(
+    open: BrowserTab,
+    at: number,
+    from: Point,
+  ): Promise<Result<Point, ToolRefusal>> {
+    const [now, missing] = await this.aimed(open, at, from);
+    if (missing) return Fail(missing);
+    return now.blocked
+      ? Fail(
+          new ToolRefusal(
+            `${now.label} is covered by a frame or embedded content, so a click would go to that and not to it. ` +
+              'Nothing was clicked. Take a web_screenshot to see what covers it.',
+          ),
+        )
+      : Ok(now);
+  }
+
+  /**
+   * A read with the name the element had at first, when the pointer over it took the name away: only the name, and the
+   * rest as it is now.
+   */
+  private named(now: Point, first: Point): Point {
+    const name = NAME.exec(first.label)?.[1];
+    return name === undefined
+      ? now
+      : { ...now, label: now.label.replace(NAMELESS, (start) => `${start} ${name}`) };
+  }
+
+  /** An element that holds the focus, so what is typed goes to it. */
+  private async holding(open: BrowserTab, at: number): Promise<Result<Point, ToolRefusal>> {
+    const [now, missing] = await this.pointed(open, at);
+    if (missing) return Fail(missing);
+    return now.focused
+      ? Ok(now)
+      : Fail(
+          new ToolRefusal(
+            `The focus is not in ${now.label}, so nothing was typed there: the page moved it, or the element cannot take ` +
+              'it. If it is an editor that passes the focus on, click it with web_click and then type with web_press, ' +
+              'one key at a time; otherwise take a new web_snapshot and type into the field that does.',
+          ),
+        );
+  }
+
+  /** As `holding`, once the text is in: what is left to say is about Enter. */
+  private async stillHolding(open: BrowserTab, at: number): Promise<Result<Point, ToolRefusal>> {
+    const [now, missing] = await this.pointed(open, at);
+    if (missing) return Fail(missing);
+    return now.focused
+      ? Ok(now)
+      : Fail(
+          new ToolRefusal(
+            `The focus moved after typing, so Enter would not go to ${now.label}. Take a new web_snapshot.`,
+          ),
+        );
+  }
+
+  private async focusedField(
+    open: BrowserTab,
+    at: number,
+    label: string,
+    clear: boolean,
+  ): Promise<Result<Point, ToolRefusal>> {
+    const [focus, unfocused] = await this.ask(open, { do: 'focus', ref: at, clear }, focusShape);
+    if (unfocused) return Fail(unfocused);
+    if (!focus.found || !focus.editable)
+      return Fail(new ToolRefusal(`${label} is not a field to type in.`));
+    return this.holding(open, at);
+  }
+
+  /** The element a key would go to now; none when the page does not say, a failure when there is no page to ask. */
+  private async keyTarget(
+    open: BrowserTab,
+  ): Promise<Result<{ focused: Focused | undefined }, ToolRefusal>> {
+    const [answer, failure] = await this.browsers.inspect(
+      open.id,
+      this.scripts.script({ do: 'focused', limit: MAX_REVIEW_INPUT }),
+    );
+    if (failure) return Fail(this.refused(failure));
+    return Ok({ focused: focusedShape.safeParse(answer).data });
   }
 
   private async seated(taskId: string): Promise<Result<TerminalSeat, ToolRefusal>> {
@@ -638,17 +956,21 @@ export class WebTools extends ToolFamily {
   }
 
   /** The page's own words and addresses, each in a field of its own, so that none can pass for another. */
-  private seenFields({ text, link, form }: Seen): Readonly<Record<string, string>> {
+  private seenFields({ text, link, form, control }: Seen): Readonly<Record<string, string>> {
     return {
       ...(text === undefined ? {} : { elementText: text }),
       ...(link === undefined ? {} : { linkAddress: link }),
       ...(form === undefined ? {} : { formAddress: form }),
+      ...(control === undefined ? {} : { controlName: control }),
     };
   }
 
-  /** Part of what an action on the element would reach could not be read. */
-  private unreadOf({ unread }: Point): { readonly unread?: true } {
-    return unread ? { unread: true } : {};
+  /** The page an element is on, and that part of what an action on it would reach could not be read. */
+  private pageOf(
+    { url, unread }: Read,
+    open: BrowserTab,
+  ): { readonly page: string; readonly unread?: true } {
+    return { page: url ?? open.url, ...(unread?.length ? { unread: true } : {}) };
   }
 
   private async allowed(
@@ -679,7 +1001,7 @@ export class WebTools extends ToolFamily {
     command: PageCommand,
     shape: S,
   ): Promise<Result<z.output<S>, ToolRefusal>> {
-    const [answer, failure] = await this.browsers.evaluate(open.id, this.scripts.script(command));
+    const [answer, failure] = await this.browsers.inspect(open.id, this.scripts.script(command));
     if (failure) return Fail(this.refused(failure));
     const parsed = shape.safeParse(answer);
     return parsed.success
@@ -694,7 +1016,7 @@ export class WebTools extends ToolFamily {
   /** Waits a little for the page to finish loading, then says where the tab is now. */
   private async settled(open: BrowserTab): Promise<string> {
     for (let attempt = 0; attempt < SETTLE_TRIES; attempt += 1) {
-      const [ready] = await this.browsers.evaluate(open.id, this.scripts.script({ do: 'ready' }));
+      const [ready] = await this.browsers.inspect(open.id, this.scripts.script({ do: 'ready' }));
       if (ready === true) break;
       await this.sleep(POLL_MS);
     }
@@ -702,8 +1024,12 @@ export class WebTools extends ToolFamily {
     return now ? `Now at ${this.where(now)}` : 'The tab has closed.';
   }
 
-  private async pointed(open: BrowserTab, at: number): Promise<Result<Point, ToolRefusal>> {
-    const [point, refusal] = await this.ask(open, { do: 'point', ref: at }, pointShape);
+  private async pointed(
+    open: BrowserTab,
+    at: number,
+    how: { readonly click?: true; readonly at?: { readonly x: number; readonly y: number } } = {},
+  ): Promise<Result<Point, ToolRefusal>> {
+    const [point, refusal] = await this.ask(open, { do: 'point', ref: at, ...how }, pointShape);
     if (refusal) return Fail(refusal);
     if (!point.found) {
       return Fail(
