@@ -105,7 +105,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'playbooks', steps: 3, tips: 1 },
       { id: 'rules', steps: 3, tips: 3 },
       { id: 'ownWords', steps: 5, tips: 3, sentenceRules: true },
-      { id: 'reviewer', steps: 4, tips: 3, sentenceRules: true },
+      { id: 'reviewer', steps: 5, tips: 3, sentenceRules: true },
       { id: 'scripts', steps: 3, tips: 3 },
       { id: 'installTools', steps: 7, tips: 4 },
       { id: 'connections', steps: 2, tips: 2 },
