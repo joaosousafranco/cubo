@@ -332,19 +332,33 @@ export class TaskRepeats {
       return printed;
     }
     if (trigger?.kind === 'failingCheck') {
-      const rule = this.checkRule(trigger.ruleId);
+      // A rule switched off, or another floor's or agent type's, is not this task's check.
+      const rule = this.rules
+        .forPlace(task)
+        .find((each) => each.id === trigger.ruleId && each.kind === 'check');
       if (!rule) return undefined;
+      const refused = this.refusedCheck(task, rule.text);
+      if (refused) return refused;
       const [, failed] = await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS);
       return failed ? `${CHECK_FAILED}${failed.message}` : CHECK_PASSED;
     }
     const command = task.repeat?.check;
     if (!command) return undefined;
-    // The limits are read at every run, as they are now. What a refusal says is kept as what the check printed, so the
-    // task is told once and the checks slow down.
-    const limit = this.rules.brokenByLine(task, command);
-    if (limit) return `${CHECK_REFUSED}${new LimitRefusedFailure(limit.title).explanation}`;
+    const refused = this.refusedCheck(task, command);
+    if (refused) return refused;
     const [printed] = await this.checks.run(command, cwd, CHECK_TIMEOUT_MS);
     return printed;
+  }
+
+  /**
+   * Why a check's command may not start now, if it may not. The limits are read at every run, as they are now. What a
+   * refusal says is kept as what the check printed, so the task is told once and the checks slow down.
+   */
+  private refusedCheck(task: Task, command: string): string | undefined {
+    const limit = this.rules.brokenByLine(task, command);
+    return limit
+      ? `${CHECK_REFUSED}${new LimitRefusedFailure(limit.title).explanation}`
+      : undefined;
   }
 
   /** A failing-check trigger whose check is no longer among the floor's rules. */

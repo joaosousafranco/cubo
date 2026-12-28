@@ -419,6 +419,22 @@ export class Repeat {
         message: `${message}\n\nThese files changed since the last look:\n${paths.map((path) => `- ${path}`).join('\n')}`,
       });
     }
+    // Before the failing-check trigger's own message: a check a limit stopped did not fail.
+    if (
+      checkResult?.startsWith(CHECK_REFUSED) &&
+      (trigger?.kind === 'failingCheck' || (!trigger && task.repeat.check))
+    ) {
+      const check = trigger ? "The floor's check" : `The check \`${task.repeat.check}\``;
+      return Ok({
+        task: this.changed(
+          task,
+          task.repeat,
+          { ...ran, checkLast: checkResult, quietRuns: 0 },
+          now,
+        ),
+        message: `${message}\n\n${check} did not run. ${checkResult.slice(CHECK_REFUSED.length)}`,
+      });
+    }
     if (checkResult !== undefined && trigger?.kind === 'failingCheck') {
       return Ok({
         task: this.changed(
@@ -443,17 +459,6 @@ export class Repeat {
     }
     if (checkResult === undefined || !task.repeat.check)
       return Ok({ task: this.changed(task, task.repeat, ran, now), message });
-    if (checkResult.startsWith(CHECK_REFUSED)) {
-      return Ok({
-        task: this.changed(
-          task,
-          task.repeat,
-          { ...ran, checkLast: checkResult, quietRuns: 0 },
-          now,
-        ),
-        message: `${message}\n\nThe check \`${task.repeat.check}\` did not run. ${checkResult.slice(CHECK_REFUSED.length)}`,
-      });
-    }
     const quiet = task.repeat.quietRuns;
     const since =
       quiet === 0

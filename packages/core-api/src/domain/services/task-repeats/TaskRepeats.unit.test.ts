@@ -1108,6 +1108,77 @@ describe('TaskRepeats', () => {
       });
     });
 
+    /** An automation that starts when a floor's check fails, its next round due. */
+    const failingCheck = async (rule: { floorId?: string; off?: boolean } = {}) => {
+      const test = await office();
+      const [check] = await test.rules.add({ kind: 'check', title: 'Tests', text: 'npm test' });
+      test.repeats.schedule('task-1', {
+        instruction: 'Fix the build',
+        everySeconds: 60,
+        trigger: { kind: 'failingCheck', ruleId: check!.id },
+      });
+      if (rule.off) test.rules.update(check!.id, { off: true });
+      if (rule.floorId) test.rules.update(check!.id, { floorId: rule.floorId });
+      const due = () => {
+        const task = test.journal.get('task-1')!;
+        test.journal.save({
+          ...task,
+          status: 'idle',
+          repeat: { ...task.repeat!, nextRunAt: TEST_NOW },
+        });
+      };
+      due();
+      return { test, due };
+    };
+
+    it('does not run a failing-check trigger’s command a limit denies, tells the task why once and backs off', async () => {
+      // Arrange
+      const { test, due } = await failingCheck();
+      await test.rules.add({ kind: 'limit', limitOn: 'command', title: 'No tests', text: 'npm' });
+
+      // Act
+      const first = await test.repeats.runDue();
+      await flush();
+      due();
+      const second = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      const prompts = test.runtime.sessions.flatMap((session) => session.prompts);
+      expect({
+        started: [first, second],
+        calls: test.checks.calls,
+        prompts,
+        quietRuns: test.journal.get('task-1')?.repeat?.quietRuns,
+        next: test.journal.get('task-1')?.repeat?.nextRunAt,
+      }).toEqual({
+        started: [1, 0],
+        calls: [],
+        prompts: [
+          expect.stringContaining(
+            "[Scheduled run 1] Fix the build\n\nThe floor's check did not run. The office refused this, not the user: the limit “No tests” stops it. Do not try to get around it.",
+          ),
+        ],
+        quietRuns: 1,
+        next: at(120),
+      });
+      expect(prompts[0]).not.toContain('check fails');
+    });
+
+    it.each([
+      ['is switched off', { off: true }],
+      ['belongs to another floor', { floorId: 'floor-2' }],
+    ])('does not run a failing-check trigger’s command when its rule %s', async (_, rule) => {
+      // Arrange
+      const { test } = await failingCheck(rule);
+
+      // Act
+      const started = await test.repeats.runDue();
+
+      // Assert
+      expect({ started, calls: test.checks.calls }).toEqual({ started: 1, calls: [] });
+    });
+
     it('tells the task once when a limit denies the app’s command, and backs off', async () => {
       // Arrange
       const test = await office();
