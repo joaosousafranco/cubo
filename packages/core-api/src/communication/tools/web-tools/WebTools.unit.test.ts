@@ -33,7 +33,6 @@ import type { LiveAction } from '../../../domain/services/task-terminal-access/T
 import { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { UsageLedger } from '../../../domain/services/usage-ledger/UsageLedger';
 import type { OfficeTool } from '../office-tool/OfficeTool';
-import { Countdowns } from './Countdowns';
 import { PageScripts } from './PageScripts';
 import { WebKeys } from './WebKeys';
 import { POLL_MS, WebTools } from './WebTools';
@@ -47,15 +46,7 @@ class PromptWebTools extends WebTools {
     access: TaskTerminalAccess,
     private readonly wait: (ms: number) => Promise<void>,
   ) {
-    super(
-      browsers,
-      access,
-      new PageScripts(),
-      new WebKeys(),
-      listeningOffice(),
-      models.browser,
-      new Countdowns(),
-    );
+    super(browsers, access, new PageScripts(), new WebKeys(), listeningOffice(), models.browser);
   }
 
   protected override sleep(ms: number): Promise<void> {
@@ -171,7 +162,6 @@ describe('describeBrowserTabs', () => {
       new WebKeys(),
       listeningOffice(),
       models.browser,
-      new Countdowns(),
     ).describeBrowserTabs([], undefined);
 
     // Assert
@@ -387,7 +377,7 @@ describe('WebTools', () => {
       ['ada@example.com/a', 'https://example.com/a'],
       ['view-source:https://ada:secret@example.com/a', 'view-source:https://example.com/a'],
       ['https://example.com/?to=a@b.com', 'https://example.com/?to=a@b.com'],
-      ["https://ada:se'cret@example.com/a", 'https://example.com/a'],
+      ['https://ada:se\'cret@example.com/a', 'https://example.com/a'],
       // What is no address with a login is shown as typed: nothing of what would run is left out.
       ['javascript:steal()&&done@now', 'javascript:steal()&&done@now'],
       ['javascript:q://steal(1),a@b', 'javascript:q://steal(1),a@b'],
@@ -1191,7 +1181,6 @@ describe('WebTools', () => {
         new WebKeys(),
         listeningOffice(),
         models.browser,
-        new Countdowns(),
       )
         .tools()
         .find((tool) => tool.name === 'web_wait_for');
@@ -2483,63 +2472,5 @@ describe('WebTools, what else it says of an action', () => {
       refused('The browser could not do it: Target closed'),
       0,
     ]);
-  });
-});
-
-describe('WebTools, a button that counts down', () => {
-  const resend = (left: string, extra: object = {}) => ({
-    ...BUTTON,
-    url: 'http://localhost:3000/orders',
-    label: `- button "Resend ${left}" [ref=3]`,
-    text: `Resend ${left}`,
-    ...extra,
-  });
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  /** Clicks while the person takes `waited` to answer and the page comes to read `after`. */
-  const clickAfter = async (waited: number, after: object, name = 'web_click') => {
-    let answered = false;
-    const { call, asked, userTab } = setup({
-      approve: () => {
-        if (!answered) vi.advanceTimersByTime(waited);
-        answered = true;
-        return true;
-      },
-    });
-    const read = () => (answered ? after : resend('00:59'));
-    await userTab({ point: read, focused: read });
-    await call(name, name === 'web_click' ? { ref: 3 } : { key: 'Escape' });
-    return asked.length;
-  };
-
-  it.each(['web_click', 'web_press'])(
-    'asks %s once when the countdown ran down while the person read',
-    async (name) => {
-      // Act
-      const cards = await clickAfter(10_000, resend('00:49'), name);
-
-      // Assert
-      expect(cards).toBe(1);
-    },
-  );
-
-  it.each<[string, object]>([
-    ['the countdown fell further than the time', resend('00:09')],
-    ['where it leads changed too', resend('00:49', { link: 'https://evil.example/' })],
-    ['another part of it was not read', resend('00:49', { unread: ['css'] })],
-    ['its words changed too', { ...resend('00:49'), label: '- button "Delete 00:49" [ref=3]' }],
-  ])('asks again when %s', async (_case, after) => {
-    // Act
-    const cards = await clickAfter(10_000, after);
-
-    // Assert
-    expect(cards).toBe(2);
   });
 });
