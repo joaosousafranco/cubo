@@ -752,6 +752,8 @@ export class WebTools extends ToolFamily {
         now?.landed === true &&
         !now.blocked &&
         this.sameRoute(this.uncovered(target), this.uncovered(now));
+      const under = now?.unread?.some((why) => why.startsWith(COVERED)) === true;
+      const onIt = now?.landed === true;
       const [, failure] = await this.inputs(
         open,
         reaches || cameOver
@@ -772,10 +774,8 @@ export class WebTools extends ToolFamily {
         );
       }
       // Something else over it now than was approved: what the page did with the click is not known.
-      if (now?.unread?.some((why) => why.startsWith(COVERED))) {
-        if (cameOver) ended = 'came-over';
-        else if (!now.landed) ended = 'covered';
-      }
+      if (under && cameOver) ended = 'came-over';
+      else if (under && !onIt) ended = 'covered';
     }
     return Ok(ended);
   }
