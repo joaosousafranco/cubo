@@ -13,7 +13,7 @@ import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventPin, type EventPinState } from './EventPin';
 
-import type { PermissionOption, PermissionRequest, Task } from './Task';
+import type { CommandWords, PermissionOption, PermissionRequest, Task } from './Task';
 
 export type PermissionDecision = (
   | { readonly outcome: 'selected'; readonly optionId: string }
@@ -24,6 +24,13 @@ export type PermissionDecision = (
 };
 
 const SAFE_KINDS: readonly ToolKind[] = ['read', 'search', 'think'];
+
+/** The rows a command can fall on, the one that says the most about it first. */
+const COMMAND_KINDS: readonly ActionKind[] = ['pullRequest', 'commit', 'network', 'delete', 'run'];
+
+/** What the dial reads of a request: its own words, and the command's where the harness gives them apart. */
+type Dialled = Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'> &
+  Pick<CommandWords, 'commandParts' | 'caretless'>;
 
 /** How much a task may do alone: the dial's levels and whether it shows its plan first. */
 export type TaskAutonomy = { readonly levels: AutonomyLevels; readonly planFirst: boolean };
@@ -106,11 +113,48 @@ export class PermissionPolicy {
     return pin === 'careful' && this.actionKindOf(request, false) === 'read';
   }
 
-  /** The row of the dial a request falls on; "plan" when it asks to leave plan mode and the task shows its plan first. */
-  actionKindOf(
-    request: Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'>,
-    planFirst: boolean,
-  ): ActionKind | 'plan' {
+  /**
+   * The row of the dial a request falls on; "plan" when it asks to leave plan mode and the task shows its plan first.
+   * A command that reads as more than one row is named by the one that says the most about it.
+   */
+  actionKindOf(request: Dialled, planFirst: boolean): ActionKind | 'plan' {
+    const own = this.ownKindOf(request, planFirst);
+    if (own === 'plan') return own;
+    const kinds = [own, ...this.partKindsOf(request)];
+    return COMMAND_KINDS.find((kind) => kinds.includes(kind)) ?? own;
+  }
+
+  /**
+   * The rows the command's words read as, apart from the request's own title and text. A form that names no row says
+   * nothing, so it never makes a request stricter than its own words do.
+   */
+  private partKindsOf({
+    toolKind,
+    commandParts = [],
+    caretless = [],
+  }: Dialled): readonly ActionKind[] {
+    if (toolKind !== 'execute') return [];
+    const lines = [...commandParts.flatMap((words) => this.linesOf(words)), ...caretless];
+    return lines.map((line) => this.commandKindOf(line)).filter((kind) => kind !== 'run');
+  }
+
+  /** Words as one line: joined as they are, and with each word that holds a space kept as one, in quotes. */
+  private linesOf(words: readonly string[]): readonly string[] {
+    const quoted = words.map((word) => (/\s/.test(word) ? `"${word.replaceAll('"', '')}"` : word));
+    return [words.join(' '), quoted.join(' ')];
+  }
+
+  /** The row a command's text falls on. */
+  private commandKindOf(text: string): ActionKind {
+    if (PULL_REQUEST.test(text)) return 'pullRequest';
+    if (COMMIT.test(text)) return 'commit';
+    if (NETWORK.test(text)) return 'network';
+    if (DELETE.test(text)) return 'delete';
+    return 'run';
+  }
+
+  /** The row a request falls on by its kind, or by its own title and text. */
+  private ownKindOf(request: Dialled, planFirst: boolean): ActionKind | 'plan' {
     if (request.actionKind === 'outside') return 'outside';
     const kind = request.toolKind;
     if (kind === 'switch_mode') return planFirst ? 'plan' : 'read';
@@ -119,25 +163,23 @@ export class PermissionPolicy {
     if (kind === 'edit') return 'edit';
     if (kind === 'delete' || kind === 'move') return 'delete';
     const text = `${request.title}\n${request.detail ?? ''}`;
-    if (kind === 'execute') {
-      if (PULL_REQUEST.test(text)) return 'pullRequest';
-      if (COMMIT.test(text)) return 'commit';
-      if (NETWORK.test(text)) return 'network';
-      if (DELETE.test(text)) return 'delete';
-      return 'run';
-    }
+    if (kind === 'execute') return this.commandKindOf(text);
     if (SCHEDULE.test(text)) return 'schedule';
     if (SHAPE.test(text)) return 'shape';
     return 'run';
   }
 
   /**
-   * The dial's answer: a plan to approve always asks; otherwise the row's level. Tell and go allow the call once; with no
-   * option that allows it once (the office never answers "always"), it asks after all.
+   * The dial's answer: a plan to approve always asks; otherwise the row's level, the strictest where the command reads as
+   * more than one. Tell and go allow the call once; with no option that allows it once (the office never answers
+   * "always"), it asks after all.
    */
-  dialDecision(autonomy: TaskAutonomy, request: PermissionRequest): DialDecision {
+  dialDecision(
+    autonomy: TaskAutonomy,
+    request: PermissionRequest & Pick<CommandWords, 'commandParts' | 'caretless'>,
+  ): DialDecision {
     const kind = this.actionKindOf(request, autonomy.planFirst);
-    const level = kind === 'plan' ? 'ask' : this.levelOf(autonomy.levels, kind, request);
+    const level = kind === 'plan' ? 'ask' : this.strictestLevelOf(autonomy, kind, request);
     const option = level === 'ask' ? undefined : this.allowOnce(request.options);
     return option
       ? { kind, level, decision: { outcome: 'selected', optionId: option.id } }
@@ -206,6 +248,21 @@ export class PermissionPolicy {
     return AUTONOMY_LEVELS.indexOf(levels.outside) <= AUTONOMY_LEVELS.indexOf(levels.network)
       ? levels.outside
       : levels.network;
+  }
+
+  /** The strictest level of the rows a request reads as: the one named, its own words' and its command's. */
+  private strictestLevelOf(
+    { levels, planFirst }: TaskAutonomy,
+    named: ActionKind,
+    request: Dialled,
+  ): AutonomyLevel {
+    const own = this.ownKindOf(request, planFirst);
+    const kinds = [named, ...(own === 'plan' ? [] : [own]), ...this.partKindsOf(request)];
+    return this.stricterFirst(kinds.map((kind) => this.levelOf(levels, kind, request)))[0]!;
+  }
+
+  private stricterFirst(levels: readonly AutonomyLevel[]): readonly AutonomyLevel[] {
+    return levels.toSorted((a, b) => AUTONOMY_LEVELS.indexOf(a) - AUTONOMY_LEVELS.indexOf(b));
   }
 
   private allowOnce(options: readonly PermissionOption[]): PermissionOption | undefined {

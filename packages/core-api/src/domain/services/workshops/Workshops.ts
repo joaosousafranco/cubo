@@ -337,6 +337,7 @@ export class Workshops {
       commandLabel: _label,
       otherShell: _shell,
       caretless: _caretless,
+      commandParts: _parts,
       ...asked
     } = request;
     return new Promise((resolve) => {

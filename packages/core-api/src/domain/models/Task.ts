@@ -70,6 +70,11 @@ export type CommandWords = {
    * `commandContext` holds them for the limits.
    */
   readonly caretless?: readonly string[];
+  /**
+   * The command with its arguments, as the words the harness gave, still apart: the autonomy dial reads them as the line
+   * they make. Not part of what the limits read.
+   */
+  readonly commandParts?: readonly (readonly string[])[];
   /** A title that only names a search or a read: the limits you wrote match it, the built-in ones do not. */
   readonly commandLabel?: string;
   /** The command is not a POSIX shell line: another shell runs it, or it was sent as a list. */

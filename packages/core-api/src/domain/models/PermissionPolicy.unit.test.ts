@@ -327,6 +327,111 @@ describe('PermissionPolicy', () => {
     );
   });
 
+  describe('a command given in parts', () => {
+    const dialOf = (given: Partial<Record<ActionKind, AutonomyLevel>>) => ({
+      levels: { ...PRESET_LEVELS.careful, ...given },
+      planFirst: false,
+    });
+    const inParts = (parts: readonly (readonly string[])[], title = 'Run command') => ({
+      ...request('execute'),
+      title,
+      commandParts: parts,
+    });
+
+    it.each<[readonly string[], ActionKind]>([
+      [['git', 'push'], 'commit'],
+      [['gh', 'pr', 'create'], 'pullRequest'],
+      [['npm', 'install'], 'network'],
+      [['rm', '-r', 'dist'], 'delete'],
+      [['ls', '-l'], 'run'],
+    ])('reads %j as the same command in one line, on the %s row', (words, expected) => {
+      // Arrange
+      const asked = inParts([words]);
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe(expected);
+    });
+
+    it.each<[string, Partial<Record<ActionKind, AutonomyLevel>>, string, string[], ActionKind]>([
+      [
+        'the parts’ row asks',
+        { run: 'go', commit: 'ask' },
+        'Run command',
+        ['git', 'push'],
+        'commit',
+      ],
+      [
+        'the title’s row asks',
+        { run: 'ask', commit: 'go' },
+        'Run command',
+        ['git', 'push'],
+        'commit',
+      ],
+      [
+        'the title’s row is stricter',
+        { delete: 'ask', network: 'go' },
+        'rm a',
+        ['curl', 'x'],
+        'network',
+      ],
+      [
+        'the parts’ row is stricter',
+        { delete: 'go', network: 'ask' },
+        'rm a',
+        ['curl', 'x'],
+        'network',
+      ],
+    ])('asks where %s', (_case, levels, title, words, kind) => {
+      // Arrange
+      const asked = inParts([words], title);
+
+      // Act
+      const dial = models.permissionPolicy.dialDecision(dialOf(levels), asked);
+
+      // Assert
+      expect(dial).toEqual({ kind, level: 'ask' });
+    });
+
+    it('does not ask more for a form that names no kind', () => {
+      // Arrange
+      const asked = inParts([['git push']], 'git push');
+
+      // Act
+      const dial = models.permissionPolicy.dialDecision(
+        dialOf({ run: 'ask', commit: 'go' }),
+        asked,
+      );
+
+      // Assert
+      expect({ kind: dial.kind, level: dial.level }).toEqual({ kind: 'commit', level: 'go' });
+    });
+
+    it('reads the lines a Windows shell would run', () => {
+      // Arrange
+      const asked = { ...inParts([['g^it', 'push']]), caretless: ['git push'] };
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe('commit');
+    });
+
+    it('leaves a request that runs nothing on the row of its kind', () => {
+      // Arrange
+      const asked = { ...inParts([['git', 'push']]), toolKind: 'edit' as const };
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe('edit');
+    });
+  });
+
   describe('dialDecision', () => {
     it.each<[RunMode, ToolKind | undefined, string, string | undefined, AutonomyLevel]>([
       ['manual', 'read', 'Read', 'once', 'go'],

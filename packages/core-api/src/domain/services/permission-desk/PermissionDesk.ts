@@ -162,8 +162,16 @@ export class PermissionDesk {
       return CANCELLED;
     }
     // What the limits match against goes no further than them: not to the console, the journal or the director.
-    const { command, commandContext, commandLabel, otherShell, caretless, starts, ...asked } =
-      request;
+    const {
+      command,
+      commandContext,
+      commandLabel,
+      otherShell,
+      caretless,
+      commandParts,
+      starts,
+      ...asked
+    } = request;
     const full: PermissionRequest = {
       ...asked,
       // The office names each card itself, so no harness chooses what an answer settles.
@@ -200,7 +208,7 @@ export class PermissionDesk {
       });
       return refusal;
     }
-    const ruled = await this.ruled(taskId, full);
+    const ruled = await this.ruled(taskId, full, { commandParts, caretless });
     // Stopped while the rules were read, or gone.
     if (!ruled || this.halted.has(taskId)) return CANCELLED;
     const { standing, dial } = ruled;
@@ -228,7 +236,11 @@ export class PermissionDesk {
    * What a standing rule and the task's dial say of a request. The task is read again once the rules are, as its mode or
    * the automation that holds it may have changed meanwhile.
    */
-  private async ruled(taskId: string, request: PermissionRequest) {
+  private async ruled(
+    taskId: string,
+    request: PermissionRequest,
+    words: Pick<CommandWords, 'commandParts' | 'caretless'>,
+  ) {
     const found = await this.limits.allowed(this.journal.get(taskId)!, request);
     const task = this.journal.get(taskId);
     if (!task) return undefined;
@@ -238,7 +250,7 @@ export class PermissionDesk {
       found && this.permissionPolicy.standingCovers(pin, request) ? found : undefined;
     const dial = this.permissionPolicy.dialDecision(
       standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
-      request,
+      { ...request, ...words },
     );
     return { task, standing, dial };
   }
@@ -268,7 +280,7 @@ export class PermissionDesk {
       options: this.terminalOptions('terminal'),
       requestedAt: this.clock.now(),
     };
-    const ruled = await this.ruled(taskId, request);
+    const ruled = await this.ruled(taskId, request, { commandParts: [this.wordsOf(run)] });
     if (!ruled) return Fail(new TaskNotFoundFailure(taskId));
     // Stopped while the rules were read.
     if (this.ended(ruled.task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
@@ -310,7 +322,10 @@ export class PermissionDesk {
       options: [],
       requestedAt: this.clock.now(),
     };
-    const kind = this.permissionPolicy.actionKindOf({ ...request, detail: undefined }, false);
+    const kind = this.permissionPolicy.actionKindOf(
+      { ...request, detail: undefined, commandParts: [this.wordsOf(run)] },
+      false,
+    );
     // A command is never on the plan's row: only leaving plan mode is.
     if (kind === 'plan' || this.useListing(taskId, run, kind)) return;
     if (this.isHeard(kind, level)) this.tellGoneAhead(task, kind, level, request);
@@ -358,8 +373,12 @@ export class PermissionDesk {
     return true;
   }
 
-  private lineOf({ command, args }: CommandToStart): string {
-    return [command, ...args].join(' ');
+  private lineOf(run: CommandToStart): string {
+    return this.wordsOf(run).join(' ');
+  }
+
+  private wordsOf({ command, args }: CommandToStart): readonly string[] {
+    return [command, ...args];
   }
 
   /** A card may show its command line between backticks. */

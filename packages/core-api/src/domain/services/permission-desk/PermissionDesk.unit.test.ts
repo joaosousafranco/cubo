@@ -2685,6 +2685,48 @@ describe('PermissionDesk', () => {
       expect(goneAhead).toHaveBeenCalledTimes(1);
     });
 
+    it('asks for a push given in parts, and tells and lists it as a commit', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const, run: 'go' as const };
+      const { journal, permissions } = await working({ levels }, { goneAhead });
+
+      // Act
+      void permissions.ask('task-1', {
+        ...REQUEST,
+        title: 'Run command',
+        commandParts: [['git', 'push']],
+      });
+      await flush();
+      const card = pendingOf(journal);
+      permissions.answer('task-1', cardOf(journal), 'ok');
+
+      // Assert
+      expect([card?.title, goneAhead.mock.calls[0]?.[0].kind, card]).toEqual([
+        'Run command',
+        'commit',
+        expect.not.objectContaining({ commandParts: expect.anything() }),
+      ]);
+    });
+
+    it('asks for a push a terminal starts in parts, and tells it as a commit', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const, run: 'go' as const };
+      const { journal, permissions } = await working({ levels }, { goneAhead });
+      const run = { ...START, command: 'git', args: ['push'] };
+
+      // Act
+      const starting = permissions.commandToStart('task-1', run);
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'allow:terminal-1');
+      const [level] = await starting;
+      permissions.commandStarted('task-1', run, level!);
+
+      // Assert
+      expect([level, goneAhead.mock.calls[0]?.[0].kind]).toEqual(['ask', 'commit']);
+    });
+
     it('cuts long variable names on a terminal’s card and says so', async () => {
       // Arrange
       const { journal, permissions } = await working();

@@ -961,6 +961,33 @@ describe('ACPTranslation', () => {
     });
   });
 
+  describe('the words of a command the dial reads', () => {
+    const partsOf = (rawInput: unknown) =>
+      translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', rawInput },
+        options: [],
+      }).commandParts;
+
+    it.each<[string, unknown, readonly (readonly string[])[] | undefined]>([
+      ['a command and its arguments', { command: 'git', args: ['push'] }, [['git', 'push']]],
+      ['a line', { command: 'git push' }, [['git push']]],
+      ['a list', { command: ['git', '-C', 'my dir', 'clean'] }, [['git', '-C', 'my dir', 'clean']]],
+      ['arguments under another name', { cmd: 'git', argv: ['push'] }, [['git', 'push']]],
+      ['no command', { path: 'a.ts' }, undefined],
+      ['no input', undefined, undefined],
+    ])('keeps apart the words of %s', (_case, rawInput, expected) => {
+      // Arrange
+      const input = rawInput;
+
+      // Act
+      const parts = partsOf(input);
+
+      // Assert
+      expect(parts).toEqual(expected);
+    });
+  });
+
   describe('elicitedQuestionFrom', () => {
     const form = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
       sessionId: 's-1',
