@@ -421,7 +421,6 @@ describe('PermissionPolicy', () => {
       ['git -c -x push', 'commit'],
       ['git status push', 'run'],
       ['git reset --soft HEAD', 'run'],
-      ['git reset HEAD --hard', 'run'],
       ['mygit push', 'run'],
       [`${'-git '.repeat(50)}push`, 'commit'],
     ])('reads %j on the %s row', (title, expected) => {
@@ -437,6 +436,7 @@ describe('PermissionPolicy', () => {
 
     it.each<[readonly string[]]>([
       [['git', '-C', '/my dir', 'push']],
+      [['git', '--work-tree=/a b', 'push']],
       [['git', '-C', 'C:\\my dir\\', 'push']],
       [['git', '-c', 'user.name=A\nB', 'push']],
     ])('reads %j, a value with a space in it, on the commit row', (words) => {

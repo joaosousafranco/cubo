@@ -159,9 +159,9 @@ export class PermissionPolicy {
     return COMMAND_KINDS.find((kind) => kinds.includes(kind)) ?? kinds[0]!;
   }
 
-  /** Words as one line: joined as they are, and with each word that holds a space read as one plain word. */
+  /** Words as one line: joined as they are, and with the spaces within a word filled, so that it stays one word. */
   private linesOf(words: readonly string[]): readonly string[] {
-    return [words.join(' '), words.map((word) => (/\s/.test(word) ? '_' : word)).join(' ')];
+    return [words.join(' '), words.map((word) => word.replace(/\s+/g, '_')).join(' ')];
   }
 
   /**
