@@ -7,6 +7,7 @@ import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type PermissionDecision,
@@ -23,6 +24,7 @@ import type {
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+import { TERMINAL_TITLE_MAX } from '../../models/Terminal';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
@@ -129,12 +131,7 @@ export class PermissionDesk {
       return waiting;
     }
     if (this.reachesOffice(full)) {
-      this.journal.addEntry(taskId, {
-        kind: 'permission',
-        title: full.title,
-        outcome: 'auto-denied',
-        rule: OFFICE_ADDRESS_REFUSAL,
-      });
+      this.noteRefused(taskId, full.title, OFFICE_ADDRESS_REFUSAL);
       return this.refusalOf(full);
     }
     const words = { command, commandContext, commandLabel, otherShell };
@@ -176,13 +173,16 @@ export class PermissionDesk {
   }
 
   /**
-   * Whether a command a harness starts without asking may start: the limits of its floor and agent type, as they are
-   * now. Nothing else is decided here, so nobody is asked.
+   * Whether a command a harness starts without asking may start: one that names the office may not, nor one that breaks
+   * a limit of its floor or agent type, as they are now. Nothing else is decided here, so nobody is asked. A refusal is
+   * noted under a title cut as a tab's is; the checks read the whole command.
    */
   async checkCommand(
     taskId: string,
     asked: { readonly title: string } & CommandWords,
-  ): Promise<Result<void, LimitRefusedFailure | TaskNotFoundFailure>> {
+  ): Promise<
+    Result<void, LimitRefusedFailure | OfficeAddressRefusedFailure | TaskNotFoundFailure>
+  > {
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
     const { title, ...words } = asked;
@@ -193,7 +193,12 @@ export class PermissionDesk {
       options: [],
       requestedAt: this.clock.now(),
     };
-    const limit = await this.limitOn(task, request, words);
+    const noted = title.slice(0, TERMINAL_TITLE_MAX);
+    if (this.reachesOffice(request)) {
+      this.noteRefused(taskId, noted, OFFICE_ADDRESS_REFUSAL);
+      return Fail(new OfficeAddressRefusedFailure());
+    }
+    const limit = await this.limitOn(task, request, words, noted);
     return limit ? Fail(new LimitRefusedFailure(limit)) : Ok(undefined);
   }
 
@@ -202,16 +207,17 @@ export class PermissionDesk {
     task: Task,
     request: PermissionRequest,
     words: CommandWords,
+    noted: string = request.title,
   ): Promise<string | undefined> {
     const limit = await this.limits.broken(task, { ...request, ...words });
     if (!limit) return undefined;
-    this.journal.addEntry(task.id, {
-      kind: 'permission',
-      title: request.title,
-      outcome: 'auto-denied',
-      rule: limit.title,
-    });
+    this.noteRefused(task.id, noted, limit.title);
     return limit.title;
+  }
+
+  /** Notes in the task a request the office refused on its own, and why. */
+  private noteRefused(taskId: string, title: string, rule: string): void {
+    this.journal.addEntry(taskId, { kind: 'permission', title, outcome: 'auto-denied', rule });
   }
 
   /**

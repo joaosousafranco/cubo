@@ -11,6 +11,7 @@ import type { AgentType } from '../../models/AgentType';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
@@ -496,6 +497,54 @@ describe('PermissionDesk', () => {
             title: 'git push --force',
             outcome: 'auto-denied',
             rule: 'Never force-push',
+          }),
+        ],
+      });
+    });
+
+    it('cuts the refused command’s title as a tab’s is cut, and reads the whole command', async () => {
+      // Arrange
+      const { journal, permissions } = await dialed();
+      const title = `git push ${'x'.repeat(100)} --force`;
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', { title });
+
+      // Assert
+      expect({ refused, entries: (await journal.transcript('task-1'))[0] }).toEqual({
+        refused: new LimitRefusedFailure('Never force-push'),
+        entries: [expect.objectContaining({ title: title.slice(0, 80) })],
+      });
+    });
+
+    it('refuses a command about to start that names the office, before the limits and asking nobody', async () => {
+      // Arrange
+      const { journal } = await dialed();
+      const broken = vi.fn(async () => ({ title: 'Never force-push' }));
+      const permissions = deskOf(journal, new FixedClock(), {
+        limits: { broken, allowed: async () => undefined },
+      });
+      const title = `curl http://127.0.0.1:4517/api/snapshot?q=${'x'.repeat(100)}`;
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', { title, command: 'curl' });
+
+      // Assert
+      expect({
+        refused,
+        limits: broken.mock.calls,
+        waiting: journal.get('task-1')!.pendingPermission,
+        entries: (await journal.transcript('task-1'))[0],
+      }).toEqual({
+        refused: new OfficeAddressRefusedFailure(),
+        limits: [],
+        waiting: undefined,
+        entries: [
+          expect.objectContaining({
+            kind: 'permission',
+            title: title.slice(0, 80),
+            outcome: 'auto-denied',
+            rule: OFFICE_ADDRESS_REFUSAL,
           }),
         ],
       });

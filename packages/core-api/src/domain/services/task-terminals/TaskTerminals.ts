@@ -22,7 +22,7 @@ export type TerminalOwner = {
 
 /**
  * The terminals agents open through the protocol: each command runs in a tab of its floor, opened by the agent, where the
- * user watches it. An agent reaches only the tabs it opened. A command a limit forbids starts nothing.
+ * user watches it. An agent reaches only the tabs it opened. A command the office refuses starts nothing.
  */
 @Injectable()
 export class TaskTerminals {

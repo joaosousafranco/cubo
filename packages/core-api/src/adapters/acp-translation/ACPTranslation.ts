@@ -434,16 +434,29 @@ export class ACPTranslation {
    */
   terminalRunFrom(params: acp.CreateTerminalRequest): AgentTerminalRun {
     const { command, args = [] } = params;
+    const words = this.commandWordsOf({
+      toolCallId: '',
+      rawInput: args.length > 0 ? { command, args } : { command },
+    });
     return {
       command,
       args,
-      words: this.commandWordsOf({
-        toolCallId: '',
-        rawInput: args.length > 0 ? { command, args } : { command },
-      }),
+      words: this.withoutCarets(words, [command, ...args].join(' ')),
       env: Object.fromEntries((params.env ?? []).map(({ name, value }) => [name, value])),
       ...(params.cwd ? { cwd: params.cwd } : {}),
       ...(params.outputByteLimit ? { outputByteLimit: params.outputByteLimit } : {}),
+    };
+  }
+
+  /**
+   * On Windows the office starts a command through `cmd.exe`, which takes `^` off it: the limits also read the line
+   * without them. One more text to match, so it can only refuse more.
+   */
+  private withoutCarets(words: CommandWords, line: string): CommandWords {
+    if (this.platform !== 'win32' || !line.includes('^')) return words;
+    return {
+      ...words,
+      commandContext: [...(words.commandContext ?? []), line.replaceAll('^', '')],
     };
   }
 

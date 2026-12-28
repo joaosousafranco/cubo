@@ -1087,6 +1087,35 @@ describe('ACPTranslation', () => {
       });
     });
 
+    const windows = new (class extends ACPTranslation {
+      protected override readonly platform = 'win32';
+    })();
+    const carets = { sessionId: 's', command: 'git', args: ['pu^sh', '--for^ce'] };
+
+    it('also reads a command without its carets on Windows, where cmd.exe takes them off', () => {
+      // Act
+      const split = windows.terminalRunFrom(carets).words;
+      const whole = windows.terminalRunFrom({ sessionId: 's', command: 'r^m -rf x' }).words;
+
+      // Assert
+      expect({ split: split.commandContext, whole: whole.commandContext }).toEqual({
+        split: expect.arrayContaining(['git pu^sh --for^ce', 'git push --force']),
+        whole: ['rm -rf x'],
+      });
+    });
+
+    it('reads a command as written elsewhere, and adds nothing on Windows without a caret', () => {
+      // Act
+      const elsewhere = translation.terminalRunFrom(carets).words.commandContext;
+      const plain = windows.terminalRunFrom({ sessionId: 's', command: 'ls' }).words;
+
+      // Assert
+      expect({ elsewhere, plain }).toEqual({
+        elsewhere: ['git pu^sh --for^ce', '["pu^sh","--for^ce"]'],
+        plain: { command: 'ls', otherShell: true },
+      });
+    });
+
     it('tells the exit status only once the command has ended', () => {
       // Act
       const outputs = [

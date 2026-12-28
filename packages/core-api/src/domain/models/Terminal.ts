@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
 
+/** How long a command may be as the title of its tab, or of its refusal. */
+export const TERMINAL_TITLE_MAX = 80;
+
 /** The most of a terminal's output the office keeps, so a pane that opens late can show what came before. */
 export const MAX_HISTORY_CHARS = 200_000;
 

@@ -2,6 +2,7 @@ import * as acp from '@agentclientprotocol/sdk';
 import { type Failure, isFailure, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import { LimitRefusedFailure } from '../../domain/models/LimitRefusedFailure';
+import { OfficeAddressRefusedFailure } from '../../domain/models/OfficeAddressRefusedFailure';
 import type { AgentTerminals } from '../../domain/ports/AgentRuntime';
 
 export type SessionHandlers = {
@@ -55,10 +56,14 @@ export class ACPSessionRouting {
     return value;
   }
 
-  /** What the agent is told: a limit's refusal in words, any other failure by its name. */
+  /** What the agent is told: the office's own refusal in words, any other failure by its name. */
   private errorFrom(failure: Failure): acp.RequestError {
     const data = { failure: failure.name };
-    if (!isFailure(LimitRefusedFailure)(failure)) return acp.RequestError.invalidParams(data);
+    if (
+      !isFailure(LimitRefusedFailure)(failure) &&
+      !isFailure(OfficeAddressRefusedFailure)(failure)
+    )
+      return acp.RequestError.invalidParams(data);
     const { code } = acp.RequestError.invalidParams();
     return new acp.RequestError(code, failure.explanation, data);
   }
