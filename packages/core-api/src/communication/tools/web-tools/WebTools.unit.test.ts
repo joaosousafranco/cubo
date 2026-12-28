@@ -2226,17 +2226,20 @@ describe('WebTools, what an action lands on', () => {
   const PARTLY = 'Press Enter in browser tab 1: the field holds something different from the text';
   const SHORT = 'the field holds something different from the text.';
 
-  it.each(['shoes', ''])('says the field holds something different from the text “%s”', async (text) => {
-    // Arrange
-    const { call, userTab } = setup();
-    await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', held: false } });
+  it.each(['shoes', ''])(
+    'says the field holds something different from the text “%s”',
+    async (text) => {
+      // Arrange
+      const { call, userTab } = setup();
+      await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', held: false } });
 
-    // Act
-    const reply = await call('web_type', { ref: 3, text });
+      // Act
+      const reply = await call('web_type', { ref: 3, text });
 
-    // Assert
-    expect(reply).toEqual(ok(`Typed into - textbox "Search" [ref=3], but ${SHORT}`));
-  });
+      // Assert
+      expect(reply).toEqual(ok(`Typed into - textbox "Search" [ref=3], but ${SHORT}`));
+    },
+  );
 
   it('says a number field takes numbers only when it took none of the text', async () => {
     // Arrange

@@ -864,22 +864,25 @@ for (const name of ['focus', 'input'])
     expect([typed, held]).toMatchObject([{ isError: false }, '12words']);
   });
 
-  it.each<[string, string, string]>([
+  it.each<[string, string, string, string]>([
     ['a full field takes no more', 'value="abc" maxlength="3"', 'd', 'as full as it allows'],
     ['a number field takes no letters', 'type="number"', 'abc', 'takes numbers only'],
-  ])('says nothing was typed, and presses no Enter, when %s', async (_case, attributes, text, why) => {
-    // Arrange
-    await show(`<form onsubmit="out.textContent = 'sent'; return false">
+  ])(
+    'says nothing was typed, and presses no Enter, when %s',
+    async (_case, attributes, text, why) => {
+      // Arrange
+      await show(`<form onsubmit="out.textContent = 'sent'; return false">
 <input id="f" aria-label="Code" ${attributes}></form><p id="out"></p>`);
-    const ref = await refOf('Code');
+      const ref = await refOf('Code');
 
-    // Act
-    const typed = await call('web_type', { ref, text, append: true, submit: true });
-    const [out] = await change('out.textContent')();
+      // Act
+      const typed = await call('web_type', { ref, text, append: true, submit: true });
+      const [out] = await change('out.textContent')();
 
-    // Assert
-    expect([typed, out]).toEqual([expect.stringMatching(`Nothing was typed.*${why}`), '']);
-  });
+      // Assert
+      expect([typed, out]).toEqual([expect.stringMatching(`Nothing was typed.*${why}`), '']);
+    },
+  );
 
   it('types over a field the text it already holds, though it takes no more', async () => {
     // Arrange
@@ -978,7 +981,9 @@ lines</textarea>`);
     // Assert
     expect(typed).toEqual({
       isError: false,
-      text: expect.stringMatching(/^Typed into .*, but the field holds something different from the text\.$/),
+      text: expect.stringMatching(
+        /^Typed into .*, but the field holds something different from the text\.$/,
+      ),
     });
     expect(JSON.stringify(typed)).not.toContain('hun');
   });
@@ -995,7 +1000,9 @@ lines</textarea>`);
     // Assert
     expect(typed).toEqual({
       isError: false,
-      text: expect.stringMatching(/^Typed into .*, but the field holds something different from the text\.$/),
+      text: expect.stringMatching(
+        /^Typed into .*, but the field holds something different from the text\.$/,
+      ),
     });
   });
 

@@ -657,7 +657,13 @@ describe('onPage', () => {
       ['a minus before a currency', 'text', '-5', '-$5.00', { outcome: 'done' }],
       ['a comma’s decimals of nothing', 'text', '1234', '1.234,0 €', { outcome: 'done' }],
       ['a date’s slashes', 'text', '25122026', '25/12/2026', { outcome: 'done' }],
-      ['anything, in a number field', 'number', '1234', '1234.00', { outcome: 'done', held: false }],
+      [
+        'anything, in a number field',
+        'number',
+        '1234',
+        '1234.00',
+        { outcome: 'done', held: false },
+      ],
       ['nothing, in a number field', 'number', '1234', '1234', { outcome: 'done' }],
       ['letters added before', 'text', 'ana@x.pt', 'joana@x.pt', { outcome: 'done', held: false }],
       ['words added after', 'text', 'yes', 'yes, delete', { outcome: 'done', held: false }],
@@ -682,21 +688,30 @@ describe('onPage', () => {
       ['its old words', 'abc', 'b', true, { outcome: 'done', held: false }],
       ['the same figure, as it writes it', '$1,234.00', '1234', true, { outcome: 'done' }],
       ['the same words', 'Abc', 'abc', true, { outcome: 'done' }],
-      ['what it held before words added to it', 'abc', 'b', false, { outcome: 'done', held: false }],
-    ])('says whether the field holds the text when the page puts back %s', (_case, held, text, clear, expected) => {
-      // Arrange
-      marked(`<input value="${held}">`);
-      const field = document.querySelector('input')!;
-      field.addEventListener('input', () => {
-        field.value = held;
-      });
+      [
+        'what it held before words added to it',
+        'abc',
+        'b',
+        false,
+        { outcome: 'done', held: false },
+      ],
+    ])(
+      'says whether the field holds the text when the page puts back %s',
+      (_case, held, text, clear, expected) => {
+        // Arrange
+        marked(`<input value="${held}">`);
+        const field = document.querySelector('input')!;
+        field.addEventListener('input', () => {
+          field.value = held;
+        });
 
-      // Act
-      const answer = fill(1, text, clear);
+        // Act
+        const answer = fill(1, text, clear);
 
-      // Assert
-      expect(answer).toEqual(expected);
-    });
+        // Assert
+        expect(answer).toEqual(expected);
+      },
+    );
 
     it('tells that a number field took none of the text', () => {
       // Arrange
