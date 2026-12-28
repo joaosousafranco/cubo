@@ -586,18 +586,18 @@ export class PageScripts {
     /**
      * Whether a field holds the text asked for. A password or a number field must hold exactly it. Elsewhere a field may
      * reformat: spaces and case may differ. A text with digits must otherwise equal what is held; in one without, signs
-     * the text does not have may differ, and a character of the text may not be lost.
+     * the text does not have may differ, and a character of the text may not be lost. A value that is what it was before
+     * holds the text only when it equals it.
      */
-    const holds = (held: string, wanted: string, exact: boolean): boolean => {
+    const holds = (held: string, wanted: string, exact: boolean, kept: boolean): boolean => {
       if (exact) return held === wanted;
       const bare = (text: string) => text.toLowerCase().replace(/\s+/g, '');
       const asked = bare(wanted);
       if (!asked) return !/[\p{L}\p{N}]/u.test(held);
       if (/\p{N}/u.test(asked)) return figures(bare(held), asked) === asked;
       const signs = new Set(asked);
-      return bare(held)
-        .replace(/[^\p{L}\p{N}]/gu, (sign) => (signs.has(sign) ? sign : ''))
-        .includes(asked);
+      const loose = bare(held).replace(/[^\p{L}\p{N}]/gu, (sign) => (signs.has(sign) ? sign : ''));
+      return kept ? loose === asked : loose.includes(asked);
     };
 
     /**
@@ -769,10 +769,10 @@ export class PageScripts {
         const secret = field.type === 'password';
         const exact = secret || field.type === 'number';
         let nothing = false;
+        const before = field.value;
         // Nothing to add to what stays: a delete at the caret would take a character away.
         if (command.text || command.clear) {
           place(field, command.clear);
-          const before = field.value;
           let heard = false;
           const hear = () => {
             heard = true;
@@ -789,8 +789,8 @@ export class PageScripts {
             ? !taken || (!heard && field.value === before)
             : !taken && field.value !== '';
         }
-        if (holds(field.value, wanted, exact)) return { outcome: 'done' };
         if (nothing) return { outcome: 'nothing' };
+        if (holds(field.value, wanted, exact, field.value === before)) return { outcome: 'done' };
         return { outcome: 'done', held: false, ...(secret ? { secret: true } : {}) };
       }
       case 'select': {

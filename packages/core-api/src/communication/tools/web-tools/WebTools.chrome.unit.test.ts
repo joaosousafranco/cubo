@@ -866,6 +866,23 @@ for (const name of ['focus', 'input'])
     expect([typed, out]).toEqual([expect.stringContaining('Nothing was typed'), '']);
   });
 
+  it('types over a field the text it already holds, though it takes no more', async () => {
+    // Arrange
+    await show(`<input id="f" aria-label="Field" value="abc" maxlength="3">
+<textarea id="a" aria-label="Area">two
+lines</textarea>`);
+
+    // Act
+    const field = await call('web_type', { ref: await refOf('Field'), text: 'abc' });
+    const area = await call('web_type', { ref: await refOf('Area'), text: 'two\nlines' });
+
+    // Assert
+    expect([field, area]).toEqual(Array(2).fill(expect.objectContaining({ isError: false })));
+    expect([field, area].map((reply) => JSON.stringify(reply))).toEqual(
+      Array(2).fill(expect.not.stringContaining('but')),
+    );
+  });
+
   it('empties a field that already holds nothing', async () => {
     // Arrange
     await show(`<input id="f" aria-label="Field">`);

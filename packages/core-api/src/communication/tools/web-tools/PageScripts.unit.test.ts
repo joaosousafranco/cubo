@@ -674,6 +674,39 @@ describe('onPage', () => {
       expect(answer).toEqual(expected);
     });
 
+    it.each<[string, string, string, boolean, object]>([
+      ['its old figure', '100', '10', true, { outcome: 'done', held: false }],
+      ['its old words', 'abc', 'b', true, { outcome: 'done', held: false }],
+      ['the same figure, as it writes it', '$1,234.00', '1234', true, { outcome: 'done' }],
+      ['the same words', 'Abc', 'abc', true, { outcome: 'done' }],
+      ['what it held before words added to it', 'abc', 'b', false, { outcome: 'done', held: false }],
+    ])('says whether the field holds the text when the page puts back %s', (_case, held, text, clear, expected) => {
+      // Arrange
+      marked(`<input value="${held}">`);
+      const field = document.querySelector('input')!;
+      field.addEventListener('input', () => {
+        field.value = held;
+      });
+
+      // Act
+      const answer = fill(1, text, clear);
+
+      // Assert
+      expect(answer).toEqual(expected);
+    });
+
+    it('says nothing was typed when a full field takes no space after it', () => {
+      // Arrange
+      marked('<input value="abc">');
+      editing(() => true);
+
+      // Act
+      const answer = fill(1, ' ', false);
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'nothing' });
+    });
+
     it.each<[string, string, object]>([
       ['holds nothing but a sign', '$', { outcome: 'done' }],
       ['is filled again', '0.00', { outcome: 'done', held: false }],
