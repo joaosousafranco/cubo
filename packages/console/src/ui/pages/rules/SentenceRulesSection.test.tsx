@@ -38,6 +38,24 @@ const input = () => screen.getByRole('textbox', { name: 'Rule' });
 const sent = (client: FakeOfficeClient) =>
   client.commands.map((command) => [command.name, command.input]);
 
+describe('rules in your own words, from an example', () => {
+  it.each([
+    ['Block deleting folders outside the task folder', 'Block', 'Ask me'],
+    ['Ask me before anything that spends money', 'Ask me', 'Block'],
+  ])('picks what “%s” says it does', async (example, outcome, before) => {
+    // Arrange
+    const { user } = renderRules();
+    const picker = () => screen.getByRole('radiogroup', { name: 'What the rule does' });
+    await user.click(within(picker()).getByRole('radio', { name: before }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: example }));
+
+    // Assert
+    expect(within(picker()).getByRole('radio', { name: outcome })).toBeChecked();
+  });
+});
+
 describe('rules in your own words', () => {
   describe('Render', () => {
     it('says what they are, that they are no security boundary, and that there are none yet', () => {
