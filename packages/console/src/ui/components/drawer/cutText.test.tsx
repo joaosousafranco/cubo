@@ -45,6 +45,17 @@ describe('cut texts', () => {
     expect(shown).toBe(expected);
   });
 
+  it('marks a title’s line breaks in the one line a status has', () => {
+    // Arrange
+    const title = 'cd app  \r\n\n  npm test\rnpm run build';
+
+    // Act
+    const shown = needText(en, { state: 'needsYou', need: 'approve', title });
+
+    // Assert
+    expect(shown).toBe('approve cd app ⏎ npm test ⏎ npm run build');
+  });
+
   it('says it on a card’s title', () => {
     // Arrange
     const request = {

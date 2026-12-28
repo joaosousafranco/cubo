@@ -1307,6 +1307,22 @@ describe('DecideList text', () => {
     });
   });
 
+  it('marks the line breaks in the row’s status, which has one line', () => {
+    // Act
+    render({
+      tasks: [
+        asking('task-1', 'staff-1', {
+          pendingPermission: aRequest({ title: 'cd app\nnpm test' }),
+        }),
+      ],
+    });
+
+    // Assert
+    expect(document.querySelector('[data-state-tag]')).toHaveTextContent(
+      'Needs you · approve cd app ⏎ npm test',
+    );
+  });
+
   it('writes out what would not show in a proposed rule', () => {
     // Act
     render({ rules: [aRule({ title: 'Te\u200Bsts', text: 'First\u202E.' })] });

@@ -186,6 +186,22 @@ describe('CatchUpDialog', () => {
     expect(lines).toEqual([line]);
   });
 
+  it('marks the line breaks of a request’s title in its one line', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ status: 'waiting', pendingPermission: { ...REQUEST, title: 'cd app\nnpm test' } }),
+      ],
+    });
+
+    // Act
+    renderCatchUp('left', snapshot);
+    await settle();
+
+    // Assert
+    expect(linesOf('Waiting for you')).toEqual(['cd app ⏎ npm test: one person asks']);
+  });
+
   it('says an agent proposes a change to an automation, which waits for you', async () => {
     // Arrange
     const snapshot = aSnapshot({
