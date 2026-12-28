@@ -129,6 +129,26 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
     });
   });
 
+  it('clicks what is far below on a page that scrolls smoothly', async () => {
+    // Arrange
+    const tall = `<title>Tall</title><style>html { scroll-behavior: smooth }</style>
+<div style="height: 6000px"></div>
+<button onclick="this.textContent = ['It', 'worked'].join(' ')">Press</button>
+<div style="height: 6000px"></div>`;
+    await call('web_go', { url: `data:text/html,${encodeURIComponent(tall)}` });
+    await call('web_snapshot');
+
+    // Act
+    const clicked = await call('web_click', { ref: 1 });
+    const read = await call('web_read');
+
+    // Assert
+    expect({ clicked, read }).toMatchObject({
+      clicked: { text: expect.stringContaining('Clicked - button "Press" [ref=1].') },
+      read: { text: expect.stringContaining('It worked') },
+    });
+  });
+
   it('pictures the page', async () => {
     // Act
     const picture = await call('web_screenshot');

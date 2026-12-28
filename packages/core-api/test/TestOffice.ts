@@ -286,6 +286,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
       answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
     }),
     new WrittenOutTexts(),
+    models.exactRequests,
   );
   const usageStore = new InMemoryUsageStore();
   const usage = new UsageLedger(usageStore, clock, events, models.usageEntries, models.usageReport);

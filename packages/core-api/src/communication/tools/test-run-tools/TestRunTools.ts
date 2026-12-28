@@ -43,7 +43,11 @@ export class TestRunTools extends ToolFamily {
         run: async ({ taskId }, input) => {
           const seat = await this.access.seat(taskId);
           if (!seat) return Fail(new ToolRefusal('This task has no folder to run tests in.'));
-          const command = ['playwright', 'test', ...input.args].join(' ');
+          // An argument holding a space or a quote is quoted, so that the card and “Always” tell where each ends.
+          const words = input.args.map((arg) =>
+            /^[^\s"]+$/.test(arg) ? arg : JSON.stringify(arg),
+          );
+          const command = ['playwright', 'test', ...words].join(' ');
           const { allowed, unasked } = await this.access.decide(
             taskId,
             `Run the Playwright tests: ${command}`,

@@ -18,6 +18,8 @@ import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolProposalViews } from '../../models/ToolProposalViews';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WorkshopRules } from '../../models/WorkshopRules';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConsoleBuild } from '../../ports/ConsoleBuild';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ActingLog } from '../acting-log/ActingLog';
@@ -119,6 +121,7 @@ export class OfficeQueries {
     private readonly consoleBuild: ConsoleBuild,
     private readonly eventSources: EventSourcesService,
     private readonly eventProposals: EventTriggerProposals,
+    private readonly workshopRules: WorkshopRules,
   ) {}
 
   async snapshot(): Promise<Result<OfficeSnapshot, StorageFailure>> {
@@ -162,7 +165,8 @@ export class OfficeQueries {
       terminals: this.terminals.list(),
       browserTabs: this.browsers.list(),
       floorChats: this.chats.list().map(({ sessionId: _session, ...chat }) => chat),
-      rules: this.rules.list(),
+      // What an "Always" rule keeps of its request stays in the office.
+      rules: this.rules.list().map(({ digest: _digest, ...rule }) => rule),
       acting: this.acting.list(),
       leadLog: this.lead.list(),
       ...this.buildOf(this.consoleBuild.id()),
@@ -212,8 +216,18 @@ export class OfficeQueries {
   }
 
   private workshopViews(): { workshops?: readonly WorkshopView[] } {
-    const workshops = this.workshops.list().map(({ folder: _folder, ...workshop }) => workshop);
+    const workshops = this.workshops.list().map(({ folder: _folder, ...workshop }) => ({
+      ...workshop,
+      ...this.coveringOf(workshop),
+    }));
     return workshops.length > 0 ? { workshops } : {};
+  }
+
+  /** Read as saving it would read it, however the draft writes its kind. */
+  private coveringOf({ kind, draft }: Pick<WorkshopView, 'kind' | 'draft'>) {
+    if (kind !== 'rule' || !draft) return {};
+    const [rule] = this.workshopRules.parseRuleDraft(draft);
+    return rule?.kind === 'allow' ? { coversByTitle: true as const } : {};
   }
 
   private buildOf(buildId: string | undefined): Pick<OfficeSnapshot, 'buildId'> {

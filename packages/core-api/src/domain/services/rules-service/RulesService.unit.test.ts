@@ -17,6 +17,7 @@ import type { MachineAddresses } from '../../ports/MachineAddresses';
 import { RulesService } from './RulesService';
 
 const models = new TestModels();
+const REQUESTED = { id: 'p1', title: '', options: [], requestedAt: TEST_NOW };
 
 /** The office, listening where the tests' lines name it. */
 function listeningOffice(): OfficeAddresses {
@@ -615,6 +616,115 @@ describe('RulesService', () => {
         new InvalidRuleFailure("A rule's title has 1 to 80 characters."),
         new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
       ]);
+    });
+  });
+
+  describe('rules that let a request go ahead', () => {
+    const exact = { kind: 'exact' as const, title: 'Allow: npm test', text: 'npm test' };
+
+    async function loaded(rules: Rule[] = []) {
+      const built = setup(rules);
+      await built.service.load();
+      return built;
+    }
+
+    it('keeps the mark of a rule you typed, and the digest of one made with “Always”', async () => {
+      // Arrange
+      const { service } = await loaded();
+
+      // Act
+      const [typed] = await service.add({
+        kind: 'allow',
+        byTitle: true,
+        title: 'Tests',
+        text: 'npm test',
+      });
+      const [kept] = await service.add({ ...exact, digest: 'd-1' });
+
+      // Assert
+      expect([typed!.byTitle, typed!.digest, kept!.byTitle, kept!.digest]).toEqual([
+        true,
+        undefined,
+        undefined,
+        'd-1',
+      ]);
+    });
+
+    it.each([
+      ['an allow rule nobody typed', { kind: 'allow' as const }],
+      ['a limit', { kind: 'limit' as const, limitOn: 'command' as const, byTitle: true as const }],
+      ['a suggested rule', { kind: 'allow' as const, byTitle: true as const, suggested: true }],
+      [
+        'a rule proposed by a person',
+        { kind: 'allow' as const, byTitle: true as const, proposedBy: { name: 'Ada' } },
+      ],
+    ])('marks none on %s', async (_, input) => {
+      // Arrange
+      const { service } = await loaded();
+
+      // Act
+      const [rule] = await service.add({ title: 'T', text: 'npm test', ...input });
+
+      // Assert
+      expect(rule!.byTitle).toBeUndefined();
+    });
+
+    it('saves no exact rule without the digest of a request', async () => {
+      // Arrange
+      const { service } = await loaded();
+
+      // Act
+      const [, failure] = await service.add(exact);
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidRuleFailure('Only “Always” on a card makes a rule for one exact request.'),
+      );
+      expect(own(service)).toEqual([]);
+    });
+
+    it('switches an exact rule off and on, but never changes what it says it covers', async () => {
+      // Arrange
+      const { service } = await loaded([aRule({ ...exact, id: 'r1', digest: 'd-1' })]);
+
+      // Act
+      const [, switched] = service.update('r1', { off: true });
+      const [, rewritten] = service.update('r1', { text: 'npm run deploy' });
+
+      // Assert
+      expect({ switched, rewritten }).toEqual({
+        rewritten: new InvalidRuleFailure('A rule for one exact request cannot be rewritten.'),
+      });
+      expect(own(service)).toMatchObject([{ text: 'npm test', digest: 'd-1', off: true }]);
+    });
+
+    it('never marks a rule from before by changing it', async () => {
+      // Arrange
+      const { service } = await loaded([aRule({ id: 'r1', kind: 'allow', text: 'npm test' })]);
+
+      // Act
+      service.update('r1', { title: 'Tests', off: false });
+
+      // Assert
+      expect(own(service)[0]!.byTitle).toBeUndefined();
+      expect(await service.allowed(aTask(), { ...REQUESTED, title: 'npm test' })).toBeUndefined();
+    });
+
+    it('gives the rule that covers a task’s request, by digest or by title', async () => {
+      // Arrange
+      const { service } = await loaded([
+        aRule({ ...exact, id: 'r1', digest: 'd-1' }),
+        aRule({ id: 'r2', kind: 'allow', byTitle: true, text: 'npm run lint' }),
+      ]);
+
+      // Act
+      const found = [
+        await service.allowed(aTask(), { ...REQUESTED, title: 'anything' }, 'd-1'),
+        await service.allowed(aTask(), { ...REQUESTED, title: 'npm run lint' }),
+      ];
+
+      // Assert
+      expect(found.map((rule) => rule?.id)).toEqual(['r1', 'r2']);
     });
   });
 

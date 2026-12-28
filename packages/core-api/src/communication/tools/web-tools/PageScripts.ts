@@ -48,6 +48,26 @@ export class PageScripts {
       'treeitem',
     ];
     const SKIPPED = ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'svg'];
+    /** The plain elements a page can give a shadow of their own; none of them takes focus by itself. */
+    const SHADOW_HOSTS = [
+      'article',
+      'aside',
+      'blockquote',
+      'div',
+      'footer',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'header',
+      'main',
+      'nav',
+      'p',
+      'section',
+      'span',
+    ];
     const root = document.body ?? document.documentElement;
     const squash = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
     const clip = (text: string, limit: number) =>
@@ -144,6 +164,121 @@ export class PageScripts {
       return line;
     };
 
+    /**
+     * What holds an element on the page as it is shown: the slot that shows it, else its parent, else the host of its
+     * shadow root. A page can name a form's fields like anything the form is read with, so each is read with the
+     * element's own getters.
+     */
+    const holderOf = (element: Element): Element | null => {
+      const slot: unknown = Reflect.get(Element.prototype, 'assignedSlot', element);
+      if (slot instanceof Element) return slot;
+      const parent: unknown = Reflect.get(Node.prototype, 'parentElement', element);
+      if (parent instanceof Element) return parent;
+      const top = Node.prototype.getRootNode.call(element);
+      return top instanceof ShadowRoot ? top.host : null;
+    };
+    /** An element and all that holds it, the nearest first. */
+    const chainOf = (element: Element): Element[] => {
+      const holder = holderOf(element);
+      return holder ? [element, ...chainOf(holder)] : [element];
+    };
+    const around = (element: Element, selector: string): Element | null =>
+      chainOf(element).find((each) => Element.prototype.matches.call(each, selector)) ?? null;
+    const addressOf = (written: string) => {
+      try {
+        return new URL(written, document.baseURI).href;
+      } catch {
+        return written;
+      }
+    };
+    const visibleText = (element: Element): string => {
+      if (element instanceof HTMLInputElement)
+        return ['button', 'submit', 'reset'].includes(element.type) ? squash(element.value) : '';
+      // What a field holds is in its label already.
+      if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return '';
+      // biome-ignore lint/performance/useDomNodeTextContent: innerText is what a reader sees of it
+      const shown: unknown = element instanceof HTMLElement ? element.innerText : undefined;
+      return squash(typeof shown === 'string' ? shown : element.textContent);
+    };
+
+    const isSubmitter = (element: Element): element is HTMLButtonElement | HTMLInputElement =>
+      (element instanceof HTMLButtonElement && element.type === 'submit') ||
+      (element instanceof HTMLInputElement && ['submit', 'image'].includes(element.type));
+
+    /** The address the form of an element is sent to, when it sits in one. */
+    const sentTo = (element: Element): string | undefined => {
+      // A click on what is inside a button, or on a label, acts on the control.
+      const label = around(element, 'label');
+      const control =
+        around(element, 'button, input') ??
+        (label instanceof HTMLLabelElement ? label.control : null) ??
+        element;
+      const owner =
+        control instanceof HTMLButtonElement ||
+        control instanceof HTMLInputElement ||
+        control instanceof HTMLSelectElement ||
+        control instanceof HTMLTextAreaElement
+          ? control.form
+          : null;
+      const form = owner ?? around(control, 'form');
+      if (!(form instanceof HTMLFormElement)) return undefined;
+      // Enter in a field presses the form's first submit button, which may send it elsewhere; it is looked for where the
+      // form is, a shadow root included.
+      const tree = Node.prototype.getRootNode.call(form);
+      const buttons = Array.from(
+        (tree instanceof ShadowRoot ? tree : document).querySelectorAll('button, input'),
+      );
+      const field = control instanceof HTMLInputElement && !isSubmitter(control);
+      const presses = field
+        ? buttons.filter(isSubmitter).find((each) => each.form === form)
+        : control;
+      const written =
+        presses?.getAttribute('formaction') ?? Element.prototype.getAttribute.call(form, 'action');
+      // A form with no address is sent to the page itself.
+      return written ? addressOf(written) : location.href;
+    };
+
+    /**
+     * What an element shows and where it leads, apart from its label, which the page words as it likes: each is the
+     * page's own data, under a name of its own.
+     */
+    const seen = (element: Element, acted: Element = element) => {
+      const text = visibleText(element);
+      const anchor = around(acted, 'a, area');
+      const link =
+        anchor?.getAttribute('href') ??
+        anchor?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      const form = sentTo(acted);
+      return {
+        ...(text ? { text } : {}),
+        ...(typeof link === 'string' ? { link: addressOf(link) } : {}),
+        ...(form === undefined ? {} : { form }),
+      };
+    };
+
+    /** The deepest element a click at a point lands on, into the open shadow roots there. */
+    const landsOn = (x: number, y: number): Element | null => {
+      let found: Element | null = document.elementFromPoint?.(x, y) ?? null;
+      const passed = new Set<Element>();
+      while (found?.shadowRoot && !passed.has(found)) {
+        passed.add(found);
+        found = found.shadowRoot.elementFromPoint?.(x, y) ?? found;
+      }
+      return found;
+    };
+
+    /** Whether an element holds what cannot be read: another document, or a shadow that may be closed. */
+    const opaque = (element: Element): boolean =>
+      ['iframe', 'frame', 'object', 'embed'].includes(element.localName) ||
+      (element.localName.includes('-') && !element.shadowRoot);
+
+    /** Focus on an element that cannot have it is focus inside a closed shadow of it. */
+    const holdsFocusUnseen = (element: Element): boolean =>
+      !element.shadowRoot &&
+      SHADOW_HOSTS.includes(element.localName) &&
+      !element.hasAttribute('tabindex') &&
+      !element.hasAttribute('contenteditable');
+
     const refOf = (element: Element) => Number(element.getAttribute(REF));
     const marked = () => Array.from(document.querySelectorAll(`[${REF}]`));
     let next = Math.max(0, ...marked().map(refOf)) + 1;
@@ -239,14 +374,33 @@ export class PageScripts {
       case 'point': {
         const element = byRef(command.ref);
         if (!element) return { found: false };
-        element.scrollIntoView?.({ block: 'center', inline: 'center' });
+        // At once, whatever the page says of its scrolling: the place is read as soon as this returns.
+        element.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'instant' });
         const box = element.getBoundingClientRect();
         const role = roleOf(element) ?? element.tagName.toLowerCase();
+        const x = Math.round(box.left + box.width / 2);
+        const y = Math.round(box.top + box.height / 2);
+        // A click goes to what is at that point: a link inside the element, or something lying over it.
+        const hit = landsOn(x, y);
+        const chain = hit ? chainOf(hit) : [];
+        const covered = hit !== null && !chain.includes(element);
+        const acted = hit !== null && !covered ? hit : element;
+        // Not all was read where nothing is at the point, as for a place outside the window, or where anything between the hit and the element may hide what it does, or where the hit is in a
+        // shadow, or the element is or holds one, whose text the element's does not hold.
+        const unread =
+          hit === null ||
+          covered ||
+          opaque(element) ||
+          chain.slice(0, chain.indexOf(element) + 1).some(opaque) ||
+          acted.getRootNode() !== element.getRootNode() ||
+          [element, ...Array.from(element.querySelectorAll('*'))].some((each) => each.shadowRoot);
         return {
           found: true,
           label: described(element, role, command.ref),
-          x: Math.round(box.left + box.width / 2),
-          y: Math.round(box.top + box.height / 2),
+          ...seen(element, acted),
+          ...(unread ? { unread: true } : {}),
+          x,
+          y,
           visible: box.width > 0 && box.height > 0 && !hidden(element),
         };
       }
@@ -293,7 +447,8 @@ export class PageScripts {
           ...(label.length > command.limit ? { unread: true } : {}),
         });
         // What has focus inside a frame is not read, so the keys may go anywhere in it.
-        if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') {
+        const kind = element.localName;
+        if (kind === 'iframe' || kind === 'frame') {
           const name = squash(element.getAttribute('title') ?? element.getAttribute('name'));
           return {
             ...labelled(`a frame: "${name}" ${element.getAttribute('src') ?? ''}`),
@@ -301,7 +456,8 @@ export class PageScripts {
           };
         }
         const role = roleOf(element) ?? element.tagName.toLowerCase();
-        return labelled(described(element, role, mark(element)));
+        const read = { ...labelled(described(element, role, mark(element))), ...seen(element) };
+        return opaque(element) || holdsFocusUnseen(element) ? { ...read, unread: true } : read;
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());

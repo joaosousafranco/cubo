@@ -255,9 +255,12 @@ function PermissionRow({
           <Waiting since={decision.since} />
         </p>
       </div>
+      {decision.partlyUnread && (
+        <p className="text-xs font-medium">{t('attention.partlyUnread')}</p>
+      )}
       {decision.detail && (
         <pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
-          {decision.detail}
+          {cutText(t, decision.detail, decision.detailCut)}
         </pre>
       )}
       <Input
@@ -320,14 +323,16 @@ function PermissionRow({
             >
               {single ? t('attention.allow') : t('attention.allowAll')}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              title={t('attention.alwaysHint')}
-              {...singlePress(() => void always())}
-            >
-              {t('attention.always')}
-            </Button>
+            {decision.asks.every((ask) => ask.request.always) && (
+              <Button
+                size="sm"
+                variant="secondary"
+                title={t('attention.alwaysHint')}
+                {...singlePress(() => void always())}
+              >
+                {t('attention.always')}
+              </Button>
+            )}
           </>
         ) : (
           single && <OpenTask task={first.task} />

@@ -212,6 +212,10 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
           {workshop.base ? t('workshops.change') : t('workshops.draft')}
         </h3>
         <Draft workshop={workshop} />
+        {/* Saving it is you writing the rule, so it says what that rule covers. */}
+        {workshop.coversByTitle && (
+          <p className="text-xs text-muted-foreground">{t('rules.byTitleHint')}</p>
+        )}
         {workshop.secretFields && workshop.secretFields.length > 0 && (
           <WorkshopSecrets
             fields={workshop.secretFields}

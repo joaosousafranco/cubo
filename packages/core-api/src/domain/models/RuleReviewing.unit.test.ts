@@ -582,3 +582,61 @@ describe('RuleReviewing', () => {
     });
   });
 });
+
+describe('RuleReviewing, what says what runs, by the kind of request', () => {
+  const diff = { type: 'diff', path: 'a.ts', oldText: 'a', newText: 'b' };
+
+  it.each<[string, ReviewInput]>([
+    ['its command', aReviewInput({ input: { command: 'ls' } })],
+    ['its command under another name', aReviewInput({ input: { cmd: ['ls'] } })],
+    ['its whole input, a command', aReviewInput({ input: 'ls' })],
+    ['what the office does on a page', aReviewInput({ input: { key: 'Enter' }, onceOnly: true })],
+  ])('takes a command from %s', (_, input) => {
+    // Act
+    const says = reviewing.saysWhatRuns(input, 'execute');
+
+    // Assert
+    expect(says).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['a call id and a reason', { callId: '1', reason: 'Runs the usual checks' }],
+    ['a blank command', { command: ' ' }],
+    ['no input', undefined],
+  ])('takes no command from %s', (_, input) => {
+    // Act
+    const says = reviewing.saysWhatRuns(aReviewInput({ input }), 'execute');
+
+    // Assert
+    expect(says).toBe(false);
+  });
+
+  it.each<[string, Partial<ReviewInput>]>([
+    ['a change', { input: { path: 'a.ts' }, content: [diff] }],
+    ['something besides the file', { input: { path: 'a.ts', patch: '@@ -1 +1 @@' } }],
+    ['an input that is not the file it names', { input: 'x = 1', locations: [{ path: 'a.ts' }] }],
+  ])('takes what an edit changes from %s', (_, input) => {
+    // Act
+    const says = reviewing.saysWhatRuns(aReviewInput(input), 'edit');
+
+    // Assert
+    expect(says).toBe(true);
+  });
+
+  it.each<[string, Partial<ReviewInput>]>([
+    ['a path alone', { input: { path: 'a.ts' } }],
+    [
+      'the files it names, under other keys',
+      { input: { target: 'a.ts' }, locations: [{ path: 'a.ts' }] },
+    ],
+    ['a path and words about it', { input: { file_path: 'a.ts', description: 'Fix' } }],
+    ['a path and how long to wait', { input: { filePath: 'a.ts', timeout: 5 } }],
+    ['nothing but the file as the input', { input: 'a.ts', locations: [{ path: 'a.ts' }, 1] }],
+  ])('takes no change from %s', (_, input) => {
+    // Act
+    const says = reviewing.saysWhatRuns(aReviewInput(input), 'edit');
+
+    // Assert
+    expect(says).toBe(false);
+  });
+});

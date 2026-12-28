@@ -75,7 +75,10 @@ const PLACEHOLDER = {
   sentence: 'rules.instructionPlaceholder',
 } as const;
 
-const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
+/** The kinds a form writes: a rule for one exact request is made by “Always” on its card alone. */
+type WrittenKind = Exclude<RuleKind, 'exact'>;
+
+const MAX_TEXT: Readonly<Record<WrittenKind, number>> = {
   sentence: 400,
   limit: 400,
   check: 1000,
@@ -99,7 +102,7 @@ function RuleForm({
   rule,
   onDone,
 }: {
-  kind: RuleKind;
+  kind: WrittenKind;
   floor: FloorView;
   rule?: RuleView;
   onDone: () => void;
@@ -129,6 +132,8 @@ function RuleForm({
           title: draft.title,
           text: draft.text,
           ...limitOn,
+          // Yours, typed here: it covers any request with its title.
+          ...(kind === 'allow' ? { byTitle: true as const } : {}),
           ...(draft.everyFloor ? {} : { floorId: floor.id }),
           ...(draft.agentTypeId ? { agentTypeId: draft.agentTypeId } : {}),
         });
@@ -203,6 +208,9 @@ function RuleForm({
           className="font-mono"
         />
       )}
+      {kind === 'allow' && (
+        <p className="text-xs text-muted-foreground">{t('rules.byTitleHint')}</p>
+      )}
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           {t('rules.floorScope')}
@@ -274,7 +282,9 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
   const shown = { title: texts.writtenOut(read.title), text: texts.writtenOut(read.text) };
   const title = texts.writtenOut(rule.title);
   const [editing, setEditing] = useState(false);
-  if (editing) {
+  // A rule from before holds only a title: it allows nothing until you confirm it, by “Always” or by writing it again.
+  const old = rule.kind === 'allow' && !rule.builtIn && !rule.byTitle;
+  if (editing && rule.kind !== 'exact') {
     return (
       <li>
         <RuleForm kind={rule.kind} floor={floor} rule={rule} onDone={() => setEditing(false)} />
@@ -288,38 +298,50 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
         : t('rules.noCommands')
       : rule.kind === 'check'
         ? t('rules.mustPass')
-        : rule.kind === 'allow'
-          ? t('rules.goesAhead')
-          : undefined;
+        : rule.kind === 'exact'
+          ? t('rules.goesAheadExact')
+          : rule.kind === 'allow'
+            ? t(old ? 'rules.oldRequest' : 'rules.goesAhead')
+            : undefined;
   return (
     <li
       className={`flex flex-col gap-2 rounded-lg border bg-card p-4 ${rule.off ? 'opacity-60' : ''}`}
     >
       <div className="flex flex-wrap items-start gap-2">
         <h3 className="min-w-40 flex-1 font-medium">{shown.title}</h3>
-        <Switch
-          checked={!rule.off}
-          aria-label={t('rules.on', { title: shown.title })}
-          onCheckedChange={(on) => void run('rules.update', { ruleId: rule.id, off: !on })}
-        />
+        {old ? (
+          <Badge variant="outline">{t('rules.confirmAgain')}</Badge>
+        ) : (
+          <Switch
+            checked={!rule.off}
+            aria-label={t('rules.on', { title: shown.title })}
+            onCheckedChange={(on) => void run('rules.update', { ruleId: rule.id, off: !on })}
+          />
+        )}
       </div>
       {lead ? (
         <p className="text-sm">
           <span className="text-muted-foreground">{lead} </span>
-          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap">
-            {shown.text}
-          </code>
+          {/* A rule for one exact request keeps no text of it: its title, above, is all there is to show. */}
+          {rule.kind !== 'exact' && (
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap">
+              {shown.text}
+            </code>
+          )}
         </p>
       ) : (
         <p className="whitespace-pre-wrap text-sm text-muted-foreground">{shown.text}</p>
       )}
+      {old && <p className="text-sm text-muted-foreground">{t('rules.confirmAgainHow')}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <RuleScope rule={rule} />
         {!rule.builtIn && (
           <span className="ml-auto flex gap-1">
-            <IconButton label={t('rules.edit', { title })} onClick={() => setEditing(true)}>
-              <Pencil aria-hidden />
-            </IconButton>
+            {!old && rule.kind !== 'exact' && (
+              <IconButton label={t('rules.edit', { title })} onClick={() => setEditing(true)}>
+                <Pencil aria-hidden />
+              </IconButton>
+            )}
             <IconButton
               label={t('rules.remove', { title })}
               onClick={() => void run('rules.remove', { ruleId: rule.id })}
@@ -409,7 +431,11 @@ export function RulesTab({ floor }: { floor: FloorView }) {
         </ul>
       )}
       {SECTIONS.map((section) => {
-        const rules = here.filter((rule) => rule.kind === section.kind && !rule.suggested);
+        // What “Always” keeps sits with the allowed requests you type.
+        const rules = here.filter(
+          (rule) =>
+            (rule.kind === 'exact' ? 'allow' : rule.kind) === section.kind && !rule.suggested,
+        );
         return (
           <section
             key={section.kind}

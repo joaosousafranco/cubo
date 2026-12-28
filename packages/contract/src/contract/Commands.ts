@@ -642,6 +642,8 @@ export const COMMANDS = {
     outcome: z.enum(SENTENCE_OUTCOMES).optional(),
     floorId: id.optional(),
     agentTypeId: id.optional(),
+    /** Sent by the Rules page alone: you typed this allow rule, so it covers any request with its title. */
+    byTitle: z.literal(true).optional(),
   }),
   'rules.update': z.object({
     ruleId: id,

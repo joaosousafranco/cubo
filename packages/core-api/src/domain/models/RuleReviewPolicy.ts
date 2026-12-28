@@ -32,6 +32,20 @@ export const SERVER_KEYS: readonly string[] = ['serverName'];
 export const TIMEOUT_KEYS: readonly string[] = ['timeout', 'timeoutMs', 'timeout_ms'];
 /** Under one of these, the shape of a form says what may be answered, not what runs. */
 export const FORM_KEYS: readonly string[] = ['schema'];
+/** Keys of a tool's input that name a file: on their own they do not say what an edit changes. */
+export const PATH_KEYS: readonly string[] = [
+  'path',
+  'paths',
+  'file',
+  'filename',
+  'file_path',
+  'filePath',
+  'abs_path',
+  'absolute_path',
+  'notebook_path',
+];
+/** Keys of a tool's input that hold the command of a request that runs one. */
+export const COMMAND_KEYS: readonly string[] = ['command', 'cmd', 'script', 'code'];
 /** The same request of a task, under the same rules, is decided as it was. */
 export const REUSE_DECISIONS = true;
 /**

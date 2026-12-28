@@ -112,7 +112,7 @@ describe('ACPToolCalls', () => {
     it('gives no title to a call that was reported without one', () => {
       // Arrange
       const calls = new ACPToolCalls();
-      calls.note(changed({ rawInput: { a: 1 } }));
+      calls.note(started({ title: '', rawInput: { a: 1 } }));
 
       // Act
       const { toolCall: full } = calls.completed({ toolCallId: 'call-1' });
@@ -205,7 +205,7 @@ describe('ACPToolCalls, an id used again', () => {
     ]);
   });
 
-  it('forgets every call, ended ones too, when the turn ends', () => {
+  it('forgets what every call was reported with when the turn ends', () => {
     // Arrange
     const calls = new ACPToolCalls();
     calls.note(started({ rawInput: { a: 1 } }));
@@ -215,12 +215,11 @@ describe('ACPToolCalls, an id used again', () => {
     // Act
     calls.clear();
     const cleared = calls.completed({ toolCallId: 'call-2' });
-    calls.note(changed({ rawInput: { a: 3 } }));
 
     // Assert
-    expect([cleared, calls.completed({ toolCallId: 'call-1' }).toolCall.rawInput]).toEqual([
+    expect([cleared, calls.completed({ toolCallId: 'call-1' })]).toEqual([
       { toolCall: { toolCallId: 'call-2' } },
-      { a: 3 },
+      { toolCall: { toolCallId: 'call-1' } },
     ]);
   });
 });
@@ -280,6 +279,124 @@ describe('ACPToolCalls, a report longer than the reviewer is sent', () => {
     expect(full).toEqual([
       { toolCall: { toolCallId: 'call-1' }, tooLong: true },
       { toolCall: { toolCallId: 'call-1', title: 'Own' } },
+    ]);
+  });
+
+  it('keeps nothing of a late report that comes after the turn ended, only of a new call', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ rawInput: { command: 'ls' } }));
+    calls.clear();
+
+    // Act
+    calls.note(changed({ rawInput: { late: true } }));
+    const late = calls.completed({ toolCallId: 'call-1' });
+    calls.note(started({ rawInput: { command: 'pwd' } }));
+    const again = calls.completed({ toolCallId: 'call-1' }).toolCall.rawInput;
+
+    // Assert
+    expect([late, again]).toEqual([{ toolCall: { toolCallId: 'call-1' } }, { command: 'pwd' }]);
+  });
+
+  it('remembers no more calls of past turns than it keeps', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    for (let turn = 0; turn <= REMEMBERED_CALLS; turn += 1) {
+      calls.note(started({}, `call-${turn}`));
+      calls.clear();
+    }
+
+    // Act
+    calls.note(changed({ toolCallId: 'call-0', rawInput: { forgotten: true } }));
+
+    // Assert
+    expect(calls.completed({ toolCallId: 'call-0' })).toEqual({
+      toolCall: { toolCallId: 'call-0' },
+    });
+  });
+
+  it('keeps nothing of a report for a call that was never announced', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+
+    // Act
+    calls.note(changed({ title: 'Read a file', rawInput: { late: true } }));
+
+    // Assert
+    expect(calls.completed({ toolCallId: 'call-1' })).toEqual({
+      toolCall: { toolCallId: 'call-1' },
+    });
+  });
+});
+
+describe('ACPToolCalls, the kind a call was reported with', () => {
+  it('gives it apart, never as the kind of the request', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ kind: 'edit' }));
+    calls.note(changed({ status: 'in_progress' }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1' });
+
+    // Assert
+    expect(full).toEqual({
+      toolCall: { toolCallId: 'call-1', title: 'Edit files' },
+      reportedKind: 'edit',
+    });
+  });
+
+  it('takes the kind of a later report', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ kind: 'read' }));
+    calls.note(changed({ kind: 'execute' }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1' });
+
+    // Assert
+    expect(full.reportedKind).toBe('execute');
+  });
+
+  it('gives none for a request that says its own', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ kind: 'read' }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1', kind: 'edit' });
+
+    // Assert
+    expect(full).toEqual({
+      toolCall: { toolCallId: 'call-1', title: 'Edit files', kind: 'edit' },
+    });
+  });
+});
+
+describe('ACPToolCalls, input nested deeply', () => {
+  const nested = (levels: number, value: unknown) => {
+    let held = value;
+    for (let level = 0; level < levels; level += 1) held = [held];
+    return held;
+  };
+
+  it.each<[string, string, boolean]>([
+    ['keeps one of an ordinary size, for the limits to read', 'x', false],
+    ['lets one longer than the reviewer is sent go', 'x'.repeat(MAX_REVIEW_INPUT + 1), true],
+  ])('%s', (_case, text, tooLong) => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    const rawInput = nested(100_000, text);
+    calls.note(started({ rawInput }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1' });
+
+    // Assert
+    expect([full.toolCall.rawInput === rawInput, full.tooLong === true]).toEqual([
+      !tooLong,
+      tooLong,
     ]);
   });
 });

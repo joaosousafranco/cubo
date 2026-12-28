@@ -8,7 +8,7 @@ import { CommandPattern } from './CommandPattern';
 import { CommandReadings } from './CommandReadings';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
-import type { CommandWords, PermissionRequest } from './Task';
+import type { CommandWords, PermissionRequest, Reported } from './Task';
 
 const MAX_TITLE = 80;
 /** A shorter sentence says too little for a reviewer to judge a request by. */
@@ -19,6 +19,7 @@ const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
   check: 1000,
   instruction: 4000,
   allow: 400,
+  exact: 400,
   sentence: 400,
 };
 
@@ -170,15 +171,29 @@ export class RuleMatching {
     return (read ?? [command]).some(found);
   }
 
-  /** A request's words, the same whatever its case and spacing: what an allow rule holds. */
-  requestWords(title: string): string {
-    return title.trim().replace(/\s+/g, ' ').toLowerCase();
-  }
-
-  /** The allow rule that covers a request: you allowed the very same request for good. */
-  allowedBy(rules: readonly Rule[], request: Pick<PermissionRequest, 'title'>): Rule | undefined {
-    const words = this.requestWords(request.title);
-    return rules.find((rule) => rule.kind === 'allow' && this.requestWords(rule.text) === words);
+  /**
+   * The rule that lets a request go ahead: one made with "Always" for its very digest, or else one you typed for its
+   * title, letter for letter. A typed rule never reads a title the request did not ask with. No rule approves a plan, or
+   * a request part of which was not read.
+   */
+  allowedBy(
+    rules: readonly Rule[],
+    request: Pick<PermissionRequest, 'title' | 'toolKind' | 'partlyUnread'> & Reported,
+    digest?: string,
+  ): Rule | undefined {
+    const { title, toolKind, reportedKind, asAsked, partlyUnread } = request;
+    if (partlyUnread || (toolKind ?? reportedKind) === 'switch_mode') return undefined;
+    const asked = asAsked?.title ?? title;
+    const exact = rules.find(
+      (rule) => rule.kind === 'exact' && digest !== undefined && rule.digest === digest,
+    );
+    return (
+      exact ??
+      rules.find(
+        (rule) =>
+          rule.kind === 'allow' && rule.byTitle && rule.text === title && rule.text === asked,
+      )
+    );
   }
 
   /** The block of rules a task's every prompt starts with: the limits it cannot break and the instructions it follows. */
