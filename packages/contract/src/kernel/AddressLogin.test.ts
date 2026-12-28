@@ -10,7 +10,10 @@ describe('ADDRESS_LOGIN', () => {
     ['HtTpS://ada@example.com', 'HtTpS://example.com'],
     ['database://ada:secret@example.com', 'database://example.com'],
     ['view-source:https://ada:secret@example.com/x', 'view-source:https://example.com/x'],
-    ['View-Source:view-source:http://ada@example.com', 'View-Source:view-source:http://example.com'],
+    [
+      'View-Source:view-source:http://ada@example.com',
+      'View-Source:view-source:http://example.com',
+    ],
   ])('takes the login before the host out of %s', (address, shown) => {
     // Act
     const answer = address.replace(ADDRESS_LOGIN, '$1');
