@@ -8,6 +8,8 @@ type Word = {
   end: number;
   /** Written without quotes, as one quoted text, or both ways. */
   form: 'bare' | 'quoted' | 'mixed';
+  /** Holds a text `cat` hands over, which only a commit may take as its message. */
+  substituted?: true;
 };
 
 type Span = { readonly start: number; readonly end: number };
@@ -47,6 +49,15 @@ const REDIRECT = /(?:2>&1|[12]?>>?[ \t]*\/dev\/null)(?=[ \t\n;|&]|$)/y;
 /** A note written by a heredoc whose tag is quoted, so the shell reads none of it, with nothing else on its line. */
 const NOTE =
   /cat[ \t]+>>?[ \t]*[A-Za-z0-9_./-]+\.(?:txt|md)[ \t]+<<[ \t]*(['"])([A-Za-z0-9_]+)\1[ \t]*\n/y;
+
+/** How a double-quoted text opens that `cat` hands over from a heredoc with a quoted tag. */
+const SUBSTITUTED = /"\$\(cat <<'([A-Za-z0-9_]+)'\n/y;
+
+/**
+ * What the body of such a text may not hold to be skipped. macOS's bash 3.2 looks for the end of `$(` without reading
+ * the heredoc, so a quote or a bracket there could end it elsewhere; a control character is not text.
+ */
+const NOT_IN_SUBSTITUTED = /[^\t\n -~\u0080-\uFFFF]|['"(){}$`\\\u2018-\u201E]/;
 
 /** What a shell reads as more than a word outside quotes. */
 const OUTSIDE_QUOTES = /[^\t\x20-\x7e]|[$`(){}\\<>]/;
@@ -151,7 +162,8 @@ export class CommandLine {
   pieces(command: string): readonly string[] | undefined {
     if (AT_QUOTE.test(command)) return undefined;
     const pieces = this.scan(command);
-    if (!pieces?.every((piece) => this.listed(piece))) return undefined;
+    const plain = pieces?.every((piece) => this.listed(piece) && this.substitutesMessages(piece));
+    if (!pieces || !plain) return undefined;
     return pieces.map((piece) => this.textOf(command, piece));
   }
 
@@ -176,6 +188,8 @@ export class CommandLine {
       return true;
     }
     if (char === '|' || char === '&') return this.operator(reading, char);
+    const substituted = char === '"' ? this.matchAt(SUBSTITUTED, reading) : null;
+    if (substituted) return this.substituted(reading, substituted);
     if (char === '"' || char === "'") return this.quoted(reading, char);
     const redirect = reading.word ? null : this.matchAt(REDIRECT, reading);
     if (redirect) return this.redirect(reading, redirect[0]);
@@ -210,6 +224,22 @@ export class CommandLine {
     return true;
   }
 
+  /**
+   * Adds a substituted text as one quoted word holding its body, when the tag stands alone on the line that ends the
+   * body, `)"` opens the next, and the body is simple.
+   */
+  private substituted(reading: Reading, [header, tag]: RegExpExecArray): boolean {
+    const { line, at } = reading;
+    const start = at + header.length;
+    const end = this.closingLine(line, start, tag!);
+    if (end === undefined) return false;
+    const after = end + tag!.length;
+    const body = line.slice(start, end);
+    if (!line.startsWith('\n)"', after) || NOT_IN_SUBSTITUTED.test(body)) return false;
+    this.take(reading, body, after + 3 - at, true).substituted = true;
+    return true;
+  }
+
   private redirect(reading: Reading, text: string): boolean {
     // A redirect before the command hides which command it is.
     if (!reading.piece) return false;
@@ -219,7 +249,7 @@ export class CommandLine {
   }
 
   /** Adds what is written in the next `length` characters to the word being read, and moves past them. */
-  private take(reading: Reading, value: string, length: number, quoted: boolean): void {
+  private take(reading: Reading, value: string, length: number, quoted: boolean): Word {
     const { at } = reading;
     if (!reading.piece) {
       reading.piece = { start: at, end: at, words: [] };
@@ -235,6 +265,7 @@ export class CommandLine {
     reading.word.value += value;
     reading.word.end = reading.at;
     reading.piece.end = reading.at;
+    return reading.word;
   }
 
   private matchAt(pattern: RegExp, { line, at }: Reading): RegExpExecArray | null {
@@ -245,19 +276,24 @@ export class CommandLine {
   /** Adds a note as a piece without its body, and goes on after the word that ends it. */
   private note(reading: Reading, [header, , tag]: RegExpExecArray): boolean {
     const { line, at } = reading;
-    let start = at + header.length;
+    const closing = this.closingLine(line, at + header.length, tag!);
+    if (closing === undefined) return false;
+    const word: Word = { value: 'cat', start: at, end: at + 3, form: 'bare' };
+    reading.pieces.push({ start: at, end: at + header.trimEnd().length, words: [word] });
+    reading.at = closing + tag!.length;
+    return true;
+  }
+
+  /** Where the first line that is the tag alone starts, from `from` on; nothing when no line is. */
+  private closingLine(line: string, from: number, tag: string): number | undefined {
+    let start = from;
     while (start <= line.length) {
       const newline = line.indexOf('\n', start);
       const end = newline < 0 ? line.length : newline;
-      if (line.slice(start, end) === tag) {
-        const word: Word = { value: 'cat', start: at, end: at + 3, form: 'bare' };
-        reading.pieces.push({ start: at, end: at + header.trimEnd().length, words: [word] });
-        reading.at = end;
-        return true;
-      }
+      if (line.slice(start, end) === tag) return start;
       start = end + 1;
     }
-    return false;
+    return undefined;
   }
 
   private listed({ words }: Piece): boolean {
@@ -299,10 +335,22 @@ export class CommandLine {
   private ignored(piece: Piece): readonly Span[] {
     const words = this.withoutFolder(piece.words);
     if (words[0]?.value === 'grep') return this.searchPattern(words.slice(1));
-    if (words[0]?.value === 'git' && words[1]?.value === 'commit') {
-      return this.commitMessages(words.slice(2));
-    }
-    return [];
+    return this.isCommit(words) ? this.commitMessages(words.slice(2)) : [];
+  }
+
+  private isCommit([program, subcommand]: readonly Word[]): boolean {
+    return program?.value === 'git' && subcommand?.value === 'commit';
+  }
+
+  /** Whether every substituted text of a piece is a commit message that is skipped; anywhere else it may matter. */
+  private substitutesMessages(piece: Piece): boolean {
+    const substituted = piece.words.filter((word) => word.substituted);
+    if (substituted.length === 0) return true;
+    const skipped = this.ignored(piece);
+    return (
+      this.isCommit(this.withoutFolder(piece.words)) &&
+      substituted.every((word) => skipped.includes(word))
+    );
   }
 
   /** The first word that is not an option, when every option is one that takes no word of its own. */

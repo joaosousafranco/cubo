@@ -4,6 +4,8 @@ import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CommandLine } from './CommandLine';
 import { CommandPattern } from './CommandPattern';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { CommandReadings } from './CommandReadings';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
 import type { CommandWords, PermissionRequest } from './Task';
@@ -20,11 +22,6 @@ const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
   sentence: 400,
 };
 
-/** The folder git is told to work in, which says nothing of what it does there. */
-const GIT_FOLDER = /(?<![A-Za-z0-9_])git -C (?!["']?-)(?:"[^"]*"|'[^']*'|[^\s"'])+ /g;
-/** The quotes a shell takes off a word, PowerShell's curly ones included. */
-const QUOTES = /["'\u2018-\u201E]/g;
-
 const EDIT_KINDS = ['edit', 'delete', 'move'];
 
 /** A pattern that names one of these speaks of how commands are joined, so it sees the whole line. */
@@ -40,7 +37,10 @@ type Running = Pick<PermissionRequest, 'title' | 'detail'> & CommandWords;
 /** Which of the floor's rules apply to a request, what they allow, and the block a prompt carries. */
 @Injectable()
 export class RuleMatching {
-  constructor(private readonly commandLine: CommandLine) {}
+  constructor(
+    private readonly commandLine: CommandLine,
+    private readonly commandReadings: CommandReadings,
+  ) {}
 
   isBuiltInRule(ruleId: string): boolean {
     return BUILT_IN_RULES.some((rule) => rule.id === ruleId);
@@ -127,7 +127,20 @@ export class RuleMatching {
     }
     if (kind !== 'execute' && request.command === undefined) return undefined;
     const pieces = this.piecesOf(request);
-    return limits.find((rule) => rule.limitOn === 'command' && this.stops(rule, request, pieces));
+    const readings = this.readingsOnce();
+    return limits.find(
+      (rule) => rule.limitOn === 'command' && this.stops(rule, request, pieces, readings),
+    );
+  }
+
+  /** The readings of texts, each worked out the first time it is asked for: every limit reads the same ones. */
+  private readingsOnce(): (text: string) => readonly string[] {
+    const known = new Map<string, readonly string[]>();
+    return (text) => {
+      const reads = known.get(text) ?? this.commandReadings.of(text);
+      known.set(text, reads);
+      return reads;
+    };
   }
 
   /** The command of a request read piece by piece; nothing where every limit must see it whole. */
@@ -141,28 +154,20 @@ export class RuleMatching {
    * of the request is matched whole, on its own; a title that only names a search or a read, by your own limits alone.
    * A request that does not name its command is matched by its title and detail together.
    */
-  private stops(rule: Rule, request: Running, pieces: readonly string[] | undefined): boolean {
+  private stops(
+    rule: Rule,
+    request: Running,
+    pieces: readonly string[] | undefined,
+    readings: (text: string) => readonly string[],
+  ): boolean {
     const pattern = this.commandPattern(rule.text);
-    const found = (text: string) => this.readings(text).some((read) => pattern.test(read));
+    const found = (text: string) => readings(text).some((read) => pattern.test(read));
     if ((request.commandContext ?? []).some(found)) return true;
     const { command, commandLabel } = request;
     if (!rule.builtIn && commandLabel !== undefined && found(commandLabel)) return true;
     if (command === undefined) return found(`${request.title}\n${request.detail ?? ''}`);
     const read = rule.builtIn && !JOINING.test(rule.text) ? pieces : undefined;
     return (read ?? [command]).some(found);
-  }
-
-  /**
-   * A text as written, and without its quotes and the folder git works in: each says the same command, and each that
-   * differs from the others is given once.
-   */
-  private readings(text: string): readonly string[] {
-    const line = text.replace(/\s+/g, ' ');
-    const reads = [line, line.replace(GIT_FOLDER, 'git ')].flatMap((read) => [
-      read,
-      read.replace(QUOTES, ''),
-    ]);
-    return [...new Set(reads)];
   }
 
   /** A request's words, the same whatever its case and spacing: what an allow rule holds. */
