@@ -1748,6 +1748,29 @@ describe('ACPTranslation, how a tool’s input is written on the card', () => {
     );
   });
 
+  it.each<[string, Partial<acp.ToolCallUpdate>]>([
+    ['there is no input', {}],
+    [
+      'its input is nested too deeply to write',
+      { rawInput: JSON.parse(`${'['.repeat(100)}${']'.repeat(100)}`) },
+    ],
+  ])('gives the limits no line of a long text when %s', (_case, more) => {
+    // Arrange
+    const content = [
+      { type: 'content' as const, content: { type: 'text' as const, text: 'x'.repeat(5000) } },
+    ];
+
+    // Act
+    const request = translation.permissionRequestFrom({
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1', title: 'Send', content, ...more },
+      options: [],
+    });
+
+    // Assert
+    expect(request.commandContext?.filter((text) => text.startsWith('Send\n')) ?? []).toEqual([]);
+  });
+
   it.each<[string, number, string]>([
     ['indents input just under 20,000 compact characters', 19_999, '{\n  "a": "x'],
     ['writes input of 20,000 compact characters on one line', 20_000, '{ "a": "x'],
