@@ -371,6 +371,9 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const [point, missing] = await this.pointed(open, at, CLICK);
           if (missing) return Fail(missing);
+          // Before the pointer moves: in a tab behind another, without the focus, the first move takes seconds.
+          const [, unheld] = await this.focusHeld(open);
+          if (unheld) return Fail(unheld);
           // Read under the pointer before the first question, so a button that changes on hover is asked about once.
           const [hovered, adrift] = await this.clickable(open, at, point);
           if (adrift) return Fail(adrift);
@@ -1009,7 +1012,7 @@ export class WebTools extends ToolFamily {
     return unusable ? Fail(unusable) : Ok({ read: now });
   }
 
-  /** A tab an agent types or chooses in has the focus from then on; one it only reads or clicks is left as it is. */
+  /** A tab an agent clicks, types or chooses in has the focus from then on; one it only reads is left as it is. */
   private async focusHeld(open: BrowserTab): Promise<Result<void, ToolRefusal>> {
     const [, failure] = await this.browsers.holdFocus(open.id);
     return failure ? Fail(this.refused(failure)) : Ok(undefined);

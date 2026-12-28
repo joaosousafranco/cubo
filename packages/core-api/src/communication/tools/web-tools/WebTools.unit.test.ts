@@ -972,7 +972,7 @@ describe('WebTools', () => {
   });
 
   describe('focus', () => {
-    it('keeps the focus in a tab from the first typing or choosing in it, not for reading or clicking', async () => {
+    it('keeps the focus in a tab from the first click, typing or choosing in it, not for reading', async () => {
       // Arrange
       const { call, userTab } = setup();
       const { page } = await userTab({ point: BUTTON, snapshot: { ...PAGE, text: '' } });
@@ -980,14 +980,45 @@ describe('WebTools', () => {
 
       // Act
       await call('web_snapshot');
+      const read = held();
       await call('web_click', { ref: 3 });
-      const before = held();
+      const clicked = held();
       await call('web_type', { ref: 3, text: 'a' });
       const typing = held();
       await call('web_select', { ref: 3, values: ['a'] });
 
       // Assert
-      expect([before, typing, held()]).toEqual([0, 1, 2]);
+      expect([read, clicked, typing, held()]).toEqual([0, 1, 2, 3]);
+    });
+
+    it('gives a tab the focus before the pointer first moves over what is to be clicked', async () => {
+      // Arrange
+      const { call, userTab } = setup({ approve: () => false });
+      const { page } = await userTab({ point: BUTTON });
+
+      // Act
+      await call('web_click', { ref: 3 });
+
+      // Assert
+      const acts = page.calls.filter((made) => made === 'holdFocus' || made.startsWith('input'));
+      expect(acts).toEqual(['holdFocus', 'input mouse']);
+    });
+
+    it('asks nothing for web_click when the tab cannot be given the focus', async () => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({
+        point: () => {
+          page.failing = 'Target closed';
+          return BUTTON;
+        },
+      });
+
+      // Act
+      const reply = await call('web_click', { ref: 3 });
+
+      // Assert
+      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
     });
 
     it.each<[string, object]>([

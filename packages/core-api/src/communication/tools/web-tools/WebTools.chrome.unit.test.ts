@@ -771,6 +771,24 @@ for (const name of ['focus', 'input'])
     expect([read, typed]).toEqual([false, true]);
   });
 
+  it('gives a tab behind another the focus to click in it', async () => {
+    // Arrange: without the focus, Chrome takes seconds to move the pointer in a tab behind another.
+    await call('web_open', { url: 'data:text/html,<button>Go</button>' });
+    const behind = browsers.list('floor-1').at(-1)!;
+    const tab = behind.number;
+    const focused = async () => (await browsers.evaluate(behind.id, 'document.hasFocus()'))[0];
+    const ref = await refOf('Go');
+    await call('web_open');
+    const before = await focused();
+
+    // Act
+    const clicked = await call('web_click', { ref, tab });
+    const after = await focused();
+
+    // Assert
+    expect([before, clicked, after]).toMatchObject([false, { isError: false }, true]);
+  });
+
   it('types into a text area after what it holds, and empties it', async () => {
     // Arrange
     await show(`<textarea id="f" aria-label="Note"></textarea>`);
