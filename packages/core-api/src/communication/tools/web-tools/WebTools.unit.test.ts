@@ -972,6 +972,21 @@ describe('WebTools', () => {
     });
   });
 
+  describe('click, when the pointer cannot be moved', () => {
+    it('asks nothing for web_click when the pointer cannot be moved', async () => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({ point: BUTTON });
+      vi.spyOn(page, 'input').mockResolvedValue(Fail(new BrowserFailure('Target closed')));
+
+      // Act
+      const reply = await call('web_click', { ref: 3 });
+
+      // Assert
+      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
+    });
+  });
+
   describe('focus', () => {
     it('keeps the focus in a tab from the first click, typing or choosing in it, not for reading', async () => {
       // Arrange
@@ -1003,19 +1018,6 @@ describe('WebTools', () => {
       // Assert
       const acts = page.calls.filter((made) => made === 'holdFocus' || made.startsWith('input'));
       expect(acts).toEqual(['holdFocus', 'input mouse']);
-    });
-
-    it('asks nothing for web_click when the pointer cannot be moved', async () => {
-      // Arrange
-      const { call, asked, userTab } = setup();
-      const { page } = await userTab({ point: BUTTON });
-      vi.spyOn(page, 'input').mockResolvedValue(Fail(new BrowserFailure('Target closed')));
-
-      // Act
-      const reply = await call('web_click', { ref: 3 });
-
-      // Assert
-      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
     });
 
     it('asks nothing for web_click when the tab cannot be given the focus', async () => {
