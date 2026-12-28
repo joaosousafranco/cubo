@@ -195,6 +195,8 @@ export class PermissionDesk {
   private readonly checking = new Map<string, Set<Checking>>();
   /** How many turns of each task began, ended or were cancelled. */
   private readonly turns = new Map<string, number>();
+  /** The folder each task works in, as its session was started. */
+  private readonly folders = new Map<string, string>();
 
   constructor(
     private readonly journal: TaskJournal,
@@ -222,6 +224,7 @@ export class PermissionDesk {
     journal.onClosed((task) => {
       this.abortChecks(task.id);
       this.turns.delete(task.id);
+      this.folders.delete(task.id);
       // Only for good: the reviewer keeps the budget a task shares with those still open.
       reviewer.forget(task.id);
     });
@@ -326,7 +329,13 @@ export class PermissionDesk {
       const checked = await this.checked(
         task,
         { ...kinded, ...reported },
-        { words: { commandParts, caretless }, runs, reviewInput, lookAgain },
+        {
+          words: { commandParts, caretless },
+          runs,
+          reviewInput,
+          lookAgain,
+          folder: starts?.cwd ?? this.folders.get(taskId),
+        },
       );
       if (!checked || this.outdated(taskId, started) || overtaken()) return CANCELLED;
       verdict = checked;
@@ -403,6 +412,8 @@ export class PermissionDesk {
       readonly runs: boolean;
       readonly reviewInput: ReviewInput | undefined;
       readonly lookAgain?: () => ReviewInput;
+      /** Where it would run, for a request that names no folder of its own. */
+      readonly folder?: string;
     },
   ): Promise<RuleReviewVerdict | undefined> {
     const autonomy = this.permissionPolicy.autonomyOf(task, this.pinOf(task));
@@ -433,9 +444,11 @@ export class PermissionDesk {
     {
       reviewInput,
       lookAgain,
+      folder,
     }: {
       readonly reviewInput: ReviewInput | undefined;
       readonly lookAgain?: () => ReviewInput;
+      readonly folder?: string;
     },
   ): Promise<RuleReviewVerdict> {
     const [harness] = await this.harnesses.get(task.harnessId);
@@ -443,7 +456,13 @@ export class PermissionDesk {
     if (cause) return this.reviewer.unjudged(task, cause);
     let looked = reviewInput;
     for (let again = 0; ; again += 1) {
-      const verdict = await this.reviewer.check(task, request, row, signal, looked);
+      const verdict = await this.reviewer.check(
+        task,
+        request,
+        row,
+        signal,
+        this.placed(looked, folder),
+      );
       // Only “no rule applies” lets it go: a block stands, and the rest is the person's to see.
       if (!lookAgain || verdict.kind !== 'none' || signal.aborted) return verdict;
       const now = lookAgain();
@@ -451,6 +470,13 @@ export class PermissionDesk {
       if (again === MAX_REVIEW_LOOKS_AGAIN) return this.reviewer.unjudged(task, 'changed');
       looked = now;
     }
+  }
+
+  /** The request with the folder it would run in, where what it is given names none: a rule may be about the folder. */
+  private placed(input: ReviewInput | undefined, folder: string | undefined) {
+    const given = input?.input;
+    const named = typeof given === 'object' && given !== null && 'cwd' in given;
+    return !input || named || folder === undefined ? input : { ...input, folder };
   }
 
   private hold(taskId: string, running: Checking): void {
@@ -856,6 +882,11 @@ export class PermissionDesk {
   /** A command the person allowed, or an “Always” rule of theirs, may start once without asking. */
   private givePass(taskId: string, pass: Pass): void {
     this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), pass]);
+  }
+
+  /** The task's session works in this folder. */
+  worksIn(taskId: string, folder: string): void {
+    this.folders.set(taskId, folder);
   }
 
   /** A start of the task begins: what an earlier stop halted may ask again. */

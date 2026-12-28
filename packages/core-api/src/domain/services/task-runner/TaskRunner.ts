@@ -953,6 +953,7 @@ export class TaskRunner {
       return Fail(workspaceFailure);
     }
     this.workspaces.set(task.id, cwd);
+    this.permissions.worksIn(task.id, cwd);
     const { harness } = context;
     // Best-effort, so the folder shows the floor's skills and agents; a task runs whether or not the write lands.
     await this.harnessFolders.sync(task.floorId, harness).catch(() => undefined);

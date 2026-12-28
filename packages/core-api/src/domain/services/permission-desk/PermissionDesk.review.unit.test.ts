@@ -1362,4 +1362,65 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       expect(desked.check).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('happy path, the folder a request would run in', () => {
+    const FOLDER = '/work/orders-api';
+    const sentTo = (desked: Awaited<ReturnType<typeof office>>) => desked.check.mock.calls[0]![4];
+
+    it.each<[string, Parameters<PermissionDesk['ask']>[1], string]>([
+      ['the task’s, where the request names none', REQUEST, FOLDER],
+      [
+        'the one its command would start in',
+        { ...REQUEST, starts: { command: 'ls', args: [], cwd: '/work/other' } },
+        '/work/other',
+      ],
+    ])('tells the reviewer %s', async (_case, request, folder) => {
+      // Arrange
+      const desked = await office();
+      desked.permissions.worksIn('task-1', FOLDER);
+
+      // Act
+      await desked.permissions.ask('task-1', request, INPUT);
+
+      // Assert
+      expect(sentTo(desked)).toEqual({ ...INPUT, folder });
+    });
+
+    it('adds none to a request that names one', async () => {
+      // Arrange
+      const desked = await office();
+      desked.permissions.worksIn('task-1', FOLDER);
+      const named = { ...INPUT, input: { command: 'ls', cwd: '/work/other' } };
+
+      // Act
+      await desked.permissions.ask('task-1', REQUEST, named);
+
+      // Assert
+      expect(sentTo(desked)).toEqual(named);
+    });
+
+    it('tells it again when what the request is about is read anew', async () => {
+      // Arrange
+      const desked = await office();
+      desked.permissions.worksIn('task-1', FOLDER);
+
+      // Act
+      await desked.permissions.ask('task-1', REQUEST, INPUT, () => ({ title: 'Now', input: 'ls' }));
+
+      // Assert
+      expect(desked.check.mock.calls.at(-1)![4]).toMatchObject({ folder: FOLDER });
+    });
+
+    it('lets go of the folder of a closed task', async () => {
+      // Arrange
+      const desked = await office();
+      desked.permissions.worksIn('task-1', FOLDER);
+
+      // Act
+      desked.journal.save({ ...desked.now(), status: 'closed' });
+
+      // Assert
+      expect(desked.permissions['folders'].has('task-1')).toBe(false);
+    });
+  });
 });

@@ -717,6 +717,18 @@ describe('TaskRunner', () => {
       taskFolder: '/work/orders-api',
     };
 
+    it('tells the desk the folder the task works in', async () => {
+      // Arrange
+      const { runtime, permissions } = await started();
+
+      // Act
+      const folder = permissions['folders'].get('task-1');
+
+      // Assert
+      expect(folder).toBe(runtime.requests[0]?.cwd);
+      expect(folder).toBeDefined();
+    });
+
     it('starts a terminal in the turn after a cancelled one', async () => {
       // Arrange
       const { runner, runtime, permissions, journal } = await started();
