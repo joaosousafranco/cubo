@@ -16,7 +16,11 @@ async function office(tasks: Task[] = [anAutomation()], working = false) {
   const send = (id: string, type = 'issue.opened', more: Record<string, unknown> = {}) =>
     test.eventIntake.receive(source!, eventBody({ type, id, ...more }));
   /** The automation finished its turn. */
-  const between = () => test.journal.change('task-1', (task) => ({ ...task, status: 'idle' }));
+  const between = async () => {
+    test.runtime.sessions.at(-1)?.finishTurn();
+    await flush();
+    test.journal.change('task-1', (task) => ({ ...task, status: 'idle' }));
+  };
   const prompts = () => test.runtime.sessions.flatMap((session) => session.prompts);
   return { ...test, send, between, prompts };
 }
@@ -103,7 +107,7 @@ describe('EventRounds', () => {
     const duringTurn = test.prompts().length;
 
     // Act
-    test.between();
+    await test.between();
     await test.eventRounds.drain();
     await flush();
 
@@ -144,7 +148,7 @@ describe('EventRounds', () => {
     // Act
     await test.send('evt-1');
     const waiting = test.eventLogRecords.find(SOURCE_ID)?.held;
-    test.between();
+    await test.between();
     await test.eventRounds.drain();
     await flush();
 
@@ -162,7 +166,7 @@ describe('EventRounds', () => {
       await test.send(`evt-${index}`);
 
     // Act
-    test.between();
+    await test.between();
     await test.eventRounds.drain();
     await flush();
 
@@ -182,7 +186,7 @@ describe('EventRounds', () => {
     for (let index = 1; index <= EVENT_ROUNDS_PER_HOUR; index += 1) {
       await test.send(`evt-${index}`);
       await flush();
-      test.between();
+      await test.between();
     }
     await test.send('evt-13');
     await flush();
@@ -206,7 +210,7 @@ describe('EventRounds', () => {
     for (let index = 1; index <= EVENT_ROUNDS_PER_HOUR; index += 1) {
       await test.send(`evt-${index}`);
       await flush();
-      test.between();
+      await test.between();
     }
     await test.send('evt-13');
     await flush();
@@ -234,7 +238,7 @@ describe('EventRounds', () => {
     for (const id of ['evt-1', 'evt-2', 'evt-3']) {
       await test.send(id);
       await flush();
-      test.between();
+      await test.between();
     }
     const inTheHour = test.prompts().length;
 
@@ -264,7 +268,7 @@ describe('EventRounds', () => {
     for (let index = 1; index <= 61; index += 1) {
       await test.send(`evt-${index}`);
       await flush();
-      test.between();
+      await test.between();
     }
 
     // Assert
@@ -297,7 +301,7 @@ describe('EventRounds', () => {
 
     // Act
     await test.send('evt-1');
-    test.between();
+    await test.between();
     await test.eventRounds.drain();
     await flush();
     test.journal.change('task-1', (task) => ({
@@ -515,7 +519,7 @@ describe('EventRounds', () => {
       ...task,
       repeat: task.repeat && { ...task.repeat, onEvent: { ...both, types: ['issue.closed'] } },
     }));
-    test.between();
+    await test.between();
 
     // Act
     await test.eventRounds.drain();
@@ -541,7 +545,7 @@ describe('EventRounds', () => {
         onEvent: { sourceId: 'other-source', types: ['issue.opened'] },
       },
     }));
-    test.between();
+    await test.between();
 
     // Act
     await test.eventRounds.drain();
@@ -707,7 +711,7 @@ describe('EventRounds', () => {
       await test.send('evt-1');
 
       // Act
-      test.between();
+      await test.between();
       await test.eventRounds.drain();
       await flush();
 

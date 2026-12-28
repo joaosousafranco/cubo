@@ -76,8 +76,17 @@ export class FakeAgentSession implements AgentSession {
     if (!this.holdCancel) this.finishTurn('cancelled');
   }
 
+  /** Keeps a mode change waiting until the test ends it. */
+  holdMode = false;
+  private switching: (() => void) | undefined;
+
+  finishMode(): void {
+    this.switching?.();
+  }
+
   async setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
     this.modes.push(modeId);
+    if (this.holdMode) await new Promise<void>((resolve) => (this.switching = resolve));
     if (this.requestFailure) return Fail(this.requestFailure);
     this.controls = { ...this.controls, currentModeId: modeId };
     return Ok(undefined);
@@ -93,8 +102,17 @@ export class FakeAgentSession implements AgentSession {
     return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
   }
 
+  /** Keeps a close waiting until the test ends it, as an agent slow to end its session does. */
+  holdClose = false;
+  private closing: (() => void) | undefined;
+
   async close(): Promise<void> {
     this.closed = true;
+    if (this.holdClose) await new Promise<void>((resolve) => (this.closing = resolve));
+  }
+
+  finishClose(): void {
+    this.closing?.();
   }
 
   get turnRunning(): boolean {
@@ -166,8 +184,19 @@ export class FakeAgentRuntime implements AgentRuntime {
   authenticated: string[] = [];
   shutDown = false;
 
+  /** Keeps a session opening until the test ends it, as an agent slow to start one does. */
+  holdOpen = false;
+  private opening: (() => void) | undefined;
+  /** Makes the sessions opened from now on hold their mode changes. */
+  holdMode = false;
+
+  finishOpen(): void {
+    this.opening?.();
+  }
+
   async openSession(request: SessionRequest): Promise<Result<AgentSession, ConnectionFailure>> {
     this.requests.push(request);
+    if (this.holdOpen) await new Promise<void>((resolve) => (this.opening = resolve));
     if (this.nextFailure) {
       const failure = this.nextFailure;
       this.nextFailure = undefined;
@@ -182,6 +211,7 @@ export class FakeAgentRuntime implements AgentRuntime {
       request.listener,
       this.acceptsImages,
     );
+    session.holdMode = this.holdMode;
     this.sessions.push(session);
     return Ok(session);
   }

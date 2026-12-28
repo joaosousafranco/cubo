@@ -614,7 +614,8 @@ describe('TaskRepeats', () => {
       const test = await office([repeating({ onEvent: ON_EVENT, nextRunAt: at(3000) })]);
       await test.repeats.runEvent('task-1', BLOCK);
       await flush();
-      test.journal.save({ ...test.journal.get('task-1')!, status: 'idle' });
+      test.runtime.lastSession.finishTurn();
+      await flush();
       test.clock.set(at(3000));
 
       // Act

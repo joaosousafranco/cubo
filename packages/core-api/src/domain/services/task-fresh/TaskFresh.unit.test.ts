@@ -113,31 +113,77 @@ describe('TaskFresh', () => {
     expect(office.journal.get('auto')?.repeat?.onEvent?.sourceId).toBe('source-1');
   });
 
-  it('writes nothing when a round started while its session closed', async () => {
+  it('holds a round sent while its session closes, and stays careful for it', async () => {
     // Arrange
-    const office = await afterEventRound();
-    vi.spyOn(office.runner, 'forget').mockImplementation(async () => {
-      office.journal.save({ ...office.journal.get('auto')!, status: 'working' });
+    const office = testOffice();
+    await office.tasksService.recover();
+    const [start] = await office.tasksService.create({
+      floorId: 'floor-1',
+      prompt: 'Answer the events',
+      target: { kind: 'person', staffId: 'staff-1' },
     });
+    const taskId = start!.task.id;
+    await flush();
+    office.runtime.lastSession.finishTurn();
+    await flush();
+    const session = office.runtime.lastSession;
+    session.holdClose = true;
+    const starting = office.fresh.startFresh(taskId);
+    await flush();
 
     // Act
-    const [, failure] = await office.fresh.startFresh('auto');
-    const task = office.journal.get('auto')!;
-    const [entries] = await office.journal.transcript('auto');
+    office.journal.save({ ...office.journal.get(taskId)!, eventRound: true });
+    await office.tasksService.send(taskId, 'The event');
+    session.finishClose();
+    const [, failure] = await starting;
+    await flush();
+    const [entries] = await office.journal.transcript(taskId);
 
     // Assert
     expect({
       failure,
-      eventRound: task.eventRound,
-      session: task.sessionId,
+      eventRound: office.journal.get(taskId)!.eventRound,
+      prompted: office.runtime.lastSession.prompts.map((prompt) => prompt.includes('The event')),
       entries: entries?.map((entry) => entry.kind),
-      dropped: office.checkpoints.dropped,
     }).toEqual({
-      failure: new InvalidFreshStartFailure('Stop the task before starting it fresh.'),
+      failure: undefined,
       eventRound: true,
-      session: 'session-1',
-      entries: ['user'],
-      dropped: [],
+      prompted: [true],
+      entries: ['notice', 'user'],
+    });
+  });
+
+  it('keeps a message sent after the queued one was taken back while its session closes', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.tasksService.recover();
+    const [start] = await office.tasksService.create({
+      floorId: 'floor-1',
+      prompt: 'Fix the bug',
+      target: { kind: 'person', staffId: 'staff-1' },
+    });
+    const taskId = start!.task.id;
+    await flush();
+    office.runtime.lastSession.finishTurn();
+    await flush();
+    office.journal.save({ ...office.journal.get(taskId)!, queuedMessages: ['Old words'] });
+    const session = office.runtime.lastSession;
+    session.holdClose = true;
+    const starting = office.fresh.startFresh(taskId);
+    await flush();
+
+    // Act
+    office.tasksService.unqueue(taskId, 0, 'Old words');
+    await office.tasksService.send(taskId, 'New words');
+    session.finishClose();
+    const [, failure] = await starting;
+    await flush();
+
+    // Assert
+    const prompts = office.runtime.lastSession.prompts.join('');
+    expect({ failure, words: prompts.match(/Old words|New words/g) }).toEqual({
+      failure: undefined,
+      words: ['New words'],
     });
   });
 

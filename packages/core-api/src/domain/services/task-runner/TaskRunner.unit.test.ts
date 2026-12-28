@@ -126,8 +126,12 @@ class FakeStaffer extends TaskTurns {
 
   readonly ended: string[] = [];
 
+  /** Keeps the end of a turn under way until `finish`, as a report slow to go out does. */
+  holdEnd = false;
+
   override async turnEnded(task: Task): Promise<void> {
     this.ended.push(task.id);
+    if (this.holdEnd) await new Promise<void>((resolve) => (this.release = resolve));
   }
 }
 
@@ -2758,7 +2762,7 @@ describe('TaskRunner', () => {
         await flush();
 
         // Act
-        await runner.forget('task-1');
+        await runner.rewriting('task-1', (forget) => forget());
         void runner.start('task-1', { kind: 'message', text: 'Anew' });
         await flush();
 
@@ -3617,6 +3621,94 @@ describe('TaskRunner', () => {
         expect([runner.hasSession('task-1'), runtime.lastSession.closed]).toEqual([false, true]);
       });
 
+      it.each([
+        [
+          'queued',
+          async (journal: TaskJournal, runtime: FakeAgentRuntime) => {
+            journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+            runtime.lastSession.finishTurn();
+          },
+          'Also the docs',
+        ],
+        [
+          'sent at once, cutting the turn short',
+          async (_: TaskJournal, __: FakeAgentRuntime, runner: TaskRunner) => {
+            await runner.interrupt('task-1', 'Use the other file');
+          },
+          '[Added while you worked] Use the other file',
+        ],
+      ])(
+        'sends a message %s in a new session when the one under way is to be recycled',
+        async (_, send, words) => {
+          // Arrange
+          const { runtime, runner, journal, staffer } = await started();
+          const first = runtime.lastSession;
+          await runner.recycle('staff-1');
+
+          // Act
+          await send(journal, runtime, runner);
+          await flush();
+          const second = runtime.lastSession;
+          const sent = {
+            old: first.prompts,
+            oldClosed: first.closed,
+            resumed: runtime.requests.at(-1)!.resumeSessionId,
+            new: second.prompts,
+            status: journal.get('task-1')!.status,
+          };
+          second.finishTurn();
+          await flush();
+
+          // Assert
+          expect({ sent, ended: staffer.ended }).toEqual({
+            sent: {
+              old: ['Fix the bug'],
+              oldClosed: true,
+              resumed: 'session-1',
+              new: [expect.stringContaining(words)],
+              status: 'working',
+            },
+            ended: ['task-1'],
+          });
+        },
+      );
+
+      it('does not say a message was sent mid-turn to a new session that did not keep the conversation', async () => {
+        // Arrange
+        const { runtime, runner } = await started();
+        runtime.supportsResume = false;
+        await runner.recycle('staff-1');
+
+        // Act
+        await runner.interrupt('task-1', 'Use the other file');
+        await flush();
+
+        // Assert
+        const [prompt] = runtime.lastSession.prompts;
+        expect({
+          brief: prompt?.includes('Fix the bug'),
+          message: prompt?.includes('Use the other file'),
+          saidMidTurn: prompt?.includes(STEER_PREFIX),
+        }).toEqual({ brief: true, message: true, saidMidTurn: false });
+      });
+
+      it('closes the session of a change that came as the turn was ending, before the next message', async () => {
+        // Arrange
+        const { runtime, runner, staffer } = await started();
+        const first = runtime.lastSession;
+        staffer.holdEnd = true;
+        first.finishTurn();
+        await flush();
+
+        // Act
+        await runner.recycle('staff-1');
+        staffer.finish();
+        await flush();
+
+        // Assert
+        expect([first.closed, runner.hasSession('task-1')]).toEqual([true, false]);
+      });
+
       it('closes the session of a stopped task at once', async () => {
         // Arrange
         const { runtime, runner } = await started();
@@ -3628,6 +3720,145 @@ describe('TaskRunner', () => {
 
         // Assert
         expect([runner.hasSession('task-1'), runtime.lastSession.closed]).toEqual([false, true]);
+      });
+    });
+
+    describe('a change while a session is opening', () => {
+      const original = anAgentType({ instructions: 'Old rules.' });
+      const edited = { ...original, instructions: 'New rules.' };
+
+      /** A first task whose agent has not opened its session yet. */
+      async function opening() {
+        const context = setup({ agentType: original });
+        context.runtime.holdOpen = true;
+        await startedFrom(context);
+        return context;
+      }
+
+      /** Lets every session asked for open. */
+      async function opened(runtime: FakeAgentRuntime) {
+        runtime.holdOpen = false;
+        runtime.finishOpen();
+        await flush();
+      }
+
+      it.each([
+        [
+          'agent type is edited',
+          async ({ agentTypes, runner }: ReturnType<typeof setup>) => {
+            await agentTypes.save(edited);
+            await runner.refreshInstructions();
+          },
+        ],
+        [
+          'person is given another model',
+          async ({ staff, runner }: ReturnType<typeof setup>) => {
+            await staff.save(aStaffMember({ modelId: 'sonnet' }));
+            await runner.recycle('staff-1');
+          },
+        ],
+      ])('opens the session again when the %s, and prompts only that one', async (_, change) => {
+        // Arrange
+        const context = await opening();
+        const { runtime, runner } = context;
+
+        // Act
+        await change(context);
+        await opened(runtime);
+
+        // Assert
+        const [stale, current] = runtime.sessions;
+        expect({
+          sessions: runtime.sessions.length,
+          stale: [stale!.closed, stale!.prompts.length],
+          current: [current!.closed, current!.prompts.length],
+          live: runner.hasSession('task-1'),
+        }).toEqual({ sessions: 2, stale: [true, 0], current: [false, 1], live: true });
+      });
+
+      it('gives the new session the edited instructions', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime } = await opening();
+        await agentTypes.save(edited);
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(
+          runtime.requests.map((request) => request.instructions.includes('New rules.')),
+        ).toEqual([false, true]);
+      });
+
+      it('keeps the session it opened when the change does not reach its person', async () => {
+        // Arrange
+        const { runner, runtime } = await opening();
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [[false, 1]],
+        );
+      });
+
+      it('keeps the session it opened when its person can no longer be read', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime } = await opening();
+        await agentTypes.remove(original.id);
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [[false, 1]],
+        );
+      });
+
+      it('opens the session again when a second edit comes while the first is checked', async () => {
+        // Arrange
+        const { runner, runtime, staff } = await opening();
+        await runner.refreshInstructions();
+        const read = staff.get.bind(staff);
+        vi.spyOn(staff, 'get').mockImplementationOnce(async (id) => {
+          const before = await read(id);
+          await staff.save(aStaffMember({ modelId: 'sonnet' }));
+          void runner.recycle('staff-1');
+          return before;
+        });
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [
+            [true, 0],
+            [false, 1],
+          ],
+        );
+      });
+
+      it('opens no other session for a task stopped while it opened', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime, journal } = await opening();
+        await agentTypes.save(edited);
+        await runner.refreshInstructions();
+        await runner.stop('task-1');
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect({
+          sessions: runtime.sessions.map((session) => [session.closed, session.prompts.length]),
+          status: journal.get('task-1')!.status,
+        }).toEqual({ sessions: [[true, 0]], status: 'stopped' });
       });
     });
 
@@ -4705,11 +4936,15 @@ describe('TaskRunner', () => {
     });
 
     it.each([
-      ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1')],
-      ['it was rewound', (runner: TaskRunner) => runner.forget('task-1')],
+      ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1'), ['task-1']],
+      [
+        'it is rewound',
+        (runner: TaskRunner) => runner.rewriting('task-1', (forget) => forget()),
+        ['task-1', 'task-1'],
+      ],
     ])(
-      'ends the turn of a task whose session closed because %s while the turn’s checkpoint was kept, sending its queued message in a new session',
-      async (_, closeIt) => {
+      'sends a queued message in a new session when %s while the turn’s checkpoint was kept',
+      async (_, closeIt, ended) => {
         // Arrange
         const checkpoints = new FakeCheckpoints();
         checkpoints.holding = true;
@@ -4723,13 +4958,14 @@ describe('TaskRunner', () => {
         const session = runtime.lastSession;
 
         // Act
-        await closeIt(runner);
+        const changing = closeIt(runner);
         checkpoints.release();
-        await turn;
+        await changing;
         await flush();
         const whileSent = journal.get('task-1')!.status;
         checkpoints.holding = false;
         runtime.lastSession.finishTurn();
+        await turn;
         await flush();
 
         // Assert
@@ -4752,7 +4988,7 @@ describe('TaskRunner', () => {
           whileSent: 'working',
           status: 'idle',
           newTurnRunning: false,
-          ended: ['task-1', 'task-1'],
+          ended,
         });
       },
     );
