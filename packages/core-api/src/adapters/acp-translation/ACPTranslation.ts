@@ -457,8 +457,13 @@ export class ACPTranslation {
     return this.platform === 'win32' || /^(?:powershell|pwsh)$/i.test(tool ?? '');
   }
 
-  permissionResponseFrom(decision: PermissionDecision): acp.RequestPermissionResponse {
-    return decision.outcome === 'selected'
+  /** An id two of the request's options share names neither, so the request is cancelled instead. */
+  permissionResponseFrom(
+    decision: PermissionDecision,
+    offered: readonly acp.PermissionOption[],
+  ): acp.RequestPermissionResponse {
+    return decision.outcome === 'selected' &&
+      offered.filter(({ optionId }) => optionId === decision.optionId).length < 2
       ? { outcome: { outcome: 'selected', optionId: decision.optionId } }
       : { outcome: { outcome: 'cancelled' } };
   }

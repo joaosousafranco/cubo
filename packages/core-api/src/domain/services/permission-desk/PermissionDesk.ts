@@ -50,6 +50,7 @@ import { TaskJournal } from '../task-journal/TaskJournal';
 /** The office answers every request once and keeps the trust itself: only these answers are shown or sent. */
 const ONCE_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'reject_once'];
 const NO_ONCE_ANSWER = 'The agent offered no one-time answer.';
+const SHARED_ANSWER_ID = 'The agent offered two answers under one id.';
 const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
 
 /** How many of a task's requests may wait behind the one on its card. */
@@ -171,14 +172,10 @@ export class PermissionDesk {
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
       requestedAt: this.clock.now(),
     };
-    // With no once-answer left, nobody could answer it: it is refused, like when nobody can answer at all.
-    if (request.options.length > 0 && full.options.length === 0) {
-      this.journal.addEntry(taskId, {
-        kind: 'permission',
-        title: full.title,
-        outcome: 'auto-denied',
-        rule: NO_ONCE_ANSWER,
-      });
+    // Where nobody could answer it, or one id would name two answers, it is refused.
+    const unanswerable = this.unanswerable(request.options, full.options);
+    if (unanswerable) {
+      this.noteRefused(taskId, full.title, unanswerable);
       return CANCELLED;
     }
     // A question is the user's to answer: no limit, ability or dial applies to it.
@@ -222,6 +219,15 @@ export class PermissionDesk {
     }
     const passing = full.toolKind === 'execute' && starts ? { starts } : {};
     return this.wait(ruled.task, full, dial.kind, passing) ?? this.refusalOf(full);
+  }
+
+  /** Why no answer to a request could be told from another, or none could be given at all. */
+  private unanswerable(
+    offered: readonly PermissionOption[],
+    once: readonly PermissionOption[],
+  ): string | undefined {
+    if (new Set(offered.map(({ id }) => id)).size < offered.length) return SHARED_ANSWER_ID;
+    return offered.length > 0 && once.length === 0 ? NO_ONCE_ANSWER : undefined;
   }
 
   /**

@@ -228,6 +228,73 @@ describe('PermissionDesk', () => {
       expect(journal.get('task-1')!.status).toBe('waiting');
     });
 
+    it.each([
+      [
+        'its two one-time answers',
+        [
+          { id: 'same', name: 'Allow', kind: 'allow_once' as const },
+          { id: 'same', name: 'Reject', kind: 'reject_once' as const },
+        ],
+      ],
+      [
+        'two answers that allow',
+        [
+          { id: 'same', name: 'Allow', kind: 'allow_once' as const },
+          { id: 'same', name: 'Allow too', kind: 'allow_once' as const },
+        ],
+      ],
+      [
+        'an always answer and a one-time one',
+        [
+          { id: 'same', name: 'Always allow', kind: 'allow_always' as const },
+          { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
+          { id: 'same', name: 'Reject', kind: 'reject_once' as const },
+        ],
+      ],
+      [
+        'two always answers',
+        [
+          { id: 'same', name: 'Always allow', kind: 'allow_always' as const },
+          { id: 'same', name: 'Never', kind: 'reject_always' as const },
+          { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
+        ],
+      ],
+    ])('refuses at once a request where %s share an id, and gives no pass', async (_, options) => {
+      // Arrange
+      const { permissions, journal } = await desk([aTask({ status: 'working' })]);
+      const starts = { command: 'npm', args: ['test'] };
+
+      // Act
+      let decision: unknown;
+      void permissions
+        .ask('task-1', { ...REQUEST, options, starts })
+        .then((value) => (decision = value));
+      await flush();
+      const shown = journal.get('task-1')!.pendingPermission;
+      const [transcript] = await journal.transcript('task-1');
+      void permissions.commandToStart('task-1', {
+        ...starts,
+        cwd: '/work/task',
+        taskFolder: '/work/task',
+        env: {},
+      });
+      await flush();
+
+      // Assert
+      expect({ decision, shown, transcript }).toEqual({
+        decision: { outcome: 'cancelled' },
+        shown: undefined,
+        transcript: [
+          expect.objectContaining({
+            title: 'Run tests',
+            outcome: 'auto-denied',
+            rule: 'The agent offered two answers under one id.',
+          }),
+        ],
+      });
+      expect(journal.get('task-1')!.pendingPermission?.title).toBe('npm test');
+    });
+
     it('shows a plan approval only its once-options', async () => {
       // Arrange
       const { permissions, journal } = await desk([aTask({ status: 'working', runMode: 'plan' })]);
