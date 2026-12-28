@@ -765,6 +765,30 @@ describe('PermissionPolicy', () => {
       expect({ lost, read: read.length > 1000 }).toEqual({ lost: [], read: true });
     });
 
+    it('takes a command off the run row only when git has options before its verb', () => {
+      // Arrange
+      const optionsBeforeVerb = /\bgit\s+-/;
+      const asOne = lines.map((line) => ({ line, title: line, parts: undefined }));
+      const given = [...asOne, ...inParts.map((each) => ({ ...each, title: 'Run command' }))];
+      const onRun = given.filter(({ line }) => oldRow(line) === 'run');
+
+      // Act
+      const left = onRun.filter(({ title, parts }) => {
+        const asked = {
+          ...request('execute'),
+          title,
+          ...(parts ? { commandParts: parts } : {}),
+        };
+        return models.permissionPolicy.actionKindOf(asked, false) !== 'run';
+      });
+
+      // Assert
+      expect({
+        withoutOptions: left.filter(({ line }) => !optionsBeforeVerb.test(line)),
+        some: left.length > 0,
+      }).toEqual({ withoutOptions: [], some: true });
+    });
+
     it('finds word by word every commit the one pattern found', () => {
       // Arrange
       const commits = lines.filter((line) => COMMIT.test(line));
