@@ -299,13 +299,18 @@ export class ACPTranslation {
         ? titled
         : undefined;
     const wholes = command === undefined ? [] : this.joinedTo(command, key, values);
-    const context = [label === undefined ? titled : undefined, ...wholes, ...others].filter(
-      (text): text is string => Boolean(text),
-    );
+    const caretless = command === undefined ? [] : this.withoutCarets([command, ...wholes]);
+    const context = [
+      label === undefined ? titled : undefined,
+      ...wholes,
+      ...others,
+      ...caretless,
+    ].filter((text): text is string => Boolean(text));
     return {
       ...(command === undefined ? {} : { command }),
       ...(context.length > 0 ? { commandContext: context } : {}),
       ...(label === undefined ? {} : { commandLabel: label }),
+      ...(caretless.length > 0 ? { caretless } : {}),
       ...(command !== undefined && (listed || this.quotesOtherwise(shell))
         ? { otherShell: true }
         : {}),
@@ -374,6 +379,15 @@ export class ACPTranslation {
     return words;
   }
 
+  /**
+   * On Windows a command goes through `cmd.exe`, which takes `^` off it: each line that holds one is also read without
+   * them. More text to match, so it can only refuse more.
+   */
+  private withoutCarets(lines: readonly string[]): readonly string[] {
+    if (this.platform !== 'win32') return [];
+    return lines.filter((line) => line.includes('^')).map((line) => line.replaceAll('^', ''));
+  }
+
   private writtenAs(value: unknown): string {
     return typeof value === 'string' ? value : JSON.stringify(value);
   }
@@ -438,11 +452,20 @@ export class ACPTranslation {
     };
   }
 
-  /** A command an agent asks to run, as the office takes it. */
+  /**
+   * A command an agent asks to run, as the office takes it. The limits read it as they would read a permission request
+   * whose input names the same command and arguments.
+   */
   terminalRunFrom(params: acp.CreateTerminalRequest): AgentTerminalRun {
+    const { command, args = [] } = params;
+    const words = this.commandWordsOf({
+      toolCallId: '',
+      rawInput: args.length > 0 ? { command, args } : { command },
+    });
     return {
-      command: params.command,
-      args: params.args ?? [],
+      command,
+      args,
+      words,
       env: Object.fromEntries((params.env ?? []).map(({ name, value }) => [name, value])),
       ...(params.cwd ? { cwd: params.cwd } : {}),
       ...(params.outputByteLimit ? { outputByteLimit: params.outputByteLimit } : {}),

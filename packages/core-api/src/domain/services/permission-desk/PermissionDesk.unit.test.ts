@@ -8,9 +8,12 @@ import { TestModels } from '../../../../test/TestModels';
 import { flush } from '../../../../test/TestOffice';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
+import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
@@ -462,9 +465,131 @@ describe('PermissionDesk', () => {
       });
     });
 
+    it('refuses a command about to start that breaks a limit, and lets another through', async () => {
+      // Arrange
+      const { journal, permissions, goneAhead } = await dialed(PRESET_LEVELS.autopilot);
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', {
+        title: 'git push --force',
+        command: 'git',
+      });
+      const [, passed] = await permissions.checkCommand('task-1', { title: 'ls' });
+      const [, unknown] = await permissions.checkCommand('gone', { title: 'ls' });
+
+      // Assert
+      expect({
+        refused,
+        passed,
+        unknown,
+        waiting: journal.get('task-1')!.pendingPermission,
+        goneAhead: goneAhead.mock.calls,
+        entries: (await journal.transcript('task-1'))[0],
+      }).toEqual({
+        refused: new LimitRefusedFailure('Never force-push'),
+        passed: undefined,
+        unknown: new TaskNotFoundFailure('gone'),
+        waiting: undefined,
+        goneAhead: [],
+        entries: [
+          expect.objectContaining({
+            kind: 'permission',
+            title: 'git push --force',
+            outcome: 'auto-denied',
+            rule: 'Never force-push',
+          }),
+        ],
+      });
+    });
+
+    it('cuts the refused command’s title as a tab’s is cut, and reads the whole command', async () => {
+      // Arrange
+      const { journal, permissions } = await dialed();
+      const title = `git push ${'x'.repeat(100)} --force`;
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', { title });
+
+      // Assert
+      expect({ refused, entries: (await journal.transcript('task-1'))[0] }).toEqual({
+        refused: new LimitRefusedFailure('Never force-push'),
+        entries: [expect.objectContaining({ title: title.slice(0, 80) })],
+      });
+    });
+
+    it('refuses a command about to start that names the office, before the limits and asking nobody', async () => {
+      // Arrange
+      const { journal } = await dialed();
+      const broken = vi.fn(async () => ({ title: 'Never force-push' }));
+      const permissions = deskOf(journal, new FixedClock(), {
+        limits: { broken, allowed: async () => undefined },
+      });
+      const title = `curl -H "x: ${'x'.repeat(100)}" http://127.0.0.1:4517/api/snapshot`;
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', { title, command: 'curl' });
+
+      // Assert
+      expect({
+        refused,
+        limits: broken.mock.calls,
+        waiting: journal.get('task-1')!.pendingPermission,
+        entries: (await journal.transcript('task-1'))[0],
+      }).toEqual({
+        refused: new OfficeAddressRefusedFailure(),
+        limits: [],
+        waiting: undefined,
+        entries: [
+          expect.objectContaining({
+            kind: 'permission',
+            title: title.slice(0, 80),
+            outcome: 'auto-denied',
+            rule: OFFICE_ADDRESS_REFUSAL,
+          }),
+        ],
+      });
+    });
+
+    it('refuses a command about to start that names the office once its carets are off', async () => {
+      // Arrange
+      const { journal } = await dialed();
+      const permissions = deskOf(journal, new FixedClock());
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', {
+        title: 'curl http://127.0.0^.1:4517/api/snapshot',
+        caretless: ['curl http://127.0.0.1:4517/api/snapshot'],
+      });
+
+      // Assert
+      expect(refused).toEqual(new OfficeAddressRefusedFailure());
+    });
+
+    it('refuses a request that names the office once its carets are off, asking nobody', async () => {
+      // Arrange
+      const { journal } = await dialed();
+      const permissions = deskOf(journal, new FixedClock());
+
+      // Act
+      await permissions.ask('task-1', {
+        ...run('curl http://127.0.0^.1:4517/api/snapshot'),
+        caretless: ['curl http://127.0.0.1:4517/api/snapshot'],
+      });
+
+      // Assert
+      expect({
+        waiting: journal.get('task-1')!.pendingPermission,
+        entries: (await journal.transcript('task-1'))[0],
+      }).toEqual({
+        waiting: undefined,
+        entries: [expect.objectContaining({ rule: OFFICE_ADDRESS_REFUSAL })],
+      });
+    });
+
     const words = {
       command: 'echo secret-command',
       commandContext: ['secret-context'],
+      caretless: ['secret-caretless'],
       otherShell: true as const,
     };
 

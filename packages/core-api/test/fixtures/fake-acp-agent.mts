@@ -25,6 +25,7 @@
  *   fake: fail                            the turn fails with "The fake agent failed"
  *   fake: slow                            the turn runs until it is cancelled
  *   fake: permission                      asks permission to run tests; answers "Tests pass." or "Skipped."
+ *   fake: command-permission              asks permission to run `git push`, with the command in its input
  *   fake: bare-permission                 shows a change as a call starts, then asks permission by its id alone
  *   fake: long-permission                 the same, with a change too long for the office to keep
  *   fake: report-change                   shows a change as a call starts, and ends the turn
@@ -689,6 +690,19 @@ acp
       await say({
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: allowed ? 'Tests pass.' : 'Skipped.' },
+      });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'command-permission') {
+      await client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: {
+          toolCallId: 'tool-3',
+          title: 'Publish',
+          kind: 'execute',
+          rawInput: { command: 'git push' },
+        },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
       });
       return { stopReason: 'end_turn' };
     }

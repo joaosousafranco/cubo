@@ -366,6 +366,31 @@ describe('ACPAgentRuntime', () => {
       expect(requests).not.toContainEqual(expect.objectContaining({ input: expect.anything() }));
     });
 
+    it('hands over both the command words and the full text of a command request', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const requests: object[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (permission, reviewInput) => {
+            requests.push(permission);
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: command-permission' }]);
+
+      // Assert
+      expect(requests).toEqual([expect.objectContaining({ command: 'git push' })]);
+      expect(reviewInputs).toEqual([{ title: 'Publish', input: { command: 'git push' } }]);
+    });
+
     it('reads the change from the call’s earlier report when the request leaves it out', async () => {
       // Arrange
       const reviewInputs: (ReviewInput | undefined)[] = [];
@@ -541,7 +566,16 @@ describe('ACPAgentRuntime', () => {
           calls: [
             [
               'create',
-              { command: 'npm', args: ['run', 'build'], env: { CI: '1' }, outputByteLimit: 1000 },
+              {
+                command: 'npm',
+                args: ['run', 'build'],
+                env: { CI: '1' },
+                words: {
+                  command: 'npm',
+                  commandContext: ['npm run build', '["run","build"]'],
+                },
+                outputByteLimit: 1000,
+              },
             ],
             ['kill', 'tab-1'],
             ['wait', 'tab-1'],

@@ -586,6 +586,32 @@ describe('ACPTranslation', () => {
       expect(request.otherShell).toBe(true);
     });
 
+    it.each([
+      ['a line', { command: 'git pu^sh --for^ce' }, 'git push --force'],
+      ['a program and its arguments', { command: 'git', args: ['pu^sh'] }, 'git push'],
+    ])('also reads %s without carets on Windows', (_name, rawInput, line) => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+      const params = { sessionId: 's1', toolCall: { toolCallId: 't1', rawInput }, options: [] };
+
+      // Act
+      const onWindows = windows.permissionRequestFrom(params);
+      const elsewhere = translation.permissionRequestFrom(params);
+
+      // Assert
+      expect({
+        context: onWindows.commandContext,
+        caretless: onWindows.caretless,
+        elsewhere: elsewhere.caretless,
+      }).toEqual({
+        context: expect.arrayContaining([line]),
+        caretless: [line],
+        elsewhere: undefined,
+      });
+    });
+
     it('ignores an action kind a harness sends, so only the office can mark a request as acting outside', () => {
       // Arrange
       const params = {
@@ -1121,10 +1147,45 @@ describe('ACPTranslation', () => {
           command: 'npm',
           args: ['test'],
           env: { CI: '1' },
+          words: { command: 'npm', commandContext: ['npm test', '["test"]'] },
           cwd: '/work',
           outputByteLimit: 100,
         },
-        bare: { command: 'ls', args: [], env: {} },
+        bare: { command: 'ls', args: [], env: {}, words: { command: 'ls' } },
+      });
+    });
+
+    const windows = new (class extends ACPTranslation {
+      protected override readonly platform = 'win32';
+    })();
+    const carets = { sessionId: 's', command: 'git', args: ['pu^sh', '--for^ce'] };
+
+    it('also reads a command without its carets on Windows, where cmd.exe takes them off', () => {
+      // Act
+      const split = windows.terminalRunFrom(carets).words;
+      const whole = windows.terminalRunFrom({ sessionId: 's', command: 'r^m -rf x' }).words;
+
+      // Assert
+      expect({
+        split: split.commandContext,
+        whole: whole.commandContext,
+        caretless: whole.caretless,
+      }).toEqual({
+        split: expect.arrayContaining(['git pu^sh --for^ce', 'git push --force']),
+        whole: ['rm -rf x'],
+        caretless: ['rm -rf x'],
+      });
+    });
+
+    it('reads a command as written elsewhere, and adds nothing on Windows without a caret', () => {
+      // Act
+      const elsewhere = translation.terminalRunFrom(carets).words.commandContext;
+      const plain = windows.terminalRunFrom({ sessionId: 's', command: 'ls' }).words;
+
+      // Assert
+      expect({ elsewhere, plain }).toEqual({
+        elsewhere: ['git pu^sh --for^ce', '["pu^sh","--for^ce"]'],
+        plain: { command: 'ls', otherShell: true },
       });
     });
 
@@ -1142,6 +1203,90 @@ describe('ACPTranslation', () => {
         { output: 'a', truncated: true, exitStatus: { exitCode: 1 } },
         { output: 'a', truncated: false, exitStatus: { exitCode: null } },
       ]);
+    });
+  });
+
+  describe('what command limits find in a terminal request', () => {
+    const matching = new TestModels().ruleMatching;
+    const own = {
+      id: 'made-up',
+      kind: 'limit' as const,
+      limitOn: 'command' as const,
+      title: 'Made up',
+      text: 'frobnicate',
+      builtIn: false,
+      createdAt: '2026-12-12T10:00:00.000Z',
+    };
+    const RULES = [...BUILT_IN_RULES.filter((rule) => !rule.off), own];
+
+    const found = (command: string, args?: string[]) =>
+      matching.brokenLimit(
+        RULES,
+        {
+          toolKind: 'execute',
+          title: 'Run a command',
+          ...translation.terminalRunFrom({ sessionId: 's', command, ...(args ? { args } : {}) })
+            .words,
+        },
+        '/work/app',
+      )?.id;
+
+    it.each([
+      ['a whole line', 'git push --force', undefined, 'builtin:force-push'],
+      ['a quoted flag', "rm '-rf' x", undefined, 'builtin:wipe'],
+      ['a program and its arguments', 'git', ['push', '--force'], 'builtin:force-push'],
+      ['a program with its path', '/bin/rm', ['-rf', 'x'], 'builtin:wipe'],
+      ['a line given to sh -c', 'sh', ['-c', 'git push --force'], 'builtin:force-push'],
+      ['a line given to bash -lc', 'bash', ['-lc', 'cd a && rm -rf b'], 'builtin:wipe'],
+      ['quotes inside bash -lc', 'bash', ['-lc', "git push '--force'"], 'builtin:force-push'],
+      ['an empty list of arguments', 'sudo ls', [], 'builtin:no-sudo'],
+      ['a limit you wrote, on a search pattern', 'grep frobnicate a.txt', undefined, 'made-up'],
+      [
+        'a commit message sent apart, as in a permission request',
+        'git',
+        ['commit', '-m', 'why rm -rf is refused'],
+        'builtin:wipe',
+      ],
+    ])('refuses %s', (_name, command, args, rule) => {
+      // Act
+      const result = found(command, args);
+
+      // Assert
+      expect(result).toBe(rule);
+    });
+
+    it.each([
+      ['a command no limit forbids', 'npm', ['test']],
+      ['a search pattern', "grep -rn 'rm -rf' src", undefined],
+      ['a commit message', "git commit -m 'docs: why rm -rf is refused'", undefined],
+    ])('lets %s through', (_name, command, args) => {
+      // Act
+      const result = found(command, args);
+
+      // Assert
+      expect(result).toBeUndefined();
+    });
+
+    it('lets an everyday command with a caret through on Windows', () => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+      const rawInput = { command: 'git diff HEAD^' };
+      const request = windows.permissionRequestFrom({
+        sessionId: 's',
+        toolCall: { toolCallId: 't', kind: 'execute', title: rawInput.command, rawInput },
+        options: [],
+      });
+
+      // Act
+      const result = matching.brokenLimit(RULES, request, '/work/app');
+
+      // Assert
+      expect({ caretless: request.caretless, result: result?.id }).toEqual({
+        caretless: ['git diff HEAD'],
+        result: undefined,
+      });
     });
   });
 

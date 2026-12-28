@@ -1,6 +1,8 @@
 import * as acp from '@agentclientprotocol/sdk';
-import type { Failure, Result } from '@jsfsi-core/ts-crossplatform';
+import { type Failure, isFailure, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import { LimitRefusedFailure } from '../../domain/models/LimitRefusedFailure';
+import { OfficeAddressRefusedFailure } from '../../domain/models/OfficeAddressRefusedFailure';
 import type { AgentTerminals } from '../../domain/ports/AgentRuntime';
 
 export type SessionHandlers = {
@@ -52,7 +54,19 @@ export class ACPSessionRouting {
     const terminals = this.handlers.get(sessionId)?.terminals;
     if (!terminals) return this.refuse(sessionId, 'terminal/*');
     const [value, failure] = await call(terminals);
-    if (failure) throw acp.RequestError.invalidParams({ failure: failure.name });
+    if (failure) throw this.errorFrom(failure);
     return value;
+  }
+
+  /** What the agent is told: the office's own refusal in words, any other failure by its name. */
+  private errorFrom(failure: Failure): acp.RequestError {
+    const data = { failure: failure.name };
+    if (
+      !isFailure(LimitRefusedFailure)(failure) &&
+      !isFailure(OfficeAddressRefusedFailure)(failure)
+    )
+      return acp.RequestError.invalidParams(data);
+    const { code } = acp.RequestError.invalidParams();
+    return new acp.RequestError(code, failure.explanation, data);
   }
 }
