@@ -18,10 +18,15 @@ const ADDRESS_NAME = new RegExp(`${SECRET}|^(?:key|sig|sid|code|pass)$`, 'i');
 /** Where a program's variables are given. */
 const VARIABLES_KEY = /^(?:env|envs|env_?vars|env_?variables|environment|environment_?variables)$/i;
 
-/** A value as a shell writes it: quoted parts, substitutions and bare characters, run together. */
-const WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\x60[^\x60]{0,2000}\x60|\$\((?:[^()]|\([^()]{0,500}\)){0,2000}\)|[^\s;&|<>"'\x60)])+`;
-/** `NAME=value` where a word can start. */
-const ASSIGNMENT = new RegExp(String.raw`(?<=^|[\s;&|({\x60"'])([A-Za-z_]\w*)=(${WORD})`, 'g');
+/**
+ * A value as a shell writes it: quoted parts, substitutions and bare characters, run together. A quote never closed takes
+ * the rest, so it is hidden with its value and read once.
+ */
+const WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"?|'[^']*'?|\x60[^\x60]{0,2000}\x60|\$\((?:[^()]|\([^()]{0,500}\)){0,2000}\)|[^\s;&|<>"'\x60)])+`;
+/** `NAME=` where a word can start. */
+const ASSIGNMENT = /(?<=^|[\s;&|({\x60"'])([A-Za-z_]\w*)=/g;
+/** The value, read from where it starts. */
+const VALUE = new RegExp(WORD, 'y');
 /** What stands before an assignment to a program's variable: a command starts, or takes variables. */
 const BEFORE_ASSIGNMENT =
   /(?:^|[\n;&|({`]|["']|(?:^|\s)(?:env|export|set|declare|-e|--env|--build-arg))[ \t]*$/;
@@ -203,18 +208,30 @@ export class ReviewRedaction {
     return written;
   }
 
-  /** The value of every variable written before a command, or anywhere under a name in capitals. */
+  /**
+   * The value of every variable written before a command, or anywhere under a name in capitals. A value is read only for
+   * those, so one left alone takes nothing that follows it out of sight, such as an assignment after an apostrophe.
+   */
   private assignments(text: string, found: Found): string {
+    let result = '';
+    let copied = 0;
     let end = -1;
-    return text.replace(ASSIGNMENT, (all, name: string, value: string, at: number) => {
+    for (const { 0: head, 1: name = '', index: at } of text.matchAll(ASSIGNMENT)) {
+      if (at < end) continue;
       const before = text.slice(Math.max(0, at - 16), at);
       const follows = end >= 0 && at - end <= 16 && text.slice(end, at).trim() === '';
-      if (!CAPITALS.test(name) && !follows && !BEFORE_ASSIGNMENT.test(before)) return all;
-      end = at + all.length;
-      if (REFERENCE.test(value) || value === HIDDEN || this.shownAsIs(name, value)) return all;
+      if (!CAPITALS.test(name) && !follows && !BEFORE_ASSIGNMENT.test(before)) continue;
+      const start = at + head.length;
+      VALUE.lastIndex = start;
+      const value = VALUE.exec(text)?.[0];
+      if (value === undefined) continue;
+      end = start + value.length;
+      if (REFERENCE.test(value) || value === HIDDEN || this.shownAsIs(name, value)) continue;
       found.hidden ||= !this.harmless(name, value);
-      return `${name}=${HIDDEN}`;
-    });
+      result += `${text.slice(copied, start)}${HIDDEN}`;
+      copied = end;
+    }
+    return result + text.slice(copied);
   }
 
   /** The value given to each variable of PowerShell, whatever its name. */
@@ -287,7 +304,10 @@ export class ReviewRedaction {
         taken = true;
       }
     }
-    const query = this.withoutSecrets(address.searchParams);
+    // Changed apart from the address, which would be written again at every change.
+    const parameters = new URLSearchParams(address.search);
+    const query = this.withoutSecrets(parameters);
+    if (query) address.search = parameters.toString();
     const fragment = new URLSearchParams(address.hash.slice(1));
     const inFragment = this.withoutSecrets(fragment);
     if (inFragment) address.hash = fragment.toString();

@@ -486,3 +486,45 @@ describe('ReviewRedaction, a command inside another’s text, or over lines', ()
     },
   );
 });
+
+describe('ReviewRedaction, a long or unfinished value', () => {
+  it.each<[string, string]>([
+    ['in double quotes never closed', `conn="x and ${S}`],
+    ['in single quotes never closed', `conn='x and ${S}`],
+    ['after a run of quotes never closed', `${';a=\\"'.repeat(10_000)} ${S}`],
+  ])('hides the rest of a value %s', (_case, command) => {
+    // Act
+    const { text, hidden } = sent({ command });
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it.each<[string, string]>([
+    ['an apostrophe on the line before', `echo msg=don't\nTARGET_DB=${S}`],
+    ['a quote never closed in the word before', `grep conn="x TARGET_DB=${S}`],
+    ['a quote never closed in another value', `echo a=' b=2; env conn=${S} run`],
+  ])('hides an assignment after %s', (_case, command) => {
+    // Act
+    const { text, hidden } = sent({ command });
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it('hides each of very many secret parameters of an address, and keeps the others', () => {
+    // Arrange
+    const secrets = Array.from({ length: 3_000 }, (_value, index) => `api%5Fkey${index}=${S}`);
+
+    // Act
+    const { text, hidden } = sent({ address: `https://h/x?page=2&${secrets.join('&')}` });
+
+    // Assert
+    expect([
+      text.includes(S),
+      text.includes('?page=2&api_key0=[hidden]'),
+      text.includes('api_key2999=[hidden]'),
+      hidden,
+    ]).toEqual([false, true, true, true]);
+  });
+});
