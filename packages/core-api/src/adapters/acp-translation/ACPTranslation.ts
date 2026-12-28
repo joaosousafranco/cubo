@@ -504,10 +504,11 @@ export class ACPTranslation {
     return lines.filter((line) => line.includes('^')).map((line) => line.replaceAll('^', ''));
   }
 
-  /** A value as text: written out, or by its words alone when it is nested too deeply for that. */
+  /** A value as text: written out, or by its keys and values alone when it is nested too deeply for that. */
   private writtenAs(value: unknown): string {
     if (typeof value === 'string') return value;
-    return new NestedInput(value).tooDeep() ? this.wordsIn(value).join(' ') : JSON.stringify(value);
+    const nested = new NestedInput(value);
+    return nested.tooDeep() ? nested.words().join(' ') : JSON.stringify(value);
   }
 
   /**
@@ -515,7 +516,8 @@ export class ACPTranslation {
    * line break of the text is one the writing made, as those of a string are escaped.
    */
   private onOneLine(value: unknown): string {
-    if (new NestedInput(value).tooDeep()) return this.wordsIn(value).join(' ');
+    const nested = new NestedInput(value);
+    if (nested.tooDeep()) return nested.words().join(' ');
     return JSON.stringify(value, null, 1).replace(/\n */g, ' ');
   }
 

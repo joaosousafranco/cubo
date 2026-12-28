@@ -1645,6 +1645,16 @@ describe('ACPTranslation, input nested deeply', () => {
     expect(matching.brokenLimit([NO_SHIPPING], request, '/work')?.id).toBe('no-shipping');
   });
 
+  it('leaves out no key or value of it, however empty', () => {
+    // Act
+    const request = translation.permissionRequestFrom(
+      params({ 'shipit now': null, timeout: 9, rest: nested(100, '') }),
+    );
+
+    // Assert
+    expect(request.detail).toBe('shipit now null timeout 9 rest ');
+  });
+
   it('never takes it for a command already asked about', () => {
     // Act
     const request = translation.permissionRequestFrom(

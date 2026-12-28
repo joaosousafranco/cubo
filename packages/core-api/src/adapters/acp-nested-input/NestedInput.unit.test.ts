@@ -31,7 +31,18 @@ describe('NestedInput', () => {
       const length = new NestedInput(value).length();
 
       // Assert
-      expect(length).toBe('keyab12trueotherdeepercde'.length);
+      expect(length).toBe('keyab12truenullotherdeepercde'.length);
+    });
+
+    it('gives every key and value in the order they stand, the empty ones too', () => {
+      // Arrange
+      const value = { first: ['a', null, ''], second: { timeout: 9, third: {} } };
+
+      // Act
+      const words = new NestedInput(value).words();
+
+      // Assert
+      expect(words).toEqual(['first', 'a', 'null', '', 'second', 'timeout', '9', 'third']);
     });
 
     it('reads a value far deeper than the stack would hold', () => {
