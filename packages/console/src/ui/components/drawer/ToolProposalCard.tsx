@@ -333,7 +333,7 @@ export function ToolProposalCard({
           variant="outline"
           className={cn('self-start', BUSY)}
           aria-disabled={deciding}
-          onClick={() => void clear()}
+          {...singlePress(() => void clear())}
         >
           {t('toolProposals.clear')}
         </Button>

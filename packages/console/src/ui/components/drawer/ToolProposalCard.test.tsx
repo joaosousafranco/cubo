@@ -1094,25 +1094,28 @@ describe('a failed install that a newer proposal replaced', () => {
 });
 
 describe('ToolProposalCard: answers once', () => {
+  const open = { approveOffered: true };
   const answers = [
-    ['Approve install', 'toolProposals.approve'],
-    ['Use what’s installed', 'toolProposals.skip'],
-    ['Decline', 'toolProposals.decline'],
+    ['Approve install', 'toolProposals.approve', open],
+    ['Use what’s installed', 'toolProposals.skip', open],
+    ['Decline', 'toolProposals.decline', open],
+    ['Remove from the list', 'toolProposals.skip', { state: 'failed', replaced: true }],
   ] as const;
 
   // A refusal keeps the button on screen and focused, where a second press would send again.
-  function refusing(command: (typeof answers)[number][1]) {
+  function refusing([, command, shown]: (typeof answers)[number]) {
     const client = new FakeOfficeClient();
     client.commandResults[command] = Fail(
       new OfficeFailure({ name: 'ProposalRefusal', why: 'digest', message: 'x' }),
     );
-    return render(aToolProposal({ approveOffered: true }), client);
+    return render(aToolProposal(shown), client);
   }
 
   // Each press is its own event, so the office's refusal lands between the two, as it can in a browser.
-  it.each(answers)('sends %s once for a double-click', async (name, command) => {
+  it.each(answers)('sends %s once for a double-click', async (...answer) => {
+    const [name, command] = answer;
     // Arrange
-    const { client } = refusing(command);
+    const { client } = refusing(answer);
     const button = screen.getByRole('button', { name });
 
     // Act
@@ -1123,9 +1126,10 @@ describe('ToolProposalCard: answers once', () => {
     expect(client.commands.map((sentOne) => sentOne.name)).toEqual([command]);
   });
 
-  it.each(answers)('lets a held key press %s only once', (name, command) => {
+  it.each(answers)('lets a held key press %s only once', (...answer) => {
+    const [name] = answer;
     // Arrange
-    refusing(command);
+    refusing(answer);
     const button = screen.getByRole('button', { name });
 
     // Act
