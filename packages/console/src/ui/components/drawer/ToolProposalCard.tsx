@@ -1,20 +1,30 @@
 import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import type { InstallPlanView, ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { AlertTriangle, Check, Copy, PackagePlus, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, PackagePlus, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
+import { useSnapshot } from '../../app/OfficeHooks';
 import { failureMessage } from '../failures/failureMessage';
+import { usePairingPrompt } from '../pairing/usePairingPrompt';
 import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
+import { singlePress } from './singlePress';
+import { InstallerWords, ToolInstallStanding } from './ToolInstallReport';
 
 /** What the person decides on a card: what is installed, for this task only, or no for the floor. */
 export type Decided = 'skipped' | 'declined';
 
 const MANAGER_FIELDS = ['homepage', 'description', 'publisher', 'origin', 'tap'] as const;
+
+/** A button that waits for the office's answer stays focusable, so focus is not lost when it says no. */
+const BUSY = 'aria-disabled:cursor-default aria-disabled:opacity-50';
+
+/** The states an approval ended in without installing: the person may approve again, or dismiss the card. */
+const ENDED: readonly ToolProposalView['state'][] = ['failed', 'cancelled', 'expired'];
 
 /** A box of words someone else wrote, labelled as theirs. Its text is drawn as text, and no badge of Cubo's goes in it. */
 function SaidBox({ label, rows }: { label: string; rows: readonly (readonly [string, string])[] }) {
@@ -100,45 +110,126 @@ function PlanFacts({ plan }: { plan: InstallPlanView }) {
 }
 
 /**
+ * The plan as the office built it, with what the person should know before it runs: by the office, after they approve
+ * it, or by themselves.
+ */
+function Plan({
+  plan,
+  offered,
+  copies,
+  underWay,
+}: {
+  plan: InstallPlanView;
+  offered: boolean;
+  copies: boolean;
+  underWay: boolean;
+}) {
+  const { t } = useTranslation();
+  const prompts = plan.elevation === 'os-prompt';
+  return (
+    <>
+      <pre className="overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap break-all">
+        <code>{plan.command}</code>
+      </pre>
+      <PlanFacts plan={plan} />
+      {prompts && <p className="text-sm">{t('toolProposals.elevationOsPrompt')}</p>}
+      {/* The Linux password window names the system's installer program, not the tool. */}
+      {prompts && plan.method === 'apt' && (offered || underWay) && (
+        <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+          {t('toolProposals.passwordWindow')}
+        </p>
+      )}
+      {(offered || copies || underWay) && (
+        <p className="text-sm">{t('toolProposals.morePackages')}</p>
+      )}
+      {copies && (
+        <>
+          <p className="text-sm">
+            {plan.elevation === 'you-run-it'
+              ? t('toolProposals.elevationYouRunIt')
+              : t('toolProposals.notInstalling')}
+          </p>
+          <p className="text-sm">{t('toolProposals.youRunIt')}</p>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
  * A tool an agent proposed, as the office built it: the command first, then the version, source, publisher and scope, and
- * whether Cubo knows the tool. What the agent and the package manager wrote is in two labelled boxes of plain text. The
- * office does not install yet, so a plan shows *Copy command* for the person to run; the choices left are to go on with
- * what is installed, which is also the answer after running the command, or to decline it. After one, focus goes to where
- * the proposal now stands, or `onDecided` puts it in the list that held the card.
+ * whether Cubo knows the tool. What the agent, the package manager and the installer wrote is in labelled boxes of plain
+ * text. Where the office offers it, *Approve install* sends the digest of the plan on screen; elsewhere the person copies
+ * the command and runs it. After a choice, focus goes to where the proposal now stands, or `onDecided` and `onApproved`
+ * put it in the list that held the card.
  */
 export function ToolProposalCard({
   proposal,
   onDecided,
+  onApproved,
 }: {
   proposal: ToolProposalView;
   onDecided?: ((state: Decided) => void) | undefined;
+  onApproved?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const texts = useInjection(PlainTexts);
+  const { tasks } = useSnapshot();
+  const { banner: unpaired } = usePairingPrompt();
   const [deciding, setDeciding] = useState(false);
   const [refusal, setRefusal] = useState<OfficeFailure | undefined>(undefined);
   const standing = useRef<HTMLDivElement>(null);
   const ranIt = useId();
-  const { plan } = proposal;
+  const pairFirst = useId();
+  const { plan, state } = proposal;
+  // The plan the person first saw here: another one since is said, so it is read before it is approved.
+  const [seen] = useState(plan?.digest);
   // A note that nothing here can install has no plan, and waits to be cleared.
-  const pending = proposal.state === 'pending' && plan !== undefined;
-  const waiting = pending || proposal.state === 'cannot-install';
+  const pending = state === 'pending' && plan !== undefined;
+  const waiting = pending || ENDED.includes(state) || state === 'cannot-install';
+  const offered = plan !== undefined && proposal.approveOffered === true;
+  const copies = pending && !offered;
+  const underWay = state === 'approved' || state === 'installing';
+  const changed = (pending || offered) && seen !== undefined && plan?.digest !== seen;
+  const abandoned =
+    (waiting || underWay) &&
+    proposal.taskIds.every((id) => {
+      const task = tasks.find((each) => each.id === id);
+      return task === undefined || task.status === 'closed';
+    });
 
-  const decide = async (state: Decided) => {
+  const choose = async (choice: () => ReturnType<typeof run>, done: (() => void) | undefined) => {
+    if (deciding) return;
     setDeciding(true);
     setRefusal(undefined);
-    const [, refused] = await run(
-      state === 'skipped' ? 'toolProposals.skip' : 'toolProposals.decline',
-      { proposalId: proposal.id },
-    );
-    if (!refused) {
-      if (onDecided) onDecided(state);
-      else standing.current?.focus();
-      return;
-    }
+    const [, refused] = await choice();
     setDeciding(false);
-    if (refused.view.name === 'ProposalRefusal') setRefusal(refused);
+    if (!refused) {
+      // The card first, since the button leaves with the old state; a list that loses the card takes focus after.
+      standing.current?.focus();
+      done?.();
+    } else if (refused.view.name === 'ProposalRefusal') setRefusal(refused);
+  };
+  const decide = (decided: Decided) =>
+    choose(
+      () =>
+        run(decided === 'skipped' ? 'toolProposals.skip' : 'toolProposals.decline', {
+          proposalId: proposal.id,
+        }),
+      onDecided && (() => onDecided(decided)),
+    );
+  const approve = (digest: string) => {
+    const approvedAt = proposal.install?.approvedAt;
+    return choose(
+      () =>
+        run('toolProposals.approve', {
+          proposalId: proposal.id,
+          digest,
+          ...(approvedAt ? { approvedAt } : {}),
+        }),
+      onApproved,
+    );
   };
 
   const agentRows = [
@@ -163,9 +254,11 @@ export function ToolProposalCard({
       <div className="flex flex-wrap items-center gap-2">
         <PackagePlus aria-hidden className="size-4 text-muted-foreground" />
         <span className="font-mono text-sm font-medium">{proposal.tool}</span>
-        <Badge variant="outline" className="font-normal">
-          {t('toolProposals.wantsToInstall')}
-        </Badge>
+        {(state === 'pending' || state === 'cannot-install') && (
+          <Badge variant="outline" className="font-normal">
+            {t('toolProposals.wantsToInstall')}
+          </Badge>
+        )}
         {plan?.known && <Badge variant="success">{t('toolProposals.known')}</Badge>}
         {plan && !plan.known && (
           <Badge variant="warning">
@@ -179,27 +272,7 @@ export function ToolProposalCard({
           </Badge>
         )}
       </div>
-      {plan && (
-        <>
-          <pre className="overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap break-all">
-            <code>{plan.command}</code>
-          </pre>
-          <PlanFacts plan={plan} />
-          {plan.elevation === 'os-prompt' && (
-            <p className="text-sm">{t('toolProposals.elevationOsPrompt')}</p>
-          )}
-          {pending && (
-            <>
-              <p className="text-sm">
-                {plan.elevation === 'you-run-it'
-                  ? t('toolProposals.elevationYouRunIt')
-                  : t('toolProposals.notInstalling')}
-              </p>
-              <p className="text-sm">{t('toolProposals.youRunIt')}</p>
-            </>
-          )}
-        </>
-      )}
+      {plan && <Plan plan={plan} offered={offered} copies={copies} underWay={underWay} />}
       <SaidBox label={t('toolProposals.agentSays')} rows={agentRows} />
       <SaidBox label={t('toolProposals.managerSays')} rows={managerRows} />
       {/* Always there, so what it comes to say is announced. */}
@@ -209,38 +282,76 @@ export function ToolProposalCard({
         tabIndex={-1}
         className={cn(
           'rounded-sm text-sm focus-visible:ring-2 focus-visible:ring-ring',
-          proposal.state === 'pending' ? 'sr-only' : undefined,
+          state === 'pending' ? 'sr-only' : undefined,
         )}
       >
-        <Standing proposal={proposal} />
+        {state === 'cannot-install' || state === 'skipped' || state === 'declined' ? (
+          <Standing proposal={proposal} state={state} />
+        ) : (
+          <ToolInstallStanding proposal={proposal} />
+        )}
       </div>
       <CannotInstallIds proposal={proposal} />
+      <InstallerWords proposal={proposal} />
+      {(proposal.approveRefused === 'newer' ||
+        (proposal.approveRefused === 'declined' && proposal.install?.why !== 'declined')) && (
+        <p className="text-sm">{t(`toolProposals.refused.${proposal.approveRefused}`)}</p>
+      )}
+      {abandoned && <p className="text-sm">{t('toolProposals.noTaskWaits')}</p>}
+      {changed && (
+        <p role="alert" className="text-sm font-medium">
+          {t('toolProposals.planChanged')}
+        </p>
+      )}
       {refusal && (
         <p role="alert" className="text-sm text-destructive">
           {failureMessage(refusal.view, t)}
         </p>
       )}
-      {waiting && (
+      {offered && unpaired && (
+        <p id={pairFirst} className="text-sm">
+          {t('toolProposals.pairFirst')}
+        </p>
+      )}
+      {(waiting || offered) && (
         <div className="flex flex-wrap items-center gap-2">
-          {pending && <CopyCommand command={plan.command} />}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={deciding}
-            aria-describedby={pending ? ranIt : undefined}
-            onClick={() => void decide('skipped')}
-          >
-            {t('toolProposals.skip')}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={deciding}
-            onClick={() => void decide('declined')}
-          >
-            {t('toolProposals.decline')}
-          </Button>
-          {pending && (
+          {offered && (
+            <Button
+              size="sm"
+              className={BUSY}
+              aria-disabled={deciding}
+              aria-describedby={unpaired ? pairFirst : undefined}
+              {...singlePress(() => void approve(plan.digest))}
+            >
+              <Download aria-hidden />
+              {state === 'pending' ? t('toolProposals.approve') : t('toolProposals.approveAgain')}
+            </Button>
+          )}
+          {copies && <CopyCommand command={plan.command} />}
+          {waiting && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className={BUSY}
+                aria-disabled={deciding}
+                aria-describedby={copies ? ranIt : undefined}
+                {...singlePress(() => void decide('skipped'))}
+              >
+                {t('toolProposals.skip')}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className={BUSY}
+                aria-disabled={deciding}
+                {...singlePress(() => void decide('declined'))}
+              >
+                {t('toolProposals.decline')}
+              </Button>
+            </>
+          )}
+          {copies && (
             <p id={ranIt} className="text-xs text-muted-foreground">
               {t('toolProposals.ranCommand')}
             </p>
@@ -251,20 +362,21 @@ export function ToolProposalCard({
   );
 }
 
-/** Where a proposal that is not pending stands, in words. A pending one says nothing: it shows its choices. */
-function Standing({ proposal }: { proposal: ToolProposalView }) {
+/** Where a proposal the person decided, or that nothing here can install, stands. */
+function Standing({
+  proposal,
+  state,
+}: {
+  proposal: ToolProposalView;
+  state: 'cannot-install' | 'skipped' | 'declined';
+}) {
   const { t } = useTranslation();
   const texts = useInjection(PlainTexts);
-  const { state, cannotInstall } = proposal;
-  if (state === 'pending') return null;
+  const { cannotInstall } = proposal;
   if (state === 'cannot-install' && cannotInstall) {
     return t('toolProposals.cannotInstall', { message: texts.clean(cannotInstall.message) });
   }
-  return (
-    <span className="text-muted-foreground">
-      {state === 'approved' ? t('toolProposals.approved') : t(`toolProposals.state.${state}`)}
-    </span>
-  );
+  return <span className="text-muted-foreground">{t(`toolProposals.state.${state}`)}</span>;
 }
 
 /** The package ids of a tool the office cannot install here, for the person to install in their own way. */

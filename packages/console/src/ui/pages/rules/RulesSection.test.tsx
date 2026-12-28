@@ -2,12 +2,13 @@ import type { ActingView, OfficeSnapshot, RuleView } from '@cubo/contract/contra
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act as reactAct, screen, waitFor, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aFloor, anAgentType, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import i18n from '../../i18n/i18n';
 import { RulesSection } from './RulesSection';
 
 const AT = '2026-12-12T10:00:00.000Z';
@@ -569,6 +570,25 @@ describe('RulesSection', () => {
         tab: 'Acting as you3',
         location: '/library?tab=rules&rules=acting&person=staff-1&task=task-1',
       });
+    });
+
+    it.each([
+      ['en', 'gh pr create… (cut: 5 more characters)'],
+      ['pt-PT', 'gh pr create… (cortado: mais 5 caracteres)'],
+    ])('says in %s how much of an act’s title was cut', async (language, expected) => {
+      // Arrange
+      await reactAct(() => i18n.changeLanguage(language));
+
+      // Act
+      renderSection(
+        { acting: [{ ...act, title: 'gh pr create', titleCut: 5 }] },
+        '/library?tab=rules&rules=acting',
+      );
+      const shown = document.querySelector('li .font-mono')?.textContent;
+      await reactAct(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(shown).toBe(expected);
     });
 
     it('says when nothing was done as you, and goes back to the rules', async () => {

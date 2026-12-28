@@ -102,6 +102,7 @@ type Options = {
   readonly proposals?: ToolProposal[];
   readonly edited?: readonly unknown[];
   readonly tasks?: Task[];
+  readonly log?: ProposalLog;
 };
 
 /** A computer where installing was tried. */
@@ -127,7 +128,7 @@ function newService(
   installer: Installer,
   journal: TaskJournal,
   events: RecordingEvents,
-  log: ProposalLog = mock<ProposalLog>({ dropped: () => undefined }),
+  log: ProposalLog = mock<ProposalLog>({ dropped: () => undefined, failed: () => undefined }),
   plans: ProposedPlans = models.proposedPlans,
   tasks: TasksService = mock<TasksService>({ send: async () => Ok(undefined) }),
   clock: FixedClock = new FixedClock(),
@@ -190,7 +191,7 @@ async function office(options: Options = {}) {
     installer,
     journal,
     events,
-    undefined,
+    options.log,
     undefined,
     sender,
     clock,
@@ -878,7 +879,7 @@ describe('ToolProposalsService', () => {
         built.installer,
         built.journal,
         built.events,
-        mock<ProposalLog>({ dropped: () => undefined }),
+        mock<ProposalLog>({ dropped: () => undefined, failed: () => undefined }),
         plans,
       );
       const [, failure] = await service.load();
@@ -1217,12 +1218,12 @@ describe('ToolProposalsService', () => {
       expect(built.sent).toEqual([]);
     });
 
-    it('refuses a decision on a proposal that is decided, expired or gone', async () => {
+    it('refuses a decision on a proposal that is decided, installed or gone', async () => {
       // Arrange
       const built = await office({
         proposals: [
           aProposal({ id: 'done', state: 'declined', tool: 'git' }),
-          aProposal({ id: 'approved', state: 'approved' }),
+          aProposal({ id: 'approved', state: 'installed' }),
         ],
       });
 
@@ -1244,7 +1245,7 @@ describe('ToolProposalsService', () => {
           .list()
           .map((proposal) => proposal.state)
           .sort(),
-      ).toEqual(['declined', 'expired']);
+      ).toEqual(['declined', 'installed']);
     });
 
     it('keeps a proposal as it was when the decision cannot be saved', async () => {
@@ -1459,11 +1460,10 @@ describe('ToolProposalsService', () => {
     type Built = Awaited<ReturnType<typeof office>>;
     type Ran = Result<InstallDone, InstallFailure>;
 
-    const approve = (built: Built, id: string) =>
-      built.service.approve(
-        id,
-        built.service.list().find((one) => one.id === id)?.plan?.digest ?? '',
-      );
+    const approve = (built: Built, id: string) => {
+      const shown = built.service.list().find((one) => one.id === id);
+      return built.service.approve(id, shown?.plan?.digest ?? '', shown?.install?.approvedAt);
+    };
     const found = (built: Built, id: string) => built.service.list().find((one) => one.id === id);
     /** Ends once what was asked of the service so far has happened. */
     const settledDown = async (built: Built) => {
@@ -1513,6 +1513,7 @@ describe('ToolProposalsService', () => {
         approvedVersion: '1.7.1',
         installedVersion: '1.8.0',
         restartPending: true as const,
+        unconfirmed: true as const,
       };
       const proposal = aProposal({ id: 'jq', state: 'installed', install });
 
@@ -1865,7 +1866,7 @@ describe('ToolProposalsService', () => {
       // Assert
       expect(failure).toMatchObject({
         why: 'state',
-        message: 'A newer proposal of jq waits on this floor.',
+        message: 'A newer proposal of jq replaced this one.',
       });
     });
 
@@ -2829,11 +2830,11 @@ describe('ToolProposalsService', () => {
     });
 
     it.each([
-      ['approved', 'expired'],
-      ['installing', 'failed'],
+      ['approved', 'expired', 'not-started'],
+      ['installing', 'failed', 'office-stopped'],
     ] as const)(
       'ends a stored %s proposal as %s, keeps its plan and writes that back',
-      async (state, ended) => {
+      async (state, ended, why) => {
         // Arrange
         const install = { approvedAt: TEST_NOW, approvedVersion: '1.7.1' };
         const repository = new InMemoryRepository<ToolProposal>([aProposal({ state, install })]);
@@ -2848,13 +2849,17 @@ describe('ToolProposalsService', () => {
         // Act
         await service.load();
         const [listed] = service.list();
-        const [again] = await service.approve('tool-proposal-9', listed?.plan?.digest ?? '');
+        const [again] = await service.approve(
+          'tool-proposal-9',
+          listed?.plan?.digest ?? '',
+          listed?.install?.approvedAt,
+        );
 
         // Assert
         expect(listed).toMatchObject({
           state: ended,
           updatedAt: TEST_NOW,
-          install: { ...install, why: 'office-stopped' },
+          install: { ...install, why },
         });
         expect({ plan: listed?.plan?.plan.packageId, again: again?.state }).toEqual({
           plan: 'jq',
@@ -2889,7 +2894,7 @@ describe('ToolProposalsService', () => {
       expect({ failure, states }).toEqual({ failure: undefined, states: ['expired', 'pending'] });
     });
 
-    it('does not let an expired proposal be decided again', async () => {
+    it('lets the person dismiss an approval the office stopped before running', async () => {
       // Arrange
       const built = await office({ proposals: [aProposal({ state: 'approved' })] });
 
@@ -2897,10 +2902,7 @@ describe('ToolProposalsService', () => {
       const [skipped, failure] = await built.service.skip('tool-proposal-9');
 
       // Assert
-      expect({ skipped, refused: failure instanceof ProposalRefusal }).toEqual({
-        skipped: undefined,
-        refused: true,
-      });
+      expect({ state: skipped?.state, failure }).toEqual({ state: 'skipped', failure: undefined });
     });
   });
 
@@ -2925,6 +2927,447 @@ describe('ToolProposalsService', () => {
       // Assert
       expect(proposed?.proposal.why).toBe('WHY-9d1');
       expect(words.filter((word) => blocks.includes(word))).toEqual([]);
+    });
+  });
+
+  describe('after an approval', () => {
+    const messages = new ToolDecisionMessages();
+    const record = { approvedAt: TEST_NOW, approvedVersion: '1.7.1' };
+    const LATER = '2027-01-02T00:00:00.000Z';
+    type Built = Awaited<ReturnType<typeof office>>;
+
+    const approve = (built: Built, id: string) => {
+      const shown = built.service.list().find((one) => one.id === id);
+      return built.service.approve(id, shown?.plan?.digest ?? '', shown?.install?.approvedAt);
+    };
+    const found = (built: Built, id: string) => built.service.list().find((one) => one.id === id);
+    const settledDown = async (built: Built) => {
+      await built.service.allowAgain('no-floor', 'no-tool');
+      await built.installs.idle();
+    };
+    /** The next install does not end until the test says how. */
+    const held = (built: Built) => {
+      let finish: (end: Result<InstallDone, InstallFailure>) => void = () => undefined;
+      const end = new Promise<Result<InstallDone, InstallFailure>>((done) => {
+        finish = done;
+      });
+      const install = vi.spyOn(built.installer, 'install').mockImplementationOnce(() => end);
+      const started = () => vi.waitFor(() => expect(install).toHaveBeenCalled());
+      return {
+        started,
+        finish: (how: Result<InstallDone, InstallFailure> = Ok(true)) => finish(how),
+      };
+    };
+    const jq = (overrides: Partial<ToolProposal> = {}) =>
+      aProposal({ id: 'jq', taskIds: ['task-1'], ...overrides });
+    const git = () => aProposal({ id: 'git', tool: 'git', taskIds: ['task-2'] });
+
+    it.each(['failed', 'cancelled', 'expired'] as const)(
+      'lets the person dismiss a %s proposal, either way',
+      async (state) => {
+        // Arrange
+        const built = await office({
+          proposals: [
+            jq({ state, install: record }),
+            aProposal({ id: 'git', tool: 'git', state, install: record }),
+          ],
+        });
+
+        // Act
+        await built.service.skip('jq');
+        await built.service.decline('git');
+
+        // Assert
+        expect([found(built, 'jq')?.state, found(built, 'git')?.state]).toEqual([
+          'skipped',
+          'declined',
+        ]);
+      },
+    );
+
+    it('does not approve again once a later proposal of the tool was installed', async () => {
+      // Arrange
+      const later = jq({ id: 'later', state: 'installed', install: record, createdAt: LATER });
+      const built = await office({ proposals: [jq({ state: 'failed', install: record }), later] });
+
+      // Act
+      const [, failure] = await approve(built, 'jq');
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'state' });
+      expect(built.service.approveRefused(found(built, 'jq')!)).toBe('newer');
+    });
+
+    it('approves again when the installed proposal of the tool is the older one', async () => {
+      // Arrange
+      const earlier = jq({ id: 'earlier', state: 'installed', install: record });
+      const failed = jq({ state: 'failed', install: record, createdAt: LATER });
+      const built = await office({ proposals: [earlier, failed] });
+
+      // Act
+      const [, failure] = await approve(built, 'jq');
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
+    it('is not held back by a proposal of the tool waiting on another floor', async () => {
+      // Arrange
+      const elsewhere = jq({ id: 'elsewhere', floorId: 'floor-2', taskIds: ['task-3'] });
+      const built = await office({
+        proposals: [jq({ state: 'failed', install: record }), elsewhere],
+      });
+
+      // Act
+      const [, failure] = await approve(built, 'jq');
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
+    it.each([
+      ['installing', []],
+      ['approved', [git()]],
+    ])('does not approve again while a newer one is %s', async (state, before) => {
+      // Arrange
+      const newer = jq({ id: 'newer', createdAt: LATER });
+      const built = await office({
+        proposals: [...before, jq({ state: 'failed', install: record }), newer],
+      });
+      const first = held(built);
+      for (const one of before) await approve(built, one.id);
+      await approve(built, 'newer');
+      await first.started();
+
+      // Act
+      const [, failure] = await approve(built, 'jq');
+
+      // Assert
+      expect(found(built, 'newer')?.state).toBe(state);
+      expect(failure).toMatchObject({ why: 'state' });
+      first.finish();
+      await settledDown(built);
+    });
+
+    it('keeps a waiting approval when a task that is none of its own closes', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq(), git()] });
+      const first = held(built);
+      await approve(built, 'jq');
+      built.close('task-2');
+      await approve(built, 'git');
+      await first.started();
+
+      // Act
+      built.close('task-3');
+      await built.service.allowAgain('no-floor', 'no-tool');
+
+      // Assert
+      expect(found(built, 'git')?.state).toBe('approved');
+      first.finish();
+      await settledDown(built);
+    });
+
+    it('expires a waiting approval when its last open task closes, a removed one not counting', async () => {
+      // Arrange
+      const shared = aProposal({ id: 'git', tool: 'git', taskIds: ['task-removed', 'task-2'] });
+      const built = await office({ proposals: [jq(), shared] });
+      const first = held(built);
+      await approve(built, 'jq');
+      await approve(built, 'git');
+      await first.started();
+
+      // Act
+      built.close('task-2');
+      await built.service.allowAgain('no-floor', 'no-tool');
+
+      // Assert
+      expect(found(built, 'git')).toMatchObject({
+        state: 'expired',
+        install: { why: 'task-closed' },
+      });
+      first.finish();
+      await settledDown(built);
+    });
+
+    it('runs nothing for an approval whose time cannot be read', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq(), git()] });
+      const first = held(built);
+      await approve(built, 'jq');
+      await approve(built, 'git');
+      await first.started();
+      const waiting = found(built, 'git')!;
+      built.service['proposals'].set('git', {
+        ...waiting,
+        install: { ...waiting.install!, approvedAt: 'soon' },
+      });
+
+      // Act
+      first.finish();
+      await settledDown(built);
+
+      // Assert
+      expect(found(built, 'git')).toMatchObject({
+        state: 'expired',
+        install: { why: 'approval-expired' },
+      });
+    });
+
+    it('settles a run that throws as failed, and tells its tasks', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq()] });
+      vi.spyOn(built.installer, 'install').mockRejectedValueOnce(new Error('broken'));
+
+      // Act
+      await approve(built, 'jq');
+      await settledDown(built);
+
+      // Assert
+      expect(found(built, 'jq')).toMatchObject({
+        state: 'failed',
+        install: { why: 'office-error' },
+      });
+      expect(built.sent).toEqual([{ taskId: 'task-1', text: messages.notInstalled('jq') }]);
+    });
+
+    it('tells the agent a restart is pending', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq()] });
+      built.installer.result = Ok('restart-pending');
+
+      // Act
+      await approve(built, 'jq');
+      await settledDown(built);
+
+      // Assert
+      expect(built.sent.map(({ text }) => text)).toEqual([messages.installed('jq', '1.7.1', true)]);
+      expect(built.sent[0]?.text).toContain('after the computer restarts');
+    });
+
+    it('marks an install it could not confirm, and tells the agent to check first', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq()] });
+      built.installer.record = Fail(new InstallFailure('unchecked'));
+
+      // Act
+      await approve(built, 'jq');
+      await settledDown(built);
+
+      // Assert
+      expect(found(built, 'jq')).toMatchObject({
+        state: 'installed',
+        install: { unconfirmed: true },
+      });
+      expect(built.sent.map(({ text }) => text)).toEqual([messages.unconfirmed('jq')]);
+    });
+
+    it('marks a run past its limit while it holds the queue, and no longer once it ends', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq()] });
+      let end: (ran: Result<InstallDone, InstallFailure>) => void = () => undefined;
+      const later = new Promise<Result<InstallDone, InstallFailure>>((done) => {
+        end = done;
+      });
+      built.installer.result = Fail(new InstallFailure('still-running', '', later));
+      await approve(built, 'jq');
+      await vi.waitFor(() => expect(found(built, 'jq')?.install?.overdue).toBe(true));
+      const meanwhile = found(built, 'jq')?.state;
+
+      // Act
+      end(Ok(true));
+      await settledDown(built);
+
+      // Assert
+      expect(meanwhile).toBe('installing');
+      expect(found(built, 'jq')?.state).toBe('installed');
+      expect(found(built, 'jq')?.install).not.toHaveProperty('overdue');
+    });
+
+    it('marks nothing as past its limit when the floor closed meanwhile', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq()] });
+      const first = held(built);
+      await approve(built, 'jq');
+      await first.started();
+      await built.service.removeFloor('floor-1');
+
+      // Act
+      first.finish(Fail(new InstallFailure('still-running', '', Promise.resolve(Ok(true)))));
+      await settledDown(built);
+
+      // Assert
+      expect(built.service.list()).toEqual([]);
+      expect(built.sent).toEqual([]);
+    });
+
+    it.each([
+      ['you run the command', 'elevation', jq({ plan: aProposal({}, 'you-run-it').plan! })],
+      ['the plan is another floor’s decline', 'declined', jq()],
+    ])('says why approving is not offered when %s', async (_name, why, proposal) => {
+      // Arrange
+      const declined = aProposal({
+        id: 'no',
+        tool: 'other',
+        ids: { brew: 'jq' },
+        state: 'declined',
+      });
+      const others = why === 'declined' ? [declined] : [];
+      const built = await office({ proposals: [proposal, ...others] });
+
+      // Act
+      const refused = built.service.approveRefused(found(built, 'jq')!);
+
+      // Assert
+      expect(refused).toBe(why);
+    });
+
+    it('says the system is why, where installing was not tried', async () => {
+      // Arrange
+      const built = await office({ proposals: [jq()] });
+      built.finder.platform = 'linux';
+
+      // Act
+      const refused = built.service.approveRefused(found(built, 'jq')!);
+
+      // Assert
+      expect(refused).toBe('system');
+    });
+
+    it.each([
+      ['approving is offered', jq()],
+      ['the proposal is done', jq({ state: 'installed', install: record })],
+      ['there is no plan', jq({ state: 'skipped', plan: undefined })],
+    ])('gives no reason when %s', async (_name, proposal) => {
+      // Arrange
+      const built = await office({ proposals: [proposal] });
+
+      // Act
+      const refused = built.service.approveRefused(found(built, 'jq')!);
+
+      // Assert
+      expect(refused).toBeUndefined();
+    });
+
+    it.each(['declined', 'failed'] as const)(
+      'keeps a %s proposal whose install record is damaged, without the record',
+      async (state) => {
+        // Arrange
+        const entry = { ...jq({ state }), install: { approvedAt: 7 } };
+
+        // Act
+        const built = await office({ edited: [entry] });
+
+        // Assert
+        expect(found(built, 'jq')).toMatchObject({ state, why: 'To read the JSON.' });
+        expect(found(built, 'jq')).not.toHaveProperty('install');
+      },
+    );
+  });
+
+  describe('a card that no longer shows where the proposal stands', () => {
+    const first = { approvedAt: '2025-01-01T00:00:00.000Z', approvedVersion: '1.7.1' };
+
+    it.each([
+      ['an earlier approval', '2024-12-31T00:00:00.000Z'],
+      ['no approval at all', undefined],
+    ])('is not approved from one that shows %s', async (_name, shown) => {
+      // Arrange
+      const failed = aProposal({ id: 'jq', state: 'failed', install: first });
+      const built = await office({ proposals: [failed] });
+
+      // Act
+      const [, refused] = await built.service.approve('jq', failed.plan!.digest, shown);
+      await built.installs.idle();
+
+      // Assert
+      expect(refused).toMatchObject({ why: 'stale' });
+      expect(built.installer.installed).toEqual([]);
+      expect(built.service.list()[0]?.state).toBe('failed');
+    });
+
+    it('is approved from one that shows the last approval', async () => {
+      // Arrange
+      const failed = aProposal({ id: 'jq', state: 'failed', install: first });
+      const built = await office({ proposals: [failed] });
+
+      // Act
+      const [approved] = await built.service.approve('jq', failed.plan!.digest, first.approvedAt);
+      await built.installs.idle();
+
+      // Assert
+      expect(approved?.state).toBe('approved');
+    });
+  });
+
+  describe('an approval the office could not run', () => {
+    it('says nothing ran for one still queued when Cubo stopped', async () => {
+      // Arrange
+      const install = { approvedAt: TEST_NOW, approvedVersion: '1.7.1' };
+
+      // Act
+      const built = await office({ proposals: [aProposal({ state: 'approved', install })] });
+
+      // Assert
+      expect(built.service.list()[0]).toMatchObject({
+        state: 'expired',
+        install: { why: 'not-started' },
+      });
+    });
+
+    it('logs the cause of a run that threw, with secrets hidden', async () => {
+      // Arrange
+      const failed = vi.fn();
+      const log = mock<ProposalLog>({ dropped: () => undefined, failed });
+      const built = await office({ proposals: [aProposal({ id: 'jq' })], log });
+      const cause = new Error('spawn broke at /Users/ada/x with password=hunter2');
+      vi.spyOn(built.installer, 'install').mockRejectedValueOnce(cause);
+
+      // Act
+      await built.service.approve('jq', built.service.list()[0]!.plan!.digest);
+      await built.installs.idle();
+
+      // Assert
+      expect(failed).toHaveBeenCalledExactlyOnceWith(
+        'jq',
+        'Error: spawn broke at ~/x with password=[hidden]',
+      );
+    });
+
+    it('still ends the approval when the cause of a run that threw cannot be told', async () => {
+      // Arrange
+      const built = await office({ proposals: [aProposal({ id: 'jq' })] });
+      vi.spyOn(built.installer, 'install').mockRejectedValueOnce(new Error('broken'));
+      vi.spyOn(built.installs, 'cause').mockRejectedValueOnce(new Error('no secrets'));
+
+      // Act
+      await built.service.approve('jq', built.service.list()[0]!.plan!.digest);
+      await built.installs.idle();
+
+      // Assert
+      expect(built.service.list()[0]).toMatchObject({
+        state: 'failed',
+        install: { why: 'office-error' },
+      });
+    });
+
+    it('marks nothing as past its limit once the run has ended', async () => {
+      // Arrange
+      const built = await office({ proposals: [aProposal({ id: 'jq' })] });
+      let late: () => Promise<void> = async () => undefined;
+      vi.spyOn(built.installs, 'run').mockImplementationOnce(async (_plan, overdue) => {
+        late = overdue!;
+        return { state: 'installed' };
+      });
+      await built.service.approve('jq', built.service.list()[0]!.plan!.digest);
+      await built.installs.idle();
+
+      // Act
+      await late();
+
+      // Assert
+      expect(built.service.list()[0]?.state).toBe('installed');
+      expect(built.service.list()[0]?.install).not.toHaveProperty('overdue');
     });
   });
 });

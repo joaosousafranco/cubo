@@ -193,7 +193,11 @@ export class OfficeQueries {
       toolProposals: this.toolProposals
         .list()
         .map((proposal) =>
-          this.toolProposalViews.view(proposal, this.toolProposals.approveOffered(proposal)),
+          this.toolProposalViews.view(
+            proposal,
+            this.toolProposals.approveOffered(proposal),
+            this.toolProposals.approveRefused(proposal),
+          ),
         ),
       scripts: this.scripts.list().map((script) => {
         const { text: _text, stagedPath: _staged, taskId: _task, ...view } = script;

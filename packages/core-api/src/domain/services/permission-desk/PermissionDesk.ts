@@ -1,10 +1,11 @@
-import type { TextCut } from '@cubo/contract/contract/OfficeSnapshot';
 import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
+import type { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import type { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -18,6 +19,7 @@ import {
 } from '../../models/PermissionPolicy';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type { RulePlace } from '../../models/Rule';
+import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   AskedCommand,
   CommandWords,
@@ -51,16 +53,51 @@ import { TaskJournal } from '../task-journal/TaskJournal';
 /** The office answers every request once and keeps the trust itself: only these answers are shown or sent. */
 const ONCE_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'reject_once'];
 const NO_ONCE_ANSWER = 'The agent offered no one-time answer.';
+const SHARED_ANSWER_ID = 'The agent offered two answers under one id.';
 const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
 
 /** How many of a task's requests may wait behind the one on its card. */
 export const MAX_QUEUED_CARDS = 20;
 export const QUEUE_FULL_REFUSAL = 'Too many requests of this task already wait for an answer.';
-/** The longest title, and variable name, a card shows whole. */
+/** What the office's own tools tell an agent when the line is full, so it does not read as your refusal. */
+export const QUEUE_FULL_TOLD =
+  'Too many requests of this task already wait for the user. Wait for their answers before asking again.';
+
+/** The desk's answer, with why nobody was asked where that is not for the answer to say. No harness is told. */
+export type DeskDecision = PermissionDecision & { readonly unasked?: string };
+/** The longest title a card, the journal and what was done as you show whole, and the longest text the last keeps. */
 export const CARD_TITLE_MAX = 300;
-export const CARD_NAME_MAX = 64;
-/** Characters that turn the text around them, so what is read is not what runs: a card writes them out. */
-const TEXT_DIRECTION = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+export const ACTED_DETAIL_MAX = 4000;
+/** The scripts whose words may need a joiner between two letters. */
+const JOINING_SCRIPTS = [
+  'Arab',
+  'Beng',
+  'Deva',
+  'Gujr',
+  'Guru',
+  'Khmr',
+  'Knda',
+  'Mlym',
+  'Mong',
+  'Mymr',
+  'Nkoo',
+  'Orya',
+  'Sinh',
+  'Syrc',
+  'Taml',
+  'Telu',
+  'Thaa',
+]
+  .map((script) => String.raw`\p{scx=${script}}`)
+  .join('');
+/**
+ * Characters that show as nothing, or turn the text around them, so what is read is not what runs: they are written
+ * out. The first group is what is kept: an emoji, a new line, a tab, and a joiner between letters that may need it.
+ */
+const UNSEEN = new RegExp(
+  String.raw`(\p{RGI_Emoji}|\r\n|[\n\t]|(?<=[[\p{L}\p{M}]&&[${JOINING_SCRIPTS}]])[\u200C\u200D](?=[\p{L}&&[${JOINING_SCRIPTS}]]))|[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029]`,
+  'gv',
+);
 /** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
 const UNFIT_NAME = /[=\p{Cc}]/u;
 
@@ -71,7 +108,7 @@ type Waiting = {
   /** What allowing it lets the harness start in a terminal without asking again. */
   readonly starts?: AskedCommand;
   /** Set on the card of a terminal: what it starts is listed once it has started, not when it is allowed. */
-  readonly ofTerminal?: CommandToStart;
+  readonly ofTerminal?: true;
 };
 
 /** A request told of, or listed as done under your name, kept so the program that does it is not told again. */
@@ -98,7 +135,11 @@ export type GoneAhead = {
   readonly kind: ActionKind | 'plan';
   readonly level: AutonomyLevel;
   readonly title: string;
+  /** How many characters the title leaves out. */
+  readonly titleCut?: number;
   readonly detail?: string;
+  /** How many characters the text leaves out. */
+  readonly detailCut?: number;
 };
 
 /** Knows the limits a task may not break: the one a request breaks, if any. */
@@ -155,10 +196,10 @@ export class PermissionDesk {
    */
   async ask(
     taskId: string,
-    request: Omit<PermissionRequest, 'requestedAt' | 'titleCut' | 'detailCuts'> &
+    request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
       CommandWords & { readonly starts?: AskedCommand },
     _reviewInput?: ReviewInput,
-  ): Promise<PermissionDecision> {
+  ): Promise<DeskDecision> {
     const task = this.journal.get(taskId);
     // After a stop no card appears. A restarted task asks about its folder before its turn starts.
     if (!task || (this.halted.has(taskId) && !request.access)) {
@@ -182,14 +223,10 @@ export class PermissionDesk {
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
       requestedAt: this.clock.now(),
     };
-    // With no once-answer left, nobody could answer it: it is refused, like when nobody can answer at all.
-    if (request.options.length > 0 && full.options.length === 0) {
-      this.journal.addEntry(taskId, {
-        kind: 'permission',
-        title: full.title,
-        outcome: 'auto-denied',
-        rule: NO_ONCE_ANSWER,
-      });
+    // Where nobody could answer it, or one id would name two answers, it is refused.
+    const unanswerable = this.unanswerable(request.options, full.options);
+    if (unanswerable) {
+      this.noteRefused(taskId, full.title, unanswerable);
       return CANCELLED;
     }
     // A question is the user's to answer: no limit, ability or dial applies to it.
@@ -206,7 +243,7 @@ export class PermissionDesk {
     if (refusal) {
       this.journal.addEntry(taskId, {
         kind: 'permission',
-        title: full.title,
+        ...this.entryTitle(full.title),
         outcome: 'auto-denied',
       });
       return refusal;
@@ -220,7 +257,7 @@ export class PermissionDesk {
       const option = full.options.find((o) => o.id === optionId);
       this.journal.addEntry(taskId, {
         kind: 'permission',
-        title: full.title,
+        ...this.entryTitle(full.title),
         outcome: 'auto-allowed',
         optionName: option!.name,
         ...(standing ? { rule: standing.title } : {}),
@@ -232,7 +269,21 @@ export class PermissionDesk {
       return dial.decision;
     }
     const passing = full.toolKind === 'execute' && starts ? { starts } : {};
-    return this.wait(ruled.task, full, dial.kind, passing) ?? this.refusalOf(full);
+    return (
+      this.wait(ruled.task, full, dial.kind, passing) ?? {
+        ...this.refusalOf(full),
+        unasked: QUEUE_FULL_TOLD,
+      }
+    );
+  }
+
+  /** Why no answer to a request could be told from another, or none could be given at all. */
+  private unanswerable(
+    offered: readonly PermissionOption[],
+    once: readonly PermissionOption[],
+  ): string | undefined {
+    if (new Set(offered.map(({ id }) => id)).size < offered.length) return SHARED_ANSWER_ID;
+    return offered.length > 0 && once.length === 0 ? NO_ONCE_ANSWER : undefined;
   }
 
   /**
@@ -300,7 +351,7 @@ export class PermissionDesk {
         detail: this.shownOf(run),
       },
       dial.kind,
-      { ofTerminal: run },
+      { ofTerminal: true },
     );
     if (!asking) return Fail(new CommandNotAllowedFailure('crowded'));
     const decision = await asking;
@@ -409,32 +460,13 @@ export class PermissionDesk {
     );
   }
 
-  /** A command as a text, naming its variables, each no longer than `nameMax`. */
-  private shownOf({ command, args, cwd, env }: CommandToStart, nameMax?: number): string {
-    const names = Object.keys(env).map((name) => name.slice(0, nameMax));
+  private shownOf({ command, args, cwd, env }: CommandToStart): string {
+    const names = Object.keys(env);
     return JSON.stringify(
       { command, args, cwd, ...(names.length > 0 ? { environment: names } : {}) },
       null,
       2,
     );
-  }
-
-  /** A terminal's card text, its long variable names cut, and where. The names are the last thing it holds. */
-  private terminalCard(run: CommandToStart): {
-    readonly detail: string;
-    readonly cuts: readonly TextCut[];
-  } {
-    const detail = this.writtenOut(this.shownOf(run, CARD_NAME_MAX));
-    const cuts: TextCut[] = [];
-    let from = detail.indexOf('\n  "environment": [');
-    for (const name of Object.keys(run.env)) {
-      const shown = this.writtenOut(JSON.stringify(name.slice(0, CARD_NAME_MAX)));
-      from = detail.indexOf(shown, from) + shown.length;
-      // Before the quote that closes the name.
-      if (name.length > CARD_NAME_MAX)
-        cuts.push({ at: from - 1, more: name.length - CARD_NAME_MAX });
-    }
-    return { detail, cuts };
   }
 
   /** Spends the pass of a command the person allowed, if one says this very command. */
@@ -509,21 +541,21 @@ export class PermissionDesk {
       options: [],
       requestedAt: this.clock.now(),
     };
-    const noted = title.slice(0, TERMINAL_TITLE_MAX);
     if (!Object.keys(env).every((name) => this.isVariableName(name))) {
-      this.noteRefused(taskId, noted, VARIABLE_NAME_REFUSAL);
+      this.noteRefused(taskId, title, VARIABLE_NAME_REFUSAL, TERMINAL_TITLE_MAX);
       return Fail(new VariableNameRefusedFailure());
     }
     if (this.reachesOffice(request, words.caretless)) {
-      this.noteRefused(taskId, noted, OFFICE_ADDRESS_REFUSAL);
+      this.noteRefused(taskId, title, OFFICE_ADDRESS_REFUSAL, TERMINAL_TITLE_MAX);
       return Fail(new OfficeAddressRefusedFailure());
     }
-    const limit = await this.limitOn(task, request, words, noted);
+    const limit = await this.limitOn(task, request, words, TERMINAL_TITLE_MAX);
     if (limit) return Fail(new LimitRefusedFailure(limit));
     for (const [variable, value] of Object.entries(env)) {
       const broken = this.limits.brokenByValue(task, value);
       if (!broken) continue;
-      this.noteRefused(taskId, noted, `${broken.title} (${variable})`);
+      const rule = `${broken.title} (${this.writtenOut(variable)})`;
+      this.noteRefused(taskId, title, rule, TERMINAL_TITLE_MAX);
       return Fail(new LimitRefusedFailure(broken.title, variable));
     }
     return Ok(undefined);
@@ -538,20 +570,19 @@ export class PermissionDesk {
     task: Task,
     request: PermissionRequest,
     words: CommandWords,
-    noted: string = request.title,
+    titleMax?: number,
   ): Promise<string | undefined> {
     const limit = await this.limits.broken(task, { ...request, ...words });
     if (!limit) return undefined;
-    this.noteRefused(task.id, noted, limit.title);
+    this.noteRefused(task.id, request.title, limit.title, titleMax);
     return limit.title;
   }
 
   /** Notes in the task a request the office refused on its own, and why. */
-  private noteRefused(taskId: string, title: string, rule: string, titleCut = 0): void {
+  private noteRefused(taskId: string, title: string, rule: string, titleMax?: number): void {
     this.journal.addEntry(taskId, {
       kind: 'permission',
-      title,
-      ...(titleCut ? { titleCut } : {}),
+      ...this.entryTitle(title, titleMax),
       outcome: 'auto-denied',
       rule,
     });
@@ -584,8 +615,7 @@ export class PermissionDesk {
   ): Promise<PermissionDecision> | undefined {
     const inLine = this.queued.get(task.id) ?? [];
     if (inLine.length >= MAX_QUEUED_CARDS) {
-      const { shown, more } = this.cutTitle(asked.title);
-      this.noteRefused(task.id, shown, QUEUE_FULL_REFUSAL, more);
+      this.noteRefused(task.id, asked.title, QUEUE_FULL_REFUSAL);
       return undefined;
     }
     // Only a top-level task records an intended change, so only its plan shows one to approve.
@@ -628,36 +658,45 @@ export class PermissionDesk {
   }
 
   /**
-   * A request as its card shows it: the characters that turn text around written out, and a long title or variable name
-   * cut, with how much was left out for the card to say, and the whole title in the card's text. A question is read
-   * whole. What the desk keeps is the request as asked.
+   * A request as its card shows it: the characters that cannot be read written out, and a long title cut, with how much
+   * was left out for the card to say, and the whole of it in the card's text. A question is read whole. What the desk
+   * keeps is the request as asked.
    */
   private onCard({ request, ofTerminal }: Waiting): PermissionRequest {
     const { title, detail, question } = request;
-    const { shown, more } = question ? { shown: title, more: 0 } : this.cutTitle(title);
-    const card = { ...request, title: this.writtenOut(shown), ...(more ? { titleCut: more } : {}) };
+    const { shown, more } = question ? { shown: title, more: 0 } : this.cut(title, CARD_TITLE_MAX);
     // A terminal's card already holds the whole command in its text.
-    if (ofTerminal) {
-      const { detail: text, cuts } = this.terminalCard(ofTerminal);
-      return { ...card, detail: text, ...(cuts.length > 0 ? { detailCuts: cuts } : {}) };
-    }
-    const text = more ? [title, detail].filter((part) => part !== undefined).join('\n\n') : detail;
-    return { ...card, ...(text === undefined ? {} : { detail: this.writtenOut(text) }) };
-  }
-
-  /** A title no longer than a card shows, and how many characters that leaves out. */
-  private cutTitle(title: string): { readonly shown: string; readonly more: number } {
+    const text =
+      more && !ofTerminal
+        ? [title, detail].filter((part) => part !== undefined).join('\n\n')
+        : detail;
     return {
-      shown: title.slice(0, CARD_TITLE_MAX),
-      more: Math.max(0, title.length - CARD_TITLE_MAX),
+      ...request,
+      title: this.writtenOut(shown),
+      ...(more ? { titleCut: more } : {}),
+      ...(text === undefined ? {} : { detail: this.writtenOut(text) }),
     };
   }
 
+  /** A text no longer than `max`, and how many of its characters that leaves out. */
+  private cut(text: string, max: number): { readonly shown: string; readonly more: number } {
+    return { shown: text.slice(0, max), more: Math.max(0, text.length - max) };
+  }
+
+  /** A request's title as the journal keeps it: cut, then written out. */
+  private entryTitle(title: string, max = CARD_TITLE_MAX) {
+    const { shown, more } = this.cut(title, max);
+    return { title: this.writtenOut(shown), ...(more ? { titleCut: more } : {}) };
+  }
+
   private writtenOut(text: string): string {
-    return text.replace(
-      TEXT_DIRECTION,
-      (mark) => `\\u${mark.charCodeAt(0).toString(16).padStart(4, '0')}`,
-    );
+    return text.replace(UNSEEN, (mark, kept?: string) => kept ?? this.escapeOf(mark));
+  }
+
+  private escapeOf(mark: string): string {
+    const code = mark.codePointAt(0)!;
+    const hex = code.toString(16);
+    return code > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, '0')}`;
   }
 
   private showNext(taskId: string): void {
@@ -734,6 +773,35 @@ export class PermissionDesk {
     return recommended ? { ...plain, recommended: true } : plain;
   }
 
+  /**
+   * "Always" on a card: keeps a rule of the task's floor made from the request as it was asked, not as its card shows
+   * it, unless one already covers it. A card that is gone, or a question, saves none.
+   */
+  async allowForGood(
+    taskId: string,
+    cardId: string,
+    title: string,
+  ): Promise<
+    Result<
+      void,
+      NoPendingPermissionFailure | InvalidRuleFailure | FloorNotFoundFailure | StorageFailure
+    >
+  > {
+    const request = this.waiting.get(taskId)?.request;
+    if (request?.id !== cardId || request.question) {
+      return Fail(new NoPendingPermissionFailure(taskId));
+    }
+    const task = this.journal.get(taskId)!;
+    if (await this.limits.allowed(task, request)) return Ok(undefined);
+    const [, failure] = await this.limits.add({
+      kind: 'allow',
+      title,
+      text: request.title,
+      floorId: task.floorId,
+    });
+    return failure ? Fail(failure) : Ok(undefined);
+  }
+
   /** The user's answer to a card. One for a card that is gone, or already answered, settles nothing. */
   answer(
     taskId: string,
@@ -762,7 +830,7 @@ export class PermissionDesk {
     const outcome = option.kind.startsWith('allow') ? 'allowed' : 'denied';
     this.journal.addEntry(taskId, {
       kind: 'permission',
-      title: pending.request.title,
+      ...this.entryTitle(pending.request.title),
       outcome,
       optionName: option.name,
       ...(answeredBy ? { answeredBy } : {}),
@@ -790,12 +858,20 @@ export class PermissionDesk {
     level: AutonomyLevel,
     request: PermissionRequest,
   ): void {
+    const title = this.cut(request.title, CARD_TITLE_MAX);
+    // A title that is cut is kept whole in the text, as on its card.
+    const whole = (title.more ? [request.title, request.detail] : [request.detail])
+      .filter(Boolean)
+      .join('\n\n');
+    const text = this.cut(whole, ACTED_DETAIL_MAX);
     this.watcher.goneAhead({
       task,
       kind,
       level,
-      title: request.title,
-      ...(request.detail ? { detail: request.detail } : {}),
+      title: this.writtenOut(title.shown),
+      ...(title.more ? { titleCut: title.more } : {}),
+      ...(whole ? { detail: this.writtenOut(text.shown) } : {}),
+      ...(text.more ? { detailCut: text.more } : {}),
     });
   }
 
@@ -817,7 +893,7 @@ export class PermissionDesk {
     this.waiting.delete(taskId);
     this.journal.addEntry(taskId, {
       kind: 'permission',
-      title: pending.request.title,
+      ...this.entryTitle(pending.request.title),
       outcome: 'cancelled',
     });
     pending.resolve(CANCELLED);

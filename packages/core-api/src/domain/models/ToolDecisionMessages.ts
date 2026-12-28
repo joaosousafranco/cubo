@@ -28,8 +28,13 @@ export class ToolDecisionMessages {
     return `[From the office] ${named} is installed; use it.${restart} Do not install anything by hand or with sudo.`;
   }
 
-  /** The approved install did not end installed. */
+  /** The install ended without error, and nothing confirms it. */
+  unconfirmed(tool: string): string {
+    return `[From the office] The install of ${tool} ended without an error, but the office could not confirm it. Check that ${tool} runs before using it. Do not install anything by hand or with sudo.`;
+  }
+
+  /** The approved install did not end installed; the package may still be partly or wholly there. */
   notInstalled(tool: string): string {
-    return `[From the office] ${tool} was not installed. Do not install it by hand or with sudo. Carry on with what you said you would do instead, or without it.`;
+    return `[From the office] The install of ${tool} did not finish. Check whether ${tool} runs before using it. Do not install it by hand or with sudo. If it is not there, carry on with what you said you would do instead, or without it.`;
   }
 }

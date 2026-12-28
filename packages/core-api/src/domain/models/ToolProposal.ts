@@ -13,6 +13,9 @@ export { TOOL_PROPOSAL_STATES };
 /** Where a proposal is: `pending` waits for the user; the others follow from what the user and the install did. */
 export type ToolProposalState = ToolProposalViewState;
 
+/** An approval the office has not begun to install this long after it was given is no longer one. */
+export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+
 /** At most this many tool proposals come from one task, joins included. */
 export const MAX_TOOL_PROPOSALS = 2;
 /** At most this many proposals wait for the user on one floor: a floor's list is read by a person. */

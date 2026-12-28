@@ -20,4 +20,8 @@ export class LoggerProposalLog extends ProposalLog {
       `Left out ${reasons.length} stored tool proposal(s) on load: ${counts.join(', ')}.`,
     );
   }
+
+  failed(proposalId: string, cause: string): void {
+    this.logger.error(`The office failed while it ran the install of ${proposalId}: ${cause}`);
+  }
 }

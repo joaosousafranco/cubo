@@ -120,6 +120,7 @@ export class ACPAgentRuntime implements AgentRuntime {
             this.translation.permissionRequestFrom(params),
             tooLong ? { ...input, tooLong } : input,
           ),
+          params.options,
         );
       },
       onElicitation: async (params) => {

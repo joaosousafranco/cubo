@@ -16,4 +16,18 @@ describe('LoggerProposalLog', () => {
     ]);
     warn.mockRestore();
   });
+
+  it('logs why an install failed inside the office', () => {
+    // Arrange
+    const error = vi.spyOn(CustomLogger.prototype, 'error').mockImplementation(() => undefined);
+
+    // Act
+    new LoggerProposalLog().failed('jq', 'Error: broken');
+
+    // Assert
+    expect(error.mock.calls).toEqual([
+      ['The office failed while it ran the install of jq: Error: broken'],
+    ]);
+    error.mockRestore();
+  });
 });

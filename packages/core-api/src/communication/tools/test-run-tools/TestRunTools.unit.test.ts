@@ -8,14 +8,14 @@ import { TestRunTools } from './TestRunTools';
 const SEAT = { floorId: 'floor-1', name: 'Ada', cwd: '/work/shop.worktrees/cart' };
 const CALLER = { taskId: 'task-1' };
 
-function setup({ seated = true, allow = true } = {}) {
+function setup({ seated = true, allow = true, unasked = '' } = {}) {
   const browsers = new FakeTestBrowsers();
   const asked: string[] = [];
   const access = mock<TaskTerminalAccess>({
     seat: async () => (seated ? SEAT : undefined),
-    approve: async (_taskId: string, title: string) => {
+    decide: async (_taskId: string, title: string) => {
       asked.push(title);
-      return allow;
+      return { allowed: allow, ...(unasked ? { unasked } : {}) };
     },
   });
   const sidePane = mock<SidePaneTestBrowsers>({
@@ -52,6 +52,20 @@ describe('TestRunTools', () => {
 
     // Assert
     expect(reply).toEqual({ text: 'The tests failed (exit 1).\n\n(no output)', isError: false });
+  });
+
+  it('says why nobody was asked, when that is why nothing ran', async () => {
+    // Arrange
+    const { browsers, tool } = setup({ allow: false, unasked: 'Too many already wait.' });
+
+    // Act
+    const reply = await tool.call(CALLER, {});
+
+    // Assert
+    expect({ reply, runs: browsers.runs }).toEqual({
+      reply: { text: 'Too many already wait.', isError: true },
+      runs: [],
+    });
   });
 
   it('refuses without a folder, without the user’s leave, or when the run cannot start', async () => {

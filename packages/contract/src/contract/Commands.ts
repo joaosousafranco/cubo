@@ -360,7 +360,11 @@ export const COMMANDS = {
   /** Looks for the tools of the catalogue on this computer again; it runs their version probes. */
   'tools.check': z.object({}),
   /** Approves the install a proposal shows: the digest is the plan's, so a plan that changed since the card was drawn is refused. */
-  'toolProposals.approve': z.object({ proposalId: id, digest: z.string().regex(/^[0-9a-f]{64}$/) }),
+  'toolProposals.approve': z.object({
+    proposalId: id,
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    approvedAt: z.string().max(40).optional(),
+  }),
   /** Keeps the tool from this task only. */
   'toolProposals.skip': z.object({ proposalId: id }),
   /** Declines the tool on its floor until the user allows proposals of it again. */
@@ -649,6 +653,8 @@ export const COMMANDS = {
     agentTypeId: id.nullable().optional(),
     off: z.boolean().optional(),
   }),
+  /** "Always" on a card: the office makes the floor's allow rule from the request it holds under `cardId`. */
+  'rules.allowCard': z.object({ taskId: id, cardId: id, title: z.string().max(80) }),
   'rules.accept': z.object({ ruleId: id }),
   'rules.remove': z.object({ ruleId: id }),
   'eventSources.create': z.object({

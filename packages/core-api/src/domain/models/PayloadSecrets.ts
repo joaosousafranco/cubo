@@ -18,6 +18,7 @@ const SHAPES: readonly Shape[] = [
   WEB_TOKENS,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bev[sk]_[A-Za-z0-9_-]+/g,
@@ -122,19 +123,28 @@ export class PayloadSecrets {
     return officeSecrets.filter((candidate) => candidate.length >= MIN_SECRET);
   }
 
-  /** Each private key block, from its BEGIN to its END; a BEGIN with no END hides to the end of the text. One pass. */
+  /**
+   * Each private key block, from its BEGIN to its END; a BEGIN with no END hides to the end of the text. An END with no
+   * BEGIN of its own (a key whose start was cut) hides back to the block before it, or to the start. One pass.
+   */
   private hidePrivateKeys(text: string, count: () => string): string {
     let result = '';
     let cursor = 0;
     let begin = this.findMarker(text, PEM_BEGIN, 0);
-    while (begin !== undefined) {
-      const end = this.findMarker(text, PEM_END, begin.end);
+    for (;;) {
+      const end = this.findMarker(text, PEM_END, cursor);
+      if (end !== undefined && (begin === undefined || end.start < begin.start)) {
+        result += count();
+        cursor = end.end;
+        continue;
+      }
+      if (begin === undefined) return result + text.slice(cursor);
+      const closing = this.findMarker(text, PEM_END, begin.end);
       result += text.slice(cursor, begin.start) + count();
-      if (end === undefined) return result;
-      cursor = end.end;
+      if (closing === undefined) return result;
+      cursor = closing.end;
       begin = this.findMarker(text, PEM_BEGIN, cursor);
     }
-    return result + text.slice(cursor);
   }
 
   /** The first `opener`, label, `PRIVATE KEY-----` at or after `from`, found with `indexOf` so each character is read once. */

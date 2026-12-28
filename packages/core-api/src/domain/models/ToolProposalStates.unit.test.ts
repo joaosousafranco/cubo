@@ -20,6 +20,12 @@ describe('ToolProposalStates', () => {
     ['expired', 'approved'],
     ['cancelled', 'approved'],
     ['failed', 'approved'],
+    ['failed', 'skipped'],
+    ['failed', 'declined'],
+    ['cancelled', 'skipped'],
+    ['cancelled', 'declined'],
+    ['expired', 'skipped'],
+    ['expired', 'declined'],
   ])('moves from %s to %s', (from, to) => {
     // Act
     const allowed = toolProposalStates.canMove(from, to);

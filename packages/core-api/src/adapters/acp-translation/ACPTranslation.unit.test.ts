@@ -649,13 +649,38 @@ describe('ACPTranslation', () => {
       expect(request).toEqual({ id: 't1', title: 'Permission requested', options: [] });
     });
 
+    const answers = [
+      { optionId: 'ok', name: 'Allow', kind: 'allow_once' as const },
+      { optionId: 'no', name: 'Reject', kind: 'reject_once' as const },
+    ];
+
     it('turns decisions into permission responses', () => {
-      expect(translation.permissionResponseFrom({ outcome: 'selected', optionId: 'ok' })).toEqual({
-        outcome: { outcome: 'selected', optionId: 'ok' },
-      });
-      expect(translation.permissionResponseFrom({ outcome: 'cancelled' })).toEqual({
+      expect(
+        translation.permissionResponseFrom({ outcome: 'selected', optionId: 'ok' }, answers),
+      ).toEqual({ outcome: { outcome: 'selected', optionId: 'ok' } });
+      expect(translation.permissionResponseFrom({ outcome: 'cancelled' }, answers)).toEqual({
         outcome: { outcome: 'cancelled' },
       });
+    });
+
+    it('sends no answer id that two options share, and still one that is an option’s own', () => {
+      // Arrange
+      const shared = [
+        { optionId: 'same', name: 'Allow', kind: 'allow_once' as const },
+        { optionId: 'same', name: 'Reject', kind: 'reject_once' as const },
+        { optionId: 'own', name: 'Skip', kind: 'reject_once' as const },
+      ];
+
+      // Act
+      const sent = ['same', 'own'].map((optionId) =>
+        translation.permissionResponseFrom({ outcome: 'selected', optionId }, shared),
+      );
+
+      // Assert
+      expect(sent).toEqual([
+        { outcome: { outcome: 'cancelled' } },
+        { outcome: { outcome: 'selected', optionId: 'own' } },
+      ]);
     });
   });
 

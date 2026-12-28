@@ -312,9 +312,6 @@ export type HarnessView = {
 export type TaskStatusView =
   'queued' | 'starting' | 'working' | 'waiting' | 'idle' | 'stopped' | 'failed' | 'closed';
 
-/** A place in a text where the office left characters out: the reader's app says so there, in their language. */
-export type TextCut = { readonly at: number; readonly more: number };
-
 export type PermissionRequestView = {
   readonly id: string;
   readonly title: string;
@@ -322,8 +319,6 @@ export type PermissionRequestView = {
   readonly titleCut?: number;
   readonly toolKind?: ToolKind;
   readonly detail?: string;
-  /** Where the text leaves characters out, in the order they stand. */
-  readonly detailCuts?: readonly TextCut[];
   readonly options: readonly {
     readonly id: string;
     readonly name: string;
@@ -577,7 +572,11 @@ export type ActingView = {
   readonly staffId?: string;
   readonly kind: ActionKind;
   readonly title: string;
+  /** How many more characters the whole title has than the one here. */
+  readonly titleCut?: number;
   readonly detail?: string;
+  /** How many more characters the whole text has than the one here. */
+  readonly detailCut?: number;
   readonly level: AutonomyLevel;
   readonly at: string;
 };

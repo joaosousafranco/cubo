@@ -423,6 +423,29 @@ describe('noticeView', () => {
     ]);
   });
 
+  it.each([
+    ['en', 'Ada went ahead: git push… (cut: 5 more characters)'],
+    ['pt-PT', 'Ada avançou: git push… (cortado: mais 5 caracteres)'],
+  ])('says in %s how much of what someone went ahead with was cut', (language, expected) => {
+    // Arrange
+    const notice = aNotice({
+      kind: 'told',
+      taskId: 'task-1',
+      title: 'Fix',
+      staffId: 'staff-1',
+      action: 'git push',
+      actionCut: 5,
+      actionKind: 'commit',
+    });
+    const t = i18n.getFixedT(language);
+
+    // Act
+    const view = noticeView(new OfficeSelectors(new TaskStates()), notice, SNAPSHOT, t);
+
+    // Assert
+    expect(view.title).toBe(expected);
+  });
+
   it('tells that the floor’s lead answered someone’s questions, and opens the task', () => {
     // Act
     const one = viewOf({

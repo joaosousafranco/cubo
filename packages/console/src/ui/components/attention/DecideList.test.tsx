@@ -114,6 +114,38 @@ describe('DecideList', () => {
     expect(screen.getByText('Declined jq on this floor.')).toHaveFocus();
   });
 
+  it('says an approval from the list and takes focus there, since the row leaves', async () => {
+    // Arrange
+    const { user } = render({
+      toolProposals: [aToolProposal({ approveOffered: true })],
+      tasks: [aTask({ id: 'task-1' })],
+    });
+
+    // Act
+    await user.click(await screen.findByRole('button', { name: 'Approve install' }));
+
+    // Assert
+    expect(screen.getByText('jq: approved. Its task shows how the install goes.')).toHaveFocus();
+  });
+
+  it('says a failed install did not finish, and keeps it to be approved again', async () => {
+    // Arrange & Act
+    render({
+      toolProposals: [
+        aToolProposal({
+          state: 'failed',
+          approveOffered: true,
+          install: { approvedVersion: '1.7.1', why: 'exited' },
+        }),
+      ],
+      tasks: [aTask({ id: 'task-1' })],
+    });
+
+    // Assert
+    expect(await screen.findByRole('button', { name: 'Approve again' })).toBeEnabled();
+    expect(screen.getByText('Needs you · The install of jq did not finish')).toBeInTheDocument();
+  });
+
   it('says when nothing blocks anyone', () => {
     // Act
     render({});
@@ -252,10 +284,10 @@ describe('DecideList', () => {
 
     // Assert
     await eventually(() => expect(client.commands).toHaveLength(4));
-    const allow = { kind: 'allow', title: 'Allow: Run the tests', text: 'Run the tests' };
+    const title = 'Allow: Run the tests';
     expect(client.commands).toEqual([
-      { name: 'rules.add', input: { ...allow, floorId: 'floor-1' } },
-      { name: 'rules.add', input: { ...allow, floorId: 'floor-2' } },
+      { name: 'rules.allowCard', input: { taskId: 'task-1', cardId: 'card-task-1', title } },
+      { name: 'rules.allowCard', input: { taskId: 'task-2', cardId: 'card-task-2', title } },
       { name: 'tasks.answer', input: { taskId: 'task-1', cardId: 'card-task-1', optionId: 'yes' } },
       { name: 'tasks.answer', input: { taskId: 'task-2', cardId: 'card-task-2', optionId: 'yes' } },
     ]);
@@ -359,23 +391,15 @@ describe('DecideList', () => {
     });
   });
 
-  it('says where a request’s title and text were cut, and by how much', () => {
+  it('says where a request’s title was cut, and by how much', () => {
     // Arrange
-    const request = aRequest({
-      title: 'echo',
-      titleCut: 5,
-      detail: '"NN"',
-      detailCuts: [{ at: 3, more: 2 }],
-    });
+    const request = aRequest({ title: 'echo', titleCut: 5 });
 
     // Act
     render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
 
     // Assert
-    expect([
-      screen.getByText('echo… (cut: 5 more characters)').tagName,
-      document.querySelector('pre')?.textContent,
-    ]).toEqual(['P', '"NN… (cut: 2 more characters)"']);
+    expect(screen.getByText('echo… (cut: 5 more characters)').tagName).toBe('P');
   });
 
   it('says the office keeps its limits on a request allowed for good', () => {

@@ -155,16 +155,6 @@ describe('Attention', () => {
     expect(new Set(keys).size).toBe(2);
   });
 
-  it('keeps apart two requests that differ only in how much of a name was cut', () => {
-    // Act
-    const keys = [1, 2].map((more) =>
-      attention.askKey({ title: 'run', detail: '"N"', detailCuts: [{ at: 2, more }] }),
-    );
-
-    // Assert
-    expect(new Set(keys).size).toBe(2);
-  });
-
   it('tells health and decisions apart from the other notices', () => {
     // Arrange
     const notices = [
@@ -209,6 +199,23 @@ describe('Attention', () => {
 
     // Assert
     expect(standing).toEqual([true, true, false, true]);
+  });
+
+  it('keeps a failed install waiting since it was approved, until it is answered', () => {
+    // Arrange
+    const install = { approvedVersion: '1.7.1', approvedAt: '2026-12-12T11:00:00.000Z' };
+    const failed = aToolProposal({ id: 'a', state: 'failed', install });
+    const others = (['cancelled', 'expired', 'approved', 'installing', 'installed'] as const).map(
+      (state) => aToolProposal({ id: state, state, install }),
+    );
+
+    // Act
+    const decisions = attention.decisions(aSnapshot({ toolProposals: [failed, ...others] }));
+
+    // Assert
+    expect(decisions).toEqual([
+      { kind: 'tool', key: 'tool:a', proposal: failed, since: install.approvedAt },
+    ]);
   });
 
   it('waits on a tool proposal that is pending or cannot be installed, and on no other', () => {

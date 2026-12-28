@@ -44,11 +44,16 @@ export class TestRunTools extends ToolFamily {
           const seat = await this.access.seat(taskId);
           if (!seat) return Fail(new ToolRefusal('This task has no folder to run tests in.'));
           const command = ['playwright', 'test', ...input.args].join(' ');
-          if (
-            !(await this.access.approve(taskId, `Run the Playwright tests: ${command}`, seat.cwd))
-          ) {
+          const { allowed, unasked } = await this.access.decide(
+            taskId,
+            `Run the Playwright tests: ${command}`,
+            seat.cwd,
+          );
+          if (!allowed) {
             return Fail(
-              new ToolRefusal('The user did not allow it. Do not try again unless they ask.'),
+              new ToolRefusal(
+                unasked ?? 'The user did not allow it. Do not try again unless they ask.',
+              ),
             );
           }
           const [report, failure] = await this.browsers.runTests(taskId, seat.cwd, input.args);

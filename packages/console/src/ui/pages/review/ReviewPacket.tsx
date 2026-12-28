@@ -25,6 +25,7 @@ import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCloseTask } from '../../app/useCloseTask';
 import { CacheRate } from '../../components/drawer/TaskRoomParts';
+import { TaskToolProposals } from '../../components/drawer/TaskToolProposals';
 import { Markdown } from '../../components/Markdown';
 import { NoChecksNote } from '../../components/NoChecksNote';
 import { Avatar } from '../../components/people/Avatar';
@@ -278,6 +279,8 @@ export function ReviewPacket({ task }: { task: TaskView }) {
           </ul>
         </section>
       )}
+
+      <TaskToolProposals task={task} />
 
       {agentTypeProposals.length > 0 && (
         <section aria-labelledby="packet-agent-types" className="flex flex-col gap-2">

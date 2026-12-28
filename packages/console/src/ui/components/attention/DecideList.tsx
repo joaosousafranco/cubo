@@ -32,14 +32,13 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
-import { cutDetail, cutText } from '../drawer/cutText';
-import { DecidedNote, type DecidedSay } from '../drawer/DecidedNote';
+import { cutText } from '../drawer/cutText';
+import { DecidedNote, type DecidedSay, type Said } from '../drawer/DecidedNote';
 import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
 import { PlaybookStepActions } from '../drawer/PlaybookSteps';
 import { singlePress } from '../drawer/singlePress';
-import type { Decided } from '../drawer/ToolProposalCard';
 import { failureMessage } from '../failures/failureMessage';
 import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
@@ -198,15 +197,10 @@ function PermissionRow({
     setNote('');
   };
   const always = async () => {
-    const floors = [...new Set(decision.asks.map((ask) => ask.task.floorId))];
-    for (const floorId of floors) {
-      await run('rules.add', {
-        kind: 'allow',
-        title: t('rules.allowTitle', { title: decision.title }).slice(0, 80),
-        // With what says it was cut, so the rule never stands for a request that is only the start of this one.
-        text: shownTitle.slice(0, 400),
-        floorId,
-      });
+    // The card may show the title cut: the office makes each rule from the request it holds.
+    const title = t('rules.allowTitle', { title: decision.title }).slice(0, 80);
+    for (const ask of decision.asks) {
+      await run('rules.allowCard', { taskId: ask.task.id, cardId: ask.request.id, title });
     }
     await answer(decision.asks, 'allow');
   };
@@ -231,7 +225,7 @@ function PermissionRow({
       </div>
       {decision.detail && (
         <pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
-          {cutDetail(t, decision.detail, decision.detailCuts)}
+          {decision.detail}
         </pre>
       )}
       <Input
@@ -258,7 +252,7 @@ function PermissionRow({
                   key={option.id}
                   size="sm"
                   variant={option.kind.startsWith('allow') ? 'default' : 'outline'}
-                  onClick={singlePress(
+                  {...singlePress(
                     () =>
                       void run('tasks.answer', {
                         taskId: ask.task.id,
@@ -284,7 +278,7 @@ function PermissionRow({
         <Button
           size="sm"
           data-action="allow"
-          onClick={singlePress(() => void answer(decision.asks, 'allow'))}
+          {...singlePress(() => void answer(decision.asks, 'allow'))}
         >
           {single ? t('attention.allow') : t('attention.allowAll')}
         </Button>
@@ -292,7 +286,7 @@ function PermissionRow({
           size="sm"
           variant="secondary"
           title={t('attention.alwaysHint')}
-          onClick={singlePress(() => void always())}
+          {...singlePress(() => void always())}
         >
           {t('attention.always')}
         </Button>
@@ -300,7 +294,7 @@ function PermissionRow({
           size="sm"
           variant="outline"
           data-action="deny"
-          onClick={singlePress(() => void answer(decision.asks, 'deny'))}
+          {...singlePress(() => void answer(decision.asks, 'deny'))}
         >
           {single ? t('attention.deny') : t('attention.denyAll')}
         </Button>
@@ -414,17 +408,20 @@ function ToolRow({
   onDecided,
 }: {
   decision: Extract<Decision, { kind: 'tool' }>;
-  onDecided: (tool: string, state: Decided) => void;
+  onDecided: (tool: string, state: Said) => void;
 }) {
   const { t } = useTranslation();
   const { proposal } = decision;
   const asked = useOfficeView((snapshot) =>
     snapshot.tasks.find((task) => proposal.taskIds.includes(task.id)),
   );
+  const failed = proposal.state === 'failed';
+  const tone = failed ? 'error' : 'warning';
   return (
-    <Row icon={<PackagePlus />} tone="warning" {...(asked ? { task: asked } : {})}>
-      <StateTag tone="warning">
-        {t('state.needsYou')} · {t('attention.tool', { tool: proposal.tool })}
+    <Row icon={<PackagePlus />} tone={tone} {...(asked ? { task: asked } : {})}>
+      <StateTag tone={tone}>
+        {t('state.needsYou')} ·{' '}
+        {t(failed ? 'attention.toolFailed' : 'attention.tool', { tool: proposal.tool })}
       </StateTag>
       <p className="text-xs text-muted-foreground">
         <Waiting since={decision.since} />
@@ -432,6 +429,7 @@ function ToolRow({
       <LazyToolProposalCard
         proposal={proposal}
         onDecided={(state) => onDecided(proposal.tool, state)}
+        onApproved={() => onDecided(proposal.tool, 'approved')}
       />
     </Row>
   );
@@ -444,7 +442,7 @@ function DecisionRow({
 }: {
   decision: Decision;
   onStanding: (text: string, floorId: string) => void;
-  onDecided: (tool: string, state: Decided) => void;
+  onDecided: (tool: string, state: Said) => void;
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
