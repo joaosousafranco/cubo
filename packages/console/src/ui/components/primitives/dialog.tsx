@@ -104,6 +104,7 @@ export function DialogContent({
   className,
   children,
   onCloseAutoFocus,
+  onInteractOutside,
   ref,
   ...props
 }: Omit<React.ComponentProps<typeof DialogPrimitive.Content>, 'ref'> & {
@@ -129,6 +130,13 @@ export function DialogContent({
         {...props}
         ref={keepOpener}
         onCloseAutoFocus={focusBack}
+        onInteractOutside={(event) => {
+          // A notification lies over the dialog, not beside it: using one leaves the dialog open.
+          if (event.target instanceof Element && event.target.closest('[data-sonner-toaster]')) {
+            event.preventDefault();
+          }
+          onInteractOutside?.(event);
+        }}
       >
         {children}
         <DialogPrimitive.Close className="absolute top-4 right-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 [&_svg]:size-4">

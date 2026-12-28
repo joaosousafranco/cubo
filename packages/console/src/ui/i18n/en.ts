@@ -1844,7 +1844,16 @@ export const en = {
       notStarted: 'Its lead did not start: the office could not start its task.',
       notStartedBecause: 'Its lead did not start: {{detail}}',
     },
-    by: { you: 'you', tool: 'a person', automation: 'an automation' },
+    by: { you: 'you', page: 'the app’s page', tool: 'a person', automation: 'an automation' },
+    refusal: {
+      limit: 'The limit “{{limit}}” refused it, so nothing started.',
+      officeAddress: 'The command names the office’s own address, so nothing started.',
+    },
+    pageRefused: 'The page asked to run “{{command}}”. {{why}}',
+    dismissNote: 'Dismiss note',
+    updated: 'This app was updated.',
+    removed: 'This app was removed.',
+    loadUpdate: 'Load new version',
     ok: 'Succeeded',
     failed: 'Failed',
     never: 'Not run yet.',
@@ -2043,6 +2052,12 @@ export const en = {
     },
   },
   playbookRoom: {
+    refusedByLimit: '“{{check}}” was refused by the limit “{{limit}}”.',
+    refusedByAddress: '“{{check}}” was refused: its command names the office’s own address.',
+    blockedRefused_one:
+      'The gate of “{{title}}” has not passed: the office refused to run the check {{checks}}. The work waits for you.',
+    blockedRefused_other:
+      'The gate of “{{title}}” has not passed: the office refused to run the checks {{checks}}. The work waits for you.',
     title: 'Playbook: {{title}}',
     steps: 'Steps of {{title}}',
     byYou: 'moved on by you',
@@ -2574,6 +2589,7 @@ export const en = {
       tabs: 'App tabs',
       global: 'Global',
       none: 'No apps on {{floor}} yet. Create one in Library › Apps; a global app shows here on every floor.',
+      removed: '“{{title}}” was removed.',
     },
     people: {
       title: 'People',
@@ -2840,6 +2856,9 @@ export const en = {
     playbook: {
       yourStep: '“{{playbook}}” is at your step: {{step}}',
       blocked: '“{{playbook}}” is stuck at “{{step}}”: its gate kept failing',
+      blockedRefused_one: '“{{playbook}}” is stuck at “{{step}}”: the check {{checks}} was refused',
+      blockedRefused_other:
+        '“{{playbook}}” is stuck at “{{step}}”: the checks {{checks}} were refused',
       done: '“{{playbook}}” is done',
     },
     taskFailed: '“{{title}}” failed',

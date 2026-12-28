@@ -5,6 +5,8 @@ import {
   type AppRunner,
   MAX_WALL_SCREENS,
 } from '@cubo/contract/kernel/Apps';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -47,6 +49,8 @@ type Read = Result<
 
 type Found = Result<App, AppNotFoundFailure>;
 
+type RefusedPageRun = { readonly line: string; readonly run: AppRun; readonly saving: boolean };
+
 type Installed = Result<
   App,
   InvalidAppFailure | AppFolderFailure | FloorNotFoundFailure | StorageFailure
@@ -61,6 +65,11 @@ type Installed = Result<
 export class AppsService {
   private readonly apps = new Map<string, App>();
   private readonly running = new Set<string>();
+  /**
+   * The last run refused to each page's ask, by floor, app and command, as the app keeps it, with the command line that
+   * was refused: while the app still keeps it, a repeat of it is dropped.
+   */
+  private readonly refusedPageRuns = new Map<string, RefusedPageRun>();
   /** The wall changes, one after another, so two apps pinned at once cannot both take the last screen. */
   private walls: Promise<unknown> = Promise.resolve();
   /** The user's apps folder: where a global app an agent makes is written, outside any project. */
@@ -80,6 +89,7 @@ export class AppsService {
     dataFolder: OfficeDataFolder,
     private readonly appRules: AppRules,
     private readonly rules: RulesService,
+    private readonly written: WrittenOutTexts,
   ) {
     this.appsHome = dataFolder.globalPath('apps');
   }
@@ -314,7 +324,9 @@ export class AppsService {
     const [app, missing] = this.find(appId);
     if (missing) return Fail(missing);
     if (!app.grants.page || app.pageHtml === undefined) {
-      return Fail(new InvalidAppFailure(`${app.title} may not show its page.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} may not show its page.`),
+      );
     }
     return Ok(app.pageHtml);
   }
@@ -327,18 +339,22 @@ export class AppsService {
     const [app, missing] = this.find(appId);
     if (missing) return Fail(missing);
     if (!this.appRules.availableOn(app, floorId))
-      return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} is not on that floor.`),
+      );
     return Ok(this.appRules.stateOn(app, floorId) ?? null);
   }
 
   /**
-   * Runs one of the app's commands in its floor's folder, with no model: by the user, by a person's tool or by an
-   * automation, each only as far as the user let it. What a state command printed becomes the app's state. A page's
-   * `input` reaches the command only as the env var `CUBO_INPUT`. When a command that starts its lead succeeds and prints
-   * something, a task for its lead starts with what it printed, if the user lets the app hand work to its lead; the run
-   * notes whether it started and why not. A command you did not run yourself starts only if its line does not name the
-   * office's own address and no limit of the floor, or of the agent type that asks, denies it as the limits are now; one
-   * that may not start is a run that failed, saying why.
+   * Runs one of the app's commands in its floor's folder, with no model: by the user, by the app's page, by a person's
+   * tool or by an automation, each only as far as the user let it. What a state command printed becomes the app's state. A
+   * page's `input` reaches the command only as the env var `CUBO_INPUT`. When a command that starts its lead succeeds and
+   * prints something, a task for its lead starts with what it printed, if the user lets the app hand work to its lead; the
+   * run notes whether it started and why not. A command you did not run yourself, one your app's page asked for without
+   * your click included, starts only if its line does not name the office's own address and no limit of the floor, or of
+   * the agent type that asks, denies it as the limits are now; one that may not start is a run that failed, saying why. A
+   * page asking again for a refusal the app still keeps (same command line, same reason) gets that run back and nothing
+   * is recorded, so a page cannot push the other runs out with refusals.
    */
   async run(
     appId: string,
@@ -354,30 +370,54 @@ export class AppsService {
     if (missing) return Fail(missing);
     const floorId = on ?? app.floorId;
     if (!this.appRules.availableOn(app, floorId))
-      return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} is not on that floor.`),
+      );
     const command = app.commands.find((each) => each.name === commandName);
-    if (!command) return Fail(new InvalidAppFailure(`${app.title} has no command ${commandName}.`));
+    if (!command)
+      return Fail(
+        new InvalidAppFailure(
+          `${this.written.quotable(app.title)} has no command ${this.written.quotable(commandName)}.`,
+        ),
+      );
     const badInput = this.appRules.inputProblem(input);
     if (badInput !== undefined) return Fail(new InvalidAppFailure(badInput));
     if (!app.grants.commands.includes(command.name)) {
-      return Fail(new InvalidAppFailure(`${command.title} of ${app.title} is switched off.`));
+      return Fail(
+        new InvalidAppFailure(
+          `${this.written.quotable(command.title)} of ${this.written.quotable(app.title)} is switched off.`,
+        ),
+      );
     }
     if (by === 'tool' && !app.grants.tools) {
-      return Fail(new InvalidAppFailure(`People may not run ${app.title}'s commands.`));
+      return Fail(
+        new InvalidAppFailure(`People may not run ${this.written.quotable(app.title)}'s commands.`),
+      );
     }
     if (by === 'automation' && !app.grants.automations) {
-      return Fail(new InvalidAppFailure(`Automations may not run ${app.title}'s commands.`));
+      return Fail(
+        new InvalidAppFailure(
+          `Automations may not run ${this.written.quotable(app.title)}'s commands.`,
+        ),
+      );
     }
     const key = `${app.id}:${command.name}`;
     if (this.running.has(key))
-      return Fail(new InvalidAppFailure(`${command.title} is running already.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(command.title)} is running already.`),
+      );
     const [floor, floorFailure] = await this.floors.get(floorId);
     if (floorFailure) return Fail(floorFailure);
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
-    this.running.add(key);
-    this.events.publish({ type: 'office.changed' });
     const refusal =
       by === 'you' ? undefined : this.rules.lineRefusal({ floorId, agentTypeId }, command.run);
+    const pageKey = `${floorId}:${key}`;
+    if (by === 'page' && refusal) {
+      const earlier = this.keptRefusal(app, pageKey, command.run, refusal.explanation);
+      if (earlier) return Ok(earlier);
+    }
+    this.running.add(key);
+    this.events.publish({ type: 'office.changed' });
     const [printed, failed] = refusal
       ? this.refused(key, refusal.explanation)
       : await this.runCommand(key, command.run, floor.path, input);
@@ -389,6 +429,7 @@ export class AppsService {
       ok: !failed,
       output: failed ? failed.message : printed,
       ...(note === undefined ? {} : { note }),
+      ...(refusal ? { refused: refusal.refusal } : {}),
     };
     // The app may have been removed or changed while the command ran.
     const latest = this.apps.get(app.id);
@@ -396,11 +437,26 @@ export class AppsService {
       this.events.publish({ type: 'office.changed' });
       return Ok(run);
     }
-    const [, saveFailure] = await this.keep(
-      this.appRules.withRun(latest, command, run, failed ? undefined : printed, floorId),
-    );
-    if (saveFailure) return Fail(saveFailure);
+    const next = this.appRules.withRun(latest, command, run, failed ? undefined : printed, floorId);
+    // Remembered before anything is awaited, so a page's next ask finds it.
+    const refused =
+      by === 'page' && refusal ? { line: command.run, run: next.runs.at(-1)! } : undefined;
+    if (refused) this.refusedPageRuns.set(pageKey, { ...refused, saving: true });
+    const [, saveFailure] = await this.keep(next);
+    if (saveFailure) {
+      this.refusedPageRuns.delete(pageKey);
+      return Fail(saveFailure);
+    }
+    if (refused) this.refusedPageRuns.set(pageKey, { ...refused, saving: false });
     return Ok(run);
+  }
+
+  /** The same refusal of the page's run, the line and the reason alike, if the app still keeps it. */
+  private keptRefusal(app: App, pageKey: string, line: string, why: string): AppRun | undefined {
+    const last = this.refusedPageRuns.get(pageKey);
+    if (last?.line !== line || last.run.output !== why) return undefined;
+    // Until its save answers, the app does not hold it yet.
+    return last.saving || app.runs.includes(last.run) ? last.run : undefined;
   }
 
   /** A run the office refused: nothing started, so it is no longer running. */
@@ -477,9 +533,11 @@ export class AppsService {
     if (missing) return Fail(missing);
     const floorId = on ?? app.floorId;
     if (!this.appRules.availableOn(app, floorId))
-      return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} is not on that floor.`),
+      );
     if (!app.lead || !app.grants.lead)
-      return Fail(new InvalidAppFailure(`${app.title} has no lead to ask.`));
+      return Fail(new InvalidAppFailure(`${this.written.quotable(app.title)} has no lead to ask.`));
     if (!request.trim()) return Fail(new InvalidAppFailure('Say what the lead should do.'));
     return this.startLead(app, request.trim(), floorId, app.lead);
   }
@@ -592,7 +650,9 @@ export class AppsService {
     const [app, missing] = this.find(appId);
     if (missing) return Fail(missing);
     if (!this.appRules.availableOn(app, floorId))
-      return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+      return Fail(
+        new InvalidAppFailure(`${this.written.quotable(app.title)} is not on that floor.`),
+      );
     const hung = this.list().filter(
       (each) => each.id !== app.id && this.appRules.onWallOf(each, floorId),
     );

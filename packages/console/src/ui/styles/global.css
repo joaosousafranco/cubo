@@ -332,6 +332,8 @@
   --normal-bg: var(--popover);
   --normal-text: var(--popover-foreground);
   --normal-border: var(--border);
+  /* An open dialog turns clicks off around itself; a click on a notification must stop at it, not reach what is under. */
+  pointer-events: auto;
 }
 
 /* The lift: a floor button pressed glows until its floor comes; doors close over the page, show the floor, and part. */

@@ -8,6 +8,13 @@ const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Co
 /** The same, and the blank Braille pattern, which draws nothing. */
 const UNSEEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
+/**
+ * What a name Cubo shows may not hold when it is written, so it reads as what it is: controls, line breaks and the
+ * characters that set the direction of text. A tab is a space to whoever reads it. Joined emoji, and Arabic or Hebrew
+ * words, hold none of them.
+ */
+export const MISLEADING_IN_NAMES = /(?!\t)[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u;
+
 /** Two or more lines in a row with nothing to read on them: they push what follows out of sight. */
 const BLANK_RUN = /\n(?:[^\S\n]*\n){2,}/g;
 

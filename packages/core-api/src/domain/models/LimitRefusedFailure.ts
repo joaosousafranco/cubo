@@ -1,3 +1,4 @@
+import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
 import { Failure } from '@jsfsi-core/ts-crossplatform';
 
 /** A limit stopped a command: the office refused it without asking anyone. */
@@ -8,6 +9,11 @@ export class LimitRefusedFailure extends Failure {
     public readonly variable?: string,
   ) {
     super();
+  }
+
+  /** Why, for the console to word to the user. */
+  get refusal(): CommandRefusal {
+    return { kind: 'limit', limit: this.limit };
   }
 
   /** What an agent is told: the user was not asked, so it does not blame them. */

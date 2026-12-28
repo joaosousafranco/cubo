@@ -13,6 +13,9 @@ import {
   MAX_RUN_OUTPUT,
   MAX_STATE_LINE,
 } from '@cubo/contract/kernel/Apps';
+import { MISLEADING_IN_NAMES } from '@cubo/contract/kernel/PlainTexts';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import {
@@ -49,6 +52,7 @@ export class AppRules {
   constructor(
     private readonly skillFiles: SkillFiles,
     private readonly appInput: AppInput,
+    private readonly written: WrittenOutTexts,
   ) {}
 
   /** Why a page's input may not reach a command, in words, or nothing when it may. */
@@ -61,6 +65,12 @@ export class AppRules {
 
   private invalid<T>(message: string): Result<T, InvalidAppFailure> {
     return Fail(new InvalidAppFailure(message));
+  }
+
+  private misleading<T>(what: string): Result<T, InvalidAppFailure> {
+    return this.invalid(
+      `${what} may not hold control characters, line breaks or text-direction characters.`,
+    );
   }
 
   /** A command's name from its title: "Refresh notes" is refresh-notes. */
@@ -80,14 +90,16 @@ export class AppRules {
     const name = this.nameOf(title);
     if (!name || title.length > MAX_TITLE)
       return this.invalid(`A command's title has 1 to ${MAX_TITLE} characters.`);
+    if (MISLEADING_IN_NAMES.test(title)) return this.misleading('A command’s title');
     const fields = new Map<string, string>();
     for (const line of lines) {
-      const field = /^(run|state|lead):\s*(.*)$/i.exec(line.trim());
+      const field = /^(run|state|lead):\s*(.*)$/is.exec(line.trim());
       if (field) fields.set(field[1]!.toLowerCase(), field[2]!.trim());
     }
     const run = fields.get('run') ?? '';
     if (!run || run.length > MAX_RUN)
       return this.invalid(`"${title}" needs a "Run:" line with its shell command.`);
+    if (MISLEADING_IN_NAMES.test(run)) return this.misleading(`The "Run:" line of "${title}"`);
     if (run.toUpperCase().includes(APP_INPUT_VARIABLE)) {
       return this.invalid(
         `"${title}" names ${APP_INPUT_VARIABLE} on its "Run:" line: read ${APP_INPUT_VARIABLE} inside the script, so ` +
@@ -160,6 +172,7 @@ export class AppRules {
     const title = fields.get('title') || name;
     if (title.length > MAX_TITLE)
       return this.invalid(`An app's title has at most ${MAX_TITLE} characters.`);
+    if (MISLEADING_IN_NAMES.test(title)) return this.misleading('An app’s title');
     const description = fields.get('description') ?? '';
     if (!description || description.length > MAX_DESCRIPTION) {
       return this.invalid(
@@ -180,7 +193,7 @@ export class AppRules {
     const first = body.findIndex((line) => /^##\s+/.test(line));
     const sections: { heading: string; lines: string[] }[] = [];
     for (const line of first < 0 ? [] : body.slice(first)) {
-      const heading = /^##\s+(.*)$/.exec(line);
+      const heading = /^##\s+(.*)$/s.exec(line);
       if (heading) sections.push({ heading: heading[1]!, lines: [] });
       else sections.at(-1)!.lines.push(line);
     }
@@ -297,9 +310,17 @@ export class AppRules {
     return { at, line: state.split('\n', 1)[0]!.slice(0, MAX_STATE_LINE) };
   }
 
+  /** A run as the console shows it: its note names the app as it is shown. */
+  private shownRun(run: AppRun): AppRun {
+    const { note } = run;
+    if (!note || !('app' in note)) return run;
+    return { ...run, note: { ...note, app: this.written.writtenOut(note.app) } };
+  }
+
   /**
    * The app as the office snapshot shows it: without its page or its states, which can be of any size, but with a mark of
-   * each state, so a browser knows when to read one again.
+   * each state, so a browser knows when to read one again. An app installed before a title with what would not show was
+   * refused keeps it, so here it is written out.
    */
   appView(app: App, running: readonly string[]) {
     const {
@@ -321,6 +342,8 @@ export class AppRules {
     );
     return {
       ...rest,
+      title: this.written.writtenOut(rest.title),
+      runs: rest.runs.map((run) => this.shownRun(run)),
       ...(stateMark ? { stateMark } : {}),
       ...(Object.keys(stateMarks).length > 0 ? { stateMarks } : {}),
       running,
@@ -364,7 +387,7 @@ export class AppRules {
     const runs = [...app.runs, { ...run, output: run.output.slice(-MAX_RUN_OUTPUT) }].slice(
       -MAX_APP_RUNS,
     );
-    if (!command.state || printed === undefined) return { ...app, runs, updatedAt: run.at };
+    if (!command.state || printed === undefined) return { ...app, runs };
     const changed =
       floorId === app.floorId
         ? { state: printed, stateAt: run.at }
@@ -372,7 +395,7 @@ export class AppRules {
             states: { ...app.states, [floorId]: printed },
             statesAt: { ...app.statesAt, [floorId]: run.at },
           };
-    return { ...app, ...changed, runs, updatedAt: run.at };
+    return { ...app, ...changed, runs };
   }
 
   /** The app with the walls it hangs on: none is left out. */

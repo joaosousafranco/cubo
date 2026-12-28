@@ -143,13 +143,15 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('playbook'),
-    /** Where a task's playbook got to: a step for you, a gate that kept failing, or the end. */
+    /** Where a task's playbook got to: a step for you, a gate that did not pass, or the end. */
     event: z.enum(['yourStep', 'blocked', 'done']),
     taskId: z.string(),
     title: z.string(),
     staffId: z.string().optional(),
     playbook: z.string(),
     step: z.string(),
+    /** The checks of a blocked step's gate the office would not start, by title. */
+    refusedChecks: z.array(z.string()).optional(),
   }),
   /** Accepted work wrote its intended change into the floor's spec: the requirements it changed and those it skipped. */
   z.object({

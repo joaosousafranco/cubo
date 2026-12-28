@@ -140,7 +140,7 @@ export class TestModels {
   readonly typeIdentityReading = new TypeIdentityReading(this.oracleText);
   readonly agentTypeRules = new AgentTypeRules(this.typeIdentityReading, this.officeTools);
   readonly appInput = new AppInput();
-  readonly appRules = new AppRules(this.skillFiles, this.appInput);
+  readonly appRules = new AppRules(this.skillFiles, this.appInput, new WrittenOutTexts());
   readonly browser = new Browser();
   readonly fingerprint = new Fingerprint();
   readonly builtInAgentTypes = new BuiltInAgentTypes(this.fingerprint);

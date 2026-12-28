@@ -1137,7 +1137,10 @@ describe('CommandPalette', () => {
         found: expect.arrayContaining([expect.stringContaining('Run Release notes: Refresh')]),
         apps: expect.arrayContaining([expect.stringContaining('Open app: Release notes')]),
         sent: [
-          { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+          {
+            name: 'apps.run',
+            input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+          },
           { name: 'apps.page', input: { appId: 'app-1' } },
         ],
         dialog: true,

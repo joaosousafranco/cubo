@@ -1,4 +1,5 @@
 import type { CommandResult, ParsedCommand } from '@cubo/contract/contract/Commands';
+import { PERSON_RUN_MARK } from '@cubo/contract/kernel/Apps';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -91,11 +92,13 @@ export class AppsController {
     return commandResult(failure ? Fail(failure) : Ok({ id: app.id }));
   }
 
+  /** Only a run the console marked as the person's click is theirs; any other has the limits read, as a page's run. */
   @Command('apps.run')
   async run(
-    @CommandInput('apps.run') { appId, command, floorId, input }: ParsedCommand<'apps.run'>,
+    @CommandInput('apps.run') { appId, command, floorId, input, mark }: ParsedCommand<'apps.run'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.apps.run(appId, command, 'you', floorId, input));
+    const by = mark === PERSON_RUN_MARK ? 'you' : 'page';
+    return commandResult(await this.apps.run(appId, command, by, floorId, input));
   }
 
   @Command('apps.ask')

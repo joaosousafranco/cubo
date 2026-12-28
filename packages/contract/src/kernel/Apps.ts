@@ -1,3 +1,5 @@
+import type { CommandRefusal } from './CommandRefusal';
+
 /** A command of an app: one of the project's own shell commands, run in the floor's folder with no model. */
 export type AppCommand = {
   /** Its id within the app, from its title. */
@@ -29,8 +31,14 @@ export type AppGrants = {
   readonly commands: readonly string[];
 };
 
-/** Who ran an app's command. */
-export const APP_RUNNERS = ['you', 'tool', 'automation'] as const;
+/**
+ * The mark the console puts on a run the person started themselves, with its Run button or its command palette. A run
+ * without it, or with any other, is not the person's: the limits are read before it starts.
+ */
+export const PERSON_RUN_MARK = 'person';
+
+/** Who ran an app's command: you, its page asking without a click of yours, a person's tool or an automation. */
+export const APP_RUNNERS = ['you', 'page', 'tool', 'automation'] as const;
 
 export type AppRunner = (typeof APP_RUNNERS)[number];
 
@@ -46,6 +54,8 @@ export type AppRun = {
    * the note was typed may hold a plain string here instead: the console hides it, so read it as unknown, not as a note.
    */
   readonly note?: AppRunNote;
+  /** Why the office did not start it, when it refused. */
+  readonly refused?: CommandRefusal;
 };
 
 /**

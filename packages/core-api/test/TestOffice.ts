@@ -628,6 +628,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     dataFolder,
     models.appRules,
     rules,
+    new WrittenOutTexts(),
   );
   const designRecords = new InMemoryRepository<Design>(options.designs ?? []);
   const designs = new DesignStudio(
