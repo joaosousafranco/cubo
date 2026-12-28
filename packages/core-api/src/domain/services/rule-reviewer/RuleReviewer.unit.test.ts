@@ -1819,6 +1819,36 @@ describe('RuleReviewer, a model that cannot tell what an action does', () => {
     });
   });
 
+  it('says which asking rule the action may fall under, beside the block rule', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(cannotTell(['r2']));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict).toMatchObject({
+      kind: 'failed',
+      review: { cause: 'unclear', mayApply: [ASK_RULE], unchecked: [BLOCK_RULE] },
+    });
+  });
+
+  it('says of no rule that it may apply when it names none', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    askMeasured.mockResolvedValue(cannotTell([]));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict.kind === 'failed' && verdict.review).not.toHaveProperty('mayApply');
+  });
+
   it('lets a block it names stand', async () => {
     // Arrange
     const { addRule, check, askMeasured } = await setup();

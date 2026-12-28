@@ -415,8 +415,10 @@ export class RuleReviewer {
       const verdict = this.reviewing.verdict(said.cited);
       // A block it names stands. Otherwise, not telling is no answer to a rule it did not name.
       const blocks = aliased.some((rule) => rule.outcome === 'block');
-      if (said.unclear && verdict !== 'block' && (verdict === 'none' || blocks))
-        return failed('unclear', cost);
+      if (said.unclear && verdict !== 'block' && (verdict === 'none' || blocks)) {
+        const mayApply = said.cited.map((cited) => cited.sentence);
+        return failed('unclear', { ...cost, ...(mayApply.length > 0 ? { mayApply } : {}) });
+      }
       // What does not show may say something else to whoever runs it.
       if (verdict === 'none' && sent.invisible) return failed('invisible', cost);
       // What was hidden may be what a rule is about, so finding none says nothing.
