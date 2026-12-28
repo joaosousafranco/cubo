@@ -316,7 +316,7 @@ export class ACPTranslation {
       ...(detail ? { detail } : {}),
       ...(detailCut === undefined ? {} : { detailCut }),
       ...(paths.length > 0 ? { paths } : {}),
-      ...this.commandWordsOf(toolCall),
+      ...this.withLineRead(this.commandWordsOf(toolCall), toolCall, detailCut),
       ...this.commandPartsOf(toolCall),
       ...this.startsOf(toolCall, detail),
     };
@@ -545,7 +545,26 @@ export class ACPTranslation {
     if (nested.tooDeep()) return nested.words().join(' ');
     return JSON.stringify(value).length < INDENTED_BELOW
       ? JSON.stringify(value, null, 2)
-      : JSON.stringify(value, null, 1).replace(/\n */g, ' ');
+      : this.onOneLine(value);
+  }
+
+  private onOneLine(value: unknown): string {
+    return JSON.stringify(value, null, 1).replace(/\n */g, ' ');
+  }
+
+  /**
+   * Indentation takes room on the card. Where that cut a request that names no command, its limits also read what the
+   * card would have held of the input on one line.
+   */
+  private withLineRead(
+    words: CommandWords,
+    { title, rawInput }: acp.ToolCallUpdate,
+    detailCut: number | undefined,
+  ): CommandWords {
+    if (words.command !== undefined || detailCut === undefined) return words;
+    if (rawInput === undefined || new NestedInput(rawInput).tooDeep()) return words;
+    const line = `${title ?? ''}\n${this.onOneLine(rawInput).slice(0, MAX_DETAIL)}`;
+    return { ...words, commandContext: [...(words.commandContext ?? []), line] };
   }
 
   /** Whether the shell that runs a command quotes otherwise than a POSIX one: PowerShell, and any on Windows. */

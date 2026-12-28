@@ -1729,21 +1729,23 @@ describe('ACPTranslation, how a tool’s input is written on the card', () => {
     expect(request.detail).toBe('{\n  "to": "ada",\n  "body": "hi"\n}');
   });
 
-  it('keeps each field on its line for a limit’s *', () => {
+  it('lets a limit read as much of a long input as one line holds', () => {
     // Arrange
-    const limit: Rule = { ...NO_SHIPPING, text: '*shipit*now*' };
+    const limit: Rule = { ...NO_SHIPPING, text: '*"zz": "shipit"*' };
+    // Indented, the last field falls past what the card holds; on one line it does not.
+    const rawInput = {
+      ...Object.fromEntries(Array.from({ length: 150 }, (_, at) => [`k${1000 + at}`, 1])),
+      zz: 'shipit',
+    };
 
     // Act
-    const request = requestFor({ note: 'shipit', when: 'now' });
+    const request = requestFor(rawInput);
 
     // Assert
-    expect(
-      matching.brokenLimit(
-        [limit],
-        { ...request, toolKind: 'execute', commandContext: [] },
-        '/work',
-      ),
-    ).toBeUndefined();
+    expect(request.detail).not.toContain('shipit');
+    expect(matching.brokenLimit([limit], { ...request, toolKind: 'execute' }, '/work')?.id).toBe(
+      'no-shipping',
+    );
   });
 
   it.each<[string, number, string]>([
