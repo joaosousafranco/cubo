@@ -289,13 +289,18 @@ export class ACPTranslation {
         ? titled
         : undefined;
     const wholes = command === undefined ? [] : this.joinedTo(command, key, values);
-    const context = [label === undefined ? titled : undefined, ...wholes, ...others].filter(
-      (text): text is string => Boolean(text),
-    );
+    const caretless = command === undefined ? [] : this.withoutCarets([command, ...wholes]);
+    const context = [
+      label === undefined ? titled : undefined,
+      ...wholes,
+      ...others,
+      ...caretless,
+    ].filter((text): text is string => Boolean(text));
     return {
       ...(command === undefined ? {} : { command }),
       ...(context.length > 0 ? { commandContext: context } : {}),
       ...(label === undefined ? {} : { commandLabel: label }),
+      ...(caretless.length > 0 ? { caretless } : {}),
       ...(command !== undefined && (listed || this.quotesOtherwise(shell))
         ? { otherShell: true }
         : {}),
@@ -362,6 +367,15 @@ export class ACPTranslation {
       }
     }
     return words;
+  }
+
+  /**
+   * On Windows a command goes through `cmd.exe`, which takes `^` off it: each line that holds one is also read without
+   * them. More text to match, so it can only refuse more.
+   */
+  private withoutCarets(lines: readonly string[]): readonly string[] {
+    if (this.platform !== 'win32') return [];
+    return lines.filter((line) => line.includes('^')).map((line) => line.replaceAll('^', ''));
   }
 
   private writtenAs(value: unknown): string {
@@ -441,22 +455,10 @@ export class ACPTranslation {
     return {
       command,
       args,
-      words: this.withoutCarets(words, [command, ...args].join(' ')),
+      words,
       env: Object.fromEntries((params.env ?? []).map(({ name, value }) => [name, value])),
       ...(params.cwd ? { cwd: params.cwd } : {}),
       ...(params.outputByteLimit ? { outputByteLimit: params.outputByteLimit } : {}),
-    };
-  }
-
-  /**
-   * On Windows the office starts a command through `cmd.exe`, which takes `^` off it: the limits also read the line
-   * without them. One more text to match, so it can only refuse more.
-   */
-  private withoutCarets(words: CommandWords, line: string): CommandWords {
-    if (this.platform !== 'win32' || !line.includes('^')) return words;
-    return {
-      ...words,
-      commandContext: [...(words.commandContext ?? []), line.replaceAll('^', '')],
     };
   }
 

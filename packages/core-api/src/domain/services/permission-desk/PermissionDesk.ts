@@ -103,7 +103,7 @@ export class PermissionDesk {
       return CANCELLED;
     }
     // What the limits match against goes no further than them: not to the console, the journal or the director.
-    const { command, commandContext, commandLabel, otherShell, ...asked } = request;
+    const { command, commandContext, commandLabel, otherShell, caretless, ...asked } = request;
     const full: PermissionRequest = {
       ...asked,
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
@@ -130,11 +130,11 @@ export class PermissionDesk {
         void this.askDirector(task, full);
       return waiting;
     }
-    if (this.reachesOffice(full)) {
+    if (this.reachesOffice(full, caretless)) {
       this.noteRefused(taskId, full.title, OFFICE_ADDRESS_REFUSAL);
       return this.refusalOf(full);
     }
-    const words = { command, commandContext, commandLabel, otherShell };
+    const words = { command, commandContext, commandLabel, otherShell, caretless };
     const limit = await this.limitOn(task, full, words);
     if (limit) return { ...this.refusalOf(full), limit };
     const [agentType] = await this.agentTypes.get(task.agentTypeId);
@@ -194,7 +194,7 @@ export class PermissionDesk {
       requestedAt: this.clock.now(),
     };
     const noted = title.slice(0, TERMINAL_TITLE_MAX);
-    if (this.reachesOffice(request)) {
+    if (this.reachesOffice(request, words.caretless)) {
       this.noteRefused(taskId, noted, OFFICE_ADDRESS_REFUSAL);
       return Fail(new OfficeAddressRefusedFailure());
     }
@@ -225,10 +225,13 @@ export class PermissionDesk {
    * request, so a command that builds the address another way, or a harness that follows a redirect to it, gets through.
    * The office's own browser and HTTP tools check at the protocol level; this only keeps an honest agent off it.
    */
-  private reachesOffice({ toolKind, title, detail }: PermissionRequest): boolean {
+  private reachesOffice(
+    { toolKind, title, detail }: PermissionRequest,
+    caretless: readonly string[] = [],
+  ): boolean {
     return (
       (toolKind === 'fetch' || toolKind === 'execute') &&
-      this.office.named(`${title}\n${detail ?? ''}`)
+      this.office.named([title, detail ?? '', ...caretless].join('\n'))
     );
   }
 

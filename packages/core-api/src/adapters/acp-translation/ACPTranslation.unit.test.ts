@@ -544,6 +544,32 @@ describe('ACPTranslation', () => {
       expect(request.otherShell).toBe(true);
     });
 
+    it.each([
+      ['a line', { command: 'git pu^sh --for^ce' }, 'git push --force'],
+      ['a program and its arguments', { command: 'git', args: ['pu^sh'] }, 'git push'],
+    ])('also reads %s without carets on Windows', (_name, rawInput, line) => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+      const params = { sessionId: 's1', toolCall: { toolCallId: 't1', rawInput }, options: [] };
+
+      // Act
+      const onWindows = windows.permissionRequestFrom(params);
+      const elsewhere = translation.permissionRequestFrom(params);
+
+      // Assert
+      expect({
+        context: onWindows.commandContext,
+        caretless: onWindows.caretless,
+        elsewhere: elsewhere.caretless,
+      }).toEqual({
+        context: expect.arrayContaining([line]),
+        caretless: [line],
+        elsewhere: undefined,
+      });
+    });
+
     it('ignores an action kind a harness sends, so only the office can mark a request as acting outside', () => {
       // Arrange
       const params = {
@@ -1098,9 +1124,14 @@ describe('ACPTranslation', () => {
       const whole = windows.terminalRunFrom({ sessionId: 's', command: 'r^m -rf x' }).words;
 
       // Assert
-      expect({ split: split.commandContext, whole: whole.commandContext }).toEqual({
+      expect({
+        split: split.commandContext,
+        whole: whole.commandContext,
+        caretless: whole.caretless,
+      }).toEqual({
         split: expect.arrayContaining(['git pu^sh --for^ce', 'git push --force']),
         whole: ['rm -rf x'],
+        caretless: ['rm -rf x'],
       });
     });
 
@@ -1192,6 +1223,28 @@ describe('ACPTranslation', () => {
 
       // Assert
       expect(result).toBeUndefined();
+    });
+
+    it('lets an everyday command with a caret through on Windows', () => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+      const rawInput = { command: 'git diff HEAD^' };
+      const request = windows.permissionRequestFrom({
+        sessionId: 's',
+        toolCall: { toolCallId: 't', kind: 'execute', title: rawInput.command, rawInput },
+        options: [],
+      });
+
+      // Act
+      const result = matching.brokenLimit(RULES, request, '/work/app');
+
+      // Assert
+      expect({ caretless: request.caretless, result: result?.id }).toEqual({
+        caretless: ['git diff HEAD'],
+        result: undefined,
+      });
     });
   });
 

@@ -524,7 +524,7 @@ describe('PermissionDesk', () => {
       const permissions = deskOf(journal, new FixedClock(), {
         limits: { broken, allowed: async () => undefined },
       });
-      const title = `curl http://127.0.0.1:4517/api/snapshot?q=${'x'.repeat(100)}`;
+      const title = `curl -H "x: ${'x'.repeat(100)}" http://127.0.0.1:4517/api/snapshot`;
 
       // Act
       const [, refused] = await permissions.checkCommand('task-1', { title, command: 'curl' });
@@ -550,9 +550,46 @@ describe('PermissionDesk', () => {
       });
     });
 
+    it('refuses a command about to start that names the office once its carets are off', async () => {
+      // Arrange
+      const { journal } = await dialed();
+      const permissions = deskOf(journal, new FixedClock());
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', {
+        title: 'curl http://127.0.0^.1:4517/api/snapshot',
+        caretless: ['curl http://127.0.0.1:4517/api/snapshot'],
+      });
+
+      // Assert
+      expect(refused).toEqual(new OfficeAddressRefusedFailure());
+    });
+
+    it('refuses a request that names the office once its carets are off, asking nobody', async () => {
+      // Arrange
+      const { journal } = await dialed();
+      const permissions = deskOf(journal, new FixedClock());
+
+      // Act
+      await permissions.ask('task-1', {
+        ...run('curl http://127.0.0^.1:4517/api/snapshot'),
+        caretless: ['curl http://127.0.0.1:4517/api/snapshot'],
+      });
+
+      // Assert
+      expect({
+        waiting: journal.get('task-1')!.pendingPermission,
+        entries: (await journal.transcript('task-1'))[0],
+      }).toEqual({
+        waiting: undefined,
+        entries: [expect.objectContaining({ rule: OFFICE_ADDRESS_REFUSAL })],
+      });
+    });
+
     const words = {
       command: 'echo secret-command',
       commandContext: ['secret-context'],
+      caretless: ['secret-caretless'],
       otherShell: true as const,
     };
 
