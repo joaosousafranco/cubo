@@ -289,7 +289,12 @@ describe('HarnessesPage', () => {
     }).toEqual({
       success: [],
       error: [
-        ['The agent could not start: no npx', { id: 'refusal::The agent could not start: no npx' }],
+        [
+          'The agent could not start: no npx',
+          expect.objectContaining({
+            id: expect.stringMatching(/^refusal::The agent could not start: no npx:\d+$/),
+          }),
+        ],
       ],
     });
   });
