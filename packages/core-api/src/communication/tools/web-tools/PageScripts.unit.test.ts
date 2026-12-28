@@ -8,6 +8,15 @@ const scripts = new PageScripts();
 const onPage = (command: PageCommand) => scripts.onPage(command, ADDRESS_LOGIN.source);
 const focused = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
 
+/** The fingerprint a read made to act on an element gives, as the tool holds it between the card and the act. */
+function fingerprintOf(ref: number): string {
+  const read = onPage({ do: 'point', ref, act: true });
+  return typeof read === 'object' && read && 'fingerprint' in read ? `${read.fingerprint}` : '';
+}
+/** Chooses as the tool does: with the fingerprint of what its card was made from. */
+const choose = (ref: number, values: readonly string[], fingerprint = fingerprintOf(ref)) =>
+  onPage({ do: 'select', ref, values, fingerprint });
+
 function show(html: string) {
   document.title = 'Orders';
   document.body.innerHTML = html;
@@ -20,6 +29,13 @@ function boxed(selector: string, box = { x: 10, y: 20, width: 100, height: 40 })
   if (!element) throw new Error(`no ${selector}`);
   element.getBoundingClientRect = () => DOMRect.fromRect(box);
   return element;
+}
+
+/** Gives every element a size, those made later among them: jsdom lays nothing out, and a field must show. */
+function sized() {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 10, y: 20, width: 100, height: 40 }),
+  );
 }
 
 /** What CSS writes before and after an element, by the element's id and the side. */
@@ -436,7 +452,155 @@ describe('onPage', () => {
     });
   });
 
+  describe('fill', () => {
+    let commands: [string, string | undefined][] = [];
+    const fill = (ref: number, text: string, clear = true, fingerprint = fingerprintOf(ref)) =>
+      onPage({ do: 'fill', ref, text, clear, fingerprint });
+
+    beforeEach(() => {
+      commands = [];
+      sized();
+      // jsdom has no editing commands: what is asked of the browser is noted, with the element it would go to.
+      Object.defineProperty(document, 'execCommand', {
+        configurable: true,
+        value: (command: string, _ui?: boolean, value?: string) => {
+          commands.push([command, value]);
+          return true;
+        },
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'execCommand');
+    });
+
+    function marked(html: string) {
+      show(html);
+      onPage({ do: 'snapshot', limit: 1000 });
+    }
+
+    it('says which fields it can fill, with what each is known by', () => {
+      // Arrange
+      marked(`<input><input type="password"><input type="email"><input type="number"><input type="search">
+<input type="tel"><input type="url"><textarea></textarea><input type="date"><input type="time">
+<input type="range"><input type="color"><input type="checkbox"><div contenteditable="true">d</div><select></select>`);
+
+      // Act
+      const reads = Array.from({ length: 15 }, (_, at) =>
+        onPage({ do: 'point', ref: at + 1, act: true }),
+      );
+
+      // Assert
+      expect(reads.map((read) => Reflect.get(Object(read), 'fillable') === true)).toEqual([
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+      ]);
+      expect(new Set(reads.map((read) => Reflect.get(Object(read), 'fingerprint'))).size).toBe(15);
+    });
+
+    it('focuses the field, selects what it holds and puts the text over it', () => {
+      // Arrange
+      marked('<input value="old">');
+      const field = document.querySelector('input');
+
+      // Act
+      const answer = fill(1, 'new');
+
+      // Assert
+      expect([
+        answer,
+        commands,
+        document.activeElement === field,
+        field?.selectionEnd,
+      ]).toMatchObject([{ outcome: 'done' }, [['insertText', 'new']], true, 3]);
+    });
+
+    it('adds after what the field holds, and empties it for no text', () => {
+      // Arrange
+      marked('<textarea>old</textarea>');
+      const field = document.querySelector('textarea');
+      field?.setSelectionRange(3, 3);
+
+      // Act
+      fill(1, '!', false);
+      const kept = field?.selectionStart;
+      fill(1, '');
+
+      // Assert
+      expect([kept, commands]).toEqual([
+        3,
+        [
+          ['insertText', '!'],
+          ['delete', undefined],
+        ],
+      ]);
+    });
+
+    it.each<[string, (field: HTMLInputElement) => void, object]>([
+      [
+        'the field’s name changed',
+        (field) => field.setAttribute('aria-label', 'Password'),
+        { outcome: 'changed' },
+      ],
+      ['its type changed', (field) => (field.type = 'password'), { outcome: 'changed' }],
+      ['it became a date field', (field) => (field.type = 'date'), { outcome: 'changed' }],
+      [
+        'it was replaced by one that looks the same',
+        (field) => field.replaceWith(field.cloneNode()),
+        { outcome: 'changed' },
+      ],
+      ['it is gone', (field) => field.remove(), { outcome: 'changed', now: { found: false } }],
+      [
+        'it can no longer be typed in',
+        (field) => (field.readOnly = true),
+        { outcome: 'uneditable' },
+      ],
+      ['it is disabled', (field) => (field.disabled = true), { outcome: 'uneditable' }],
+      [
+        'it is no longer shown',
+        (field) => (field.style.visibility = 'hidden'),
+        { outcome: 'changed', now: { visible: false } },
+      ],
+      [
+        'it passes the focus on',
+        (field) => field.addEventListener('focus', () => document.querySelector('button')!.focus()),
+        { outcome: 'unfocused' },
+      ],
+      [
+        'its focus handler renames it',
+        (field) =>
+          field.addEventListener('focus', () => field.setAttribute('aria-label', 'Password')),
+        { outcome: 'changed' },
+      ],
+    ])('puts no text anywhere when %s', (_case, change, expected) => {
+      // Arrange
+      marked('<input aria-label="Search"><button>Go</button>');
+      const read = fingerprintOf(1);
+      change(document.querySelector('input')!);
+
+      // Act
+      const answer = fill(1, 'shoes', true, read);
+
+      // Assert
+      expect([answer, commands]).toMatchObject([expected, []]);
+    });
+  });
+
   describe('select', () => {
+    beforeEach(() => sized());
+
     function marked(html: string) {
       show(html);
       onPage({ do: 'snapshot', limit: 1000 });
@@ -453,13 +617,13 @@ describe('onPage', () => {
       );
 
       // Act
-      const byText = onPage({ do: 'select', ref: 1, values: ['Closed'] });
-      const byValue = onPage({ do: 'select', ref: 1, values: ['o', 'Unknown'] });
+      const byText = choose(1, ['Closed']);
+      const byValue = choose(1, ['o', 'Unknown']);
 
       // Assert
-      expect([byText, byValue, changes]).toEqual([
-        { found: true, chosen: ['Closed'], missing: [] },
-        { found: true, chosen: ['Open'], missing: ['Unknown'] },
+      expect([byText, byValue, changes]).toMatchObject([
+        { outcome: 'done', chosen: ['Closed'], missing: [] },
+        { outcome: 'done', chosen: ['Open'], missing: ['Unknown'] },
         ['input', 'change', 'input', 'change'],
       ]);
     });
@@ -471,13 +635,13 @@ describe('onPage', () => {
       );
 
       // Act
-      const none = onPage({ do: 'select', ref: 1, values: ['Z'] });
-      const many = onPage({ do: 'select', ref: 2, values: ['y'] });
+      const none = choose(1, ['Z']);
+      const many = choose(2, ['y']);
 
       // Assert
-      expect([none, many]).toEqual([
-        { found: true, chosen: ['B'], missing: ['Z'] },
-        { found: true, chosen: ['x', 'y'], missing: [] },
+      expect([none, many]).toMatchObject([
+        { chosen: ['B'], missing: ['Z'] },
+        { chosen: ['x', 'y'], missing: [] },
       ]);
     });
 
@@ -486,15 +650,49 @@ describe('onPage', () => {
       marked('<button>Go</button>');
 
       // Act
-      const answers = [
-        onPage({ do: 'select', ref: 1, values: ['a'] }),
-        onPage({ do: 'select', ref: 9, values: ['a'] }),
-      ];
+      const answers = [choose(1, ['a']), choose(9, ['a'], 'none')];
 
       // Assert
-      expect(answers).toEqual([
-        { found: true, chosen: [], missing: ['a'] },
-        { found: false, chosen: [], missing: ['a'] },
+      expect(answers).toMatchObject([
+        { outcome: 'done', chosen: [], missing: ['a'] },
+        { outcome: 'changed', now: { found: false } },
+      ]);
+    });
+
+    it.each<[string, (select: HTMLSelectElement) => void]>([
+      ['the words of an option', (select) => (select.options[1]!.text = 'Delete')],
+      ['the value of an option', (select) => (select.options[1]!.value = 'all')],
+      ['an option that was added', (select) => select.add(new Option('Delete'))],
+      ['an option that was disabled', (select) => (select.options[1]!.disabled = true)],
+      ['where its form goes', (select) => select.form!.setAttribute('action', '/wipe')],
+      [
+        'its form, for one that goes to the same place',
+        (select) => {
+          const form = select.form!.cloneNode() as HTMLFormElement;
+          select.form!.replaceWith(form);
+          form.append(select);
+        },
+      ],
+      ['its label', (select) => select.setAttribute('aria-label', 'Account')],
+      [
+        'the element, for one that looks the same',
+        (select) => select.replaceWith(select.cloneNode(true)),
+      ],
+    ])('chooses nothing when what was read changed: %s', (_case, change) => {
+      // Arrange
+      marked(
+        '<form action="/a"><select aria-label="Size"><option>S</option><option>L</option></select></form>',
+      );
+      const read = fingerprintOf(1);
+      change(document.querySelector('select')!);
+
+      // Act
+      const answer = choose(1, ['L'], read);
+
+      // Assert
+      expect([answer, document.querySelector('select')!.selectedIndex]).toMatchObject([
+        { outcome: 'changed', now: { found: true } },
+        0,
       ]);
     });
   });
@@ -1981,16 +2179,18 @@ describe('onPage, choosing where the text and the value of options differ', () =
   const DROP_DOWN =
     '<select data-xpo-ref="1"><option value="Keep">Delete</option><option value="x">Keep</option></select>';
 
+  beforeEach(() => sized());
+
   it('chooses nothing, and says which choice reads two ways', () => {
     // Arrange
     show(DROP_DOWN);
 
     // Act
-    const answer = onPage({ do: 'select', ref: 1, values: ['Keep'] });
+    const answer = choose(1, ['Keep']);
 
     // Assert
-    expect([answer, document.querySelector('select')!.selectedIndex]).toEqual([
-      { found: true, chosen: [], missing: [], split: ['Keep'] },
+    expect([answer, document.querySelector('select')!.selectedIndex]).toMatchObject([
+      { outcome: 'done', chosen: [], missing: [], split: ['Keep'] },
       0,
     ]);
   });
@@ -2002,7 +2202,7 @@ describe('onPage, choosing where the text and the value of options differ', () =
     );
 
     // Act
-    const answer = onPage({ do: 'select', ref: 1, values: ['b'] });
+    const answer = choose(1, ['b']);
 
     // Assert
     expect(answer).toMatchObject({ chosen: ['b'], missing: [] });

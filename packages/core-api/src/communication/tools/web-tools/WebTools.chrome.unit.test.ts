@@ -70,6 +70,29 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
     return Number(ref);
   };
 
+  /**
+   * Runs `script` in the page just before the first call that types or chooses, however it goes about it: a change that
+   * comes between the last thing read and the act, made certain.
+   */
+  const justBefore = (script: string) => {
+    let pending = true;
+    const first = async () => {
+      if (!pending) return;
+      pending = false;
+      await change(script)();
+    };
+    const inspect = browsers.inspect.bind(browsers);
+    const input = browsers.input.bind(browsers);
+    vi.spyOn(browsers, 'inspect').mockImplementation(async (id, expression) => {
+      if (/\{"do":"(fill|select)"/.test(expression)) await first();
+      return inspect(id, expression);
+    });
+    vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
+      if (sent.kind === 'text') await first();
+      return input(id, sent);
+    });
+  };
+
   const call = async (name: string, input: unknown = {}) => {
     const reply = await tools.get(name)?.call({ taskId: 'task-1' }, input);
     return reply?.isError ? `ERROR ${reply.text}` : reply;
@@ -123,6 +146,10 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
     if (typeof opened === 'string' || !opened?.text.startsWith('Opened tab 1.')) {
       throw new Error(`web_open did not open tab 1: ${JSON.stringify(opened)}`);
     }
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -457,7 +484,7 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
     ]);
   });
 
-  describe('with the real Radix parts', () => {
+  describe('with the real React and Radix parts', () => {
     let server: Server;
     let address: string;
 
@@ -500,6 +527,37 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
     afterAll(async () => {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
+    });
+
+    it('types into, adds to and clears a field React controls, and leaves a date field as before', async () => {
+      // Arrange
+      await call('web_go', { url: `${address}/?fields#fields` });
+      await call('web_wait_for', { text: 'name=<old>' });
+      const [name, day] = [await refOf('Name'), await refOf('Day')];
+      const shows = async () => {
+        const read = await call('web_read');
+        return typeof read === 'string' ? read : /name=<.*>/.exec(read?.text ?? '')?.[0];
+      };
+
+      // Act
+      const seen: unknown[] = [];
+      for (const [ref, text, append] of [
+        [name, 'Ada', false],
+        [name, ' Lovelace', true],
+        [name, '', false],
+        [day, '2026-03-05', false],
+      ] as const) {
+        const reply = await call('web_type', { ref, text, append });
+        seen.push([typeof reply === 'string' ? reply : reply?.isError, await shows()]);
+      }
+
+      // Assert
+      expect(seen).toEqual([
+        [false, 'name=<Ada> day=<>'],
+        [false, 'name=<Ada Lovelace> day=<>'],
+        [false, 'name=<> day=<>'],
+        [false, 'name=<> day=<>'],
+      ]);
     });
 
     it.each<[string, string, string, string]>([
@@ -619,6 +677,205 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
     // Assert
     expect(read).toEqual(Array(3).fill({ isError: false, text: '- button "Here" [ref=1]' }));
   });
+
+  it('fills no date field, as before: its parts are typed key by key', async () => {
+    // Arrange
+    await show(`<input id="d" type="date" aria-label="Day">`);
+    const ref = await refOf('Day');
+
+    // Act
+    const typed = await call('web_type', { ref, text: '2026-03-05' });
+    const [held] = await change('d.value')();
+
+    // Assert
+    expect([typed, held]).toMatchObject([{ isError: false }, '']);
+  });
+
+  it('fills every kind of plain field, within its maxlength, with the input and change a page expects', async () => {
+    // Arrange
+    const kinds: [string, string][] = [
+      ['text', 'Ada'],
+      ['password', 's3cret'],
+      ['email', 'ada@example.com'],
+      ['number', '42'],
+      ['search', 'shoes'],
+      ['tel', '123 456'],
+      ['url', 'https://example.com'],
+    ];
+    await show(`${kinds.map(([type]) => `<input type="${type}" id="${type}" aria-label="The ${type}" value="1">`).join('')}
+<textarea id="area" aria-label="The area">1</textarea><input id="short" aria-label="The short" maxlength="3">
+<script>
+window.heard = [];
+for (const name of ['input', 'change'])
+  addEventListener(name, (event) => heard.push([event.target.id, name, event.isTrusted].join(' ')), true);
+</script>`);
+    const all: [string, string][] = [...kinds, ['area', 'one\ntwo'], ['short', 'abcdef']];
+
+    // Act
+    for (const [id, text] of all) {
+      await call('web_type', { ref: await refOf(`The ${id}`), text });
+    }
+    const [held] = await change(
+      `document.activeElement.blur(); [...document.querySelectorAll('input, textarea')].map((f) => f.value)`,
+    )();
+    const [heard] = await change('[...new Set(heard)]')();
+
+    // Assert
+    expect(held).toEqual([...kinds.map(([, text]) => text), 'one\ntwo', 'abc']);
+    expect(heard).toEqual(all.flatMap(([id]) => [`${id} input true`, `${id} change true`]));
+  });
+
+  it('types into a text area after what it holds, and empties it', async () => {
+    // Arrange
+    await show(`<textarea id="f" aria-label="Note"></textarea>`);
+    const ref = await refOf('Note');
+    const held: unknown[] = [];
+
+    // Act
+    for (const [text, append] of [
+      ['one', false],
+      [' two', true],
+      ['', false],
+    ] as const) {
+      await call('web_type', { ref, text, append });
+      held.push((await change('f.value')())[0]);
+    }
+
+    // Assert
+    expect(held).toEqual(['one', 'one two', '']);
+  });
+
+  it('types with the text in the field as it sends a form with Enter', async () => {
+    // Arrange
+    await show(`<form onsubmit="out.textContent = 'sent ' + q.value; return false">
+<input id="q" aria-label="Query"></form><p id="out"></p>`);
+    const ref = await refOf('Query');
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'shoes', submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out]).toMatchObject([{ isError: false }, 'sent shoes']);
+  });
+
+  const ELSEWHERE = `<input id="f" aria-label="Search"><input id="other" aria-label="Other">
+<button id="button">Go</button><iframe id="frame" srcdoc="<input id='inner'>"></iframe>`;
+  const EVERY_VALUE = `[f.value, other.value, frame.contentDocument.getElementById('inner').value]`;
+
+  it.each<[string, string]>([
+    ['another field', 'other.focus()'],
+    ['a button', 'button.focus()'],
+    ['a frame', `frame.contentDocument.getElementById('inner').focus()`],
+  ])(
+    'types into the field the card named when the focus goes to %s as the text goes in',
+    async (_case, script) => {
+      // Arrange
+      await show(ELSEWHERE);
+      const ref = await refOf('Search');
+      justBefore(script);
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'shoes' });
+      const [held] = await change(EVERY_VALUE)();
+
+      // Assert
+      expect([typed, held]).toMatchObject([{ isError: false }, ['shoes', '', '']]);
+    },
+  );
+
+  it('types nothing when the field passes the focus on as the text goes in', async () => {
+    // Arrange
+    await show(ELSEWHERE);
+    const ref = await refOf('Search');
+    // The page may come with the field focused already, and then no focus event would follow.
+    // The page may come with the field focused already, and then no focus event would follow.
+    justBefore(`f.blur(); f.addEventListener('focus', () => other.focus())`);
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'shoes' });
+    const [held] = await change(EVERY_VALUE)();
+
+    // Assert
+    expect([typed, held]).toEqual([expect.stringContaining('The focus is not in'), ['', '', '']]);
+  });
+
+  it.each<[string, string, string]>([
+    ['becomes another field', `f.setAttribute('aria-label', 'Password')`, '- textbox "Password"'],
+    ['becomes a password field', `f.type = 'password'`, '- textbox "Search"'],
+    [
+      'is replaced by one that looks the same',
+      'f.replaceWith(f.cloneNode())',
+      '- textbox "Search"',
+    ],
+  ])(
+    'asks again, and types nothing refused, when the field %s as the text goes in',
+    async (_case, script, now) => {
+      // Arrange
+      await show(ELSEWHERE);
+      const ref = await refOf('Search');
+      justBefore(script);
+      refusing = / \(the page changed\)$/;
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'shoes' });
+      const [held] = await change(EVERY_VALUE)();
+
+      // Assert
+      expect([typed, held, asked.map(({ detail }) => detail)]).toEqual([
+        'ERROR The user did not allow it. Do not try again unless they ask.',
+        ['', '', ''],
+        [`- textbox "Search" [ref=${ref}]: shoes`, `${now} [ref=${ref}]: shoes`],
+      ]);
+    },
+  );
+
+  it('types nothing when the field is gone as the text goes in', async () => {
+    // Arrange
+    await show(ELSEWHERE);
+    const ref = await refOf('Search');
+    justBefore(`f.replaceWith(Object.assign(document.createElement('input'), { id: 'f' }))`);
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'shoes' });
+    const [held] = await change(EVERY_VALUE)();
+
+    // Assert
+    expect([typed, held]).toEqual([
+      `ERROR There is no [ref=${ref}] on the page now. Take a new web_snapshot.`,
+      ['', '', ''],
+    ]);
+  });
+
+  it.each<[string, string]>([
+    ['an option’s words change', `s.options[1].text = 'Delete everything'`],
+    ['an option’s value changes, unseen', `s.options[1].value = 'all'`],
+    ['its form goes elsewhere', `s.form.action = 'https://elsewhere.example/'`],
+    ['its label changes', `s.setAttribute('aria-label', 'Account to delete')`],
+    ['it is replaced by one that looks the same', 's.replaceWith(s.cloneNode(true))'],
+  ])(
+    'asks again, and chooses nothing refused, when %s as the choice is made',
+    async (_case, script) => {
+      // Arrange
+      await show(
+        `<form action="/size"><select id="s" aria-label="Size"><option>S</option><option>L</option></select></form>`,
+      );
+      const ref = await refOf('Size');
+      justBefore(script);
+      refusing = / \(the page changed\)$/;
+
+      // Act
+      const chosen = await call('web_select', { ref, values: ['S', 'L'].slice(1) });
+      const [held] = await change('document.querySelector("select").selectedIndex')();
+
+      // Assert
+      expect([chosen, held, asked.length]).toEqual([
+        'ERROR The user did not allow it. Do not try again unless they ask.',
+        0,
+        2,
+      ]);
+    },
+  );
 
   it('pictures the page', async () => {
     // Act
