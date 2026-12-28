@@ -920,6 +920,30 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       ]);
     });
 
+    it.each<[string, ReviewInput, string]>([
+      [
+        'asks for a password',
+        { title: 'Send', input: { screen: 'Password:', keys: 'typed' } },
+        'password',
+      ],
+      ['acts on a web page', { title: 'Click', tool: 'web_click' }, 'web-action'],
+    ])('asks the person, and no model again, when what is there now %s', async (_case, now, cause) => {
+      // Arrange
+      const desked = await office();
+
+      // Act
+      const decided = await desked.outcome(
+        desked.permissions.ask('task-1', REQUEST, screen('a'), () => now),
+      );
+
+      // Assert
+      expect([decided, desked.check.mock.calls.length, desked.card()?.review?.cause]).toEqual([
+        'card',
+        1,
+        cause,
+      ]);
+    });
+
     it('does not look again after a block', async () => {
       // Arrange
       const desked = await office({ verdict: BLOCK });
