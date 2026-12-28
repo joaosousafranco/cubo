@@ -35,14 +35,22 @@ type Dialled = Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'de
 /** How much a task may do alone: the dial's levels and whether it shows its plan first. */
 export type TaskAutonomy = { readonly levels: AutonomyLevels; readonly planFirst: boolean };
 const PULL_REQUEST = /\bpull[- ]request\b|\bmerge[- ]request\b|\b(?:pr|mr)\s+create\b/i;
-// Before the verb, git takes options, some with a value of their own in the next word. A value never starts with "-",
-// so there is one way to read the words and no run of options makes the match slow.
-const COMMIT =
-  /\bgit\s+(?:(?:-c|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source))\s+[^-\s]\S*\s+|-\S+\s+)*(?:commit|push|tag|merge|rebase|cherry-pick)\b/i;
-const NETWORK =
-  /\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|ci)\b|\bnpx\s|\bpip3?\s+install\b|\buv\s+(?:add|pip)\b|\bcargo\s+(?:add|install)\b|\bgo\s+(?:get|install)\b|\bgem\s+install\b|\b(?:apt|apt-get|brew|choco|winget)\s+install\b|\bdotnet\s+(?:add|restore)\b|\bcurl\b|\bwget\b|\binvoke-webrequest\b|\bgit\s+(?:clone|fetch|pull)\b/i;
-const DELETE =
-  /(?:^|[\s;&|`(])(?:rm|rmdir|del|rd)\s|\bremove-item\b|\bgit\s+(?:clean|reset\s+--hard)\b/i;
+/**
+ * `git` and the options before its verb, some with a value of their own in the next word. A value never starts with "-",
+ * so there is one way to read the words and no run of options makes the match slow.
+ */
+const GIT = String.raw`\bgit\s+(?:(?:-c|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source))\s+[^-\s]\S*\s+|-\S+\s+)*`;
+const COMMIT = new RegExp(String.raw`${GIT}(?:commit|push|tag|merge|rebase|cherry-pick)\b`, 'i');
+const NETWORK = new RegExp(
+  String.raw`\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|ci)\b|\bnpx\s|\bpip3?\s+install\b|\buv\s+(?:add|pip)\b|\bcargo\s+(?:add|install)\b|\bgo\s+(?:get|install)\b|\bgem\s+install\b|\b(?:apt|apt-get|brew|choco|winget)\s+install\b|\bdotnet\s+(?:add|restore)\b|\bcurl\b|\bwget\b|\binvoke-webrequest\b|${GIT}(?:clone|fetch|pull)\b`,
+  'i',
+);
+const DELETE = new RegExp(
+  String.raw`(?:^|[\s;&|${'`'}(])(?:rm|rmdir|del|rd)\s|\bremove-item\b|${GIT}(?:clean|reset\s+--hard)\b`,
+  'i',
+);
+/** A quoted text, or the character a backslash keeps: one word, or part of one, whatever it holds. */
+const KEPT_TOGETHER = /"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|\\./g;
 const SCHEDULE = /\bschedule_/i;
 const SHAPE = /\b(?:rules|skills|playbooks|agent_types|notebook)_(?:add|write|change|remove)\b/i;
 /** What the dial says about a request: its row, its level, and the answer the office gives on its own, if any. */
@@ -146,10 +154,14 @@ export class PermissionPolicy {
 
   /** The row a command's text falls on. */
   private commandKindOf(text: string): ActionKind {
-    if (PULL_REQUEST.test(text)) return 'pullRequest';
-    if (COMMIT.test(text)) return 'commit';
-    if (NETWORK.test(text)) return 'network';
-    if (DELETE.test(text)) return 'delete';
+    // Also read with each quoted or escaped text as a plain word, so that an option's value with a space in it does not
+    // hide the verb after it.
+    const reads = [text, text.replace(KEPT_TOGETHER, '_')];
+    const found = (pattern: RegExp) => reads.some((read) => pattern.test(read));
+    if (found(PULL_REQUEST)) return 'pullRequest';
+    if (found(COMMIT)) return 'commit';
+    if (found(NETWORK)) return 'network';
+    if (found(DELETE)) return 'delete';
     return 'run';
   }
 

@@ -327,6 +327,49 @@ describe('PermissionPolicy', () => {
     );
   });
 
+  describe('git told something before its verb', () => {
+    it.each<[string, ActionKind]>([
+      ['git -C x clean -fd', 'delete'],
+      ['git -C x reset --hard', 'delete'],
+      ['git -C x clone https://example.com/a.git', 'network'],
+      ['git --no-pager -C x pull', 'network'],
+      ['git -C "my dir" clean -fd', 'delete'],
+      ["git -C 'my dir' clone https://example.com/a.git", 'network'],
+      ['git -C my\\ dir clean', 'delete'],
+      ['git --git-dir "a b/.git" fetch', 'network'],
+      ['git --git-dir="a b/.git" fetch', 'network'],
+      ['git -c user.name="A B" commit -m x', 'commit'],
+      ['git -C "a \\"b\\" c" push', 'commit'],
+      ['bash -c "git -C x clean"', 'delete'],
+      ['git -C x status', 'run'],
+      ['git -C "clean" status', 'run'],
+    ])('reads %s as without the option, on the %s row', (title, expected) => {
+      // Arrange
+      const asked = { ...request('execute'), title };
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe(expected);
+    });
+
+    it.each<[readonly string[], ActionKind]>([
+      [['git', '-C', 'my dir', 'clean'], 'delete'],
+      [['git', '-C', 'my "dir"', 'clone', 'u'], 'network'],
+      [['git', '-c', 'user.name=A B', 'push'], 'commit'],
+    ])('reads %j, its words apart, on the %s row', (words, expected) => {
+      // Arrange
+      const asked = { ...request('execute'), title: 'Run command', commandParts: [words] };
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe(expected);
+    });
+  });
+
   describe('a command given in parts', () => {
     const dialOf = (given: Partial<Record<ActionKind, AutonomyLevel>>) => ({
       levels: { ...PRESET_LEVELS.careful, ...given },
