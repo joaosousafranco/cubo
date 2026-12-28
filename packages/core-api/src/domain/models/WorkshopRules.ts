@@ -34,7 +34,8 @@ import { DRAFT_FILES, type RuleDraft } from './Workshop';
 /** The words of a list as prose: `a, b or c`. */
 /** The kinds a workshop drafts: a rule written as a sentence is not drafted as a RULE.md. */
 const DRAFTED_KINDS = RULE_KINDS.filter(
-  (kind): kind is Exclude<RuleKind, 'sentence'> => kind !== 'sentence',
+  (kind): kind is Exclude<RuleKind, 'sentence' | 'exact'> =>
+    kind !== 'sentence' && kind !== 'exact',
 );
 type DraftedKind = (typeof DRAFTED_KINDS)[number];
 

@@ -100,15 +100,11 @@ export class Attention {
   ) {}
 
   /**
-   * The same request, whoever makes it: its title, how much of it was cut and its detail, exactly, as `Rm a` is not
-   * `rm a`. Written as JSON, so that no text of one part reads as the start of the next.
+   * The same request, whoever makes it: the office's digest of all it holds of it, as two cards may read alike and not
+   * be. One the office gave no digest has a row of its own.
    */
-  askKey({
-    title,
-    titleCut,
-    detail,
-  }: Pick<PermissionRequestView, 'title' | 'titleCut' | 'detail'>): string {
-    return `permission:${JSON.stringify([title, titleCut ?? 0, detail ?? ''])}`;
+  askKey({ id, digest }: Pick<PermissionRequestView, 'id' | 'digest'>): string {
+    return `permission:${digest ?? id}`;
   }
 
   /** Whether a tool proposal waits for you: a failed install does not once a newer proposal replaced it. */

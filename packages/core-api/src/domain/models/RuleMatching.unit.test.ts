@@ -217,14 +217,12 @@ describe('RuleMatching', () => {
   });
 
   describe('allowedBy', () => {
-    it('finds the allow rule that holds the very same request, whatever its case and spacing', () => {
+    const typed = aRule({ id: 'tests', kind: 'allow', byTitle: true, text: 'Run  the tests' });
+    const exact = aRule({ id: 'exact', kind: 'exact', digest: 'd-1', text: 'npm test' });
+
+    it('matches a rule you typed by its title, whatever its case and spacing', () => {
       // Arrange
-      const tests = aRule({ id: 'tests', kind: 'allow', text: 'Run  the tests' });
-      const rules = [
-        aRule({ text: 'run the tests' }),
-        aRule({ id: 'lint', kind: 'allow', text: 'npm run lint' }),
-        tests,
-      ];
+      const rules = [aRule({ text: 'run the tests' }), typed];
 
       // Act
       const found = [
@@ -234,6 +232,41 @@ describe('RuleMatching', () => {
 
       // Assert
       expect(found).toEqual(['tests', undefined]);
+    });
+
+    it('allows nothing from a rule that only holds a title', () => {
+      // Arrange
+      const old = aRule({ kind: 'allow', text: 'npm test' });
+
+      // Act
+      const found = models.ruleMatching.allowedBy([old], { title: 'npm test' }, 'd-1');
+
+      // Assert
+      expect(found).toBeUndefined();
+    });
+
+    it('matches an exact rule by its digest alone', () => {
+      // Act
+      const found = [
+        models.ruleMatching.allowedBy([exact], { title: 'another title' }, 'd-1')?.id,
+        models.ruleMatching.allowedBy([exact], { title: 'npm test' }, 'd-2'),
+        models.ruleMatching.allowedBy([exact], { title: 'npm test' }),
+        models.ruleMatching.allowedBy([aRule({ kind: 'exact' })], { title: 'npm test' }),
+      ];
+
+      // Assert
+      expect(found).toEqual(['exact', undefined, undefined, undefined]);
+    });
+
+    it('allows no plan, by a title or by a digest', () => {
+      // Arrange
+      const plan = { title: 'run the tests', toolKind: 'switch_mode' as const };
+
+      // Act
+      const found = models.ruleMatching.allowedBy([typed, exact], plan, 'd-1');
+
+      // Assert
+      expect(found).toBeUndefined();
     });
   });
 

@@ -19,6 +19,7 @@ const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
   check: 1000,
   instruction: 4000,
   allow: 400,
+  exact: 400,
   sentence: 400,
 };
 
@@ -175,10 +176,22 @@ export class RuleMatching {
     return title.trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
-  /** The allow rule that covers a request: you allowed the very same request for good. */
-  allowedBy(rules: readonly Rule[], request: Pick<PermissionRequest, 'title'>): Rule | undefined {
+  /**
+   * The rule that lets a request go ahead: one made with "Always" for its very digest, or one you typed for its title.
+   * No rule approves a plan.
+   */
+  allowedBy(
+    rules: readonly Rule[],
+    request: Pick<PermissionRequest, 'title' | 'toolKind'>,
+    digest?: string,
+  ): Rule | undefined {
+    if (request.toolKind === 'switch_mode') return undefined;
     const words = this.requestWords(request.title);
-    return rules.find((rule) => rule.kind === 'allow' && this.requestWords(rule.text) === words);
+    return rules.find((rule) =>
+      rule.kind === 'exact'
+        ? digest !== undefined && rule.digest === digest
+        : rule.kind === 'allow' && rule.byTitle && this.requestWords(rule.text) === words,
+    );
   }
 
   /** The block of rules a task's every prompt starts with: the limits it cannot break and the instructions it follows. */

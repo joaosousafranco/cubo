@@ -246,7 +246,7 @@ export const docsEn = {
           s1: 'Open the task, or {attention.title} in the top bar.',
           s2: 'Pick one of the quick answers, or {needs.other} to write your own.',
           s3: 'Send the answers: they go back as one message.',
-          t1: 'Permissions an agent asks for also wait there, and so does a command its harness wants to start in a terminal; the autonomy dial decides which reach you. A command you have just allowed starts without a second question, once. Only the very same command counts. A task shows one card at a time, and the next appears once you answer. Only a paired console can answer them.',
+          t1: 'Permissions an agent asks for also wait there, and so does a command its harness wants to start in a terminal; the autonomy dial decides which reach you. A command you have just allowed starts without a second question, once. Only the very same command counts: if the harness adds a variable the card did not show, you are asked again and see it. A task shows one card at a time, and the next appears once you answer. Only a paired console can answer them.',
           t2: 'On a permission card the answers read {attention.allow} and {attention.deny}. When the agent calls an answer something else, its own words show under the button’s name. The conversation’s line about a decided request does the same, saying what was decided and then the agent’s word for it.',
         },
         palette: {
@@ -317,6 +317,8 @@ export const docsEn = {
           t1: 'The bell is red for an error and amber for a warning.',
           t2: 'Choose {attention.allowAll} to answer the same request from several people at once.',
           t3: 'The office answers each request once. “Always” trust is the office’s own rule, so its limits still apply on every call.',
+          t4: '{attention.always} covers that very request: the same title, the same full text and the same kind, upper and lower case and line breaks included. Change anything and you are asked again. It is not offered for a plan, for an action in the office’s browser or terminal tabs, for a request whose full text the office could not read, for one with two ways to allow it once, or for a terminal command outside the task’s folder or with variables of its own.',
+          t5: 'An older allowed request that holds only a title lets nothing through, because a title does not say everything a request would run or change. Open {nav.library}, choose {library.tabRules}: it is marked “{rules.confirmAgain}”. Choose {attention.always} on the next card, or write the rule again, then remove the old one. A rule you write there yourself covers any request with its title.',
         },
         reviewDesk: {
           q: 'How do I review finished work?',

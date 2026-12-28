@@ -1495,6 +1495,7 @@ export const pt: Dictionary = {
       check: 'Verificação',
       instruction: 'Instrução',
       allow: 'Pedido permitido',
+      exact: 'Pedido permitido',
       sentence: 'Regra por palavras suas',
     },
     command: {
@@ -2322,11 +2323,19 @@ export const pt: Dictionary = {
     instructionsHint: 'Texto com que começa cada tarefa abrangida.',
     allowed: 'Autorizados',
     allowedTag: 'sempre neste piso',
-    allowedHint: 'Pedidos que autorizou de vez: o mesmo pedido avança sem perguntar.',
+    allowedHint:
+      'Pedidos que avançam sem perguntar. “Sempre” num cartão abrange apenas esse mesmo pedido; uma regra que escreva aqui abrange qualquer pedido com o mesmo título.',
     addAllowed: 'Adicionar pedido autorizado',
     request: 'Pedido',
     requestPlaceholder: 'Run npm test',
-    goesAhead: 'Avança sem perguntar:',
+    goesAhead: 'Qualquer pedido com este título avança sem perguntar:',
+    goesAheadExact: 'Este pedido, tal e qual, avança sem perguntar:',
+    oldRequest: 'Pedido:',
+    byTitleHint:
+      'Abrange qualquer pedido com este título, execute ou altere o que executar ou alterar.',
+    confirmAgain: 'Precisa de nova confirmação',
+    confirmAgainHow:
+      'Já não deixa passar nada: prima “Sempre” no próximo cartão, ou volte a escrever a regra, e depois remova esta.',
     allowTitle: 'Autorizar: {{title}}',
     addLimit: 'Adicionar limite',
     addCheck: 'Adicionar verificação',
@@ -3087,7 +3096,7 @@ export const pt: Dictionary = {
     allow: 'Autorizar',
     always: 'Sempre neste piso',
     alwaysHint:
-      'O escritório guarda esta regra e continua a verificar os seus limites em cada pedido.',
+      'Autoriza este mesmo pedido daqui em diante: o mesmo título, texto e tipo. O escritório continua a verificar os seus limites em cada pedido.',
     chooseOnCard: 'Há mais do que uma forma de autorizar isto: abra a tarefa e escolha.',
     denyAll: 'Recusar todos',
     deny: 'Recusar',

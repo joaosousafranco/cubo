@@ -146,6 +146,25 @@ describe('WorkshopDialog', () => {
     });
   });
 
+  it.each([
+    ['an allow rule', '---\nkind: allow\ntitle: Tests\n---\nnpm test', true],
+    ['another rule', '---\nkind: instruction\ntitle: Tests\n---\nTest first.', false],
+  ])('says what saving %s covers', async (_, draft, warned) => {
+    // Act
+    renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'rule', workshopId: 'w-1' }} />,
+      { snapshot: aSnapshot({ workshops: [aWorkshop({ kind: 'rule', draft })] }) },
+    );
+    await screen.findByRole('dialog', { name: 'lint' });
+
+    // Assert
+    expect(
+      screen.queryByText(
+        'This covers any request with this title, whatever it would run or change.',
+      ) !== null,
+    ).toBe(warned);
+  });
+
   it('saves the draft and closes, or stays open when the library refuses it', async () => {
     // Arrange
     const client = new FakeOfficeClient();

@@ -273,12 +273,13 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
     });
 
     it.each([
-      { answer: 'deny', kind: 'reject_once' },
-      { answer: 'always', kind: 'allow_once' },
-    ])('clears a permission answered $answer', async ({ answer, kind }) => {
+      { answer: 'deny', kind: 'reject_once', asks: 'fake: permission', told: 'Skipped.' },
+      // “Always” needs the request's full text, which this command's request carries.
+      { answer: 'always', kind: 'allow_once', asks: 'fake: ask-run build', told: 'Allowed.' },
+    ])('clears a permission answered $answer', async ({ answer, kind, asks, told }) => {
       // Arrange
       const { floorId, bea, cy } = await gitFloor();
-      const taskId = await start(floorId, bea, 'fake: permission');
+      const taskId = await start(floorId, bea, asks);
       await until(taskId, (task) => expect(task.pendingPermission).toBeDefined());
       const before = await office.snapshot();
       const { task: asking } = await taskIn(taskId);
@@ -320,14 +321,14 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       }).toEqual({
         before: { needsYou: 1, failed: 0 },
         after: { needsYou: 0, failed: 0 },
-        said: answer === 'deny' ? 'Skipped.' : 'Tests pass.',
+        said: told,
       });
       if (answer === 'always') {
         // The floor's rule holds: the next person to ask the same is allowed without asking the user.
-        const next = await start(floorId, cy, 'fake: permission');
+        const next = await start(floorId, cy, asks);
         await until(next, (task) => expect(task.status).toBe('idle'));
         expect({
-          rule: after.rules.filter((rule) => rule.kind === 'allow' && rule.floorId === floorId)
+          rule: after.rules.filter((rule) => rule.kind === 'exact' && rule.floorId === floorId)
             .length,
           asked: office.task(next)?.pendingPermission,
           needsYou: waiting(await office.snapshot(), floorId).needsYou,

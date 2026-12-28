@@ -154,6 +154,19 @@ describe('OfficeWorkshopLibrary', () => {
     });
   });
 
+  it('marks an allow rule you save as one you wrote', async () => {
+    // Arrange
+    const { office, library } = setup();
+
+    // Act
+    await library.save('rule', '---\nkind: allow\ntitle: Tests\nlimit-on: command\n---\nnpm test');
+
+    // Assert
+    expect(office.rules.list().filter((one) => !one.builtIn)).toMatchObject([
+      { kind: 'allow', byTitle: true },
+    ]);
+  });
+
   it('refuses a draft that does not read', async () => {
     // Arrange
     const { library } = setup();

@@ -33,6 +33,7 @@ import { EventFilter } from '../src/domain/models/EventFilter';
 import { EventLogs } from '../src/domain/models/EventLogs';
 import { EventPayload } from '../src/domain/models/EventPayload';
 import { EventPin } from '../src/domain/models/EventPin';
+import { ExactRequests } from '../src/domain/models/ExactRequests';
 import { Files } from '../src/domain/models/Files';
 import { Fingerprint } from '../src/domain/models/Fingerprint';
 import { FloorChatPersona } from '../src/domain/models/FloorChatPersona';
@@ -74,6 +75,7 @@ import { RepositorySkills } from '../src/domain/models/RepositorySkills';
 import { Review } from '../src/domain/models/Review';
 import { Rewind } from '../src/domain/models/Rewind';
 import { RuleMatching } from '../src/domain/models/RuleMatching';
+import { RuleReviewing } from '../src/domain/models/RuleReviewing';
 import { SecretSigns } from '../src/domain/models/SecretSigns';
 import { SettingsRules } from '../src/domain/models/SettingsRules';
 import { SkillAdvice } from '../src/domain/models/SkillAdvice';
@@ -233,4 +235,6 @@ export class TestModels {
   readonly wav = new Wav();
   readonly workshopRules = new WorkshopRules(this.permissionPolicy, this.skillFiles);
   readonly worktreeNames = new WorktreeNames();
+  readonly ruleReviewing = new RuleReviewing(this.payloadSecrets);
+  readonly exactRequests = new ExactRequests(this.ruleReviewing, this.payloadSecrets);
 }

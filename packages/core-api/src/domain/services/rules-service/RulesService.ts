@@ -45,6 +45,10 @@ export type NewRule = {
   readonly agentTypeId?: string;
   readonly proposedBy?: RuleProposer;
   readonly suggested?: boolean;
+  /** You typed this allow rule yourself, on the Rules page: it covers any request with its title. */
+  readonly byTitle?: true;
+  /** What an exact rule covers: the digest of the request its card held. */
+  readonly digest?: string;
 };
 
 /** A change to a rule: `null` widens its scope back to every floor or every agent type. */
@@ -233,9 +237,13 @@ export class RulesService implements LimitKeeper {
     );
   }
 
-  /** The rule that lets a task's request go ahead without asking: you allowed the same request for good. */
-  async allowed(task: Task, request: PermissionRequest): Promise<Rule | undefined> {
-    return this.ruleMatching.allowedBy(this.forPlace(task), request);
+  /** The rule that lets a task's request go ahead without asking: one for its title, or for its very digest. */
+  async allowed(
+    task: Task,
+    request: PermissionRequest,
+    digest?: string,
+  ): Promise<Rule | undefined> {
+    return this.ruleMatching.allowedBy(this.forPlace(task), request, digest);
   }
 
   async add(
@@ -243,6 +251,11 @@ export class RulesService implements LimitKeeper {
   ): Promise<Result<Rule, InvalidRuleFailure | FloorNotFoundFailure | StorageFailure>> {
     const unchecked = this.unchecked(input.kind);
     if (unchecked) return Fail(unchecked);
+    if (input.kind === 'exact' && !input.digest) {
+      return Fail(
+        new InvalidRuleFailure('Only “Always” on a card makes a rule for one exact request.'),
+      );
+    }
     if (input.floorId !== undefined) {
       const [floor, floorFailure] = await this.floors.get(input.floorId);
       if (floorFailure) return Fail(floorFailure);
@@ -267,6 +280,11 @@ export class RulesService implements LimitKeeper {
       ...(input.agentTypeId !== undefined ? { agentTypeId: input.agentTypeId } : {}),
       ...(input.proposedBy ? { proposedBy: input.proposedBy } : {}),
       ...(input.suggested ? { suggested: true } : {}),
+      ...(input.kind === 'exact' ? { digest: input.digest } : {}),
+      // Only your own rule carries the mark: a proposed one is not yours until you write it.
+      ...(input.kind === 'allow' && input.byTitle && !input.proposedBy && !input.suggested
+        ? { byTitle: true }
+        : {}),
       builtIn: false,
       createdAt: this.clock.now(),
     };
@@ -288,6 +306,9 @@ export class RulesService implements LimitKeeper {
     if (!rule) return Fail(new RuleNotFoundFailure(ruleId));
     const unchecked = this.unchecked(rule.kind);
     if (unchecked) return Fail(unchecked);
+    if (rule.kind === 'exact' && changes.text !== undefined && changes.text !== rule.text) {
+      return Fail(new InvalidRuleFailure('A rule for one exact request cannot be rewritten.'));
+    }
     const limitOn = changes.limitOn ?? rule.limitOn;
     const outcome = changes.outcome ?? rule.outcome;
     // A title the office took from the sentence follows the sentence.

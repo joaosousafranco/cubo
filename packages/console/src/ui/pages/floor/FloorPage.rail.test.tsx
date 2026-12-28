@@ -26,6 +26,8 @@ function aRequest(requestedAt: string): PermissionRequestView {
   return {
     id: `perm-${requestedAt}`,
     title: 'Run npm test',
+    digest: 'npm test',
+    always: true,
     options: [
       { id: 'yes', name: 'Allow once', kind: 'allow_once' },
       { id: 'no', name: 'Reject', kind: 'reject_once' },

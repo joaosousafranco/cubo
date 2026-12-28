@@ -129,6 +129,7 @@ describe('RulesSection', () => {
           aRule({
             id: 'tests',
             kind: 'allow',
+            byTitle: true,
             title: 'Allow: npm test',
             text: 'npm test',
             floorId: 'floor-1',
@@ -181,7 +182,7 @@ describe('RulesSection', () => {
         command: 'No commands matching git push*--force',
         path: 'No edits to .env*',
         check: 'Must pass npm run build',
-        allowed: 'Goes ahead without asking: npm test',
+        allowed: 'Any request with this title goes ahead without asking: npm test',
         builtInText: true,
         scope: ['Every floor', 'Software Engineer', 'Added by you'],
         unknownType: true,
@@ -307,6 +308,101 @@ describe('RulesSection', () => {
         ],
         open: null,
       });
+    });
+
+    const EXACT = aRule({
+      id: 'exact',
+      kind: 'exact',
+      title: 'Allow: npm test',
+      text: 'npm test',
+      floorId: 'floor-1',
+    });
+    const OLD = aRule({
+      id: 'old',
+      kind: 'allow',
+      title: 'Allow: deploy',
+      text: 'deploy',
+      floorId: 'floor-1',
+    });
+    const itemOf = (title: string) =>
+      within(screen.getByRole('heading', { name: title }).closest('li')!);
+
+    it('says an “Always” rule covers that request alone, and lets it be switched off or removed, not rewritten', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderSection({ rules: [EXACT] }, undefined, client);
+      const item = itemOf('Allow: npm test');
+
+      // Act
+      await user.click(item.getByRole('switch'));
+      await user.click(item.getByRole('button', { name: 'Remove Allow: npm test' }));
+
+      // Assert
+      expect({
+        covers: item.getByText('npm test').closest('p')?.textContent,
+        edit: item.queryByRole('button', { name: /Edit/ }),
+        sent: sent(client),
+      }).toEqual({
+        covers: 'This exact request goes ahead without asking: npm test',
+        edit: null,
+        sent: [
+          ['rules.update', { ruleId: 'exact', off: true }],
+          ['rules.remove', { ruleId: 'exact' }],
+        ],
+      });
+    });
+
+    it('marks a rule from before as needing confirming again, says how, and lets it be removed', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderSection({ rules: [OLD] }, undefined, client);
+      const item = itemOf('Allow: deploy');
+
+      // Act
+      await user.click(item.getByRole('button', { name: 'Remove Allow: deploy' }));
+
+      // Assert
+      expect({
+        mark: item.getByText('Needs confirming again') !== null,
+        how:
+          item.getByText(
+            'It no longer lets anything through: press “Always” on the next card, or write the rule again, then remove this one.',
+          ) !== null,
+        switch: item.queryByRole('switch'),
+        edit: item.queryByRole('button', { name: /Edit/ }),
+        sent: sent(client),
+      }).toEqual({
+        mark: true,
+        how: true,
+        switch: null,
+        edit: null,
+        sent: [['rules.remove', { ruleId: 'old' }]],
+      });
+    });
+
+    it('says a rule you type covers any request with that title, and marks it as typed', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderSection({ rules: [] }, undefined, client);
+      await user.click(screen.getByRole('button', { name: 'Add allowed request' }));
+      const form = screen.getByRole('form', { name: 'Add allowed request' });
+      await user.type(within(form).getByLabelText('Title'), 'Tests');
+      await user.type(within(form).getByLabelText('Request'), 'npm test');
+      const said = within(form).getByText(
+        'This covers any request with this title, whatever it would run or change.',
+      );
+
+      // Act
+      await user.click(within(form).getByRole('button', { name: 'Save rule' }));
+
+      // Assert
+      expect(said).not.toBeNull();
+      expect(sent(client)).toEqual([
+        [
+          'rules.add',
+          { kind: 'allow', title: 'Tests', text: 'npm test', byTitle: true, floorId: 'floor-1' },
+        ],
+      ]);
     });
 
     it('keeps the form open when the rule is refused, and closes it on cancel', async () => {

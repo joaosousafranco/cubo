@@ -179,7 +179,7 @@ describe('Command limits on a harness terminal (end to end with a real ACP agent
       });
     });
 
-    it('does not ask again for a command just allowed by a permission request', async () => {
+    it('asks again for a command just allowed when the harness adds a variable its card never showed', async () => {
       // Arrange
       const give = await hire('manual');
       const taskId = await give('fake: ask-term build');
@@ -187,10 +187,20 @@ describe('Command limits on a harness terminal (end to end with a real ACP agent
 
       // Act
       await office.run('tasks.answer', { taskId, cardId: card.id, optionId: 'allow' });
-      await idle(taskId);
+      const again = await vi.waitFor(async () => {
+        const next = (await taskOf(taskId)).pendingPermission;
+        expect(next?.id).not.toBe(card.id);
+        return next!;
+      }, WAIT);
+      await office.run('tasks.stop', { taskId });
+      await vi.waitFor(async () => expect((await taskOf(taskId)).status).toBe('stopped'), WAIT);
 
       // Assert
-      expect((await office.snapshot()).terminals).toHaveLength(1);
+      expect({
+        title: again.title,
+        variables: JSON.parse(again.detail!).environment,
+        always: again.always,
+      }).toEqual({ title: 'npm run build', variables: ['CI'] });
     });
 
     it('asks again in a later turn for a command allowed in an earlier one', async () => {
