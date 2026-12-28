@@ -1559,7 +1559,7 @@ function pointedUnder(html: string, hit: string, command: { click?: true } = {})
 describe('onPage, a username or password in an address', () => {
   it('leaves them out of a label, and keeps the address whole to compare', () => {
     // Arrange
-    show('<a data-xpo-ref="1" href="https://ada:secret@example.com/a">https://ada@example.com</a>');
+    show('<a data-xpo-ref="1" href="https://ada:se\'cret@example.com/a">https://ada@example.com</a>');
 
     // Act
     const answer = Object(onPage({ do: 'point', ref: 1 }));
@@ -1567,7 +1567,7 @@ describe('onPage, a username or password in an address', () => {
     // Assert
     expect([answer.label, answer.link]).toEqual([
       '- link "https://example.com" [ref=1] → https://example.com/a',
-      'https://ada:secret@example.com/a',
+      'https://ada:se\'cret@example.com/a',
     ]);
   });
 

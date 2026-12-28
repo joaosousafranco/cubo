@@ -377,6 +377,12 @@ describe('WebTools', () => {
       ['ada@example.com/a', 'https://example.com/a'],
       ['view-source:https://ada:secret@example.com/a', 'view-source:https://example.com/a'],
       ['https://example.com/?to=a@b.com', 'https://example.com/?to=a@b.com'],
+      ['https://ada:se\'cret@example.com/a', 'https://example.com/a'],
+      // What is no address with a login is shown as typed: nothing of what would run is left out.
+      ['javascript:steal()&&done@now', 'javascript:steal()&&done@now'],
+      ['javascript:q://steal(1),a@b', 'javascript:q://steal(1),a@b'],
+      ['data:text/plain,a@b.com', 'data:text/plain,a@b.com'],
+      ['mailto:ada@example.com', 'mailto:ada@example.com'],
     ])('keeps them off the card of web_go to %s, and goes where it says', async (typed, shown) => {
       // Arrange
       const { call, asked, live, userTab } = setup();

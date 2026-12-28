@@ -49,10 +49,13 @@ const KEPT_CHANGING =
 const CLICK = { click: true } as const;
 /** Off the page: the button let go there clicks nothing. */
 const AWAY = { x: -1, y: -1 };
-/** A username and password in an address, after its scheme: never shown on a card. */
-const LOGIN = /([a-z][a-z\d+.-]*:\/\/)[^\s/?#\\"']*@/gi;
-/** The same in an address typed with no scheme, `user:password@host`. */
-const TYPED_LOGIN = /^(?!mailto:)[^\s/?#@]+:[^\s/?#]*@/i;
+/** A username and password in an address written among other words, after its scheme: never shown on a card. */
+const LOGIN = /([a-z][a-z\d+.-]*:\/\/)[^\s/?#\\"]*@/gi;
+/** The addresses whose login the browser takes apart from the rest: only that of these is left out of a typed one. */
+const WEB_SCHEMES = ['http:', 'https:', 'ftp:', 'ws:', 'wss:'];
+/** `user:password@host`, typed with no scheme; anything that runs or is read as written is left alone. */
+const TYPED_LOGIN =
+  /^(?!(?:javascript|data|mailto|tel|blob|about|file):)[^\s/?#@]+:[^\s/?#@()=;,"]*@(?=[a-z\d.-]+(?::\d+)?(?:[/?#]|$))/i;
 /** A label with no name, as the page script writes it: `- role [ref=N]` and what follows. */
 const NAMELESS = /^(- [a-z]+)(?= \[ref=\d+\])/;
 /** The name, in its quotes, of a label that has one. */
@@ -625,7 +628,7 @@ export class WebTools extends ToolFamily {
           const [, denied] = await this.allowed(
             taskId,
             `Close browser tab ${open.number}`,
-            `${open.title} — ${open.url}`.replace(LOGIN, '$1'),
+            `${open.title.replace(LOGIN, '$1')} — ${this.shownAddress(open.url)}`,
             { tool: 'web_close', input: { address: open.url, pageTitle: open.title } },
           );
           if (denied) return Fail(denied);
@@ -658,15 +661,17 @@ export class WebTools extends ToolFamily {
     return URL.parse(address)?.protocol === 'file:';
   }
 
-  /** An address as the agent typed it, for a card: with no username or password, wherever the browser finds one. */
+  /** An address as the agent typed it, for a card: with no username or password, and all the rest as it is. */
   private shownAddress(typed: string): string {
-    const url = URL.parse(this.browser.addressOf(typed));
-    if (url && (url.username || url.password)) {
+    const [viewed = ''] = /^\s*(?:view-source:\s*)*/i.exec(typed) ?? [];
+    const rest = typed.slice(viewed.length);
+    const url = URL.parse(this.browser.addressOf(rest));
+    if (url && WEB_SCHEMES.includes(url.protocol) && (url.username || url.password)) {
       url.username = '';
       url.password = '';
-      return url.href;
+      return `${viewed}${url.href}`;
     }
-    return typed.replace(LOGIN, '$1').replace(TYPED_LOGIN, '');
+    return `${viewed}${rest.replace(TYPED_LOGIN, '')}`;
   }
 
   private where(open: BrowserTab): string {
