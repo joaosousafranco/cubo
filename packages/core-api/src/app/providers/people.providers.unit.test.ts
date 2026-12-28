@@ -1,6 +1,7 @@
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import type { Abstract, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { AccountDetails } from '../../domain/ports/AccountDetails';
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
@@ -93,6 +94,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   NameTurnStore,
   NotebookRepository,
   NoticeBoard,
+  OfficeAddresses,
   OfficeDataFolder,
   OfficeEvents,
   OfficeOracle,
