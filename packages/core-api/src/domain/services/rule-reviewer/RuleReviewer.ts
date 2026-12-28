@@ -78,7 +78,7 @@ type Checked = { readonly verdict: RuleReviewVerdict; readonly stale: boolean };
  * Checks a task's permission request against the rules written as sentences. It asks a model which of them the action
  * falls under and takes the strictest; a check that cannot be made says so and is never taken for "no rule applies".
  * "No rule applies" and "ask" hold only for the rules as they stand: when they change while the model is asked, it is
- * asked again. A block stands.
+ * asked again. A block stands while its rule is in force.
  * The model reads the request's full text, never a part of it: a request without it, or with a longer one, is not asked
  * about, and "no rule applies" is not taken for one that had something hidden. A task and its sub-tasks share one budget
  * of checks, and a few of them are asked at once: the rest wait their turn, and identical ones share one asking.
@@ -158,21 +158,34 @@ export class RuleReviewer {
 
   private async judged(asked: Asked): Promise<RuleReviewVerdict> {
     const first = await this.underCurrentRules(asked);
-    if (!first.stale || !this.holdsOnlyForItsRules(first.verdict)) return first.verdict;
+    if (!first.stale || !this.holdsOnlyForItsRules(asked.task, first.verdict)) return first.verdict;
     const second = await this.underCurrentRules(asked);
-    if (!second.stale) return second.verdict;
+    if (!second.stale || this.stillBlocks(asked.task, second.verdict)) return second.verdict;
     // Read as any verdict that may carry a check: an asking that leaves rules behind it always has one.
     const last: { readonly kind: string; readonly review?: PermissionReview } = second.verdict;
     return this.gaveUp('error', last.review);
   }
 
-  /** A block stands whatever the rules become; "no rule applies", hidden or not, and "ask" do not. */
-  private holdsOnlyForItsRules(verdict: RuleReviewVerdict): boolean {
+  /**
+   * A block stands while the rule that caused it is in force, whatever else changes; "no rule applies", hidden or not,
+   * and "ask" hold only for the rules they were given under.
+   */
+  private holdsOnlyForItsRules(task: Task, verdict: RuleReviewVerdict): boolean {
+    if (verdict.kind === 'block') return !this.stillBlocks(task, verdict);
     if (verdict.kind === 'failed') {
       const { cause } = verdict.review;
       return cause === 'hidden' || cause === 'invisible' || cause === 'unclear';
     }
     return verdict.kind === 'none' || verdict.kind === 'ask';
+  }
+
+  /** A block by a rule that still applies to the task, reads the same and still blocks. */
+  private stillBlocks(task: Task, verdict: RuleReviewVerdict): boolean {
+    if (verdict.kind !== 'block') return false;
+    const { id, text } = verdict.rule;
+    return this.rulesService
+      .sentenceRulesFor(task)
+      .some((rule) => rule.id === id && rule.text === text && rule.outcome === 'block');
   }
 
   /** A failed check says which of the rules that block the request was not held against. */

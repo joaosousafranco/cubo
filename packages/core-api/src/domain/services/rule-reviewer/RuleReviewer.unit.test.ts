@@ -731,6 +731,68 @@ describe('RuleReviewer', () => {
       });
     });
 
+    it.each<[string, 'none' | 'block', (rules: RulesService, id: string) => Promise<unknown>]>([
+      ['stands while its rule is still there', 'block', async () => undefined],
+      ['is asked about again when its rule is removed', 'none', (rules, id) => rules.remove(id)],
+      [
+        'is asked about again when its rule’s text changes',
+        'none',
+        (rules, id) =>
+          rules.update(id, { kind: 'sentence', title: '', text: ASK_RULE, outcome: 'block' }),
+      ],
+      [
+        'is asked about again when its rule turns to “Ask me”',
+        'none',
+        (rules, id) =>
+          rules.update(id, { kind: 'sentence', title: '', text: BLOCK_RULE, outcome: 'ask' }),
+      ],
+    ])('a block %s', async (_case, kind, change) => {
+      // Arrange
+      const { rules, addRule, check, askMeasured } = await setup();
+      const { id } = await addRule(BLOCK_RULE, 'block');
+      await addRule('Ask me before anything is sent');
+      askMeasured.mockImplementationOnce(async () => {
+        await change(rules, id);
+        return answered(['r1']);
+      });
+
+      // Act
+      const verdict = await check();
+
+      // Assert
+      expect({ kind: verdict.kind, calls: askMeasured.mock.calls.length }).toEqual({
+        kind,
+        calls: kind === 'block' ? 1 : 2,
+      });
+    });
+
+    it.each<[string, 'failed' | 'block', (rules: RulesService, id: string) => Promise<unknown>]>([
+      ['stands when it comes on the second asking', 'block', async () => undefined],
+      ['of the second asking, whose rule is gone, leaves it to you', 'failed', (rules, id) =>
+        rules.remove(id)],
+    ])('a block %s', async (_case, kind, change) => {
+      // Arrange
+      const { rules, addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      let blocking = '';
+      askMeasured
+        .mockImplementationOnce(async () => {
+          blocking = (await addRule(BLOCK_RULE, 'block')).id;
+          return answered([]);
+        })
+        .mockImplementationOnce(async () => {
+          await addRule('Ask me before anything is sent');
+          await change(rules, blocking);
+          return answered(['r2']);
+        });
+
+      // Act
+      const verdict = await check();
+
+      // Assert
+      expect(verdict.kind).toBe(kind);
+    });
+
     it('fails when the rules change again while it asks again, saying what was asked', async () => {
       // Arrange
       const { addRule, check, askMeasured } = await setup();
