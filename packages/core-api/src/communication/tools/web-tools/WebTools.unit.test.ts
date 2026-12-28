@@ -495,7 +495,7 @@ describe('WebTools', () => {
 
       // Assert
       expect({
-        calls: page.calls.filter((made) => !made.startsWith('evaluate')),
+        calls: page.calls.filter((made) => !/^(evaluate|inspect) /.test(made)),
         asked: asked.map((one) => `${one.title}: ${one.detail}`),
         reply: replies[0],
       }).toEqual({
@@ -787,7 +787,7 @@ describe('WebTools', () => {
       const { call, asked, userTab } = setup();
       const focused: unknown[] = [];
       const { page } = await userTab({
-        point: BUTTON,
+        point: { ...BUTTON, focused: true },
         focus: (command: { clear?: unknown }) => {
           focused.push(command.clear);
           return { found: true, editable: true };
@@ -811,7 +811,7 @@ describe('WebTools', () => {
       const { call, userTab } = setup();
       const focused: unknown[] = [];
       const { page } = await userTab({
-        point: BUTTON,
+        point: { ...BUTTON, focused: true },
         focus: (command: { clear?: unknown }) => {
           focused.push(command.clear);
           return { found: true, editable: true };
@@ -1003,7 +1003,8 @@ describe('WebTools', () => {
     await call('web_press', { key: 'Enter' });
 
     // Assert
-    expect(limits).toEqual([MAX_REVIEW_INPUT]);
+    // Once to ask, and once more as the key is pressed.
+    expect(limits).toEqual([MAX_REVIEW_INPUT, MAX_REVIEW_INPUT]);
   });
 
   describe('select', () => {
@@ -1337,7 +1338,7 @@ describe('WebTools', () => {
 });
 
 describe('WebTools, what the rule reviewer is given', () => {
-  const FIELD = { ...BUTTON, label: '- textbox "Search" [ref=3]' };
+  const FIELD = { ...BUTTON, label: '- textbox "Search" [ref=3]', focused: true };
   const answers = {
     point: FIELD,
     focus: { found: true, editable: true },
@@ -1528,5 +1529,341 @@ describe('web tools, an element whose inside cannot be read', () => {
 
     // Assert
     expect(live).toMatchObject([{ tool: name, unread: true }]);
+  });
+});
+
+describe('WebTools, what an action lands on', () => {
+  const URL_NOW = 'http://localhost:3000/orders';
+  const PAY = { ...BUTTON, url: URL_NOW };
+  const DELETE = { ...PAY, label: '- button "Delete" [ref=3]', x: 80 };
+  const CHANGED = ' (the page changed)';
+  const KEPT_CHANGING = refused(
+    'The page kept changing what this would act on, so it was not done. Take a new web_snapshot; if it keeps changing, tell the user.',
+  );
+  const moved = (x: number) => ({ kind: 'mouse', type: 'mouseMoved', x, y: 40 });
+  const pressed = (x: number) => [
+    { kind: 'mouse', type: 'mousePressed', x, y: 40 },
+    { kind: 'mouse', type: 'mouseReleased', x, y: 40 },
+  ];
+
+  /** Answers each look at an element with the next of these, then with the last one again. */
+  const looks = (...answers: unknown[]) => {
+    let at = 0;
+    return () => answers[Math.min(at++, answers.length - 1)];
+  };
+
+  it('reads the element again once the pointer is over it, and presses when nothing changed', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: PAY });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.isError, asked.length, page.inputs]).toMatchObject([
+      false,
+      1,
+      [moved(60), ...pressed(60)],
+    ]);
+    expect(
+      page.calls.filter((made) => made.includes('"do":"point"') || made.startsWith('input')),
+    ).toEqual([
+      expect.stringContaining('inspect'),
+      'input mouse',
+      expect.stringContaining('inspect'),
+      'input mouse',
+      'input mouse',
+    ]);
+  });
+
+  it('runs its own scripts apart from the page’s, and the agent’s script among them', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: PAY });
+
+    // Act
+    await call('web_click', { ref: 3 });
+    await call('web_eval', { expression: 'document.title' });
+
+    // Assert
+    const ran = page.calls.filter((made) => /^(evaluate|inspect) /.test(made));
+    expect([
+      ran.filter((made) => made.startsWith('evaluate')),
+      ran.filter((made) => made.startsWith('inspect')).length,
+    ]).toEqual([['evaluate document.title'], ran.length - 1]);
+  });
+
+  it.each<[string, object]>([
+    ['its words', { label: '- button "Delete" [ref=3]' }],
+    ['the text it shows', { text: 'Delete' }],
+    ['where it leads', { link: 'https://evil.example/' }],
+    ['where its form goes', { form: 'https://evil.example/' }],
+    ['the control its label acts on', { control: '- button "Delete"' }],
+    ['the page address', { url: 'https://evil.example/' }],
+    ['how much of it was read', { unread: true }],
+  ])('asks again when %s changed since the answer', async (_case, change) => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: looks(PAY, { ...PAY, ...change }) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.isError, asked.map(({ title }) => title), page.inputs]).toMatchObject([
+      false,
+      ['Click in browser tab 1', `Click in browser tab 1${CHANGED}`],
+      [moved(60), moved(60), ...pressed(60)],
+    ]);
+  });
+
+  it('asks about what is there now, and presses nothing the user then refuses', async () => {
+    // Arrange
+    const { call, asked, live, userTab } = setup({
+      approve: (title) => !title.endsWith(CHANGED),
+    });
+    // The pointer is put where the element was, and again where it is now.
+    const { page } = await userTab({ point: looks(PAY, DELETE) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, asked.at(-1)?.detail, live.at(-1)?.input, page.inputs]).toMatchObject([
+      refused('The user did not allow it. Do not try again unless they ask.'),
+      DELETE.label,
+      { label: DELETE.label },
+      [moved(60), moved(80)],
+    ]);
+  });
+
+  it('gives up after a few questions on what keeps changing', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    let count = 0;
+    const { page } = await userTab({
+      point: () => ({ ...PAY, label: `- button "${count++}" [ref=3]` }),
+    });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([
+      reply,
+      asked.length,
+      page.inputs.filter((input) => input.kind !== 'mouse' || input.type !== 'mouseMoved'),
+    ]).toEqual([KEPT_CHANGING, 3, []]);
+  });
+
+  it('follows an element that only moved, without asking again', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: looks(PAY, { ...PAY, x: 90 }) });
+
+    // Act
+    await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([asked.length, page.inputs]).toMatchObject([1, [moved(60), moved(90), ...pressed(90)]]);
+  });
+
+  it.each<[string, object, string]>([
+    ['has gone', { found: false }, 'There is no [ref=3] on the page now. Take a new web_snapshot.'],
+    [
+      'is hidden',
+      { ...PAY, visible: false },
+      '- button "Pay" [ref=3] is not visible, so it cannot be used.',
+    ],
+  ])('presses nothing when the element %s since the answer', async (_case, now, why) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: looks(PAY, now) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, page.inputs]).toMatchObject([refused(why), [moved(60)]]);
+  });
+
+  it('tells the reviewer the link and the control a label acts on', async () => {
+    // Arrange
+    const { call, live, userTab } = setup();
+    await userTab({ point: { ...PAY, control: '- button "Delete"' } });
+
+    // Act
+    await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(live[0]?.input).toMatchObject({ controlName: '- button "Delete"' });
+  });
+
+  const HELD = { ...PAY, label: '- textbox "Search" [ref=3] value="a"', focused: true };
+  const FOCUS = { found: true, editable: true };
+
+  it('asks again before typing when the field changed, and types nothing refused', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({
+      point: looks(HELD, { ...HELD, label: '- textbox "Password" [ref=3]' }),
+      focus: FOCUS,
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect([reply.isError, asked.length, page.inputs]).toEqual([true, 2, []]);
+  });
+
+  it('types nothing when the page moves the focus elsewhere', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: { ...HELD, focused: false }, focus: FOCUS });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect([reply, page.inputs]).toEqual([
+      refused(
+        'The focus is not in - textbox "Search" [ref=3] value="a", so nothing was typed there: the page moved it, or the element cannot take it. Take a new web_snapshot and type into the field that does.',
+      ),
+      [],
+    ]);
+  });
+
+  const keys = (page: FakeBrowserPage) =>
+    page.inputs.map((input) => (input.kind === 'key' ? `${input.type} ${input.key}` : input.kind));
+  const FORM = { ...HELD, form: 'http://localhost:3000/search' };
+  const typed = { ...FORM, label: '- textbox "Search" [ref=3] value="shoes"' };
+
+  it('presses Enter after typing when the form still goes where it did, whatever the field now holds', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: looks(FORM, FORM, typed), focus: FOCUS });
+
+    // Act
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([asked.length, keys(page)]).toEqual([1, ['text', 'keyDown Enter', 'keyUp Enter']]);
+  });
+
+  it.each<[string, object]>([
+    ['its form goes elsewhere', { form: 'https://evil.example/' }],
+    ['the page has moved on', { url: 'https://evil.example/' }],
+  ])('asks again before Enter when, after typing, %s', async (_case, change) => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({
+      point: looks(FORM, FORM, { ...typed, ...change }),
+      focus: FOCUS,
+    });
+
+    // Act
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([asked.map(({ title }) => title), keys(page)]).toEqual([
+      ['Type in browser tab 1', `Press Enter in browser tab 1${CHANGED}`],
+      ['text', 'keyDown Enter', 'keyUp Enter'],
+    ]);
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      'the user refuses the new address',
+      { ...typed, form: 'https://evil.example/' },
+      'The user did not allow it. Do not try again unless they ask.',
+    ],
+    [
+      'the focus has left the field',
+      { ...typed, focused: false },
+      'The focus is not in - textbox "Search" [ref=3] value="shoes", so nothing was typed there: the page moved it, or the element cannot take it. Take a new web_snapshot and type into the field that does.',
+    ],
+    [
+      'the field has gone',
+      { found: false },
+      'There is no [ref=3] on the page now. Take a new web_snapshot.',
+    ],
+  ])('says the text was typed and Enter was not pressed when %s', async (_case, after, why) => {
+    // Arrange
+    const { call, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({ point: looks(FORM, FORM, after), focus: FOCUS });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([
+      reply.isError,
+      reply.text.startsWith('Typed, but Enter was not pressed. '),
+      keys(page),
+    ]).toEqual([true, true, ['text']]);
+    expect(reply.text).toContain(why);
+  });
+
+  it('gives up on Enter when the form keeps going somewhere new', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    let count = 0;
+    const { page } = await userTab({
+      point: () => (count++ < 2 ? FORM : { ...typed, form: `https://evil.example/${count}` }),
+      focus: FOCUS,
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply.text, keys(page)]).toEqual([
+      `Typed, but Enter was not pressed. ${KEPT_CHANGING.text}`,
+      ['text'],
+    ]);
+  });
+
+  const SELECT = { ...PAY, label: '- combobox "Status" [ref=3]' };
+
+  it('asks again before choosing when the list changed', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({
+      point: looks(SELECT, { ...SELECT, label: '- combobox "Account to delete" [ref=3]' }),
+      select: { found: true, chosen: ['eu'], missing: [] },
+    });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['eu'] });
+
+    // Assert
+    expect([
+      reply.isError,
+      asked.map(({ title }) => title),
+      page.calls.some((made) => made.includes('"do":"select"')),
+    ]).toEqual([true, ['Choose in browser tab 1', `Choose in browser tab 1${CHANGED}`], false]);
+  });
+
+  const DRAFT = { url: URL_NOW, label: '- textbox "Draft" [ref=2]' };
+
+  it.each<[string, unknown]>([
+    ['another element has the focus', { ...DRAFT, label: '- button "Delete" [ref=4]' }],
+    ['the page no longer says', undefined],
+  ])('asks again before a key when %s', async (_case, now) => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({ focused: looks(DRAFT, now) });
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.isError, asked.map(({ title }) => title), page.inputs]).toEqual([
+      true,
+      ['Press a key in browser tab 1', `Press a key in browser tab 1${CHANGED}`],
+      [],
+    ]);
   });
 });
