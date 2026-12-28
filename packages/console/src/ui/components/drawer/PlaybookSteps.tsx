@@ -141,7 +141,7 @@ export function PlaybookSteps({ task }: { task: TaskView }) {
                     .map((each) => `“${texts.quotable(each.check)}”`)
                     .join(', '),
                 })
-              : t('playbookRoom.blocked', { title: current.title })}
+              : t('playbookRoom.blocked', { title: texts.quotable(current.title) })}
           </p>
           {playbook.refusedChecks && (
             <ul className="text-sm">

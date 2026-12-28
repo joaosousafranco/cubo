@@ -2,6 +2,7 @@ import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { OfficeHours } from '@cubo/contract/kernel/Automations';
 import type { AutomationPlan } from '@cubo/contract/kernel/EventSources';
 import type { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
+import type { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import type { TFunction } from 'i18next';
 import type { Repeats } from '../../../domain/models/Repeats';
 
@@ -74,20 +75,23 @@ export function scheduleText(
   checkTitle: (ruleId: string) => string | undefined,
   stepLabel: (appId: string, command: string) => string | undefined,
   t: TFunction,
+  texts: WrittenOutTexts,
 ): string {
   const every = everyText(plan.everySeconds, t);
   const trigger = plan.trigger;
   if (trigger?.kind === 'app') {
+    const step = stepLabel(trigger.appId, trigger.command);
     return t('automations.onApp', {
-      step: stepLabel(trigger.appId, trigger.command) ?? t('automations.goneApp'),
+      step: step === undefined ? t('automations.goneApp') : texts.quotable(step),
       every,
     });
   }
   if (trigger?.kind === 'files')
     return t('automations.onFiles', { paths: trigger.paths.join(', '), every });
   if (trigger?.kind === 'failingCheck') {
+    const check = checkTitle(trigger.ruleId);
     return t('automations.onCheck', {
-      check: checkTitle(trigger.ruleId) ?? t('automations.goneCheck'),
+      check: check === undefined ? t('automations.goneCheck') : texts.quotable(check),
       every,
     });
   }

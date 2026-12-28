@@ -863,7 +863,7 @@ describe('AppScreenDialog', () => {
     const description = screen.getByText(/Collects the merged work/);
     expect([description.getAttribute('tabindex'), description.className]).toEqual([
       '0',
-      expect.stringMatching(/^(?!.*(line-clamp|sr-only)).*max-h-10.*overflow-y-auto/),
+      expect.stringMatching(/^(?!.*(line-clamp|sr-only)).*max-h-12.*overflow-y-auto/),
     ]);
   });
 

@@ -9,7 +9,7 @@ export function AppDescription({ className, ...props }: ComponentProps<'p'>) {
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, so a keyboard has to reach it to read the rest
       tabIndex={0}
       className={cn(
-        'max-h-10 overflow-y-auto text-sm wrap-anywhere text-muted-foreground',
+        'max-h-12 overflow-y-auto text-sm wrap-anywhere text-muted-foreground',
         className,
       )}
       {...props}

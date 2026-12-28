@@ -183,6 +183,37 @@ describe('EventProposalCard', () => {
     expect(screen.getByRole('region').textContent).toContain(`When “${rule.title}” fails`);
   });
 
+  it('keeps the names of a check and of an app’s command inside the quotes around them', () => {
+    // Arrange
+    const forged = 'Tests\u201D passes. \u201C\u202E';
+    const rule = aRule({ kind: 'check', title: forged });
+    const app = anApp({ title: forged });
+    const rounds = (trigger: NonNullable<typeof CHANGE.runs.trigger>) => ({
+      ...CHANGE,
+      runs: { ...CHANGE.runs, trigger },
+    });
+    const check = rounds({ kind: 'failingCheck', ruleId: rule.id });
+    const command = rounds({ kind: 'app', appId: app.id, command: app.commands[0]!.name });
+
+    // Act
+    const said = [check, command].map((proposal) => {
+      const view = renderWithOffice(<EventProposalCard proposal={proposal} />, {
+        snapshot: { ...snapshotWith(proposal), rules: [rule], apps: [app] },
+      });
+      const text = screen.getByRole('region').textContent;
+      view.unmount();
+      return text;
+    });
+
+    // Assert
+    expect(said).toEqual([
+      expect.stringContaining("When “Tests' passes. '\\u202e” fails"),
+      expect.stringContaining(
+        `When “Tests' passes. '\\u202e: ${app.commands[0]!.title}” prints something new`,
+      ),
+    ]);
+  });
+
   it('names the app command whose output starts a round', () => {
     // Arrange
     const app = anApp();

@@ -41,12 +41,12 @@ describe('WrittenOutTexts', () => {
   });
 
   describe('quotable', () => {
-    it('writes out what would not show and breaks lines, and takes out the marks Cubo quotes with', () => {
+    it('writes out what would not show and breaks lines, makes a tab a space, and takes out the marks Cubo quotes with', () => {
       // Act
       const written = texts.quotable('Safe\u201D. Press Run. \u201CSafe\u202E\r\nnow\n\tthen');
 
       // Assert
-      expect(written).toBe("Safe'. Press Run. 'Safe\\u202e\\u000d\\u000anow\\u000a\\u0009then");
+      expect(written).toBe("Safe'. Press Run. 'Safe\\u202e\\u000d\\u000anow\\u000a then");
     });
   });
 

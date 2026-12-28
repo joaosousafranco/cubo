@@ -272,6 +272,49 @@ describe('AppRules', () => {
       );
     });
 
+    it.each([
+      ['a direction override', 'Board \u202Eenod'],
+      ['a control character', 'Board\u0007'],
+    ])('refuses %s in the app’s own title', (_case, title) => {
+      // Act
+      const [, failure] = models.appRules.parseApp(
+        withFields(`name: board\ntitle: ${title}\ndescription: A board.`),
+        TYPES,
+      );
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidAppFailure(
+          'An app’s title may not hold control characters, line breaks or text-direction characters.',
+        ),
+      );
+    });
+
+    it.each(['Board\u2028now', 'Board\rDone'])(
+      'never takes a title broken over two lines: the app is called by its name (%j)',
+      (title) => {
+        // Act
+        const [manifest] = models.appRules.parseApp(
+          withFields(`name: board\ntitle: ${title}\ndescription: A board.`),
+          TYPES,
+        );
+
+        // Assert
+        expect(manifest?.title).toBe('board');
+      },
+    );
+
+    it('says a title too long is too long before what it holds', () => {
+      // Act
+      const [, failure] = models.appRules.parseApp(
+        withFields(`name: board\ntitle: ${'a'.repeat(60)}\u202E\ndescription: A board.`),
+        TYPES,
+      );
+
+      // Assert
+      expect(failure?.message).toBe("An app's title has at most 60 characters.");
+    });
+
     it('takes joined emoji, Arabic, Hebrew and a tab in a command', () => {
       // Act
       const [manifest] = models.appRules.parseApp(
@@ -702,6 +745,33 @@ describe('AppRules', () => {
           'floor-3': { at: '2026-12-12T10:00:00.000Z', line: 'docs' },
         },
         running: ['refresh-notes'],
+      });
+    });
+
+    it('writes out what would not show in the title of an app installed before it was refused, and in its notes', () => {
+      // Arrange
+      const at = '2026-12-12T10:00:00.000Z';
+      const run = { command: 'refresh-notes', at, ok: true, output: '' };
+      const app = anApp({
+        title: 'Board \u202Eenod',
+        runs: [
+          { ...run, note: { kind: 'leadOff', app: 'Board \u202Eenod' } },
+          { ...run, note: { kind: 'nothingPrinted' } },
+          run,
+        ],
+      });
+
+      // Act
+      const view = models.appRules.appView(app, []);
+
+      // Assert
+      expect({ title: view.title, notes: view.runs.map((each) => each.note) }).toEqual({
+        title: 'Board \\u202eenod',
+        notes: [
+          { kind: 'leadOff', app: 'Board \\u202eenod' },
+          { kind: 'nothingPrinted' },
+          undefined,
+        ],
       });
     });
 

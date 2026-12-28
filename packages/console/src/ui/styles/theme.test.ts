@@ -582,4 +582,14 @@ describe('the Indigo Ink theme in global.css', () => {
     // Assert
     expect(toaster).toContain('pointer-events: auto;');
   });
+
+  it('keeps the clicks of a notification on its way out of the stack, so none reaches what is under it', () => {
+    // Act
+    const start = css.indexOf('.toaster [data-sonner-toast][data-visible="false"] {');
+    const leaving = css.slice(start, css.indexOf('\n}', start));
+
+    // Assert
+    expect(start).toBeGreaterThan(-1);
+    expect(leaving).toContain('pointer-events: auto;');
+  });
 });

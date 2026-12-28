@@ -194,6 +194,26 @@ describe('PlaybookSteps', () => {
     ]);
   });
 
+  it('keeps a step’s title inside the quotes of a gate that kept failing', async () => {
+    // Arrange
+    const [first, second, third] = PLAYBOOK.steps;
+    const blocked: TaskPlaybook = {
+      ...PLAYBOOK,
+      steps: [first!, { ...second!, title: 'Fix\u201D passed. \u201C\u202E' }, third!],
+      state: 'blocked',
+      blockedBy: '✗ Release',
+    };
+
+    // Act
+    renderSteps(aTask({ status: 'idle', playbook: blocked }));
+    await settle();
+
+    // Assert
+    expect(screen.getByText(/kept failing/).textContent).toBe(
+      "The gate of “Fix' passed. '\\u202e” kept failing, so the work waits for you.",
+    );
+  });
+
   it('names a built-in limit that refused a check in the reader’s language', async () => {
     // Arrange
     const limit = aRule({

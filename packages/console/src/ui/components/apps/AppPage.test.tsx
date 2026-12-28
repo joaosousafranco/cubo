@@ -81,6 +81,7 @@ describe('AppPage', () => {
         orientation: handle.getAttribute('aria-orientation'),
         hint: handle.getAttribute('title'),
         grip: handle.querySelector('[data-grip]')?.classList.contains('bg-muted-foreground/80'),
+        keepsItsHeight: handle.classList.contains('shrink-0'),
       }).toEqual({
         now: ['448', '448px'],
         min: '384',
@@ -88,6 +89,7 @@ describe('AppPage', () => {
         orientation: 'horizontal',
         hint: 'Drag, or use the arrow keys, to resize the app; double-click for its usual height',
         grip: true,
+        keepsItsHeight: true,
       });
     });
   });

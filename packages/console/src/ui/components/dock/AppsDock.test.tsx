@@ -211,7 +211,7 @@ describe('AppsDock', () => {
       focused: document.activeElement,
     }).toEqual({
       tabindex: '0',
-      box: expect.stringMatching(/^(?!.*(line-clamp|sr-only)).*max-h-10.*overflow-y-auto/),
+      box: expect.stringMatching(/^(?!.*(line-clamp|sr-only)).*max-h-12.*overflow-y-auto/),
       focused: screen.getByRole('tab', { name: 'Release notes' }),
     });
   });

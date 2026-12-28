@@ -518,8 +518,9 @@ function triggerText(
   stepLabel: (appId: string, command: string) => string | undefined,
   sourceName: (sourceId: string) => string | undefined,
   t: TFunction,
+  texts: WrittenOutTexts,
 ): string {
-  const text = scheduleText(repeat, checkTitle, stepLabel, t);
+  const text = scheduleText(repeat, checkTitle, stepLabel, t, texts);
   return repeat.onEvent
     ? `${text} · ${t('automations.onEvent', {
         source: sourceName(repeat.onEvent.sourceId) ?? t('automations.goneSource'),
@@ -586,6 +587,7 @@ function AutomationCard({ task, onOpen }: { task: TaskView; onOpen: (task: TaskV
   const floorApps = useInjection(Apps);
   const tokenUsage = useInjection(TokenUsage);
   const { t, i18n } = useTranslation();
+  const texts = useInjection(WrittenOutTexts);
   const { run } = useInjection(OfficeStore);
   const snapshot = useSnapshot();
   const now = useNow(1000);
@@ -626,7 +628,9 @@ function AutomationCard({ task, onOpen }: { task: TaskView; onOpen: (task: TaskV
               {task.title}
             </button>
           </h3>
-          <p className="text-sm">{triggerText(repeat, checkTitle, stepLabel, sourceName, t)}</p>
+          <p className="text-sm">
+            {triggerText(repeat, checkTitle, stepLabel, sourceName, t, texts)}
+          </p>
           {hours && (
             <p className="text-xs text-muted-foreground">
               {hoursText(hours, officeClock, i18n.language, t)}

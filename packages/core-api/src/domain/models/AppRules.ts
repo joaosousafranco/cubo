@@ -14,6 +14,8 @@ import {
   MAX_STATE_LINE,
 } from '@cubo/contract/kernel/Apps';
 import { MISLEADING_IN_NAMES } from '@cubo/contract/kernel/PlainTexts';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import {
@@ -50,6 +52,7 @@ export class AppRules {
   constructor(
     private readonly skillFiles: SkillFiles,
     private readonly appInput: AppInput,
+    private readonly written: WrittenOutTexts,
   ) {}
 
   /** Why a page's input may not reach a command, in words, or nothing when it may. */
@@ -169,6 +172,7 @@ export class AppRules {
     const title = fields.get('title') || name;
     if (title.length > MAX_TITLE)
       return this.invalid(`An app's title has at most ${MAX_TITLE} characters.`);
+    if (MISLEADING_IN_NAMES.test(title)) return this.misleading('An app’s title');
     const description = fields.get('description') ?? '';
     if (!description || description.length > MAX_DESCRIPTION) {
       return this.invalid(
@@ -306,9 +310,17 @@ export class AppRules {
     return { at, line: state.split('\n', 1)[0]!.slice(0, MAX_STATE_LINE) };
   }
 
+  /** A run as the console shows it: its note names the app as it is shown. */
+  private shownRun(run: AppRun): AppRun {
+    const { note } = run;
+    if (!note || !('app' in note)) return run;
+    return { ...run, note: { ...note, app: this.written.writtenOut(note.app) } };
+  }
+
   /**
    * The app as the office snapshot shows it: without its page or its states, which can be of any size, but with a mark of
-   * each state, so a browser knows when to read one again.
+   * each state, so a browser knows when to read one again. An app installed before a title with what would not show was
+   * refused keeps it, so here it is written out.
    */
   appView(app: App, running: readonly string[]) {
     const {
@@ -330,6 +342,8 @@ export class AppRules {
     );
     return {
       ...rest,
+      title: this.written.writtenOut(rest.title),
+      runs: rest.runs.map((run) => this.shownRun(run)),
       ...(stateMark ? { stateMark } : {}),
       ...(Object.keys(stateMarks).length > 0 ? { stateMarks } : {}),
       running,

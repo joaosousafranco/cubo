@@ -47,7 +47,8 @@ export class WrittenOutTexts {
    */
   quotable(name: string): string {
     return this.writtenOut(name)
-      .replace(/[\n\r\t]/g, (mark) => this.escapeOf(mark))
+      .replace(/\t/g, ' ')
+      .replace(/[\n\r]/g, (mark) => this.escapeOf(mark))
       .replace(/[\u201C\u201D]/g, "'");
   }
 
