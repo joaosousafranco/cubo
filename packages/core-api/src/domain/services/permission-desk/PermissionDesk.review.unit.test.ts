@@ -1001,6 +1001,7 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
           outcome: 'auto-denied',
           rule: QUEUE_FULL_REFUSAL,
           review: ASK.kind === 'ask' ? ASK.review : undefined,
+          reviewRule: SENTENCE,
         }),
       ]);
     });

@@ -601,6 +601,12 @@ export class PermissionDesk {
     return { review: said, ...(rule === undefined ? {} : { rule }) };
   }
 
+  /** The check of a request refused for another reason than the rule it named. */
+  private reviewBesideRefusal(card: PermissionRequest) {
+    const { review, rule } = this.reviewOnEntry(card);
+    return { review, ...(rule === undefined ? {} : { reviewRule: rule }) };
+  }
+
   /** Why no answer to a request could be told from another, or none could be given at all. */
   private unanswerable(
     offered: readonly PermissionOption[],
@@ -1014,8 +1020,8 @@ export class PermissionDesk {
       kind: 'permission',
       ...this.entryTitle(title, titleMax),
       outcome: 'auto-denied',
-      // The entry’s rule is why it was refused, so the check’s own stays out.
-      ...(card ? { review: this.reviewOnEntry(card).review } : {}),
+      // The entry’s rule is why it was refused: the one the check named goes beside it.
+      ...(card ? this.reviewBesideRefusal(card) : {}),
       rule,
     });
   }
