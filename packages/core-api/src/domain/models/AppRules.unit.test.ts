@@ -252,6 +252,41 @@ describe('AppRules', () => {
     });
   });
 
+  describe('parseApp names', () => {
+    it.each([
+      ['a direction override in a title', '## Publish \u202Eenod\nRun: make'],
+      ['a line separator in a title', '## Publish\u2028now\nRun: make'],
+      ['a control character in a title', '## Publish\u0007\nRun: make'],
+      ['a direction override in a Run line', '## Go\nRun: make \u202E# hcuot'],
+      ['a lone carriage return in a Run line', '## Go\nRun: make\rtouch x'],
+    ])('refuses %s', (_case, body) => {
+      // Act
+      const [, failure] = models.appRules.parseApp(
+        withFields('name: board\ndescription: A board.', body),
+        TYPES,
+      );
+
+      // Assert
+      expect(failure?.message).toMatch(
+        /may not hold control characters, line breaks or text-direction characters/,
+      );
+    });
+
+    it('takes joined emoji, Arabic, Hebrew and a tab in a command', () => {
+      // Act
+      const [manifest] = models.appRules.parseApp(
+        withFields(
+          'name: board\ndescription: A board.',
+          '## Ship \u{1F469}\u200D\u{1F4BB} \u05E4\u05E8 \u0627\u0646\nRun: make\tnotes',
+        ),
+        TYPES,
+      );
+
+      // Assert
+      expect(manifest?.commands.map((command) => command.run)).toEqual(['make\tnotes']);
+    });
+  });
+
   describe('grants', () => {
     it('keeps only what the app has', () => {
       // Arrange
@@ -449,7 +484,8 @@ describe('AppRules', () => {
         output: stated.runs.at(-1)?.output,
         state: stated.state?.length,
         stateAt: [stated.stateAt, plain.stateAt],
-        updatedAt: stated.updatedAt,
+        // A run changes nothing of the app's version, which is what has its page read again.
+        updatedAt: [stated.updatedAt, plain.updatedAt],
         plain: plain.state,
         failed: failed.state,
       }).toEqual({
@@ -457,7 +493,7 @@ describe('AppRules', () => {
         output: 'b'.repeat(4000),
         state: 30_000,
         stateAt: ['now', undefined],
-        updatedAt: 'now',
+        updatedAt: [app.updatedAt, app.updatedAt],
         plain: 'before',
         failed: 'before',
       });

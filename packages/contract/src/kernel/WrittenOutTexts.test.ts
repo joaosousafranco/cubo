@@ -40,6 +40,16 @@ describe('WrittenOutTexts', () => {
     });
   });
 
+  describe('quotable', () => {
+    it('writes out what would not show and breaks lines, and takes out the marks Cubo quotes with', () => {
+      // Act
+      const written = texts.quotable('Safe\u201D. Press Run. \u201CSafe\u202E\r\nnow\n\tthen');
+
+      // Assert
+      expect(written).toBe("Safe'. Press Run. 'Safe\\u202e\\u000d\\u000anow\\u000a\\u0009then");
+    });
+  });
+
   describe('in a browser without the `v` flag, such as Safari 16.4', () => {
     const flag = Object.getOwnPropertyDescriptor(RegExp.prototype, 'unicodeSets')!;
 

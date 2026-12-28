@@ -13,6 +13,7 @@ import {
   MAX_RUN_OUTPUT,
   MAX_STATE_LINE,
 } from '@cubo/contract/kernel/Apps';
+import { MISLEADING_IN_NAMES } from '@cubo/contract/kernel/PlainTexts';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import {
@@ -63,6 +64,12 @@ export class AppRules {
     return Fail(new InvalidAppFailure(message));
   }
 
+  private misleading<T>(what: string): Result<T, InvalidAppFailure> {
+    return this.invalid(
+      `${what} may not hold control characters, line breaks or text-direction characters.`,
+    );
+  }
+
   /** A command's name from its title: "Refresh notes" is refresh-notes. */
   private nameOf(title: string) {
     return title
@@ -80,14 +87,16 @@ export class AppRules {
     const name = this.nameOf(title);
     if (!name || title.length > MAX_TITLE)
       return this.invalid(`A command's title has 1 to ${MAX_TITLE} characters.`);
+    if (MISLEADING_IN_NAMES.test(title)) return this.misleading('A command’s title');
     const fields = new Map<string, string>();
     for (const line of lines) {
-      const field = /^(run|state|lead):\s*(.*)$/i.exec(line.trim());
+      const field = /^(run|state|lead):\s*(.*)$/is.exec(line.trim());
       if (field) fields.set(field[1]!.toLowerCase(), field[2]!.trim());
     }
     const run = fields.get('run') ?? '';
     if (!run || run.length > MAX_RUN)
       return this.invalid(`"${title}" needs a "Run:" line with its shell command.`);
+    if (MISLEADING_IN_NAMES.test(run)) return this.misleading(`The "Run:" line of "${title}"`);
     if (run.toUpperCase().includes(APP_INPUT_VARIABLE)) {
       return this.invalid(
         `"${title}" names ${APP_INPUT_VARIABLE} on its "Run:" line: read ${APP_INPUT_VARIABLE} inside the script, so ` +
@@ -180,7 +189,7 @@ export class AppRules {
     const first = body.findIndex((line) => /^##\s+/.test(line));
     const sections: { heading: string; lines: string[] }[] = [];
     for (const line of first < 0 ? [] : body.slice(first)) {
-      const heading = /^##\s+(.*)$/.exec(line);
+      const heading = /^##\s+(.*)$/s.exec(line);
       if (heading) sections.push({ heading: heading[1]!, lines: [] });
       else sections.at(-1)!.lines.push(line);
     }
@@ -364,7 +373,7 @@ export class AppRules {
     const runs = [...app.runs, { ...run, output: run.output.slice(-MAX_RUN_OUTPUT) }].slice(
       -MAX_APP_RUNS,
     );
-    if (!command.state || printed === undefined) return { ...app, runs, updatedAt: run.at };
+    if (!command.state || printed === undefined) return { ...app, runs };
     const changed =
       floorId === app.floorId
         ? { state: printed, stateAt: run.at }
@@ -372,7 +381,7 @@ export class AppRules {
             states: { ...app.states, [floorId]: printed },
             statesAt: { ...app.statesAt, [floorId]: run.at },
           };
-    return { ...app, ...changed, runs, updatedAt: run.at };
+    return { ...app, ...changed, runs };
   }
 
   /** The app with the walls it hangs on: none is left out. */

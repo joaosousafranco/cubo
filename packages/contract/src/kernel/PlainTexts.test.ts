@@ -1,6 +1,38 @@
-import { PlainTexts } from './PlainTexts';
+import { MISLEADING_IN_NAMES, PlainTexts } from './PlainTexts';
 
 const texts = new PlainTexts();
+
+describe('MISLEADING_IN_NAMES', () => {
+  it.each([
+    ['a control character', 'a\u0007b'],
+    ['a line feed', 'a\nb'],
+    ['a carriage return', 'a\rb'],
+    ['a line separator', 'a\u2028b'],
+    ['a direction override', 'a\u202Eb'],
+    ['a direction isolate', 'a\u2066b'],
+    ['a direction mark', 'a\u200Fb'],
+  ])('finds %s', (_case, name) => {
+    // Act
+    const found = MISLEADING_IN_NAMES.test(name);
+
+    // Assert
+    expect(found).toBe(true);
+  });
+
+  it.each([
+    ['a joined emoji', 'Ship \u{1F469}\u200D\u{1F4BB}'],
+    ['Arabic', '\u0627\u0646\u0634\u0631 \u0627\u0644\u0645\u0644\u0627\u062D\u0638\u0627\u062A'],
+    ['Hebrew', '\u05E4\u05E8\u05E1\u05DD \u05D4\u05E2\u05E8\u05D5\u05EA'],
+    ['a tab', 'make\tnotes'],
+    ['curly quotes', 'the \u201Cnew\u201D one'],
+  ])('lets %s be', (_case, name) => {
+    // Act
+    const found = MISLEADING_IN_NAMES.test(name);
+
+    // Assert
+    expect(found).toBe(false);
+  });
+});
 
 describe('PlainTexts', () => {
   describe('happy path', () => {
