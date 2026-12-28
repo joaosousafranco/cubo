@@ -89,6 +89,9 @@ const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 const ADDRESS_SIGN_IN =
   /\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?![^\s/?#@:]{0,300}(?::\d{0,5})?[/?#])\S{0,4096}@/gi;
 
+/** Where a program's variables are given: a value under a name like a secret's goes to no model. */
+const ENVIRONMENT_KEYS: readonly string[] = ['env', 'environment'];
+
 const RULES_KEY = /"rules"\s*:/g;
 const ESCAPED = /\\u([0-9a-fA-F]{4})/g;
 /** Characters that are not text: controls, and the marks that reorder or hide it. */
@@ -197,8 +200,9 @@ export class RuleReviewing {
   }
 
   /**
-   * The action as it is sent, with the office's secrets, tokens of a fixed shape and the sign-in of an address hidden; whether anything was; and
-   * every text it holds as it came, for telling a reason that quotes one.
+   * The action as it is sent, with the office's secrets, tokens of a fixed shape, the sign-in of an address and the
+   * value of a variable named like a secret hidden; whether anything was; and every text it holds as it came, for
+   * telling a reason that quotes one.
    */
   sent(
     action: ReviewedAction,
@@ -215,9 +219,18 @@ export class RuleReviewing {
       return shown;
     };
     const text = this.oneLineSafe(
-      JSON.stringify(action.value, (_key, value: unknown) => {
+      JSON.stringify(action.value, (key, value: unknown) => {
         if (typeof value === 'string') return hidden(value);
         if (!this.isRecord(value)) return value;
+        if (ENVIRONMENT_KEYS.includes(key)) {
+          const variables = Object.entries(value).map(([name, held]) => {
+            if (held === '' || held === '[hidden]' || !this.secrets.namesASecret(name))
+              return [name, held];
+            changed = true;
+            return [name, '[hidden]'];
+          });
+          return Object.fromEntries(variables);
+        }
         const names = Object.keys(value);
         // A name with something to hide cannot stay a name: two could become one and drop a value. Written as pairs,
         // each name is hidden like any other text and all are kept.

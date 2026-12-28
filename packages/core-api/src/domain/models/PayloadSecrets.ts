@@ -112,6 +112,14 @@ export class PayloadSecrets {
     return this.hideShapes(result, FIXED_SHAPES, () => HIDDEN);
   }
 
+  /** Whether a name is like a password's, a token's or a key's. */
+  namesASecret(name: string): boolean {
+    return (
+      SECRET_KEY.test(name) ||
+      [...name.matchAll(KEY_WORDS)].some(([word]) => SECRET_WORDS.has(word.toLowerCase()))
+    );
+  }
+
   private hideShapes(text: string, shapes: readonly Shape[], mark: () => string): string {
     return shapes.reduce<string>((result, shape) => {
       if (shape === WEB_TOKENS) return new WebTokenScan(result).replaced(mark);
@@ -186,7 +194,7 @@ export class PayloadSecrets {
     let result = '';
     let cursor = 0;
     for (const key of text.matchAll(KEYED)) {
-      if (key.index < cursor || !this.isSecretKey(String(key[1]))) continue;
+      if (key.index < cursor || !this.namesASecret(String(key[1]))) continue;
       const start = key.index + key[0].length;
       const value = this.valueAt(
         text,
@@ -213,13 +221,6 @@ export class PayloadSecrets {
     } catch {
       return false;
     }
-  }
-
-  private isSecretKey(name: string): boolean {
-    return (
-      SECRET_KEY.test(name) ||
-      [...name.matchAll(KEY_WORDS)].some(([word]) => SECRET_WORDS.has(word.toLowerCase()))
-    );
   }
 
   /** The hidden mark, in the quotes of the JSON value it stands for, so that JSON stays JSON. */

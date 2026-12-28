@@ -359,6 +359,43 @@ describe('RuleReviewing', () => {
     });
   });
 
+  describe('sent, the environment of a program', () => {
+    it.each(['env', 'environment'])(
+      'hides the value of a variable named like a secret under %s',
+      (key) => {
+        // Arrange
+        const action = reviewing.read(
+          aReviewInput({
+            input: { command: 'deploy', [key]: { DB_PASSWORD: 'hunter2', TARGET: 'prod' } },
+          }),
+        )!;
+
+        // Act
+        const sent = reviewing.sent(action, []);
+
+        // Assert
+        expect(JSON.parse(sent.text).input[key]).toEqual({
+          DB_PASSWORD: '[hidden]',
+          TARGET: 'prod',
+        });
+        expect(sent.hidden).toBe(true);
+      },
+    );
+
+    it('keeps an empty value and one that names no secret', () => {
+      // Arrange
+      const env = { API_TOKEN: '', TARGET: 'prod' };
+      const action = reviewing.read(aReviewInput({ input: { env } }))!;
+
+      // Act
+      const sent = reviewing.sent(action, []);
+
+      // Assert
+      expect(JSON.parse(sent.text).input.env).toEqual(env);
+      expect(sent.hidden).toBe(false);
+    });
+  });
+
   describe('answer', () => {
     it.each([
       ['the object alone', said(['r2']), [ASK]],
