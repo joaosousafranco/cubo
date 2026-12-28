@@ -31,7 +31,7 @@ import { CARRY_ON_LEAD } from '../../models/Teamwork';
 import { TriageFailure } from '../../models/TriageFailure';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { CARD_TITLE_MAX } from '../permission-desk/PermissionDesk';
-import { CONTINUE_PROMPT } from '../task-prompts/TaskPrompts';
+import { CONTINUE_PROMPT, TaskPrompts } from '../task-prompts/TaskPrompts';
 import { STEER_PREFIX } from '../task-runner/TaskRunner';
 import type { NewTaskInput } from './TasksService';
 
@@ -2452,6 +2452,23 @@ Who: software-engineer
       },
     );
 
+    it.each(REWRITES)(
+      'says the task is gone when its floor closed before it could be %s',
+      async (way) => {
+        // Arrange
+        const { office, taskId, turn } = await stoppedWhileOpening();
+        const rewriting = rewrite(office, way, taskId, turn);
+        await office.floorsService.close('floor-1');
+
+        // Act
+        open(office);
+        const [, failure] = await rewriting;
+
+        // Assert
+        expect(failure?.constructor.name).toBe('TaskNotFoundFailure');
+      },
+    );
+
     it.each(REWRITES)('is refused when the task is closed before it is %s', async (way) => {
       // Arrange
       const { office, taskId, turn } = await stoppedWhileOpening();
@@ -2581,6 +2598,45 @@ Who: software-engineer
         });
       },
     );
+  });
+
+  describe('a sub-task dismissed as its turn is about to start', () => {
+    it('starts no turn and leaves nothing marked as busy', async () => {
+      // Arrange
+      const office = await loaded({
+        tasks: [
+          aTask({ id: 'task-1', status: 'idle' }),
+          aTask({ id: 'sub-1', status: 'idle', parentTaskId: 'task-1' }),
+        ],
+      });
+      // The prompt is put together after the start's last check: a dismissal here falls in the gap before the turn.
+      const promptFor = vi
+        .spyOn(TaskPrompts.prototype, 'promptFor')
+        .mockImplementationOnce(() => {
+          void office.runner.dismiss('sub-1');
+          return 'Carry on';
+        });
+
+      // Act
+      const [, failure] = await office.runner.start('sub-1', { kind: 'message', text: 'Carry on' });
+      await flush();
+      promptFor.mockRestore();
+
+      // Assert
+      expect({
+        failure,
+        status: office.journal.get('sub-1')!.status,
+        prompted: office.runtime.sessions.flatMap((session) => session.prompts),
+        busy: office.runner.isBusy('sub-1'),
+        live: office.runner.hasSession('sub-1'),
+      }).toEqual({
+        failure: undefined,
+        status: 'closed',
+        prompted: [],
+        busy: false,
+        live: false,
+      });
+    });
   });
 
   describe('a message to a task with no session', () => {

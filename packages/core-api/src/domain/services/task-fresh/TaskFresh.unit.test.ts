@@ -153,6 +153,40 @@ describe('TaskFresh', () => {
     });
   });
 
+  it('keeps a message sent after the queued one was taken back while its session closes', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.tasksService.recover();
+    const [start] = await office.tasksService.create({
+      floorId: 'floor-1',
+      prompt: 'Fix the bug',
+      target: { kind: 'person', staffId: 'staff-1' },
+    });
+    const taskId = start!.task.id;
+    await flush();
+    office.runtime.lastSession.finishTurn();
+    await flush();
+    office.journal.save({ ...office.journal.get(taskId)!, queuedMessages: ['Old words'] });
+    const session = office.runtime.lastSession;
+    session.holdClose = true;
+    const starting = office.fresh.startFresh(taskId);
+    await flush();
+
+    // Act
+    office.tasksService.unqueue(taskId, 0, 'Old words');
+    await office.tasksService.send(taskId, 'New words');
+    session.finishClose();
+    const [, failure] = await starting;
+    await flush();
+
+    // Assert
+    const prompts = office.runtime.lastSession.prompts.join('');
+    expect({ failure, words: prompts.match(/Old words|New words/g) }).toEqual({
+      failure: undefined,
+      words: ['New words'],
+    });
+  });
+
   it('drops checkpoints only after the conversation is wiped, so a round started meanwhile is kept', async () => {
     // Arrange
     const office = await afterEventRound();

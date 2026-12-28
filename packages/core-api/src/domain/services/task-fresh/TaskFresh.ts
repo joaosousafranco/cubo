@@ -32,7 +32,7 @@ export class TaskFresh {
     const [task, refused] = this.atRest(taskId);
     if (refused) return Fail(refused);
     // What is queued on a task at rest goes with its conversation; what waits because the task is busy is still on its way.
-    const dropped = this.runner.isBusy(taskId) ? 0 : task.queuedMessages.length;
+    const dropped = this.runner.isBusy(taskId) ? [] : task.queuedMessages;
     return this.runner.rewriting(taskId, (forget) => this.wipe(taskId, dropped, forget));
   }
 
@@ -50,7 +50,7 @@ export class TaskFresh {
   /** The fresh start itself, with the task held: no turn or round of it begins before this is done. */
   private async wipe(
     taskId: string,
-    dropped: number,
+    dropped: readonly string[],
     forget: () => Promise<void>,
   ): Promise<Result<void, TaskNotFoundFailure | InvalidFreshStartFailure>> {
     const [task, refused] = this.atRest(taskId);
@@ -75,7 +75,7 @@ export class TaskFresh {
       doing: _doing,
       ...rest
     } = this.journal.get(taskId)!;
-    const queuedMessages = rest.queuedMessages.slice(dropped);
+    const queuedMessages = this.without(rest.queuedMessages, dropped);
     this.journal.save({
       ...rest,
       queuedMessages,
@@ -85,5 +85,15 @@ export class TaskFresh {
     });
     await this.checkpoints.drop(place);
     return Ok(undefined);
+  }
+
+  /** The queue less the messages given, one for each: one taken back meanwhile takes no other with it. */
+  private without(queue: readonly string[], messages: readonly string[]): readonly string[] {
+    const kept = [...queue];
+    for (const message of messages) {
+      const at = kept.indexOf(message);
+      if (at >= 0) kept.splice(at, 1);
+    }
+    return kept;
   }
 }

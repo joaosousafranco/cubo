@@ -1218,7 +1218,8 @@ export class TaskRunner {
 
   /** Sends what was queued while a start or a turn of the task was under way, now that it let the task go. */
   private pumpIfQueued(taskId: string): void {
-    if (this.journal.get(taskId)!.queuedMessages.length > 0) this.pump();
+    // A task whose floor closed meanwhile is gone.
+    if (this.journal.get(taskId)?.queuedMessages.length) this.pump();
   }
 
   /** One turn, and the turns its queued messages or a steer start. Whether it ended here, so the office moves on. */
@@ -1230,9 +1231,13 @@ export class TaskRunner {
     files: Promise<readonly Attachment[]> | undefined,
   ): Promise<boolean> {
     const session = this.sessions.get(taskId)!;
-    this.journal.save(
-      this.taskLifecycle.turnStarted(this.journal.get(taskId)!, this.clock.now())[0]!,
-    );
+    const [started] = this.taskLifecycle.turnStarted(this.journal.get(taskId)!, this.clock.now());
+    // Closed since its start's last check: it takes no turn.
+    if (!started) {
+      this.stopRequests.delete(taskId);
+      return false;
+    }
+    this.journal.save(started);
     const attachments = await (files ??
       this.attachments.take(this.taskLifecycle.placeOf(this.journal.get(taskId)!)));
     const entryId = this.addUserEntry(taskId, text, attachments);
@@ -1483,8 +1488,9 @@ export class TaskRunner {
       recap: false,
       described: false,
     });
-    // Dismissed while its files were placed: nothing of it is kept.
-    if (this.journal.get(taskId)!.status === 'closed') return;
+    // Dismissed while its files were placed, or gone with its floor: nothing of it is kept.
+    const task = this.journal.get(taskId);
+    if (!task || task.status === 'closed') return;
     this.addUserEntry(taskId, text, attachments);
     const kept = this.unsent.get(taskId);
     this.unsent.set(
