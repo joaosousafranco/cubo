@@ -15,8 +15,10 @@ import {
   ECHO_RUN,
   FORM_KEYS,
   MAX_REVIEW_INPUT,
+  MAX_REVIEW_NESTING,
   MAX_REVIEW_REASON,
   MAX_REVIEW_REPLY,
+  MAX_REVIEW_VALUES,
   PATH_KEYS,
   PLACE_KEYS,
   REACH_KEYS,
@@ -78,6 +80,9 @@ const NONE = new RegExp(
 );
 
 const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
+
+/** A user name or password written into an address: it goes to no model. */
+const ADDRESS_SIGN_IN = /\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/?#"'`<>\\]*@/gi;
 
 const RULES_KEY = /"rules"\s*:/g;
 const ESCAPED = /\\u([0-9a-fA-F]{4})/g;
@@ -159,6 +164,24 @@ export class RuleReviewing {
   }
 
   /**
+   * Whether a request's full text is nested too deeply, or holds too many values, to be judged. Walked without recursion,
+   * and no further than it takes to tell.
+   */
+  tooLarge({ input, content, locations }: ReviewInput): boolean {
+    const left: [unknown, number][] = [input, content, locations].map((value) => [value, 0]);
+    let values = 0;
+    for (let next = left.pop(); next !== undefined; next = left.pop()) {
+      const [value, depth] = next;
+      values += 1;
+      if (values > MAX_REVIEW_VALUES) return true;
+      if (typeof value !== 'object' || value === null) continue;
+      if (depth >= MAX_REVIEW_NESTING) return true;
+      for (const part of Object.values(value)) left.push([part, depth + 1]);
+    }
+    return false;
+  }
+
+  /**
    * A request's full text. None when it is longer than the reviewer is sent, or cannot be written out: a part is never
    * judged as the whole.
    */
@@ -169,7 +192,7 @@ export class RuleReviewing {
   }
 
   /**
-   * The action as it is sent, with the office's secrets and tokens of a fixed shape hidden; whether anything was; and
+   * The action as it is sent, with the office's secrets, tokens of a fixed shape and the sign-in of an address hidden; whether anything was; and
    * every text it holds as it came, for telling a reason that quotes one.
    */
   sent(
@@ -180,7 +203,9 @@ export class RuleReviewing {
     let changed = false;
     const hidden = (text: string) => {
       words.push(text);
-      const shown = this.secrets.hideKnown(text, officeSecrets);
+      const shown = this.secrets
+        .hideKnown(text, officeSecrets)
+        .replace(ADDRESS_SIGN_IN, '$1[hidden]@');
       changed ||= shown !== text;
       return shown;
     };

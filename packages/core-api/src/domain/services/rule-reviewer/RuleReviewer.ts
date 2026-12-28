@@ -94,6 +94,16 @@ export class RuleReviewer {
     private readonly taskLifecycle: TaskLifecycle,
   ) {}
 
+  /** Whether any rule written as a sentence applies to the task: with none, nothing is checked. */
+  applies(task: Task): boolean {
+    return this.rulesService.sentenceRulesFor(task).length > 0;
+  }
+
+  /** The verdict on a request that is not judged, for a reason the caller found: the person looks. */
+  unjudged(task: Task, cause: ReviewFailureCause): RuleReviewVerdict {
+    return this.namingUnchecked(task, this.failed(cause, 0));
+  }
+
   /**
    * `input` is the request's full text. Without it, or with nothing in it that says what would run, the check fails.
    */
@@ -160,7 +170,10 @@ export class RuleReviewer {
     if (rules.length === 0) return settled({ kind: 'off' });
     const version = this.rulesService.version;
     const reviews = this.reviewsOf(task.id, version);
-    if (input?.tooLong) return settled(this.failed('too-long', 0));
+    // Nested too deeply or with too many values: never written out, let alone judged.
+    if (input?.tooLong || (input && this.reviewing.tooLarge(input)))
+      return settled(this.failed('too-long', 0));
+    if (request.partlyUnread) return settled(this.failed('missing', 0));
     if (!input || !this.reviewing.saysWhatRuns(input, request.toolKind))
       return settled(this.failed('missing', 0));
     const action = this.reviewing.read(input);

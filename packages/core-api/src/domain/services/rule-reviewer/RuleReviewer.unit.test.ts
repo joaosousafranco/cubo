@@ -27,6 +27,8 @@ import type { Rule } from '../../models/Rule';
 import { RuleReviewing } from '../../models/RuleReviewing';
 import {
   MAX_REVIEW_INPUT,
+  MAX_REVIEW_NESTING,
+  MAX_REVIEW_VALUES,
   REVIEW_TIMEOUT_MS,
   TASK_REVIEW_BUDGET,
 } from '../../models/RuleReviewPolicy';
@@ -1746,5 +1748,141 @@ describe('RuleReviewer, a check that fails', () => {
       verdict: { kind: 'failed', review: { cause: 'timeout', unchecked: [BLOCK_RULE] } },
     });
     expect(askMeasured.mock.calls[1]![0].timeoutMs).toBe(REVIEW_TIMEOUT_MS - first);
+  });
+});
+
+describe('RuleReviewer, a request that is never judged', () => {
+  /** Values nested this many levels deep. */
+  const nested = (levels: number): unknown => (levels === 0 ? 'x' : [nested(levels - 1)]);
+  const many = (values: number) => Array.from({ length: values }, () => 1);
+  const check = async (
+    given: Setup,
+    input: ReviewInput = LS,
+    request: Partial<PermissionRequest> = {},
+  ) => {
+    const office = await setup(given);
+    await office.addRule(BLOCK_RULE, 'block');
+    const verdict = await office.check(aRequest(request), undefined, input);
+    return { verdict, asked: office.askMeasured.mock.calls.length };
+  };
+  const refused = (cause: string) => ({
+    verdict: {
+      kind: 'failed',
+      review: { verdict: 'failed', cause, ms: 0, unchecked: [BLOCK_RULE] },
+    },
+    asked: 0,
+  });
+
+  it.each<[string, ReviewInput, Partial<PermissionRequest>, string]>([
+    ['nested too deeply', { title: 'A', input: nested(MAX_REVIEW_NESTING + 1) }, {}, 'too-long'],
+    ['holding too many values', { title: 'A', input: many(MAX_REVIEW_VALUES) }, {}, 'too-long'],
+    [
+      'with too many values in what it writes',
+      { title: 'A', input: 'x', content: many(MAX_REVIEW_VALUES) },
+      {},
+      'too-long',
+    ],
+    ['partly unread', LS, { partlyUnread: true }, 'missing'],
+  ])('asks no model about a request %s', async (_case, input, request, cause) => {
+    // Act
+    const result = await check({}, input, request);
+
+    // Assert
+    expect(result).toEqual(refused(cause));
+  });
+
+  it.each<[string, unknown]>([
+    ['as deep as is read', nested(MAX_REVIEW_NESTING)],
+    // The list holds them, and it, the content and the locations are counted too.
+    ['with as many values as are read', many(MAX_REVIEW_VALUES - 3)],
+  ])('judges a request %s', async (_case, value) => {
+    // Act
+    const { asked } = await check({}, { title: 'A', input: value });
+
+    // Assert
+    expect(asked).toBe(1);
+  });
+
+  it('names a request the caller found unfit to judge, with the rules not held against it', async () => {
+    // Arrange
+    const { reviewer, addRule, task } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+
+    // Act
+    const verdict = reviewer.unjudged(task, 'changed');
+
+    // Assert
+    expect(verdict).toEqual(refused('changed').verdict);
+  });
+
+  it('applies to a task only once a rule written as a sentence does', async () => {
+    // Arrange
+    const { reviewer, addRule, task } = await setup();
+    const without = reviewer.applies(task);
+    await addRule(ASK_RULE);
+
+    // Act
+    const withOne = reviewer.applies(task);
+
+    // Assert
+    expect({ without, withOne }).toEqual({ without: false, withOne: true });
+  });
+});
+
+describe('RuleReviewer, an address with a sign-in', () => {
+  it.each<[string, string, string]>([
+    ['a name and password', 'https://ana:hunter2@example.com/a', 'https://[hidden]@example.com/a'],
+    ['a name alone', 'ssh://deploy@host.example', 'ssh://[hidden]@host.example'],
+    [
+      'inside a command',
+      'git push postgres://u:p@db:5432/x',
+      'git push postgres://[hidden]@db:5432/x',
+    ],
+    ['an @ in the password', 'https://a:p@ss@host.example', 'https://[hidden]@host.example'],
+  ])('sends no model %s', async (_case, written, sent) => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    await check(aRequest({ toolKind: 'fetch' }), undefined, {
+      title: 'Open',
+      input: { address: written },
+    });
+
+    // Assert
+    expect(askMeasured.mock.calls[0]![0].instruction).toContain(`"address":"${sent}"`);
+  });
+
+  it('leaves an address with none as it is, and a mail address', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    const input = { address: 'https://example.com/?to=ana@example.com', to: 'ana@example.com' };
+
+    // Act
+    const verdict = await check(aRequest({ toolKind: 'fetch' }), undefined, {
+      title: 'Send',
+      input,
+    });
+
+    // Assert
+    expect(askMeasured.mock.calls[0]![0].instruction).toContain(JSON.stringify(input));
+    expect(verdict.kind).toBe('none');
+  });
+
+  it('takes no “no rule applies” for a request whose sign-in was hidden', async () => {
+    // Arrange
+    const { addRule, check } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    const verdict = await check(aRequest({ toolKind: 'fetch' }), undefined, {
+      title: 'Open',
+      input: { address: 'https://ana:hunter2@example.com' },
+    });
+
+    // Assert
+    expect(verdict).toMatchObject({ kind: 'failed', review: { cause: 'hidden' } });
   });
 });

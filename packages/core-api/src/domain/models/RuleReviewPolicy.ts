@@ -10,8 +10,24 @@ import type { ModelTier } from '@cubo/contract/kernel/Models';
 
 /** How long the reviewer has, from the question to its answer. */
 export const REVIEW_TIMEOUT_MS = 30_000;
-/** What a check that comes to no verdict becomes: the person is asked. */
-export const ON_REVIEW_FAILURE: 'ask' | 'dial' = 'ask';
+/**
+ * The office's own web tools that act on a page: their requests go to the person as not checked. Temporary, until what a
+ * page is read by can be trusted; take this list and its one use in `RuleReviewer` out then.
+ */
+export const UNCHECKED_WEB_TOOLS: readonly string[] = [
+  'web_click',
+  'web_type',
+  'web_press',
+  'web_select',
+  'web_eval',
+];
+/** Harnesses that send too little of what they ask (a title or names alone) for it to be judged. */
+export const UNJUDGED_HARNESS_IDS: readonly string[] = ['gemini-cli'];
+/** A full text nested deeper than this, or holding more values than the next, is never judged. */
+export const MAX_REVIEW_NESTING = 64;
+export const MAX_REVIEW_VALUES = 10_000;
+/** How often a check is made again because what it was about changed meanwhile, before the person is asked. */
+export const MAX_REVIEW_LOOKS_AGAIN = 2;
 /** The tier of the office's harness the reviewer runs on. */
 export const REVIEW_TIER: ModelTier = 'standard';
 /** Rows never reviewed: reading changes nothing. */

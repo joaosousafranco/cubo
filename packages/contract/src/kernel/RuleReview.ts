@@ -17,6 +17,12 @@ export const REVIEW_FAILURE_CAUSES = [
   'missing',
   // No rule applied to what was sent, and something was hidden from it.
   'hidden',
+  // The task's harness does not say enough of what it asks, or has no mode in which it asks: no model is asked.
+  'harness',
+  // An action on a web page: not checked yet, so no model is asked.
+  'web-action',
+  // What the request is about (a terminal's screen) kept changing while it was checked.
+  'changed',
 ] as const;
 
 export type ReviewFailureCause = (typeof REVIEW_FAILURE_CAUSES)[number];
