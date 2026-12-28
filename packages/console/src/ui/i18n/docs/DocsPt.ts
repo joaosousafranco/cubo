@@ -265,6 +265,7 @@ export const docsPt: typeof docsEn = {
           s3: 'Escolha {automations.create}: corre uma vez e depois no seu gatilho.',
           t1: 'Pode limitar uma automatização ao horário de expediente.',
           t2: 'A secretária de uma tarefa repetida conta o tempo até à ronda seguinte.',
+          t3: 'O comando de uma verificação é comparado com os seus limites de comandos antes de cada execução. Se um limite o proibir, não corre e a tarefa é informada do motivo, uma vez.',
         },
       },
     },

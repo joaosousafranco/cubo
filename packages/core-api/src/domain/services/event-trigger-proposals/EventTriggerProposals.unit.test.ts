@@ -229,6 +229,38 @@ describe('EventTriggerProposals', () => {
         });
       });
 
+      it('reads the limits before a check the user approved on the card is ever run', async () => {
+        // Arrange
+        const office = await eventOffice([anAutomation()]);
+        await office.rules.add({
+          kind: 'limit',
+          limitOn: 'command',
+          title: 'No fetching',
+          text: 'curl',
+        });
+        await office.eventProposals.fromAgent('task-1', {
+          instruction: 'Triage the issue',
+          everySeconds: 3600,
+          check: 'curl example.test',
+        });
+        await office.eventProposals.approve(office.eventProposalRecords.all()[0]!.id, []);
+        const task = office.journal.get('task-1')!;
+        office.journal.save({
+          ...task,
+          status: 'idle',
+          repeat: { ...task.repeat!, nextRunAt: TEST_NOW },
+        });
+
+        // Act
+        await office.repeats.runDue();
+
+        // Assert
+        expect({
+          check: office.journal.get('task-1')?.repeat?.check,
+          calls: office.checks.calls,
+        }).toEqual({ check: 'curl example.test', calls: [] });
+      });
+
       it('holds a change to how often an automation that starts on events runs', async () => {
         // Arrange
         const office = await eventOffice([anAutomation()]);

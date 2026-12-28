@@ -297,6 +297,79 @@ describe('TaskRepeats', () => {
       expect(test.checks.calls[0]?.cwd).toBe('/wt/task-1');
     });
 
+    const noPushes = {
+      kind: 'limit',
+      limitOn: 'command',
+      title: 'No pushes',
+      text: 'git push',
+    } as const;
+    const REFUSAL =
+      'The office refused this, not the user: the limit “No pushes” stops it. Do not try to get around it.';
+    /** The turn the last run started is over, and the next run is due. */
+    const dueAgain = (test: Awaited<ReturnType<typeof office>>) => {
+      const task = test.journal.get('task-1')!;
+      test.journal.save({
+        ...task,
+        status: 'idle',
+        repeat: { ...task.repeat!, nextRunAt: TEST_NOW },
+      });
+    };
+
+    it('does not run a check a limit denies now, and tells the task why once', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ nextRunAt: TEST_NOW, check: 'git push origin', checkLast: 'pushed' }),
+      ]);
+      await test.rules.add(noPushes);
+
+      // Act
+      const first = await test.repeats.runDue();
+      await flush();
+      dueAgain(test);
+      const second = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        started: [first, second],
+        calls: test.checks.calls,
+        prompts: test.runtime.sessions.flatMap((session) => session.prompts),
+        quietRuns: test.journal.get('task-1')?.repeat?.quietRuns,
+        next: test.journal.get('task-1')?.repeat?.nextRunAt,
+      }).toEqual({
+        started: [1, 0],
+        calls: [],
+        prompts: [
+          expect.stringContaining(
+            `[Scheduled run 1] Check the inbox\n\nThe check \`git push origin\` did not run. ${REFUSAL}`,
+          ),
+        ],
+        quietRuns: 1,
+        next: at(1200),
+      });
+    });
+
+    it('runs the check again once no limit denies it', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: TEST_NOW, check: 'git push origin' })]);
+      const [limit] = await test.rules.add(noPushes);
+      await test.repeats.runDue();
+      await flush();
+      test.rules.remove(limit!.id);
+      test.checks.prints('pushed');
+      dueAgain(test);
+
+      // Act
+      await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        commands: test.checks.calls.map((call) => call.command),
+        last: test.journal.get('task-1')?.repeat?.checkLast,
+      }).toEqual({ commands: ['git push origin'], last: 'pushed' });
+    });
+
     it('skips a run whose check printed the same as last time, and checks again later', async () => {
       // Arrange
       const test = await office([
@@ -1032,6 +1105,62 @@ describe('TaskRepeats', () => {
         prompt: expect.stringContaining(
           "[Scheduled run 1] Fix the build\n\nThe floor's check fails:\nThe check did not succeed.",
         ),
+      });
+    });
+
+    it('tells the task once when a limit denies the app’s command, and backs off', async () => {
+      // Arrange
+      const test = await office();
+      test.appFolders.write(
+        '/apps/notes',
+        'APP.md',
+        '---\nname: notes\ndescription: Notes.\n---\n## Refresh\nRun: npm run notes',
+      );
+      const [app] = await test.apps.install('floor-1', '/apps/notes', {
+        page: false,
+        lead: false,
+        tools: false,
+        automations: true,
+        commands: ['refresh'],
+      });
+      test.repeats.schedule('task-1', {
+        instruction: 'Write the notes',
+        everySeconds: 60,
+        trigger: { kind: 'app', appId: app!.id, command: 'refresh' },
+      });
+      await test.rules.add({ kind: 'limit', limitOn: 'command', title: 'No notes', text: 'notes' });
+      const due = () => {
+        const task = test.journal.get('task-1')!;
+        test.journal.save({
+          ...task,
+          status: 'idle',
+          repeat: { ...task.repeat!, nextRunAt: TEST_NOW },
+        });
+      };
+
+      // Act
+      due();
+      const first = await test.repeats.runDue();
+      await flush();
+      due();
+      const second = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        started: [first, second],
+        calls: test.appCommands.calls,
+        prompts: test.runtime.sessions.flatMap((session) => session.prompts),
+        next: test.journal.get('task-1')?.repeat?.nextRunAt,
+      }).toEqual({
+        started: [1, 0],
+        calls: [],
+        prompts: [
+          expect.stringContaining(
+            "[Scheduled run 1] Write the notes\n\nThe app's command printed this, which changed since the last round:\nThe command did not succeed:\nThe office refused this, not the user: the limit “No notes” stops it. Do not try to get around it.",
+          ),
+        ],
+        next: at(120),
       });
     });
 

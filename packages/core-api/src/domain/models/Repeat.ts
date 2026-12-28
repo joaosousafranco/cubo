@@ -47,6 +47,8 @@ export const MAX_MISSED_ROUNDS = 10;
 export const CHECK_PASSED = 'passed';
 /** What a failing-check trigger keeps before what its check printed. */
 export const CHECK_FAILED = 'failed\n';
+/** What a repeat keeps before why a limit stopped its check: a NUL, which no check's words start with. */
+export const CHECK_REFUSED = '\0';
 
 type Repeating = Task & { readonly repeat: TaskRepeat };
 
@@ -441,6 +443,17 @@ export class Repeat {
     }
     if (checkResult === undefined || !task.repeat.check)
       return Ok({ task: this.changed(task, task.repeat, ran, now), message });
+    if (checkResult.startsWith(CHECK_REFUSED)) {
+      return Ok({
+        task: this.changed(
+          task,
+          task.repeat,
+          { ...ran, checkLast: checkResult, quietRuns: 0 },
+          now,
+        ),
+        message: `${message}\n\nThe check \`${task.repeat.check}\` did not run. ${checkResult.slice(CHECK_REFUSED.length)}`,
+      });
+    }
     const quiet = task.repeat.quietRuns;
     const since =
       quiet === 0

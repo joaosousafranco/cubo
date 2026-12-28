@@ -263,6 +263,7 @@ export const docsEn = {
           s3: 'Choose {automations.create}: it runs once, then on its trigger.',
           t1: 'You can keep an automation to office hours.',
           t2: 'A repeating task’s desk counts down to its next round.',
+          t3: 'A check’s command is read against your command limits before every run. If a limit denies it, it does not run and the task is told why, once.',
         },
       },
     },

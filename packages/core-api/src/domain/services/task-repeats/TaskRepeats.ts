@@ -3,8 +3,15 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { CHECK_FAILED, CHECK_PASSED, Repeat, type RepeatInput } from '../../models/Repeat';
+import {
+  CHECK_FAILED,
+  CHECK_PASSED,
+  CHECK_REFUSED,
+  Repeat,
+  type RepeatInput,
+} from '../../models/Repeat';
 import { RepeatSkippedFailure } from '../../models/RepeatSkippedFailure';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -308,7 +315,8 @@ export class TaskRepeats {
 
   /**
    * What the office's own look before a round finds, by what starts the round: the files' stamps, whether the floor's
-   * check passes, or what the repeat's check printed. Nothing when there is nothing to look at, or the check could not run.
+   * check passes, or what the repeat's check printed, or that a limit stops it. Nothing when there is nothing to look at,
+   * or the check could not run.
    */
   private async look(task: Task, cwd: string): Promise<string | undefined> {
     const trigger = task.repeat?.trigger;
@@ -331,6 +339,10 @@ export class TaskRepeats {
     }
     const command = task.repeat?.check;
     if (!command) return undefined;
+    // The limits are read at every run, as they are now. What a refusal says is kept as what the check printed, so the
+    // task is told once and the checks slow down.
+    const limit = this.rules.brokenByLine(task, command);
+    if (limit) return `${CHECK_REFUSED}${new LimitRefusedFailure(limit.title).explanation}`;
     const [printed] = await this.checks.run(command, cwd, CHECK_TIMEOUT_MS);
     return printed;
   }
