@@ -777,7 +777,7 @@ export class TaskRunner {
           }
         },
         onReach: REACH_UNHEEDED,
-        onPermission: (request) => this.permissions.ask(task.id, request),
+        onPermission: (request, reviewInput) => this.permissions.ask(task.id, request, reviewInput),
       },
       ...(task.sessionId
         ? {

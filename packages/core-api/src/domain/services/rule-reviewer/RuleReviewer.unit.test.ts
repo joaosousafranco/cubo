@@ -21,10 +21,11 @@ import type { Floor } from '../../models/Floor';
 import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
 import { OracleFailure } from '../../models/OracleFailure';
+import type { ReviewInput } from '../../models/ReviewInput';
 import type { Rule } from '../../models/Rule';
 import { RuleReviewing } from '../../models/RuleReviewing';
 import {
-  MAX_REVIEW_DETAIL,
+  MAX_REVIEW_INPUT,
   REVIEW_TIMEOUT_MS,
   TASK_REVIEW_BUDGET,
 } from '../../models/RuleReviewPolicy';
@@ -41,6 +42,9 @@ import { RulesService } from '../rules-service/RulesService';
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { UsageLedger } from '../usage-ledger/UsageLedger';
 import { RuleReviewer } from './RuleReviewer';
+
+/** A full text the office can judge. */
+const LS: ReviewInput = { title: 'List', input: { command: 'ls' } };
 
 /** An office that checks rules written as sentences, so it takes them. */
 class EnforcingRulesService extends RulesService {
@@ -81,8 +85,28 @@ const aRequest = (overrides: Partial<PermissionRequest> = {}): PermissionRequest
   ...overrides,
 });
 
+const inputOf = (command: string): ReviewInput => ({ title: command, input: { command } });
+
+/** The full text of a request, saying what its title and detail do. */
+const fullOf = ({ title, detail }: PermissionRequest): ReviewInput => ({
+  title,
+  input: { command: detail },
+});
+
+/** What a check that asked the model says of who judged it, and that it was the task's first. */
+const JUDGED = { harnessId: 'claude-code', checks: { used: 1, limit: TASK_REVIEW_BUDGET } };
+
+const SPENT = { used: TASK_REVIEW_BUDGET, limit: TASK_REVIEW_BUDGET };
+/** A check refused for want of budget, under rules of which none blocks. */
+const OVER = {
+  kind: 'failed',
+  review: { verdict: 'failed', cause: 'budget', ms: 0, checks: SPENT },
+};
+
 type Setup = {
   readonly task?: Task;
+  /** More tasks the office holds. */
+  readonly tasks?: readonly Task[];
   readonly digest?: TextDigest;
   readonly secrets?: Result<readonly string[], StorageFailure>;
   readonly listSecrets?: OfficeSecrets['list'];
@@ -92,6 +116,7 @@ type Setup = {
 
 async function setup({
   task = aTask(),
+  tasks = [],
   digest = new ReadableDigest(),
   secrets,
   listSecrets = async () => secrets ?? Ok([]),
@@ -110,7 +135,7 @@ async function setup({
     models.taskLifecycle,
   );
   const journal = new TaskJournal(
-    new InMemoryRepository<Task>([task]),
+    new InMemoryRepository<Task>([task, ...tasks]),
     new InMemoryTranscriptStore(),
     events,
     clock,
@@ -134,13 +159,17 @@ async function setup({
     clock,
     usage,
     journal,
+    models.taskLifecycle,
   );
   const addRule = async (text: string, outcome: 'ask' | 'block' = 'ask') => {
     const [rule] = await rules.add({ kind: 'sentence', title: '', text, outcome });
     return rule!;
   };
-  const check = (request = aRequest(), signal = new AbortController().signal) =>
-    reviewer.check(task, request, 'network', signal);
+  const check = (
+    request = aRequest(),
+    signal = new AbortController().signal,
+    input = fullOf(request),
+  ) => reviewer.check(task, request, 'network', signal, input);
   return { reviewer, rules, journal, usage, usageStore, askMeasured, clock, addRule, check, task };
 }
 
@@ -231,34 +260,54 @@ describe('RuleReviewer', () => {
             tier: 'standard',
             askingMode: true,
             timeoutMs: REVIEW_TIMEOUT_MS,
-            signal,
+            signal: expect.any(AbortSignal),
           },
         ],
       ]);
     });
 
-    it('sends the action’s title, detail, files and dial row', async () => {
+    it('stops the model when the request is aborted', async () => {
       // Arrange
+      const aborting = new AbortController();
       const { addRule, check, askMeasured } = await setup();
       await addRule(ASK_RULE);
-      const request = aRequest({
-        title: 'Publish the package',
-        paths: ['/work/orders-api/package.json'],
+      let stopped: boolean | undefined;
+      askMeasured.mockImplementation(async ({ signal }) => {
+        aborting.abort();
+        stopped = signal?.aborted;
+        return answered([]);
       });
 
       // Act
-      await check(request);
+      await check(aRequest(), aborting.signal);
+
+      // Assert
+      expect(stopped).toBe(true);
+    });
+
+    it('sends the whole of the request and the dial row', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      const input: ReviewInput = {
+        title: 'Publish the package',
+        input: { command: 'npm publish --access public', note: 'n'.repeat(5_000) },
+        content: [{ type: 'diff', path: '/work/a.json', oldText: 'was', newText: 'is' }],
+        locations: [{ path: '/work/a.json' }],
+      };
+
+      // Act
+      await check(aRequest(), undefined, input);
 
       // Assert
       const sent = askMeasured.mock.calls[0]![0].instruction;
       expect(sent).toContain('Kind: execute · Dial row: network\n');
-      expect(sent).toContain(
-        'Title: Publish the package\nDetail:\nnpm publish --access public\nPaths:\n/work/orders-api/package.json\n',
-      );
+      expect(sent).toContain(`\n${JSON.stringify(input)}\n`);
     });
 
     it.each<[string, string]>([
       ['title', 'It runs Publish the package now.'],
+      ['input', 'It runs npm publish --access public.'],
       ['list of files', 'It edits /work/orders-api/package.json.'],
     ])('keeps no reason that quotes the %s it was sent', async (_case, reason) => {
       // Arrange
@@ -269,9 +318,11 @@ describe('RuleReviewer', () => {
       );
 
       // Act
-      const verdict = await check(
-        aRequest({ title: 'Publish the package', paths: ['/work/orders-api/package.json'] }),
-      );
+      const verdict = await check(aRequest(), undefined, {
+        title: 'Publish the package',
+        input: { command: 'npm publish --access public' },
+        locations: [{ path: '/work/orders-api/package.json' }],
+      });
 
       // Assert
       expect(verdict).toMatchObject({ kind: 'ask', review: { reasonWithheld: true } });
@@ -300,6 +351,7 @@ describe('RuleReviewer', () => {
           model: 'sonnet',
           ms: 2400,
           tokens: { input: 1210, output: 40 },
+          ...JUDGED,
         },
       });
     });
@@ -316,40 +368,24 @@ describe('RuleReviewer', () => {
       // Assert
       expect(verdict).toEqual({
         kind: 'none',
-        review: { verdict: 'none', reason: 'It publishes.', ms: 0 },
+        review: { verdict: 'none', reason: 'It publishes.', ms: 0, ...JUDGED },
       });
     });
 
-    it.each<[string, Result<readonly string[], StorageFailure>, object]>([
-      [
-        'hides a secret of the office in the reason',
-        Ok(['office-secret-1']),
-        { reason: 'Sends [hidden].' },
-      ],
-      [
-        'keeps no reason when the office’s secrets cannot be read',
-        Fail(new StorageFailure(new Error('disk'))),
-        { reasonWithheld: true },
-      ],
-    ])('%s', async (_case, secrets, shown) => {
+    it('hides a secret of the office in what is sent and in the reason', async () => {
       // Arrange
-      const { addRule, check, askMeasured } = await setup({ secrets });
+      const { addRule, check, askMeasured } = await setup({ secrets: Ok(['office-secret-1']) });
       await addRule(ASK_RULE);
       askMeasured.mockResolvedValue(
-        answered([], { text: '{"rules":["r1"],"reason":"Sends office-secret-1."}' }),
+        answered([], { text: '{"rules":["r1"],"reason":"Sends (office-secret-1)."}' }),
       );
 
       // Act
-      const verdict = await check();
+      const verdict = await check(aRequest(), undefined, inputOf('send office-secret-1'));
 
       // Assert
-      expect(verdict.kind === 'ask' && verdict.review).toEqual({
-        verdict: 'ask',
-        model: 'sonnet',
-        ms: 0,
-        tokens: { input: 1210, output: 40 },
-        ...shown,
-      });
+      expect(askMeasured.mock.calls[0]![0].instruction).not.toContain('office-secret-1');
+      expect(verdict).toMatchObject({ kind: 'ask', review: { reason: 'Sends ([hidden]).' } });
     });
   });
 
@@ -374,7 +410,7 @@ describe('RuleReviewer', () => {
       // Assert
       expect(verdict).toEqual({
         kind: 'failed',
-        review: { verdict: 'failed', cause, ms: 2400 },
+        review: { verdict: 'failed', cause, ms: 2400, ...JUDGED },
       });
     });
 
@@ -390,33 +426,42 @@ describe('RuleReviewer', () => {
       // Assert
       expect(verdict).toEqual({
         kind: 'failed',
-        review: { verdict: 'failed', cause: 'error', ms: 0 },
+        review: { verdict: 'failed', cause: 'error', ms: 0, ...JUDGED },
       });
     });
 
-    it('fails with the cause error when the office’s secrets reader throws', async () => {
-      // Arrange
-      const { addRule, check } = await setup({
-        listSecrets: async () => {
+    it.each<[string, OfficeSecrets['list']]>([
+      [
+        'the office’s secrets reader throws',
+        async () => {
           throw new Error('disk');
         },
-      });
+      ],
+      [
+        'the office’s secrets cannot be read',
+        async () => Fail(new StorageFailure(new Error('disk'))),
+      ],
+    ])('sends nothing and fails with the cause error when %s', async (_case, listSecrets) => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup({ listSecrets });
       await addRule(ASK_RULE);
 
       // Act
       const verdict = await check();
 
       // Assert
-      expect(verdict).toEqual({
-        kind: 'failed',
-        review: { verdict: 'failed', cause: 'error', ms: 0 },
+      expect({ verdict, calls: askMeasured.mock.calls }).toMatchObject({
+        verdict: { kind: 'failed', review: { verdict: 'failed', cause: 'error', ms: 0 } },
+        calls: [],
       });
     });
 
-    it('waits for the office’s secrets no longer than the check has, and then keeps no reason', async () => {
+    it('waits for the office’s secrets no longer than the check has, and then sends nothing', async () => {
       // Arrange
       vi.useFakeTimers();
-      const { addRule, check } = await setup({ listSecrets: () => new Promise(() => undefined) });
+      const { addRule, check, askMeasured } = await setup({
+        listSecrets: () => new Promise(() => undefined),
+      });
       await addRule(ASK_RULE);
       let settled = false;
       const checking = check().finally(() => {
@@ -431,25 +476,48 @@ describe('RuleReviewer', () => {
 
       // Assert
       vi.useRealTimers();
-      expect({ early, verdict }).toMatchObject({
+      expect({ early, verdict, calls: askMeasured.mock.calls }).toMatchObject({
         early: false,
-        verdict: { kind: 'none', review: { reasonWithheld: true } },
+        verdict: { kind: 'failed', review: { cause: 'timeout' } },
+        calls: [],
       });
     });
 
-    it.each<[string, OfficeSecrets['list']]>([
-      ['while the office’s secrets are read', () => new Promise(() => undefined)],
-      ['just as the office’s secrets are read', async () => Ok([])],
-    ])('fails as cancelled when the request is aborted %s', async (_case, list) => {
+    it.each<[string, boolean, OfficeSecrets['list']]>([
+      ['before the check', true, async () => Ok([])],
+      ['while the office’s secrets are read', false, () => new Promise(() => undefined)],
+      ['just as the office’s secrets are read', false, async () => Ok([])],
+    ])('sends nothing when the request is aborted %s', async (_case, before, list) => {
       // Arrange
       const aborting = new AbortController();
-      const { addRule, check } = await setup({
+      const { addRule, check, askMeasured } = await setup({
         listSecrets: () => {
           aborting.abort();
           return list();
         },
       });
       await addRule(ASK_RULE);
+      if (before) aborting.abort();
+
+      // Act
+      const verdict = await check(aRequest(), aborting.signal);
+
+      // Assert
+      expect({ verdict, calls: askMeasured.mock.calls }).toMatchObject({
+        verdict: { kind: 'failed', review: { verdict: 'failed', cause: 'cancelled' } },
+        calls: [],
+      });
+    });
+
+    it('fails as cancelled, with what it cost, when the request is aborted while the model is asked', async () => {
+      // Arrange
+      const aborting = new AbortController();
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      askMeasured.mockImplementation(async () => {
+        aborting.abort();
+        return answered([]);
+      });
 
       // Act
       const verdict = await check(aRequest(), aborting.signal);
@@ -463,27 +531,9 @@ describe('RuleReviewer', () => {
           model: 'sonnet',
           ms: 0,
           tokens: { input: 1210, output: 40 },
+          ...JUDGED,
         },
       });
-    });
-
-    it('fails as cancelled when the request was already aborted as the secrets are asked for', async () => {
-      // Arrange
-      const aborting = new AbortController();
-      const { addRule, check, askMeasured } = await setup({
-        listSecrets: () => new Promise(() => undefined),
-      });
-      await addRule(ASK_RULE);
-      askMeasured.mockImplementation(async () => {
-        aborting.abort();
-        return answered([]);
-      });
-
-      // Act
-      const verdict = await check(aRequest(), aborting.signal);
-
-      // Assert
-      expect(verdict).toMatchObject({ kind: 'failed', review: { cause: 'cancelled' } });
     });
 
     it('fails as unreadable, with what it cost, on a reply that cannot be read', async () => {
@@ -504,6 +554,7 @@ describe('RuleReviewer', () => {
           model: 'sonnet',
           ms: 0,
           tokens: { input: 1210, output: 40 },
+          ...JUDGED,
         },
       });
     });
@@ -525,7 +576,14 @@ describe('RuleReviewer', () => {
         again: {
           kind: 'ask',
           rule,
-          review: { verdict: 'ask', reason: 'It publishes.', model: 'sonnet', ms: 0, cached: true },
+          review: {
+            verdict: 'ask',
+            reason: 'It publishes.',
+            model: 'sonnet',
+            ms: 0,
+            harnessId: 'claude-code',
+            cached: true,
+          },
         },
         calls: 1,
       });
@@ -571,20 +629,6 @@ describe('RuleReviewer', () => {
 
       // Act
       await check();
-
-      // Assert
-      expect(askMeasured).toHaveBeenCalledTimes(2);
-    });
-
-    it('asks again for a request whose text may have been cut', async () => {
-      // Arrange
-      const { addRule, check, askMeasured } = await setup();
-      await addRule(ASK_RULE);
-      const long = aRequest({ detail: 'x'.repeat(MAX_REVIEW_DETAIL) });
-      await check(long);
-
-      // Act
-      await check(long);
 
       // Assert
       expect(askMeasured).toHaveBeenCalledTimes(2);
@@ -693,7 +737,15 @@ describe('RuleReviewer', () => {
 
       // Assert
       expect({ verdict, calls: askMeasured.mock.calls.length }).toEqual({
-        verdict: { kind: 'failed', review: { verdict: 'failed', cause: 'error', ms: 0 } },
+        verdict: {
+          kind: 'failed',
+          review: {
+            verdict: 'failed',
+            cause: 'error',
+            ms: 0,
+            unchecked: [BLOCK_RULE, BLOCK_RULE],
+          },
+        },
         calls: 2,
       });
     });
@@ -714,7 +766,7 @@ describe('RuleReviewer', () => {
 
       // Assert
       expect({ verdict, calls: askMeasured.mock.calls.length }).toEqual({
-        verdict: { kind: 'failed', review: { verdict: 'failed', cause: 'budget', ms: 0 } },
+        verdict: { ...OVER, review: { ...OVER.review, unchecked: [BLOCK_RULE] } },
         calls: TASK_REVIEW_BUDGET,
       });
     });
@@ -752,7 +804,7 @@ describe('RuleReviewer', () => {
       // Assert
       expect(verdict).toEqual({
         kind: 'failed',
-        review: { verdict: 'failed', cause: 'error', ms: 0 },
+        review: { verdict: 'failed', cause: 'error', ms: 0, ...JUDGED },
       });
     });
   });
@@ -769,6 +821,7 @@ describe('RuleReviewer', () => {
       const all = Array.from({ length: TASK_REVIEW_BUDGET + 1 }, (_, index) =>
         check(aRequest({ title: `command ${index}` })),
       );
+      await flush();
 
       // Act
       const asked = release.length;
@@ -778,7 +831,10 @@ describe('RuleReviewer', () => {
       // Assert
       expect({ asked, last: verdicts.at(-1) }).toEqual({
         asked: TASK_REVIEW_BUDGET,
-        last: { kind: 'failed', review: { verdict: 'failed', cause: 'budget', ms: 0 } },
+        last: {
+          kind: 'failed',
+          review: { verdict: 'failed', cause: 'budget', ms: 0, checks: SPENT },
+        },
       });
     });
 
@@ -795,7 +851,7 @@ describe('RuleReviewer', () => {
 
       // Assert
       expect({ verdict, calls: askMeasured.mock.calls.length }).toEqual({
-        verdict: { kind: 'failed', review: { verdict: 'failed', cause: 'budget', ms: 0 } },
+        verdict: { ...OVER, review: { ...OVER.review, unchecked: [BLOCK_RULE] } },
         calls: TASK_REVIEW_BUDGET,
       });
     });
@@ -813,10 +869,201 @@ describe('RuleReviewer', () => {
 
       // Assert
       expect({ over, known: known.kind, calls: askMeasured.mock.calls.length }).toEqual({
-        over: { kind: 'failed', review: { verdict: 'failed', cause: 'budget', ms: 0 } },
+        over: {
+          kind: 'failed',
+          review: { verdict: 'failed', cause: 'budget', ms: 0, checks: SPENT },
+        },
         known: 'none',
         calls: TASK_REVIEW_BUDGET,
       });
+    });
+  });
+
+  describe('error handling, a request that cannot be checked in full', () => {
+    it('says it is too long, asking no model and spending no check', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      const long = inputOf('x'.repeat(MAX_REVIEW_INPUT));
+
+      // Act
+      const verdict = await check(aRequest(), undefined, long);
+      const next = await check();
+
+      // Assert
+      expect({ verdict, next, calls: askMeasured.mock.calls.length }).toEqual({
+        verdict: { kind: 'failed', review: { verdict: 'failed', cause: 'too-long', ms: 0 } },
+        next: expect.objectContaining({ review: expect.objectContaining(JUDGED) }),
+        calls: 1,
+      });
+    });
+
+    it('says a focused label just under the limit is too long with the rest of the request', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      const press: ReviewInput = {
+        title: 'Press a key in browser tab 1',
+        tool: 'web_press',
+        input: {
+          address: 'http://localhost:3000/orders',
+          key: 'Enter',
+          focus: 'x'.repeat(MAX_REVIEW_INPUT - 1),
+        },
+        onceOnly: true,
+      };
+
+      // Act
+      const verdict = await check(aRequest(), undefined, press);
+
+      // Assert
+      expect({ verdict, calls: askMeasured.mock.calls.length }).toEqual({
+        verdict: { kind: 'failed', review: { verdict: 'failed', cause: 'too-long', ms: 0 } },
+        calls: 0,
+      });
+    });
+
+    it('asks twice for two requests that differ only in their raw input', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      await check(aRequest(), undefined, { title: 'Network', input: { command: 'fetch a' } });
+
+      // Act
+      await check(aRequest(), undefined, { title: 'Network', input: { command: 'fetch b' } });
+
+      // Assert
+      expect(askMeasured.mock.calls.map(([asked]) => asked.instruction)).toEqual([
+        expect.stringContaining('fetch a'),
+        expect.stringContaining('fetch b'),
+      ]);
+    });
+  });
+
+  describe('happy path, a task and its sub-tasks', () => {
+    const family = async (tasks: readonly Task[]) => {
+      const office = await setup({ tasks });
+      const checkFor = (task: Task, command: string) =>
+        office.reviewer.check(
+          task,
+          aRequest(),
+          'network',
+          new AbortController().signal,
+          inputOf(command),
+        );
+      return { ...office, checkFor };
+    };
+    const parent = aTask({ id: 'task-parent' });
+    const child = aTask({ id: 'task-child', parentTaskId: parent.id });
+    const grandchild = aTask({ id: 'task-grandchild', parentTaskId: child.id });
+
+    it('share the checks of the root task, and name the block rules not checked', async () => {
+      // Arrange
+      const { addRule, checkFor, askMeasured } = await family([parent, child, grandchild]);
+      await addRule(ASK_RULE);
+      await addRule(BLOCK_RULE, 'block');
+      for (let index = 0; index < TASK_REVIEW_BUDGET - 1; index += 1)
+        await checkFor(index % 2 ? parent : child, `command ${index}`);
+      const last = await checkFor(grandchild, 'the last one');
+
+      // Act
+      const over = await checkFor(parent, 'one more');
+
+      // Assert
+      expect({ last, over, calls: askMeasured.mock.calls.length }).toMatchObject({
+        last: { kind: 'none', review: { checks: SPENT } },
+        over: { kind: 'failed', review: { ...OVER.review, unchecked: [BLOCK_RULE] } },
+        calls: TASK_REVIEW_BUDGET,
+      });
+    });
+
+    const ended = (task: Task): Task => ({ ...task, status: 'closed' });
+
+    it('keep their count when a sub-task ends and the root task works on', async () => {
+      // Arrange
+      const { reviewer, addRule, checkFor, journal } = await family([parent, child]);
+      await addRule(ASK_RULE);
+      await checkFor(child, 'one');
+      journal.save(ended(child));
+
+      // Act
+      reviewer.forget(child.id);
+      const next = await checkFor(parent, 'two');
+
+      // Assert
+      expect(next).toMatchObject({ review: { checks: { used: 2 } } });
+    });
+
+    it.each<[string, Task]>([
+      ['a sub-task', child],
+      ['a sub-task of a sub-task that has ended', grandchild],
+    ])('keep their count when the root task ends while %s is open', async (_case, open) => {
+      // Arrange
+      const { reviewer, addRule, checkFor, journal } = await family([parent, child, grandchild]);
+      await addRule(ASK_RULE);
+      await checkFor(parent, 'one');
+      for (const task of [parent, child, grandchild])
+        if (task.id !== open.id) journal.save(ended(task));
+
+      // Act
+      reviewer.forget(parent.id);
+      const next = await checkFor(open, 'two');
+
+      // Assert
+      expect(next).toMatchObject({ review: { checks: { used: 2 } } });
+    });
+
+    it('lose their count once the last of them has ended', async () => {
+      // Arrange
+      const { reviewer, addRule, checkFor, journal } = await family([parent, child, grandchild]);
+      await addRule(ASK_RULE);
+      await checkFor(grandchild, 'one');
+      journal.save(ended(parent));
+      journal.save(ended(child));
+      reviewer.forget(parent.id);
+      reviewer.forget(child.id);
+      journal.save(ended(grandchild));
+
+      // Act
+      reviewer.forget(grandchild.id);
+      const fresh = await checkFor(parent, 'two');
+
+      // Assert
+      expect(fresh).toMatchObject({ review: { checks: { used: 1 } } });
+    });
+
+    it('lose their count when the last of them is gone from the office', async () => {
+      // Arrange
+      const { reviewer, addRule, checkFor, journal } = await family([parent, child]);
+      await addRule(ASK_RULE);
+      await checkFor(child, 'one');
+      journal.save(ended(parent));
+      reviewer.forget(parent.id);
+      journal.remove(child.id);
+
+      // Act
+      reviewer.forget(child.id);
+      const fresh = await checkFor(parent, 'two');
+
+      // Assert
+      expect(fresh).toMatchObject({ review: { checks: { used: 1 } } });
+    });
+
+    it('count on the task a sub-task names even when it is gone', async () => {
+      // Arrange
+      const orphan = aTask({ id: 'task-orphan', parentTaskId: 'task-gone' });
+      const sibling = aTask({ id: 'task-sibling', parentTaskId: 'task-gone' });
+      const { addRule, checkFor } = await family([orphan, sibling]);
+      await addRule(ASK_RULE);
+
+      // Act
+      const verdicts = [await checkFor(orphan, 'a'), await checkFor(sibling, 'b')];
+
+      // Assert
+      expect(verdicts).toMatchObject([
+        { review: { checks: { used: 1 } } },
+        { review: { checks: { used: 2 } } },
+      ]);
     });
   });
 
@@ -832,6 +1079,7 @@ describe('RuleReviewer', () => {
 
       // Act
       const both = [check(aRequest({ title: 'one' })), check(aRequest({ title: 'two' }))];
+      await flush();
       const asked = release.length;
       release[1]!(answered(['r1']));
       release[0]!(answered([]));
@@ -884,6 +1132,7 @@ describe('RuleReviewer', () => {
           () => new Promise<Answered>((resolve) => release.push(resolve)),
         );
         const [one, two] = [check(), check()];
+        await flush();
         release[0]!(answered(first));
         await one;
         release[1]!(answered(second));
@@ -924,6 +1173,7 @@ describe('RuleReviewer', () => {
           () => new Promise<Answered>((resolve) => release.push(resolve)),
         );
         const [one, two] = [check(), check()];
+        await flush();
         release[0]!(answered(['r1']));
         await one;
         clock.set(LATER);
@@ -936,7 +1186,14 @@ describe('RuleReviewer', () => {
         expect(later).toEqual({
           kind: 'ask',
           rule,
-          review: { verdict: 'ask', reason: 'It publishes.', ms: 2400, ...shown },
+          review: {
+            verdict: 'ask',
+            reason: 'It publishes.',
+            ms: 2400,
+            harnessId: 'claude-code',
+            checks: { used: 2, limit: TASK_REVIEW_BUDGET },
+            ...shown,
+          },
         });
       },
     );
@@ -1037,6 +1294,7 @@ describe('RuleReviewer', () => {
         aRequest(),
         'network',
         new AbortController().signal,
+        LS,
       );
 
       // Assert
@@ -1066,5 +1324,420 @@ describe('RuleReviewer', () => {
       // Assert
       expect(usageStore.saved).toEqual([]);
     });
+  });
+});
+
+describe('RuleReviewer, a request with something hidden from the text sent', () => {
+  const KEY_BLOCK = [
+    '-----BEGIN PRIVATE KEY-----',
+    'thisRunsAsACommandThoughItLooksLikeAKeyLine',
+    '-----END PRIVATE KEY-----',
+  ].join('\n');
+
+  it.each<[string, ReviewInput]>([
+    ['a secret of the office', inputOf('send office-secret-1')],
+    ['what is shaped like a key block', inputOf(`cat <<x\n${KEY_BLOCK}\nx`)],
+    ['a name that holds a secret of the office', { title: 't', input: { 'office-secret-1': 'x' } }],
+  ])('asks the person when no rule applies and %s was hidden', async (_case, input) => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup({ secrets: Ok(['office-secret-1']) });
+    await addRule(BLOCK_RULE, 'block');
+
+    // Act
+    const verdict = await check(aRequest(), undefined, input);
+
+    // Assert
+    expect({ verdict, calls: askMeasured.mock.calls.length }).toEqual({
+      verdict: {
+        kind: 'failed',
+        review: {
+          verdict: 'failed',
+          cause: 'hidden',
+          model: 'sonnet',
+          ms: 0,
+          tokens: { input: 1210, output: 40 },
+          ...JUDGED,
+          unchecked: [BLOCK_RULE],
+        },
+      },
+      calls: 1,
+    });
+  });
+
+  it.each<['ask' | 'block']>([['ask'], ['block']])('lets the verdict %s stand', async (outcome) => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup({ secrets: Ok(['office-secret-1']) });
+    await addRule(ASK_RULE, outcome);
+    askMeasured.mockResolvedValue(answered(['r1']));
+
+    // Act
+    const verdict = await check(aRequest(), undefined, inputOf('send office-secret-1'));
+
+    // Assert
+    expect(verdict.kind).toBe(outcome);
+  });
+
+  it('asks again when the rules change while it finds none, so a new block still blocks', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup({ secrets: Ok(['office-secret-1']) });
+    await addRule(ASK_RULE);
+    askMeasured
+      .mockImplementationOnce(async () => {
+        await addRule(BLOCK_RULE, 'block');
+        return answered([]);
+      })
+      .mockResolvedValueOnce(answered(['r2']));
+
+    // Act
+    const verdict = await check(aRequest(), undefined, inputOf('send office-secret-1'));
+
+    // Assert
+    expect(verdict).toMatchObject({ kind: 'block', rule: { text: BLOCK_RULE } });
+  });
+
+  it('keeps nothing of it, so the same request is asked again', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup({ secrets: Ok(['office-secret-1']) });
+    await addRule(ASK_RULE);
+    await check(aRequest(), undefined, inputOf('send office-secret-1'));
+
+    // Act
+    await check(aRequest(), undefined, inputOf('send office-secret-1'));
+
+    // Assert
+    expect(askMeasured).toHaveBeenCalledTimes(2);
+  });
+});
+
+const EXTRA = { network: { enabled: true }, fileSystem: { write: ['/srv/data'] } };
+const EMPTY_FORM = { type: 'object', properties: {} };
+const FILLED_FORM = { type: 'object', properties: { table: { type: 'string' } } };
+const aDiffOf = (path: string) => ({ type: 'diff', path, oldText: 'x', newText: 'y' });
+/** A tool approval tied to no call: it names the server and a form, and none of the tool's arguments. */
+const anApprovalOf = (given: object): ReviewInput => ({
+  title: 'Approval',
+  input: { serverName: 'files', description: 'Allow the tool?', ...given },
+});
+
+describe('RuleReviewer, a request whose full text is missing', () => {
+  it.each<[string, ReviewInput | undefined]>([
+    ['no full text', undefined],
+    ['neither input nor diff', { title: 'Run' }],
+    ['a null input', { title: 'Run', input: null }],
+    ['an empty text for input', { title: 'Run', input: '' }],
+    ['only spaces for input', { title: 'Run', input: '  \n' }],
+    ['an empty object for input', { title: 'Run', input: {} }],
+    ['an empty list for input', { title: 'Run', input: [] }],
+    ['only a description', { title: 'Run', input: { description: 'Lists the files' } }],
+    ['only a command description', { title: 'Run', input: { command_description: 'Lists' } }],
+    ['only empty values', { title: 'Run', input: { command: '', args: [], env: {}, cwd: null } }],
+    ['only switches', { title: 'Run', input: { run_in_background: false } }],
+    ['only words as content', { title: 'Run', content: [{ type: 'content' }, 'x', null] }],
+    [
+      'a diff that names and changes nothing',
+      { title: 'Edit', content: [{ type: 'diff', path: '', oldText: '', newText: '' }] },
+    ],
+    ['only the folder a command runs in', { title: 'Run', input: { cwd: '/work/repo' } }],
+    [
+      'a folder and a description',
+      { title: 'Run', input: { cwd: '/work/repo', description: 'Lists the files' } },
+    ],
+    [
+      'a folder and extra permissions, with no command',
+      { title: 'Run', input: { cwd: '/work/repo', additionalPermissions: EXTRA } },
+    ],
+    ['extra permissions alone', { title: 'Run', input: { additionalPermissions: EXTRA } }],
+    ['a server and an empty form, with no arguments', anApprovalOf({ schema: EMPTY_FORM })],
+    ['a server and no form, with no arguments', anApprovalOf({ schema: null })],
+    ['a server and a form that asks for something', anApprovalOf({ schema: FILLED_FORM })],
+    ['a server and no schema at all', anApprovalOf({})],
+    ['a server name alone', { title: 'Run', input: { serverName: 'files' } }],
+    ['a form that asks for something, alone', { title: 'Run', input: { schema: FILLED_FORM } }],
+    ['a folder and how long to wait', { title: 'Run', input: { cwd: '/work', timeout: 5000 } }],
+    ['only how long to wait', { title: 'Run', input: { timeoutMs: 1, timeout_ms: 2 } }],
+    [
+      'a diff for one of the two files it names',
+      {
+        title: 'Edit',
+        content: [aDiffOf('/work/a.ts')],
+        locations: [{ path: '/work/a.ts' }, { path: '/work/big.ts' }],
+      },
+    ],
+    [
+      'a move whose old path has no diff',
+      {
+        title: 'Edit',
+        input: { reason: 'Rename' },
+        content: [aDiffOf('/work/new.ts')],
+        locations: [{ path: '/work/old.ts' }, { path: '/work/new.ts' }],
+      },
+    ],
+    [
+      'a diff and a location with no path',
+      { title: 'Edit', content: [aDiffOf('/work/a.ts')], locations: ['/work/a.ts'] },
+    ],
+    [
+      'a diff that names no file beside a location',
+      {
+        title: 'Edit',
+        content: [{ type: 'diff', oldText: 'x', newText: 'y' }],
+        locations: [{ path: '/work/a.ts' }],
+      },
+    ],
+    ['a part that could not be read', { title: 'Run', input: { command: 'ls' }, unread: true }],
+  ])('asks no model and keeps nothing for a request with %s', async (_case, input) => {
+    // Arrange
+    const digest = { digest: vi.fn<TextDigest['digest']>((text) => text) };
+    const { reviewer, addRule, askMeasured, task } = await setup({ digest });
+    await addRule(ASK_RULE);
+    await addRule(BLOCK_RULE, 'block');
+
+    // Act
+    const verdict = await reviewer.check(
+      task,
+      aRequest(),
+      'network',
+      new AbortController().signal,
+      input,
+    );
+
+    // Assert
+    expect({ verdict, calls: askMeasured.mock.calls, kept: digest.digest.mock.calls }).toEqual({
+      verdict: {
+        kind: 'failed',
+        review: { verdict: 'failed', cause: 'missing', ms: 0, unchecked: [BLOCK_RULE] },
+      },
+      calls: [],
+      kept: [],
+    });
+  });
+
+  it.each<[string, ReviewInput]>([
+    ['a command', LS],
+    ['a text for input', { title: 'Run', input: 'ls' }],
+    ['a number', { title: 'Delete', input: { issue: 42 } }],
+    ['a value inside lists', { title: 'Run', input: { args: [['ls']] } }],
+    [
+      'a diff that empties a file',
+      { title: 'Edit', content: [{ type: 'diff', path: '/a', oldText: 'x', newText: '' }] },
+    ],
+    ['a command and its folder', { title: 'Run', input: { command: 'ls', cwd: '/work' } }],
+    ['a URL and a folder', { title: 'Run', input: { url: 'https://example.test', cwd: '/work' } }],
+    [
+      'a folder and a diff',
+      {
+        title: 'Edit',
+        input: { cwd: '/work' },
+        content: [{ type: 'diff', path: '/a', oldText: 'x', newText: 'y' }],
+      },
+    ],
+    ['a folder below the top', { title: 'Run', input: { target: { cwd: '/work' } } }],
+    ['a server, a form and arguments', anApprovalOf({ schema: null, arguments: { id: 'a' } })],
+    ['a server and a schema written as text', anApprovalOf({ schema: 'CREATE TABLE a (b int)' })],
+    ['a command and how long to wait', { title: 'Run', input: { command: 'ls', timeout: 5 } }],
+    ['a time written as text', { title: 'Run', input: { timeout: '5; ls' } }],
+    [
+      'a diff for every file it names',
+      {
+        title: 'Edit',
+        content: [aDiffOf('/work/a.ts'), aDiffOf('/work/b.ts')],
+        locations: [{ path: '/work/b.ts', line: 3 }, { path: '/work/a.ts' }],
+      },
+    ],
+    [
+      'files named by a request with no diff',
+      { title: 'Run', input: { command: 'ls' }, locations: [{ path: '/work' }] },
+    ],
+    ['an empty form and no server', { title: 'Run', input: { schema: EMPTY_FORM, id: 'a' } }],
+  ])('judges a request with %s', async (_case, input) => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    const verdict = await check(aRequest(), undefined, input);
+
+    // Assert
+    expect({ kind: verdict.kind, calls: askMeasured.mock.calls.length }).toEqual({
+      kind: 'none',
+      calls: 1,
+    });
+  });
+});
+
+describe('RuleReviewer, a request reported as too long to keep', () => {
+  it('asks no model, and says it is too long even with nothing else in it', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    const verdict = await check(aRequest(), undefined, { title: 'Edit', tooLong: true });
+
+    // Assert
+    expect([verdict, askMeasured.mock.calls]).toEqual([
+      { kind: 'failed', review: { verdict: 'failed', cause: 'too-long', ms: 0 } },
+      [],
+    ]);
+  });
+});
+
+describe('RuleReviewer, a command that asks for extra permissions', () => {
+  it('judges it, with the permissions in the text the model reads', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    const input: ReviewInput = {
+      title: 'Run',
+      input: { command: 'ls', cwd: '/work', additionalPermissions: EXTRA },
+    };
+
+    // Act
+    await check(aRequest(), undefined, input);
+
+    // Assert
+    const sent = askMeasured.mock.calls.map(([asked]) => asked.instruction);
+    expect(sent).toEqual([
+      expect.stringContaining(`"additionalPermissions":${JSON.stringify(EXTRA)}`),
+    ]);
+  });
+});
+
+describe('RuleReviewer, a request about what stood there when it was made', () => {
+  it('asks every time, and sends no word of that mark', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    const input: ReviewInput = { ...LS, onceOnly: true };
+    await check(aRequest(), undefined, input);
+
+    // Act
+    await check(aRequest(), undefined, input);
+
+    // Assert
+    const sent = askMeasured.mock.calls.map(([asked]) => asked.instruction);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain(`\n${JSON.stringify(LS)}\n`);
+  });
+});
+
+type Office = Awaited<ReturnType<typeof setup>>;
+
+describe('RuleReviewer, a check that fails', () => {
+  it.each<[string, string, (office: Office) => Promise<object>]>([
+    [
+      'too-long',
+      'the request is longer than is sent',
+      ({ check }) => check(aRequest(), undefined, inputOf('x'.repeat(MAX_REVIEW_INPUT))),
+    ],
+    [
+      'cancelled',
+      'the turn is cancelled',
+      ({ check }) => {
+        const aborted = new AbortController();
+        aborted.abort();
+        return check(aRequest(), aborted.signal);
+      },
+    ],
+    [
+      'timeout',
+      'the model is too slow',
+      ({ check, askMeasured }) => {
+        askMeasured.mockResolvedValue(Fail(new OracleFailure('too slow', 'timeout')));
+        return check();
+      },
+    ],
+    [
+      'sign-in',
+      'the harness needs a sign-in',
+      ({ check, askMeasured }) => {
+        askMeasured.mockResolvedValue(
+          Fail(new HarnessAuthenticationFailure('claude-code', 'sign in')),
+        );
+        return check();
+      },
+    ],
+    [
+      'unreadable',
+      'the reply cannot be read',
+      ({ check, askMeasured }) => {
+        askMeasured.mockResolvedValue(answered([], { text: 'fine' }));
+        return check();
+      },
+    ],
+    [
+      'error',
+      'asking throws',
+      ({ check, askMeasured }) => {
+        askMeasured.mockRejectedValue(new Error('no space left'));
+        return check();
+      },
+    ],
+    [
+      'error',
+      'the rules change twice',
+      ({ check, askMeasured, addRule }) => {
+        askMeasured.mockImplementation(async () => {
+          await addRule('Ask me before anything is deleted');
+          return answered([]);
+        });
+        return check();
+      },
+    ],
+  ])('names the block rules not checked, as %s when %s', async (cause, _case, run) => {
+    // Arrange
+    const office = await setup();
+    await office.addRule(ASK_RULE);
+    await office.addRule(BLOCK_RULE, 'block');
+
+    // Act
+    const verdict = await run(office);
+
+    // Assert
+    expect(verdict).toMatchObject({
+      kind: 'failed',
+      review: { cause, unchecked: [BLOCK_RULE] },
+    });
+  });
+
+  it('has one deadline, which a second asking after a rules change shares', async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const first = 20_000;
+    const { addRule, check, askMeasured, clock } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured
+      .mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, first));
+        clock.set(new Date(Date.parse(START) + first).toISOString());
+        await addRule(BLOCK_RULE, 'block');
+        return answered([]);
+      })
+      .mockImplementationOnce(
+        ({ signal }) =>
+          new Promise<Answered>((resolve) =>
+            signal?.addEventListener('abort', () =>
+              resolve(Fail(new OracleFailure('the question was cancelled', 'cancelled'))),
+            ),
+          ),
+      );
+    let settled = false;
+    const checking = check().finally(() => {
+      settled = true;
+    });
+
+    // Act
+    await vi.advanceTimersByTimeAsync(REVIEW_TIMEOUT_MS - 1);
+    const early = settled;
+    await vi.advanceTimersByTimeAsync(1);
+    const verdict = await checking;
+
+    // Assert
+    vi.useRealTimers();
+    expect({ early, verdict }).toMatchObject({
+      early: false,
+      verdict: { kind: 'failed', review: { cause: 'timeout', unchecked: [BLOCK_RULE] } },
+    });
+    expect(askMeasured.mock.calls[1]![0].timeoutMs).toBe(REVIEW_TIMEOUT_MS - first);
   });
 });

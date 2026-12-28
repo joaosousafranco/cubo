@@ -1563,6 +1563,20 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.modes).toEqual(['plan']);
     });
 
+    it('hands the full text of an agent’s request to the permission desk', async () => {
+      // Arrange
+      const { runtime, permissions } = await started();
+      const ask = vi.spyOn(permissions, 'ask');
+      const request = { id: 'permission-1', title: 'Run', options: [] };
+      const reviewInput = { title: 'Run', input: { command: 'npm publish' } };
+
+      // Act
+      void runtime.lastSession.requestPermission(request, reviewInput);
+
+      // Assert
+      expect(ask).toHaveBeenCalledWith('task-1', request, reviewInput);
+    });
+
     it('leaves the asking mode alone once the plan is approved, with no reset and no notice', async () => {
       // Arrange
       const { runtime, journal, permissions } = await started({

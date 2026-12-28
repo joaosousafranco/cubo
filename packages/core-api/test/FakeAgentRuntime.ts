@@ -6,6 +6,7 @@ import type { AgentRequestFailure } from '../src/domain/models/AgentRequestFailu
 import { AgentTurnFailure } from '../src/domain/models/AgentTurnFailure';
 import type { Harness, HarnessProbe } from '../src/domain/models/Harness';
 import type { PermissionDecision } from '../src/domain/models/PermissionPolicy';
+import type { ReviewInput } from '../src/domain/models/ReviewInput';
 import type { PermissionRequest } from '../src/domain/models/Task';
 import type {
   AgentRuntime,
@@ -104,8 +105,11 @@ export class FakeAgentSession implements AgentSession {
     this.listener.onActivity(activity);
   }
 
-  requestPermission(request: Omit<PermissionRequest, 'requestedAt'>): Promise<PermissionDecision> {
-    return this.listener.onPermission(request);
+  requestPermission(
+    request: Omit<PermissionRequest, 'requestedAt'>,
+    reviewInput?: ReviewInput,
+  ): Promise<PermissionDecision> {
+    return this.listener.onPermission(request, reviewInput);
   }
 
   reach(): void {

@@ -11,6 +11,12 @@ export const REVIEW_FAILURE_CAUSES = [
   'sign-in',
   'unreadable',
   'budget',
+  // The request is longer than the reviewer is sent: no part of it is judged.
+  'too-long',
+  // What would run did not reach the office, so no model is asked.
+  'missing',
+  // No rule applied to what was sent, and something was hidden from it.
+  'hidden',
 ] as const;
 
 export type ReviewFailureCause = (typeof REVIEW_FAILURE_CAUSES)[number];
@@ -23,10 +29,16 @@ export type PermissionReview = {
   /** The reason copied the action's text, so none of it is kept. */
   readonly reasonWithheld?: true;
   readonly cause?: ReviewFailureCause;
+  /** The harness that was asked; left out when nothing was. */
+  readonly harnessId?: string;
   /** Left out: the harness's default model. */
   readonly model?: string;
   readonly ms: number;
   readonly tokens?: { readonly input: number; readonly output: number };
   /** The decision on the same request in this task, used again. */
   readonly cached?: true;
+  /** The checks a task and its sub-tasks have used of those they share, this one included. */
+  readonly checks?: { readonly used: number; readonly limit: number };
+  /** A failed check: the sentences of the rules that block, which this request was not held against in full. */
+  readonly unchecked?: readonly string[];
 };

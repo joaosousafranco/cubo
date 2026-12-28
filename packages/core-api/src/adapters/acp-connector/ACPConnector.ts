@@ -44,6 +44,13 @@ export class ACPConnector {
           typeof sessionId === 'string' ? routing.handlers.get(sessionId) : undefined;
         return handlers?.onElicitation?.(params) ?? DECLINED;
       })
+      // The office reads and writes no file for an agent.
+      .onRequest(acp.methods.client.fs.readTextFile, ({ params }) =>
+        routing.refuse(params.sessionId, 'fs/*'),
+      )
+      .onRequest(acp.methods.client.fs.writeTextFile, ({ params }) =>
+        routing.refuse(params.sessionId, 'fs/*'),
+      )
       .onRequest(acp.methods.client.terminal.create, ({ params }) =>
         routing.onTerminal(params.sessionId, async (terminals) => {
           const [terminalId, failure] = await terminals.create(

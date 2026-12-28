@@ -20,6 +20,18 @@ export const UNREVIEWED_ROWS: readonly ActionKind[] = ['read'];
 export const REVIEW_ONLY_GOING = false;
 /** Checks a task has before every further request just asks. */
 export const TASK_REVIEW_BUDGET = 200;
+/** Keys of a tool's input that only describe the call: they do not say what it does. */
+export const DESCRIPTION_KEYS: readonly string[] = ['description', 'command_description'];
+/** Keys of a tool's input that say where it runs: they do not say what it does. */
+export const PLACE_KEYS: readonly string[] = ['cwd'];
+/** Keys of a tool's input that say what else it may reach: they do not say what it does. */
+export const REACH_KEYS: readonly string[] = ['additionalPermissions'];
+/** Keys of a tool's input that name the server a tool is on: they do not say what it does. */
+export const SERVER_KEYS: readonly string[] = ['serverName'];
+/** A number under one of these says how long to wait: it does not say what the call does. */
+export const TIMEOUT_KEYS: readonly string[] = ['timeout', 'timeoutMs', 'timeout_ms'];
+/** Under one of these, the shape of a form says what may be answered, not what runs. */
+export const FORM_KEYS: readonly string[] = ['schema'];
 /** The same request of a task, under the same rules, is decided as it was. */
 export const REUSE_DECISIONS = true;
 /**
@@ -41,11 +53,12 @@ export const ALLOW_CEILING: Readonly<Record<ActionKind, AutonomyLevel | 'none'>>
 /** The reviewer is the office itself, not a person on a floor; the console translates this name. */
 export const REVIEWER_NAME = 'Rule reviewer';
 
-/** The most of a request's title and detail the reviewer is sent. */
-export const MAX_REVIEW_TITLE = 200;
-export const MAX_REVIEW_DETAIL = 2_000;
-/** The most of the list of files an action names the reviewer is sent. */
-export const MAX_REVIEW_PATHS = 2_000;
+/**
+ * The longest request the reviewer is sent, in characters of its full text; a longer one is not judged in part, the
+ * person is asked. About 15,000 to 20,000 tokens: it holds a new file of some 600 lines, which a harness sends twice (as
+ * the tool's input and as a diff), answers within the time a check has, and bounds what one check costs.
+ */
+export const MAX_REVIEW_INPUT = 60_000;
 /** The most of the reviewer's reason that is kept. */
 export const MAX_REVIEW_REASON = 300;
 /** A longer reply is not read. */
