@@ -5279,6 +5279,35 @@ describe('TaskRunner', () => {
       return { status: task.status, card: task.pendingPermission?.title, turns: task.turns };
     };
 
+    /** Lets `count` microtasks run, to land between two steps of a start. */
+    async function microticks(count: number) {
+      for (let tick = 0; tick < count; tick += 1) await Promise.resolve();
+    }
+
+    /** A start whose set-up ends `offset` microtasks before its agent asks; after it asks, when negative. */
+    async function askedAsSetUpEnds(offset: number) {
+      const context = setup();
+      context.runtime.controls = { ...context.runtime.controls, currentModeId: 'plan' };
+      context.runtime.holdMode = true;
+      await context.journal.load();
+      const start = context.runner.start('task-1', { kind: 'first' });
+      await flush();
+      const session = context.runtime.lastSession;
+      if (offset >= 0) {
+        session.finishMode();
+        await microticks(offset);
+      }
+      const decision = session.requestPermission(ask());
+      if (offset < 0) {
+        await microticks(-offset);
+        session.finishMode();
+      }
+      await flush();
+      return { ...context, start, session, decision };
+    }
+
+    const AROUND_THE_END = Array.from({ length: 31 }, (_, index) => index - 15);
+
     describe('happy path', () => {
       it.each(['allow', 'reject'])(
         'keeps a card asked while the mode is set, and sends the prompt once after %s',
@@ -5436,9 +5465,194 @@ describe('TaskRunner', () => {
           prompts: [0, 1],
         });
       });
+
+      it.each(
+        AROUND_THE_END.flatMap((offset) => [
+          { offset, optionId: 'allow' },
+          { offset, optionId: 'reject' },
+        ]),
+      )(
+        'sends the prompt once after $optionId of a card asked $offset microtasks from the end of set-up',
+        async ({ offset, optionId }) => {
+          // Arrange
+          const { session, journal, permissions, decision } = await askedAsSetUpEnds(offset);
+
+          // Act
+          permissions.answer('task-1', cardOf(journal), optionId);
+          await flush();
+
+          // Assert
+          expect({
+            decision: await decision,
+            answered: shown(journal),
+            prompts: session.prompts.length,
+          }).toEqual({
+            decision: { outcome: 'selected', optionId },
+            answered: { status: 'working', card: undefined, turns: 1 },
+            prompts: 1,
+          });
+        },
+      );
+
+      it.each(AROUND_THE_END)(
+        'sends the prompt once when a second card is asked %i microtasks from the first one’s answer',
+        async (offset) => {
+          // Arrange
+          const { session, journal, permissions } = await askedWhileModeSet();
+          session.finishMode();
+          await flush();
+          const first = cardOf(journal);
+          if (offset >= 0) {
+            permissions.answer('task-1', first, 'allow');
+            await microticks(offset);
+          }
+          void session.requestPermission(ask('ask-2'));
+          if (offset < 0) {
+            await microticks(-offset);
+            permissions.answer('task-1', first, 'allow');
+          }
+          await flush();
+
+          // Act
+          permissions.answer('task-1', cardOf(journal), 'allow');
+          await flush();
+
+          // Assert
+          expect({ task: shown(journal), prompts: session.prompts.length }).toEqual({
+            task: { status: 'working', card: undefined, turns: 1 },
+            prompts: 1,
+          });
+        },
+      );
+
+      it('shows the card a restarted task’s agent asks during set-up after a stop', async () => {
+        // Arrange
+        const { runtime, runner, session, journal, permissions, start } = await askedWhileModeSet();
+        await runner.stop('task-1');
+        session.finishMode();
+        await start;
+        void runner.start('task-1', { kind: 'first' });
+        await flush();
+
+        // Act
+        const decision = runtime.lastSession.requestPermission(ask('again'));
+        await flush();
+        const asked = shown(journal);
+        runtime.lastSession.finishMode();
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+
+        // Assert
+        expect({
+          asked,
+          decision: await decision,
+          prompts: runtime.lastSession.prompts.length,
+        }).toEqual({
+          asked: { status: 'waiting', card: 'Run the tests', turns: 0 },
+          decision: { outcome: 'selected', optionId: 'allow' },
+          prompts: 1,
+        });
+      });
     });
 
     describe('error handling', () => {
+      it.each([
+        { way: 'Stop', status: 'stopped' },
+        { way: 'a dismissal', status: 'closed' },
+        { way: 'a shutdown', status: 'stopped' },
+      ])(
+        'closes the session with no prompt after $way, on a card that came up as the wait ended',
+        async ({ way, status }) => {
+          // Arrange
+          const context = setup({ tasks: [aTask({ status: 'stopped' })] });
+          const { runtime, runner, journal, permissions } = context;
+          // The first wait ends although a card is up, as when one comes just after the last answer.
+          const cleared = vi.spyOn(permissions, 'cleared').mockResolvedValueOnce(undefined);
+          runtime.controls = { ...runtime.controls, currentModeId: 'plan' };
+          runtime.holdMode = true;
+          await journal.load();
+          const start = runner.start('task-1', { kind: 'message', text: 'Also the docs' });
+          await flush();
+          const session = runtime.lastSession;
+          const decision = session.requestPermission(ask());
+          await flush();
+          session.finishMode();
+          await flush();
+
+          // Act
+          if (way === 'Stop') await runner.stop('task-1');
+          else if (way === 'a dismissal') await runner.dismiss('task-1');
+          else await runner.shutdown();
+          await start;
+
+          // Assert
+          expect({
+            waits: cleared.mock.calls.length,
+            task: shown(journal),
+            decision: await decision,
+            closed: session.closed,
+            prompts: session.prompts,
+            session: runner.hasSession('task-1'),
+          }).toEqual({
+            waits: 2,
+            task: { status, card: undefined, turns: 0 },
+            decision: { outcome: 'cancelled' },
+            closed: true,
+            prompts: [],
+            session: false,
+          });
+        },
+      );
+
+      it('keeps the message of a start stopped on a card that came up as the wait ended', async () => {
+        // Arrange
+        const context = setup({ tasks: [aTask({ status: 'stopped' })] });
+        const { runtime, runner, journal, permissions } = context;
+        vi.spyOn(permissions, 'cleared').mockResolvedValueOnce(undefined);
+        runtime.controls = { ...runtime.controls, currentModeId: 'plan' };
+        runtime.holdMode = true;
+        await journal.load();
+        const start = runner.start('task-1', { kind: 'message', text: 'Also the docs' });
+        await flush();
+        void runtime.lastSession.requestPermission(ask());
+        await flush();
+        runtime.lastSession.finishMode();
+        await flush();
+        await runner.stop('task-1');
+        await start;
+
+        // Act
+        runtime.holdMode = false;
+        void runner.start('task-1', { kind: 'first' });
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.prompts[0]).toContain('Also the docs');
+      });
+
+      it('cancels what the stopped session asks while a new start waits for it to close', async () => {
+        // Arrange
+        const { runner, session, journal, start } = await askedWhileModeSet();
+        session.holdClose = true;
+        await runner.stop('task-1');
+        session.finishMode();
+        await flush();
+        void runner.start('task-1', { kind: 'first' });
+        await flush();
+
+        // Act
+        const late = await session.requestPermission(ask('late'));
+        const stopped = shown(journal);
+        session.finishClose();
+        await start;
+
+        // Assert
+        expect({ late, stopped }).toEqual({
+          late: { outcome: 'cancelled' },
+          stopped: { status: 'stopped', card: undefined, turns: 0 },
+        });
+      });
+
       it.each([
         { way: 'Stop', status: 'stopped' },
         { way: 'a dismissal', status: 'closed' },

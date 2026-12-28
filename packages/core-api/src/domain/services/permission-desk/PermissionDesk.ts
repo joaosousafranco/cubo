@@ -497,6 +497,16 @@ export class PermissionDesk {
     );
   }
 
+  /** A start of the task begins: what an earlier stop halted may ask again. */
+  startBegins(taskId: string): void {
+    this.halted.delete(taskId);
+  }
+
+  /** Whether a card of the task waits for an answer. */
+  isAsking(taskId: string): boolean {
+    return this.waiting.has(taskId);
+  }
+
   /** A turn starts: nothing of an earlier one carries over. */
   turnStarted(taskId: string): void {
     this.halted.delete(taskId);
