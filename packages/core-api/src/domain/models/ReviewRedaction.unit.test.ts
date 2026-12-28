@@ -71,6 +71,44 @@ describe('ReviewRedaction', () => {
     });
   });
 
+  describe('error handling, a harmless name before more than a plain value', () => {
+    it.each<[string, unknown]>([
+      ['a command run for its value', { command: 'CI=$(wipe /srv) npm test' }],
+      ['one between backquotes', { command: 'CI=`wipe` npm test' }],
+      ['one inside quotes', { command: 'CI="$(wipe /srv)" npm test' }],
+      ['a variable with a command as its value', { env: { CI: '$(wipe /srv)' } }],
+      ['variables as one text holding more', { env: 'CI=1; wipe /srv' }],
+      ['variables as one text over lines', { env: 'CI=1\nDB=x' }],
+      ['a list item holding more', { env: ['TZ=UTC wipe'] }],
+    ])('takes %s for hidden', (_case, input) => {
+      // Act
+      const { hidden } = sent(input);
+
+      // Assert
+      expect(hidden).toBe(true);
+    });
+
+    it.each<[string, string, boolean, boolean]>([
+      ['a secret of the office', 'run office-secret-1', true, false],
+      ['a token by its shape', `use ${TOKEN}`, true, false],
+      ['a mark that turns the text around', 'run \u202egpj', false, true],
+    ])(
+      'treats variables given as a plain text like any other text: %s',
+      (_case, env, hidden, invisible) => {
+        // Act
+        const given = redaction.sent({ env }, ['office-secret-1']);
+
+        // Assert
+        expect([
+          given.text.includes('office-secret-1') || given.text.includes(TOKEN),
+          given.text.includes('\u202e'),
+          given.hidden,
+          given.invisible,
+        ]).toEqual([false, false, hidden, invisible]);
+      },
+    );
+  });
+
   describe('happy path, what is left to be judged', () => {
     it('sends the names of a program’s variables and none of their values', () => {
       // Act

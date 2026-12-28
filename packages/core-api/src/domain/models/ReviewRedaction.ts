@@ -17,8 +17,8 @@ const ADDRESS_NAME = new RegExp(`${SECRET}|^(?:key|sig|sid|code|pass)$`, 'i');
 /** Where a program's variables are given. */
 const VARIABLES_KEY = /^(?:env|envs|env_?vars|env_?variables|environment|environment_?variables)$/i;
 
-/** A value as a shell writes it: quoted parts, a substitution and bare characters, run together. */
-const WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\$\((?:[^()]|\([^()]{0,500}\)){0,2000}\)|[^\s;&|<>"'\x60)])+`;
+/** A value as a shell writes it: quoted parts, substitutions and bare characters, run together. */
+const WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\x60[^\x60]{0,2000}\x60|\$\((?:[^()]|\([^()]{0,500}\)){0,2000}\)|[^\s;&|<>"'\x60)])+`;
 /** `NAME=value` where a word can start. */
 const ASSIGNMENT = new RegExp(String.raw`(?<=^|[\s;&|({\x60"'])([A-Za-z_]\w*)=(${WORD})`, 'g');
 /** What stands before an assignment to a program's variable: a command starts, or takes variables. */
@@ -37,6 +37,8 @@ const SECRET_FLAG = new RegExp(`^--?[\\w-]{0,64}?${SECRET}[\\w-]{0,64}$`, 'i');
 const USER_FLAG = /((?:^|\s)(?:-u|--user)(?:=|[ \t]+)["']?[^\s"':]+:)([^\s"']+)/g;
 const USER_AND_PASSWORD = /^([^\s:]+:)(\S+)$/;
 const NUMBERS = /^\d+:\d+$/;
+/** A value that only says itself: nothing in it runs, or gives another variable a value. */
+const PLAIN = /^(["']?)[\w.,:@/+-]*\1$/;
 /** A header, or a line of a screen or a file: `Name: value`. */
 const LABELLED = new RegExp(
   String.raw`((?:^|[\n"'{,;]|\s-H)[ \t]*[\w-]{0,64}?${SECRET}[\w-]{0,64}["']?[ \t]*:[ \t]*)(?!//)("(?:\\.|[^"\\\n])*"|'[^'\n]*'|[^\n"']+)`,
@@ -130,7 +132,7 @@ export class ReviewRedaction {
       if (!CAPITALS.test(name) && !follows && !BEFORE_ASSIGNMENT.test(before)) return all;
       end = at + all.length;
       if (REFERENCE.test(value) || value === HIDDEN) return all;
-      found.hidden ||= !HARMLESS_VARIABLES.includes(name);
+      found.hidden ||= !this.harmless(name, value);
       return `${name}=${HIDDEN}`;
     });
   }
@@ -203,7 +205,8 @@ export class ReviewRedaction {
 
   /** The variables of a program, whatever shape they come in: their names, and no value. */
   private variables(value: unknown, shown: (text: string) => string, found: Found): unknown {
-    if (typeof value === 'string') return this.variableText(value, found);
+    // A text returned for a key is not walked again, so it is read here as any other.
+    if (typeof value === 'string') return shown(this.variableText(value, found));
     if (Array.isArray(value))
       return value.map((item) =>
         typeof item === 'string' ? this.variableText(item, found) : this.variable(item, found),
@@ -215,6 +218,11 @@ export class ReviewRedaction {
     ]);
     const unfit = Object.keys(value).some((name) => shown(name) !== name);
     return unfit ? entries : Object.fromEntries(entries);
+  }
+
+  /** Whether keeping this value from the model takes nothing from what it judges. */
+  private harmless(name: string, held: unknown): boolean {
+    return HARMLESS_VARIABLES.includes(name) && PLAIN.test(String(held));
   }
 
   /** `NAME=value`, once or several times over; a text with no `=` gives no variable a value. */
@@ -240,7 +248,7 @@ export class ReviewRedaction {
     if (held === null || typeof held === 'boolean') return held;
     if (typeof held === 'string' && (held === HIDDEN || held === '' || REFERENCE.test(held)))
       return held;
-    found.hidden ||= !HARMLESS_VARIABLES.includes(name);
+    found.hidden ||= !this.harmless(name, held);
     return HIDDEN;
   }
 
