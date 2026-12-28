@@ -325,6 +325,10 @@ export type PermissionRequestView = {
   readonly linkAddress?: string;
   /** Where the form an action on a page would send is sent. */
   readonly formAddress?: string;
+  /** The page an action is on an element of. */
+  readonly pageAddress?: string;
+  /** Part of what an action on a page would reach could not be read; for the card to say, and nothing else. */
+  readonly pageUnread?: true;
   /** How many more characters the whole text has than the one here. */
   readonly detailCut?: number;
   /** Part of what it would do could not be read, so it is not all here. */

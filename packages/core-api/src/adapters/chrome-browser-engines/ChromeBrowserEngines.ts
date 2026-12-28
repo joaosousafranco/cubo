@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
@@ -42,6 +44,8 @@ const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: t
 
 /** One page of Chrome, reached on its own DevTools session. */
 class ChromePage implements BrowserPage {
+  /** Set in the office's world of every document of the page, and nowhere the page's scripts can see it. */
+  private readonly mark = `cubo_${randomUUID().replaceAll('-', '')}`;
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
   closing = false;
 
@@ -54,6 +58,16 @@ class ChromePage implements BrowserPage {
 
   private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
     return this.cdp.send(method, params, this.sessionId);
+  }
+
+  /** Turns on the page's events, and marks the office's world in the document it holds and every one after. */
+  async prepare(): Promise<void> {
+    await this.send('Page.enable');
+    await this.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `globalThis.${this.mark} = true;`,
+      worldName: OFFICE_WORLD,
+      runImmediately: true,
+    });
   }
 
   async navigate(url: string): Promise<Result<void, BrowserFailure>> {
@@ -160,7 +174,11 @@ class ChromePage implements BrowserPage {
       worldName: OFFICE_WORLD,
     });
     if (failure) return Fail(failure);
-    return this.run(expression, { contextId: this.fields.number(world, 'executionContextId') });
+    // Chrome may give the world's number to one of the page's own once the page is left, so the script checks the mark.
+    const guarded =
+      `globalThis.${this.mark} === true ? (${expression}) : ` +
+      `(() => { throw new Error('The page changed while it was read.'); })()`;
+    return this.run(guarded, { contextId: this.fields.number(world, 'executionContextId') });
   }
 
   private async run(
@@ -322,7 +340,7 @@ class ChromeEngine implements BrowserEngine {
       this.fields.text(attached, 'sessionId'),
     );
     this.pages.set(targetId, page);
-    await this.cdp.send('Page.enable', {}, this.fields.text(attached, 'sessionId'));
+    await page.prepare();
     return Ok(page);
   }
 

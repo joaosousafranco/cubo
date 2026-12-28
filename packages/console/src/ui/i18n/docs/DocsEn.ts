@@ -207,7 +207,7 @@ export const docsEn = {
           t2: 'The chat cannot change anything: use it to think about the floor before you give a task.',
           t3: 'Agents type only into terminal tabs they opened themselves. They cannot type into, read or close a tab you opened.',
           t4: 'Agents cannot open Cubo’s own console in the browser. To test another Cubo, run it on another port and data folder.',
-          t5: 'An agent’s click, typing, choice or key press is checked again after you answer. If what it would act on, or the page address, has changed, you are asked again, and after a few changes the action is not done. When it would follow a link or send a form, the card shows where it really goes. Scripts an agent runs itself are not checked this way.',
+          t5: 'After you answer, Cubo checks what an agent’s click, typing, choice or key press would act on again, just before it does it and, for a click, while the button is pressed down. If that, or the page address, has changed, you are asked again or the action is not done, and when Cubo finds a frame or embedded content over the element, it does not click. The card shows the page, the address Cubo read for a link or a form, and says when part of it was not read. What a page’s own code does with a click or a key can’t be known. Scripts an agent runs itself are not checked this way.',
         },
       },
     },

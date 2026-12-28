@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createContext, runInContext } from 'node:vm';
 
 import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { FakeCdpSocket } from '../../../test/FakeCdpSocket';
@@ -147,7 +148,12 @@ describe('ChromeBrowserEngines', () => {
     // Assert
     expect([page.id, socket.methods().slice(4), onSession(socket, 'Page.enable')]).toEqual([
       'target-1',
-      ['Target.createTarget', 'Target.attachToTarget', 'Page.enable'],
+      [
+        'Target.createTarget',
+        'Target.attachToTarget',
+        'Page.enable',
+        'Page.addScriptToEvaluateOnNewDocument',
+      ],
       [{ params: {}, sessionId: 'session-1' }],
     ]);
   });
@@ -418,25 +424,41 @@ describe('ChromeBrowserEngines', () => {
       const value = await page.inspect('document.title');
 
       // Assert
-      expect([
-        value,
-        onSession(socket, 'Page.createIsolatedWorld'),
-        onSession(socket, 'Runtime.evaluate'),
-      ]).toEqual([
+      expect([value, onSession(socket, 'Page.createIsolatedWorld')]).toEqual([
         ['read', undefined],
         [{ params: { frameId: 'target-1', worldName: 'cubo' }, sessionId: 'session-1' }],
-        [
-          {
-            params: {
-              expression: 'document.title',
-              returnByValue: true,
-              awaitPromise: true,
-              contextId: 7,
-            },
-            sessionId: 'session-1',
-          },
-        ],
       ]);
+      expect(onSession(socket, 'Runtime.evaluate')).toEqual([
+        {
+          params: {
+            expression: expect.stringContaining('document.title'),
+            returnByValue: true,
+            awaitPromise: true,
+            contextId: 7,
+          },
+          sessionId: 'session-1',
+        },
+      ]);
+    });
+
+    it('runs it only in the world it marked, whatever else has been given that world’s number', async () => {
+      // Arrange
+      const socket = fakeChrome({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+
+      // Act
+      await page.inspect('"read"');
+
+      // Assert
+      const mark = onSession(socket, 'Page.addScriptToEvaluateOnNewDocument')[0]?.params;
+      const run = onSession(socket, 'Runtime.evaluate')[0]?.params;
+      const office = createContext({});
+      runInContext(`${mark?.source}`, office);
+      expect(mark).toMatchObject({ worldName: 'cubo', runImmediately: true });
+      expect(runInContext(`${run?.expression}`, office)).toBe('read');
+      expect(() => runInContext(`${run?.expression}`, createContext({}))).toThrow(
+        'The page changed while it was read.',
+      );
     });
 
     it.each<[string, Replies, string]>([

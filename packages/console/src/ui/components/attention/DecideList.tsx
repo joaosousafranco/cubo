@@ -264,7 +264,12 @@ function PermissionRow({
           {cutText(t, decision.detail, decision.detailCut)}
         </pre>
       )}
-      <PageAddresses link={decision.linkAddress} form={decision.formAddress} />
+      <PageAddresses
+        page={decision.pageAddress}
+        link={decision.linkAddress}
+        form={decision.formAddress}
+        unread={decision.pageUnread}
+      />
       <Input
         data-action="reply"
         aria-label={single ? t('attention.note', { name: nameOf(first) }) : t('attention.noteAll')}

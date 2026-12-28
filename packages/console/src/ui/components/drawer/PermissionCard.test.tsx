@@ -4,6 +4,7 @@ import { act, screen, within } from '@testing-library/react';
 import { aSnapshot, aSpecChange, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
+import { ADDRESS_MAX } from './PageAddresses';
 import { PermissionCard, RequestCard } from './PermissionCard';
 
 function aQuestion(names: string[], recommended?: string): PermissionRequestView {
@@ -558,5 +559,49 @@ describe('RequestCard, a request that would send a form', () => {
     // Assert
     expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(shown);
     await act(() => i18n.changeLanguage('en'));
+  });
+});
+
+describe('RequestCard, a request that acts on an element of a page', () => {
+  const acting: PermissionRequestView = {
+    id: 'p1',
+    title: 'Click in browser tab 1',
+    detail: '- button "Pay" [ref=1]',
+    pageAddress: 'https://example.com/shop',
+    pageUnread: true,
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    ['en', 'Page: https://example.com/shop', 'Part of this was not read.'],
+    ['pt-PT', 'Página: https://example.com/shop', 'Uma parte disto não foi lida.'],
+  ])(
+    'says in %s which page it is on, and that part of it was not read',
+    async (language, page, unread) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(acting);
+
+      // Assert
+      expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(page);
+      expect(screen.getByText(unread)).toBeInTheDocument();
+      await act(() => i18n.changeLanguage('en'));
+    },
+  );
+
+  it('cuts a very long address, and says how much was left off', () => {
+    // Arrange
+    const long = `https://example.com/${'a'.repeat(ADDRESS_MAX)}`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/example\.com/).textContent).toBe(
+      `${long.slice(0, ADDRESS_MAX)}… (cut: 20 more characters)`,
+    );
   });
 });

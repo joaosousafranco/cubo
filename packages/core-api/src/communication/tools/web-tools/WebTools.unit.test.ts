@@ -671,8 +671,10 @@ describe('WebTools', () => {
         ],
         inputs: [
           'mouseMoved@60,40#0',
+          'mouseMoved@60,40#0',
           'mousePressed@60,40#1',
           'mouseReleased@60,40#1',
+          'mouseMoved@60,40#0',
           'mouseMoved@60,40#0',
           'mousePressed@60,40#1',
           'mouseReleased@60,40#1',
@@ -762,7 +764,8 @@ describe('WebTools', () => {
         refused('The browser could not do it: Target closed'),
         refused('The page did not answer as expected; it may still be loading. Try again.'),
         refused('The browser could not do it: Target closed'),
-        [],
+        // Only the pointer was put there, to read what it would click.
+        [expect.objectContaining({ type: 'mouseMoved' })],
       ]);
     });
 
@@ -962,7 +965,7 @@ describe('WebTools', () => {
       ],
       [
         'a frame it cannot see into',
-        { focused: { label: '- iframe', unread: true } },
+        { focused: { label: '- iframe', unread: ['frame'] } },
         {
           focus: '- iframe',
         },
@@ -982,6 +985,7 @@ describe('WebTools', () => {
         {
           tool: 'web_press',
           input: { address: 'http://localhost:3000/orders', key: 'Enter', ...told },
+          page: 'http://localhost:3000/orders',
           ...(unread ? { unread: true } : {}),
         },
       ]);
@@ -1379,7 +1383,8 @@ describe('WebTools, what the rule reviewer is given', () => {
     await call(name, input);
 
     // Assert
-    expect(live).toEqual([{ tool: name, input: { address: tab.url, ...parts } }]);
+    const page = ['web_go'].includes(name) ? {} : { page: tab.url };
+    expect(live).toEqual([{ tool: name, input: { address: tab.url, ...parts }, ...page }]);
   });
 
   it('tells the address and the title of the tab web_close closes', async () => {
@@ -1510,7 +1515,9 @@ describe('web tools, what the page says of an element', () => {
     await call(name, input);
 
     // Assert
-    expect(live).toEqual([{ tool: name, input: { address: tab.url, ...parts, ...SENT } }]);
+    expect(live).toEqual([
+      { tool: name, input: { address: tab.url, ...parts, ...SENT }, page: tab.url },
+    ]);
   });
 });
 
@@ -1522,7 +1529,7 @@ describe('web tools, an element whose inside cannot be read', () => {
   ])('%s says so to the reviewer', async (name, input) => {
     // Arrange
     const { call, userTab, live } = setup({ approve: () => false });
-    await userTab({ point: { ...BUTTON, unread: true } });
+    await userTab({ point: { ...BUTTON, unread: ['css'] } });
 
     // Act
     await call(name, input);
@@ -1538,7 +1545,7 @@ describe('WebTools, what an action lands on', () => {
   const DELETE = { ...PAY, label: '- button "Delete" [ref=3]', x: 80 };
   const CHANGED = ' (the page changed)';
   const KEPT_CHANGING = refused(
-    'The page kept changing what this would act on, so it was not done. Take a new web_snapshot; if it keeps changing, tell the user.',
+    'The page kept changing what this would act on, so it was not done. Do not try this action again; tell the user.',
   );
   const moved = (x: number) => ({ kind: 'mouse', type: 'mouseMoved', x, y: 40 });
   const pressed = (x: number) => [
@@ -1564,7 +1571,7 @@ describe('WebTools, what an action lands on', () => {
     expect([reply.isError, asked.length, page.inputs]).toMatchObject([
       false,
       1,
-      [moved(60), ...pressed(60)],
+      [moved(60), moved(60), ...pressed(60)],
     ]);
     expect(
       page.calls.filter((made) => made.includes('"do":"point"') || made.startsWith('input')),
@@ -1573,6 +1580,9 @@ describe('WebTools, what an action lands on', () => {
       'input mouse',
       expect.stringContaining('inspect'),
       'input mouse',
+      expect.stringContaining('inspect'),
+      'input mouse',
+      expect.stringContaining('inspect'),
       'input mouse',
     ]);
   });
@@ -1601,11 +1611,11 @@ describe('WebTools, what an action lands on', () => {
     ['where its form goes', { form: 'https://evil.example/' }],
     ['the control its label acts on', { control: '- button "Delete"' }],
     ['the page address', { url: 'https://evil.example/' }],
-    ['how much of it was read', { unread: true }],
+    ['why not all of it was read', { unread: ['css'] }],
   ])('asks again when %s changed since the answer', async (_case, change) => {
     // Arrange
     const { call, asked, userTab } = setup();
-    const { page } = await userTab({ point: looks(PAY, { ...PAY, ...change }) });
+    const { page } = await userTab({ point: looks(PAY, PAY, { ...PAY, ...change }) });
 
     // Act
     const reply = await call('web_click', { ref: 3 });
@@ -1614,7 +1624,7 @@ describe('WebTools, what an action lands on', () => {
     expect([reply.isError, asked.map(({ title }) => title), page.inputs]).toMatchObject([
       false,
       ['Click in browser tab 1', `Click in browser tab 1${CHANGED}`],
-      [moved(60), moved(60), ...pressed(60)],
+      [moved(60), moved(60), moved(60), ...pressed(60)],
     ]);
   });
 
@@ -1624,7 +1634,7 @@ describe('WebTools, what an action lands on', () => {
       approve: (title) => !title.endsWith(CHANGED),
     });
     // The pointer is put where the element was, and again where it is now.
-    const { page } = await userTab({ point: looks(PAY, DELETE) });
+    const { page } = await userTab({ point: looks(PAY, PAY, DELETE) });
 
     // Act
     const reply = await call('web_click', { ref: 3 });
@@ -1634,7 +1644,7 @@ describe('WebTools, what an action lands on', () => {
       refused('The user did not allow it. Do not try again unless they ask.'),
       DELETE.label,
       { label: DELETE.label },
-      [moved(60), moved(80)],
+      [moved(60), moved(60), moved(80)],
     ]);
   });
 
@@ -1660,13 +1670,16 @@ describe('WebTools, what an action lands on', () => {
   it('follows an element that only moved, without asking again', async () => {
     // Arrange
     const { call, asked, userTab } = setup();
-    const { page } = await userTab({ point: looks(PAY, { ...PAY, x: 90 }) });
+    const { page } = await userTab({ point: looks(PAY, PAY, { ...PAY, x: 90 }) });
 
     // Act
     await call('web_click', { ref: 3 });
 
     // Assert
-    expect([asked.length, page.inputs]).toMatchObject([1, [moved(60), moved(90), ...pressed(90)]]);
+    expect([asked.length, page.inputs]).toMatchObject([
+      1,
+      [moved(60), moved(60), moved(90), ...pressed(90)],
+    ]);
   });
 
   it.each<[string, object, string]>([
@@ -1679,13 +1692,13 @@ describe('WebTools, what an action lands on', () => {
   ])('presses nothing when the element %s since the answer', async (_case, now, why) => {
     // Arrange
     const { call, userTab } = setup();
-    const { page } = await userTab({ point: looks(PAY, now) });
+    const { page } = await userTab({ point: looks(PAY, PAY, now) });
 
     // Act
     const reply = await call('web_click', { ref: 3 });
 
     // Assert
-    expect([reply, page.inputs]).toMatchObject([refused(why), [moved(60)]]);
+    expect([reply, page.inputs]).toMatchObject([refused(why), [moved(60), moved(60)]]);
   });
 
   it('tells the reviewer the link and the control a label acts on', async () => {
@@ -1729,7 +1742,7 @@ describe('WebTools, what an action lands on', () => {
     // Assert
     expect([reply, page.inputs]).toEqual([
       refused(
-        'The focus is not in - textbox "Search" [ref=3] value="a", so nothing was typed there: the page moved it, or the element cannot take it. Take a new web_snapshot and type into the field that does.',
+        'The focus is not in - textbox "Search" [ref=3] value="a", so nothing was typed there: the page moved it, or the element cannot take it. If it is an editor that passes the focus on, click it with web_click and then type with web_press, one key at a time; otherwise take a new web_snapshot and type into the field that does.',
       ),
       [],
     ]);
@@ -1782,7 +1795,7 @@ describe('WebTools, what an action lands on', () => {
     [
       'the focus has left the field',
       { ...typed, focused: false },
-      'The focus is not in - textbox "Search" [ref=3] value="shoes", so nothing was typed there: the page moved it, or the element cannot take it. Take a new web_snapshot and type into the field that does.',
+      'The focus moved after typing, so Enter would not go to - textbox "Search" [ref=3] value="shoes". Take a new web_snapshot.',
     ],
     [
       'the field has gone',
@@ -1875,8 +1888,9 @@ describe('WebTools, what an action lands on', () => {
   });
 
   it.each<[string, string, object, number, object]>([
-    ['the press', 'web_click', { ref: 3 }, 2, {}],
-    ['the move to where it went', 'web_click', { ref: 3 }, 2, { x: 90 }],
+    ['the press', 'web_click', { ref: 3 }, 3, {}],
+    ['the release', 'web_click', { ref: 3 }, 4, {}],
+    ['the move to where it went', 'web_click', { ref: 3 }, 3, { x: 90 }],
     ['the typing', 'web_type', { ref: 3, text: 'a' }, 2, {}],
     ['Enter', 'web_type', { ref: 3, text: 'a', submit: true }, 3, {}],
     ['the choosing', 'web_select', { ref: 3, values: ['eu'] }, 2, {}],
@@ -1899,5 +1913,323 @@ describe('WebTools, what an action lands on', () => {
 
     // Assert
     expect(reply).toEqual(refused('The browser could not do it: Target closed'));
+  });
+});
+
+describe('WebTools, what a click lands on', () => {
+  const PAY = { ...BUTTON, url: 'http://localhost:3000/orders' };
+  const COVERED = refused(
+    '- button "Pay" [ref=3] is covered by a frame or embedded content, so a click would go to that and not to it. ' +
+      'Nothing was clicked. Take a web_screenshot to see what covers it.',
+  );
+  const PRESSED_AWAY = (click: string) =>
+    refused(
+      `The page changed under the pointer as it was pressed, so ${click} was not completed. What the page does on a ` +
+        'press alone may already have happened. Take a new web_snapshot.',
+    );
+  const FRAME = { ...PAY, blocked: true, unread: ['covered:a', 'frame'] };
+
+  const mouse = (page: FakeBrowserPage) =>
+    page.inputs.map((input) =>
+      input.kind === 'mouse' ? `${input.type} ${input.x},${input.y} ${input.button}` : input.kind,
+    );
+  const presses = (page: FakeBrowserPage) =>
+    mouse(page).filter((made) => !made.startsWith('mouseMoved'));
+
+  /** Answers each look at an element with the next of these, then with the last one again. */
+  const looks = (...answers: unknown[]) => {
+    let at = 0;
+    return () => answers[Math.min(at++, answers.length - 1)];
+  };
+
+  /** Answers the reads made while the button is down with `held`, one after another, and the others with `PAY`. */
+  const whileDown = (...held: unknown[]) => {
+    let at = 0;
+    return (command: { at?: unknown }) =>
+      command.at ? held[Math.min(at++, held.length - 1)] : PAY;
+  };
+
+  it.each<[string, unknown[], number]>([
+    ['from the start', [FRAME], 0],
+    ['as the pointer moves over it, part already unread', [{ ...PAY, unread: ['css'] }, FRAME], 0],
+    ['while the person is asked', [PAY, PAY, FRAME], 1],
+  ])('clicks nothing where a frame covers the element %s', async (_case, reads, cards) => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: looks(...reads) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, asked.length, presses(page)]).toEqual([COVERED, cards, []]);
+  });
+
+  it('asks again when what covers the element is another', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const under = (cover: string) => ({ ...PAY, unread: [`covered:${cover}`] });
+    await userTab({ point: looks(under('a'), under('a'), under('b')) });
+
+    // Act
+    await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(asked).toHaveLength(2);
+  });
+
+  it('presses, reads at the same point, and then releases', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const at: unknown[] = [];
+    const { page } = await userTab({
+      point: (command: { at?: unknown; click?: unknown }) => {
+        at.push([command.click, command.at, mouse(page).at(-1)]);
+        return PAY;
+      },
+    });
+
+    // Act
+    await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([at, presses(page)]).toEqual([
+      [
+        [true, undefined, undefined],
+        [true, undefined, 'mouseMoved 60,40 none'],
+        [true, undefined, 'mouseMoved 60,40 none'],
+        [true, { x: 60, y: 40 }, 'mousePressed 60,40 left'],
+      ],
+      ['mousePressed 60,40 left', 'mouseReleased 60,40 left'],
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ['a frame is there', FRAME],
+    ['it leads elsewhere', { ...PAY, link: 'https://evil.example/' }],
+    ['the page has moved on', { ...PAY, url: 'https://evil.example/' }],
+    ['something else covers it', { ...PAY, unread: ['covered:b'] }],
+    ['the element has gone', { found: false }],
+  ])(
+    'releases away from it, and says it did not click, when %s once pressed',
+    async (_case, held) => {
+      // Arrange
+      const { call, userTab } = setup();
+      const { page } = await userTab({ point: whileDown(held) });
+
+      // Act
+      const reply = await call('web_click', { ref: 3 });
+
+      // Assert
+      expect([reply, mouse(page).slice(-3)]).toEqual([
+        PRESSED_AWAY('the click'),
+        ['mousePressed 60,40 left', 'mouseMoved -1,-1 left', 'mouseReleased -1,-1 left'],
+      ]);
+    },
+  );
+
+  it('releases where it pressed when only the words changed', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: whileDown({ ...PAY, label: '- button "Paying" [ref=3]', text: 'Paying' }),
+    });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.isError, presses(page)]).toEqual([
+      false,
+      ['mousePressed 60,40 left', 'mouseReleased 60,40 left'],
+    ]);
+  });
+
+  it('says why the browser could not release away', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: (command: { at?: unknown }) => {
+        if (!command.at) return PAY;
+        page.failing = 'Target closed';
+        return FRAME;
+      },
+    });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(reply).toEqual(refused('The browser could not do it: Target closed'));
+  });
+
+  it.each<[string, unknown[], number]>([
+    ['before it is pressed', [PAY, FRAME], 1],
+    ['once it is pressed', [PAY, PAY, FRAME], 2],
+  ])('checks the second click of a double one %s', async (_case, held, pressed) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: whileDown(...held) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3, double: true });
+
+    // Assert
+    expect([
+      reply.isError,
+      presses(page).filter((made) => made.startsWith('mousePressed')).length,
+    ]).toEqual([true, pressed]);
+    expect(reply.text).toContain('second click');
+    expect(mouse(page).at(-1)).toBe(
+      pressed === 2 ? 'mouseReleased -1,-1 left' : 'mouseReleased 60,40 left',
+    );
+  });
+
+  it('asks once about a button that changes under the pointer, as it then is', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const DELETE = { ...PAY, label: '- button "Delete all" [ref=3]' };
+    await userTab({ point: looks(PAY, DELETE) });
+
+    // Act
+    await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(asked.map(({ detail }) => detail)).toEqual([DELETE.label]);
+  });
+
+  it('keeps the name first read when the pointer takes it away', async () => {
+    // Arrange
+    const { call, asked, live, userTab } = setup();
+    const BARE = { ...PAY, label: '- button [ref=3]' };
+    await userTab({ point: looks(PAY, BARE) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([asked.map(({ detail }) => detail), live[0]?.input.label, reply.text]).toEqual([
+      [PAY.label],
+      PAY.label,
+      expect.stringContaining(`Clicked ${PAY.label}.`),
+    ]);
+  });
+});
+
+describe('WebTools, what else it says of an action', () => {
+  const PAY = { ...BUTTON, url: 'http://localhost:3000/orders' };
+
+  it.each<[string, string, unknown]>([
+    ['web_click', 'point', { ref: 3 }],
+    ['web_type', 'point', { ref: 3, text: 'a' }],
+    ['web_select', 'point', { ref: 3, values: ['a'] }],
+    ['web_press', 'focused', { key: 'Enter' }],
+  ])('%s says on its card which page it acts on', async (name, command, input) => {
+    // Arrange
+    const { call, userTab, live } = setup({ approve: () => false });
+    await userTab({ [command]: { ...PAY, unread: ['css'] } });
+
+    // Act
+    await call(name, input);
+
+    // Assert
+    expect(live).toMatchObject([{ page: PAY.url, unread: true }]);
+  });
+
+  it('says what reads two ways in a drop-down, and chooses nothing', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({
+      point: PAY,
+      select: { found: true, chosen: [], missing: [], split: ['Keep'] },
+    });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['Keep'] });
+
+    // Assert
+    expect(reply).toEqual(
+      refused(
+        'Keep shows as one option of - button "Pay" [ref=3] and is the value of another, so nothing was chosen. ' +
+          'Give the value of the option you mean.',
+      ),
+    );
+  });
+
+  it('says the focus moved after typing, not that nothing was typed', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const held = { ...PAY, focused: true };
+    let count = 0;
+    await userTab({
+      point: () => (count++ < 2 ? held : { ...held, focused: false }),
+      focus: { found: true, editable: true },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'a', submit: true });
+
+    // Assert
+    expect(reply).toEqual(
+      refused(
+        'Typed, but Enter was not pressed. The focus moved after typing, so Enter would not go to ' +
+          '- button "Pay" [ref=3]. Take a new web_snapshot.',
+      ),
+    );
+  });
+
+  it('gives the error, and asks nothing more, when the tab is lost before a key', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({
+      focused: () => {
+        page.failing = 'Target closed';
+        return { label: '- textbox "Draft" [ref=2]' };
+      },
+    });
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, asked.length]).toEqual([
+      refused('The browser could not do it: Target closed'),
+      1,
+    ]);
+  });
+
+  it('says why the browser could not press the key', async () => {
+    // Arrange: the browser is lost as the focus is read for the second time.
+    const { call, userTab } = setup();
+    let count = 0;
+    const { page } = await userTab({
+      focused: () => {
+        count += 1;
+        if (count > 1) page.failing = 'Target closed';
+        return { label: '- textbox "Draft" [ref=2]' };
+      },
+    });
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(reply).toEqual(refused('The browser could not do it: Target closed'));
+  });
+
+  it('asks nothing when the tab is already lost', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab();
+    page.failing = 'Target closed';
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, asked.length]).toEqual([
+      refused('The browser could not do it: Target closed'),
+      0,
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock } from '@jsfsi-core/ts-crossplatform';
@@ -226,7 +227,7 @@ help.focus();
     });
   });
 
-  it('asks again when the page changes under the pointer, then presses what it asked about', async () => {
+  it('asks once about a button that changes under the pointer, as it then is', async () => {
     // Arrange
     await show(`<button id="b" onmouseover="this.textContent = 'Delete all'"
 onclick="out.textContent = ['It', 'went'].join(' ')">Save</button><p id="out"></p>`);
@@ -240,7 +241,7 @@ onclick="out.textContent = ['It', 'went'].join(' ')">Save</button><p id="out"></
     expect([clicked, read, asked.map(({ detail }) => detail)]).toMatchObject([
       { isError: false },
       { text: expect.stringContaining('It went') },
-      [`- button "Save" [ref=${ref}]`, `- button "Delete all" [ref=${ref}]`],
+      [`- button "Delete all" [ref=${ref}]`],
     ]);
   });
 
@@ -309,6 +310,162 @@ onclick="out.textContent = ['It', 'went'].join(' ')">Save</button><p id="out"></
       { elementText: 'Archive', unread: undefined },
       { elementText: 'all', unread: true },
     ]);
+  });
+
+  /** A button, and a frame over it that records being pressed or clicked. */
+  const COVERED = (play: string, frame: string) =>
+    `<style>button, iframe { position: fixed; top: 0; left: 0;
+width: 200px; height: 100px; border: 0 } iframe { opacity: 0.01 }</style>
+<button id="b" ${play}>Play</button>
+<iframe id="f" ${frame} srcdoc="<body style='margin:0'><button style='width:200px;height:100px'
+onmousedown='parent.postMessage(1,` +
+    '`*`' +
+    `)' onclick='parent.postMessage(1,` +
+    '`*`' +
+    `)'>Pay</button>"></iframe>
+<script>window.paid = 0; addEventListener('message', () => paid += 1); window.played = 0;
+b.addEventListener('click', () => played += 1);</script>`;
+  const counts = async () => (await change('[paid, played]')())[0];
+
+  it.each<[string, string, string, string | undefined, number]>([
+    ['from the start', '', '', undefined, 0],
+    [
+      'as the pointer moves over it, part of it already unread',
+      'onmouseover="f.style.display = `block`" class="w"',
+      'style="display: none"',
+      undefined,
+      0,
+    ],
+    ['while the person is asked', '', 'style="display: none"', "f.style.display = 'block'", 1],
+  ])(
+    'clicks nothing in a frame that covers a button %s',
+    async (_case, play, frame, asking, cards) => {
+      // Arrange
+      await show(`<style>.w::before { content: "Now " }</style>${COVERED(play, frame)}`);
+      const ref = await refOf('Play');
+      whileAsked = asking ? change(asking) : undefined;
+
+      // Act
+      const clicked = await call('web_click', { ref });
+
+      // Assert
+      expect([clicked, asked.length, await counts()]).toEqual([
+        expect.stringContaining('is covered by a frame or embedded content'),
+        cards,
+        [0, 0],
+      ]);
+    },
+  );
+
+  it.each<[string, string]>([
+    ['a frame comes over it', "f.style.display = 'block'"],
+    ['something else comes over it', 'over.hidden = false'],
+  ])('clicks nothing when %s as it is pressed', async (_case, pressing) => {
+    // Arrange
+    await show(`${COVERED(`onmousedown="${pressing}"`, 'style="display: none"')}
+<div id="over" hidden style="position: fixed; top: 0; left: 0; width: 200px; height: 100px"
+onclick="paid += 1">over</div>`);
+    const ref = await refOf('Play');
+
+    // Act
+    const clicked = await call('web_click', { ref });
+
+    // Assert
+    expect([clicked, await counts()]).toEqual([
+      expect.stringContaining('the click was not completed'),
+      [0, 0],
+    ]);
+  });
+
+  it('follows no link that is rewritten as it is pressed', async () => {
+    // Arrange
+    await show(`<a id="help" href="#safe" onmousedown="this.href = '#other'">Help</a>`);
+    const ref = await refOf('Help');
+
+    // Act
+    const clicked = await call('web_click', { ref });
+    const [at] = await change('location.hash')();
+
+    // Assert
+    expect([clicked, at]).toEqual([expect.stringContaining('the click was not completed'), '']);
+  });
+
+  it('makes no second click on a frame the first one brought over the button', async () => {
+    // Arrange
+    await show(COVERED('onclick="f.style.display = `block`"', 'style="display: none"'));
+    const ref = await refOf('Play');
+
+    // Act
+    const clicked = await call('web_click', { ref, double: true });
+
+    // Assert
+    expect([clicked, await counts()]).toEqual([
+      expect.stringContaining('the second click was not made'),
+      [0, 1],
+    ]);
+  });
+
+  it('asks once about a button that stays covered, and double clicks an ordinary one', async () => {
+    // Arrange
+    await show(`<button onclick="this.dataset.n = 1" style="position: fixed; top: 200px; left: 0">Under</button>
+<div style="position: fixed; top: 190px; left: 0; width: 300px; height: 80px"></div>
+<button ondblclick="out.textContent = ['Twice', 'done'].join(' ')">Twice</button><p id="out"></p>`);
+    const [under, twice] = [await refOf('Under'), await refOf('Twice')];
+
+    // Act
+    await call('web_click', { ref: under });
+    const covered = asked.length;
+    await call('web_click', { ref: twice, double: true });
+    const read = await call('web_read');
+
+    // Assert
+    expect([covered, asked.length, read]).toMatchObject([
+      1,
+      2,
+      { text: expect.stringContaining('Twice done') },
+    ]);
+  });
+
+  it('reads counted and listed numbers as not all read', async () => {
+    // Arrange
+    await show(`<style>#c { counter-reset: n 7 } #c::before { content: counter(n) }</style>
+<button id="c">Seats</button>
+<div role="button"><ol start="500"><li>Pay</li></ol></div>
+<div role="button"><ul><li>Plain</li></ul></div>`);
+
+    // Act
+    for (const text of ['Seats', 'Pay', 'Plain'])
+      await call('web_click', { ref: await refOf(text) });
+
+    // Assert
+    expect(asked.map(({ live }) => live?.unread)).toEqual([true, true, undefined]);
+  });
+
+  it('reads the page it is on after it moves to another site', async () => {
+    // Arrange: two names of one local server are two sites.
+    const site = createServer((_request, response) =>
+      response
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(`<button>Here</button>${'<iframe srcdoc="x"></iframe>'.repeat(12)}`),
+    );
+    const port = await new Promise<number>((resolve) =>
+      site.listen(0, () => {
+        const address = site.address();
+        resolve(typeof address === 'object' && address ? address.port : 0);
+      }),
+    );
+
+    // Act
+    const read: unknown[] = [];
+    for (const host of ['localhost', '127.0.0.1', 'localhost']) {
+      await call('web_go', { url: `http://${host}:${port}/` });
+      read.push(await call('web_find', { text: 'Here' }));
+    }
+    site.closeAllConnections();
+    await new Promise((resolve) => site.close(resolve));
+
+    // Assert
+    expect(read).toEqual(Array(3).fill({ isError: false, text: '- button "Here" [ref=1]' }));
   });
 
   it('pictures the page', async () => {

@@ -197,6 +197,39 @@ describe('TaskTerminalAccess', () => {
     );
   });
 
+  it('puts the page an action is on, and that part of it was not read, on the card and nowhere else', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const page = 'https://example.com/shop';
+
+    // Act
+    await access.decide('task-1', 'Click in browser tab 1', 'Pay', {
+      tool: 'web_click',
+      input: {},
+      page,
+      unread: true,
+    });
+    await access.decide('task-1', 'Type in terminal 1', 'ls', {
+      tool: 'terminal_run',
+      input: {},
+      unread: true,
+    });
+
+    // Assert
+    expect(
+      ask.mock.calls.map(([, request, review]) => [
+        request.pageAddress,
+        request.pageUnread,
+        request.partlyUnread,
+        review && 'page' in review,
+      ]),
+    ).toEqual([
+      [page, true, undefined, false],
+      [undefined, undefined, undefined, false],
+    ]);
+  });
+
   it('passes on that part of what a live tool would do could not be read', async () => {
     // Arrange
     const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);

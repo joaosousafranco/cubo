@@ -133,7 +133,12 @@ export function RequestCard({
           {cutText(t, request.detail, request.detailCut)}
         </pre>
       )}
-      <PageAddresses link={request.linkAddress} form={request.formAddress} />
+      <PageAddresses
+        page={request.pageAddress}
+        link={request.linkAddress}
+        form={request.formAddress}
+        unread={request.pageUnread}
+      />
       {aside}
       <div className="flex flex-wrap gap-2">
         {request.options.map((option, index) => {

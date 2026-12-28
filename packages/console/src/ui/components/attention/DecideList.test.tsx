@@ -584,6 +584,20 @@ describe('DecideList', () => {
     );
   });
 
+  it('says on its row which page a request acts on, and that part of it was not read', () => {
+    // Arrange
+    const request = aRequest({ pageAddress: 'https://example.com/shop', pageUnread: true });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText('https://example.com/shop').closest('p')?.textContent).toBe(
+      'Page: https://example.com/shop',
+    );
+    expect(screen.getByText('Part of this was not read.')).toBeInTheDocument();
+  });
+
   it('says where a request’s detail was cut, and by how much', () => {
     // Arrange
     const request = aRequest({ detail: 'abc', detailCut: 5 });
