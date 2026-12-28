@@ -14,6 +14,7 @@ import type {
 
 import type { OfficeSelectors } from './OfficeSelectors';
 import type { Review } from './Review';
+import type { SentenceRules } from './SentenceRules';
 
 /** One person's request inside a group of identical ones. */
 export type Ask = { readonly task: TaskView; readonly request: PermissionRequestView };
@@ -104,6 +105,7 @@ export class Attention {
   constructor(
     private readonly selectors: OfficeSelectors,
     private readonly review: Review,
+    private readonly sentences: SentenceRules,
   ) {}
 
   /**
@@ -170,7 +172,7 @@ export class Attention {
       .map((task) => ({ kind: 'failed', key: `failed:${task.id}`, task, since: task.updatedAt }));
     const rules: Decision[] = snapshot.rules
       // One the office would refuse waits for nothing: a sentence rule while such rules are not in force.
-      .filter((rule) => rule.suggested && (rule.kind !== 'sentence' || snapshot.sentenceRules))
+      .filter((rule) => this.sentences.waits(snapshot, rule))
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
     const proposals: Decision[] = snapshot.eventTriggerProposals.flatMap((proposal) => {
       const task = open.find((each) => each.id === proposal.taskId);

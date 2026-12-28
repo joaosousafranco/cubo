@@ -3,10 +3,12 @@ import { aNotice, aRule, aSnapshot, aTask, aToolProposal } from '../../../test/f
 import { Attention } from './Attention';
 import { OfficeSelectors } from './OfficeSelectors';
 import { Review } from './Review';
+import { SentenceRules } from './SentenceRules';
 
 const attention = new Attention(
   new OfficeSelectors(new TaskStates()),
   new Review(new TaskStates()),
+  new SentenceRules(new OfficeSelectors(new TaskStates())),
 );
 
 const request = (title: string, requestedAt: string, detail?: string) => ({

@@ -17,6 +17,7 @@ import { Attention } from '../../../domain/models/Attention';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import i18n from '../../i18n/i18n';
 import { DecideList } from './DecideList';
 
@@ -25,6 +26,7 @@ const EARLIER = '2026-12-11T09:55:00.000Z';
 const ATTENTION = new Attention(
   new OfficeSelectors(new TaskStates()),
   new Review(new TaskStates()),
+  new SentenceRules(new OfficeSelectors(new TaskStates())),
 );
 
 function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
