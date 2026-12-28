@@ -405,6 +405,8 @@ describe('ReviewRedaction, what is no secret and is shown', () => {
     ['a password shaped like a version', { content: '"password": "9.0.0"' }],
     ['one of a database shaped like a version', { content: '"db_pass": "9.0.0"' }],
     ['one named pass shaped like a version', { content: '"pass": "9.0.0"' }],
+    ['one of a name that only ends like passing by', { content: '"rubypass": "9.0.0"' }],
+    ['one of a name in two words that ends so', { content: '"standbyPass": "9.0.0"' }],
     [
       'a mode given as more than a word',
       { env: { NODE_ENV: ['production'], PORT: { from: 'x' } } },

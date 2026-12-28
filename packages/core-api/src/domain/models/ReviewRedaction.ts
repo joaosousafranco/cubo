@@ -75,8 +75,8 @@ const SPACED_EQUALS = /[ \t]=[ \t]+$/;
 /** A release of a package, as a manifest names one beside it. */
 const VERSION = /^"(?:[\^~]|[<>]=?)?\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?"$/;
 const PASSWORD_NAME = /pass(?:word|wd|phrase|code|(?![a-z]))|pwd/i;
-/** Words that only end like a password’s name: the packages so named have versions like any other. */
-const ONLY_ENDS_IN_PASS = /(?:by|com)pass(?![a-z])/gi;
+/** Whole words that only end like a password’s name: the packages so named have versions like any other. */
+const ONLY_ENDS_IN_PASS = /(?<![a-z])(?:bypass|compass)(?![a-z])/gi;
 
 /** A header, or a line of a screen or a file: `Name: value`. */
 const LABELLED = new RegExp(
