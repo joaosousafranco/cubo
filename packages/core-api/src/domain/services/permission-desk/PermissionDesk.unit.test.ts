@@ -2727,7 +2727,7 @@ describe('PermissionDesk', () => {
           },
         },
       ],
-      ['set to a mode that asks', { runMode: 'default' as const }],
+      ['set to a mode that asks', { runMode: 'manual' as const }],
     ])('asks before a start in a task %s while the rules were read', async (_, change) => {
       // Arrange
       let changing: () => void = () => undefined;

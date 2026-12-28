@@ -257,8 +257,4 @@ export class Attention {
   private newestFirst(decisions: readonly Decision[]): readonly Decision[] {
     return [...decisions].sort((a, b) => b.since.localeCompare(a.since));
   }
-
-  private words(text: string): string {
-    return text.trim().replace(/\s+/g, ' ');
-  }
 }
