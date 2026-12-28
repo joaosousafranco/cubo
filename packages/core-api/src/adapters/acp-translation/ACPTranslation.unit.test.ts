@@ -1196,18 +1196,20 @@ describe('ACPTranslation', () => {
         options: [],
       }).starts;
 
-    it('reads it where the card shows the whole line, in its title or its text', () => {
+    it('reads it where the card shows the line on its own, as its title or a line of its text', () => {
       // Act
       const read = [
         shownAs('npm run test', { command: 'npm', args: ['run', 'test'] }),
-        shownAs('Run', { command: 'npm test' }, 'Will run npm test'),
+        shownAs('`npm test`', { command: 'npm test' }),
+        shownAs('Run', { command: 'npm test' }, 'Runs the tests:\nnpm test'),
       ].map((starts) => starts?.command);
 
       // Assert
-      expect(read).toEqual(['npm', 'npm test']);
+      expect(read).toEqual(['npm', 'npm test', 'npm test']);
     });
 
     it.each([
+      ['the card shows more than the command', 'git push --dry-run', { command: 'git push' }],
       ['the command is not on the card', 'Run tests', { command: 'npm test' }],
       ['an argument is not on the card', 'npm', { command: 'npm', args: ['publish'] }],
       ['the folder is not on the card', 'ls', { command: 'ls', cwd: '/tmp' }],

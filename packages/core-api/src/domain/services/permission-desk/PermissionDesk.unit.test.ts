@@ -1773,6 +1773,45 @@ describe('PermissionDesk', () => {
       });
     });
 
+    it('gives a request that waited its turn answers of its own, and its harness the answer it offered', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const first = permissions.ask('task-1', REQUEST);
+      const second = permissions.ask('task-1', { ...REQUEST, id: 'p2', title: 'Run lint' });
+      await flush();
+
+      // Act
+      permissions.answer('task-1', 'ok');
+      const [, stale] = permissions.answer('task-1', 'ok');
+      permissions.answer('task-1', pendingOf(journal)!.options[0]!.id);
+
+      // Assert
+      expect({ stale, answers: await Promise.all([first, second]) }).toEqual({
+        stale: new UnknownPermissionOptionFailure('ok'),
+        answers: [
+          { outcome: 'selected', optionId: 'ok' },
+          { outcome: 'selected', optionId: 'ok' },
+        ],
+      });
+    });
+
+    it('cancels a request withdrawn while it still waits its turn', async () => {
+      // Arrange
+      const { permissions } = await working();
+      const first = permissions.ask('task-1', REQUEST);
+      const second = permissions.ask('task-1', { ...REQUEST, id: 'p2' });
+      await flush();
+
+      // Act
+      permissions.cancel('task-1');
+
+      // Assert
+      expect(await Promise.all([first, second])).toEqual([
+        { outcome: 'cancelled' },
+        { outcome: 'cancelled' },
+      ]);
+    });
+
     it.each([
       [
         'the task is stopped or interrupted',

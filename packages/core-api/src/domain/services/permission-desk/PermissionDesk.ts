@@ -99,6 +99,7 @@ export class PermissionDesk {
   /** Tasks whose turn was cancelled: nothing more of it starts. */
   private readonly halted = new Set<string>();
   private terminalAsks = 0;
+  private queuedAsks = 0;
 
   constructor(
     private readonly journal: TaskJournal,
@@ -381,9 +382,36 @@ export class PermissionDesk {
     return new Promise((resolve) => {
       const entry: Waiting = { request, kind, resolve, ...(starts ? { starts } : {}) };
       if (this.waiting.has(task.id))
-        this.queued.set(task.id, [...(this.queued.get(task.id) ?? []), entry]);
+        this.queued.set(task.id, [...(this.queued.get(task.id) ?? []), this.apart(task.id, entry)]);
       else this.show(task.id, entry);
     });
+  }
+
+  /**
+   * A request that waits its turn behind one with the same answer ids is shown ids of its own, so a second press meant
+   * for that card settles nothing; its harness is still told the answer it offered. The office's folder question is left
+   * as it is, as the console knows its answers by name.
+   */
+  private apart(taskId: string, entry: Waiting): Waiting {
+    const { request, resolve } = entry;
+    const ahead = [this.waiting.get(taskId)!, ...(this.queued.get(taskId) ?? [])];
+    const taken = new Set(ahead.flatMap((each) => each.request.options.map(({ id }) => id)));
+    if (request.access || !request.options.some(({ id }) => taken.has(id))) return entry;
+    this.queuedAsks += 1;
+    const suffix = `#${this.queuedAsks}`;
+    return {
+      ...entry,
+      request: {
+        ...request,
+        options: request.options.map((option) => ({ ...option, id: `${option.id}${suffix}` })),
+      },
+      resolve: (decision) =>
+        resolve(
+          decision.outcome === 'selected'
+            ? { ...decision, optionId: decision.optionId.slice(0, -suffix.length) }
+            : decision,
+        ),
+    };
   }
 
   /** Puts a request on the task's card; a task that cannot wait on one has it withdrawn. */
