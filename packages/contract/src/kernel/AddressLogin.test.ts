@@ -9,6 +9,8 @@ describe('ADDRESS_LOGIN', () => {
     ['postgres://ada:p@ss@db.example.com:5432/x', 'postgres://db.example.com:5432/x'],
     ['HtTpS://ada@example.com', 'HtTpS://example.com'],
     ['database://ada:secret@example.com', 'database://example.com'],
+    ['view-source:https://ada:secret@example.com/x', 'view-source:https://example.com/x'],
+    ['View-Source:view-source:http://ada@example.com', 'View-Source:view-source:http://example.com'],
   ])('takes the login before the host out of %s', (address, shown) => {
     // Act
     const answer = address.replace(ADDRESS_LOGIN, '$1');
@@ -27,6 +29,8 @@ describe('ADDRESS_LOGIN', () => {
     'https://evil.example\\@good.example',
     'mailto:ada@example.com',
     'see ssh://ada@example.com',
+    'view-source:javascript://a@b%0Aalert(1)',
+    'view-source:view-source:data://a@b,text',
   ])('leaves %s as it is', (address) => {
     // Act
     const answer = address.replace(ADDRESS_LOGIN, '$1');
