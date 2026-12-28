@@ -88,6 +88,8 @@ export type CommandToStart = {
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
   readonly taskFolder: string;
+  /** On Windows, the command's lines as `cmd.exe` runs them, for the dial to read too. */
+  readonly caretless?: readonly string[];
 };
 
 /** An action that went ahead: on its own (go), on its own and told (tell), or because you allowed it (ask). */
@@ -281,7 +283,7 @@ export class PermissionDesk {
       options: this.terminalOptions('terminal'),
       requestedAt: this.clock.now(),
     };
-    const ruled = await this.ruled(taskId, request, { commandParts: [this.wordsOf(run)] });
+    const ruled = await this.ruled(taskId, request, this.dialWordsOf(run));
     if (!ruled) return Fail(new TaskNotFoundFailure(taskId));
     // Stopped while the rules were read.
     if (this.ended(ruled.task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
@@ -324,7 +326,7 @@ export class PermissionDesk {
       requestedAt: this.clock.now(),
     };
     const kind = this.permissionPolicy.actionKindOf(
-      { ...request, detail: undefined, commandParts: [this.wordsOf(run)] },
+      { ...request, detail: undefined, ...this.dialWordsOf(run) },
       false,
     );
     // A command is never on the plan's row: only leaving plan mode is.
@@ -380,6 +382,11 @@ export class PermissionDesk {
 
   private wordsOf({ command, args }: CommandToStart): readonly string[] {
     return [command, ...args];
+  }
+
+  /** What the dial reads of a command to start: its words still apart. */
+  private dialWordsOf(run: CommandToStart): Pick<CommandWords, 'commandParts' | 'caretless'> {
+    return { commandParts: [this.wordsOf(run)], caretless: run.caretless };
   }
 
   /** A card may show its command line between backticks. */

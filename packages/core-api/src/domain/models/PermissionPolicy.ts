@@ -35,22 +35,33 @@ type Dialled = Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'de
 /** How much a task may do alone: the dial's levels and whether it shows its plan first. */
 export type TaskAutonomy = { readonly levels: AutonomyLevels; readonly planFirst: boolean };
 const PULL_REQUEST = /\bpull[- ]request\b|\bmerge[- ]request\b|\b(?:pr|mr)\s+create\b/i;
-/**
- * `git` and the options before its verb, some with a value of their own in the next word. A value never starts with "-",
- * so there is one way to read the words and no run of options makes the match slow.
- */
-const GIT = String.raw`\bgit\s+(?:(?:-c|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source))\s+[^-\s]\S*\s+|-\S+\s+)*`;
-const COMMIT = new RegExp(String.raw`${GIT}(?:commit|push|tag|merge|rebase|cherry-pick)\b`, 'i');
-const NETWORK = new RegExp(
-  String.raw`\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|ci)\b|\bnpx\s|\bpip3?\s+install\b|\buv\s+(?:add|pip)\b|\bcargo\s+(?:add|install)\b|\bgo\s+(?:get|install)\b|\bgem\s+install\b|\b(?:apt|apt-get|brew|choco|winget)\s+install\b|\bdotnet\s+(?:add|restore)\b|\bcurl\b|\bwget\b|\binvoke-webrequest\b|${GIT}(?:clone|fetch|pull)\b`,
-  'i',
-);
-const DELETE = new RegExp(
-  String.raw`(?:^|[\s;&|${'`'}(])(?:rm|rmdir|del|rd)\s|\bremove-item\b|${GIT}(?:clean|reset\s+--hard)\b`,
-  'i',
-);
+/** A word that is `git`, or ends in it where another character stood against it. */
+const GIT_WORD = /\bgit$/i;
+/** git's options that may take their value in the next word, in lower case. */
+const VALUE_OPTIONS: ReadonlySet<string> = new Set([
+  '-c',
+  '--git-dir',
+  '--work-tree',
+  '--namespace',
+  '--config-env',
+  '--super-prefix',
+  '--attr-source',
+]);
+const GIT_VERBS: readonly (readonly [ActionKind, RegExp])[] = [
+  ['commit', /^(?:commit|push|tag|merge|rebase|cherry-pick)\b/i],
+  ['network', /^(?:clone|fetch|pull)\b/i],
+  ['delete', /^clean\b/i],
+];
+const RESET = /^reset$/i;
+const HARD = /^--hard\b/i;
+const NETWORK =
+  /\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|ci)\b|\bnpx\s|\bpip3?\s+install\b|\buv\s+(?:add|pip)\b|\bcargo\s+(?:add|install)\b|\bgo\s+(?:get|install)\b|\bgem\s+install\b|\b(?:apt|apt-get|brew|choco|winget)\s+install\b|\bdotnet\s+(?:add|restore)\b|\bcurl\b|\bwget\b|\binvoke-webrequest\b/i;
+const DELETE = /(?:^|[\s;&|`(])(?:rm|rmdir|del|rd)\s|\bremove-item\b/i;
+/** git's network and delete verbs where they follow it directly. */
+const DIRECT_GIT_NETWORK = /\bgit\s+(?:clone|fetch|pull)\b/i;
+const DIRECT_GIT_DELETE = /\bgit\s+(?:clean|reset\s+--hard)\b/i;
 /** A quoted text, or the character a backslash keeps: one word, or part of one, whatever it holds. */
-const KEPT_TOGETHER = /"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|\\./g;
+const KEPT_TOGETHER = /"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]/g;
 const SCHEDULE = /\bschedule_/i;
 const SHAPE = /\b(?:rules|skills|playbooks|agent_types|notebook)_(?:add|write|change|remove)\b/i;
 /** What the dial says about a request: its row, its level, and the answer the office gives on its own, if any. */
@@ -126,47 +137,85 @@ export class PermissionPolicy {
    * A command that reads as more than one row is named by the one that says the most about it.
    */
   actionKindOf(request: Dialled, planFirst: boolean): ActionKind | 'plan' {
-    const own = this.ownKindOf(request, planFirst);
-    if (own === 'plan') return own;
-    const kinds = [own, ...this.partKindsOf(request)];
-    return COMMAND_KINDS.find((kind) => kinds.includes(kind)) ?? own;
+    return this.namedOf(this.kindsOf(request, planFirst));
+  }
+
+  /** Every row a request reads as: one, unless it runs a command. */
+  private kindsOf(request: Dialled, planFirst: boolean): readonly (ActionKind | 'plan')[] {
+    if (request.actionKind === 'outside' || request.toolKind !== 'execute') {
+      return [this.fixedKindOf(request, planFirst)];
+    }
+    const own = this.commandKindsIn(`${request.title}\n${request.detail ?? ''}`);
+    const { commandParts = [], caretless = [] } = request;
+    // A form of the words that names no row says nothing: only the request's own text can leave it on the run row.
+    const lines = [...commandParts.flatMap((words) => this.linesOf(words)), ...caretless];
+    return [
+      ...(own.length > 0 ? own : ['run' as const]),
+      ...lines.flatMap((line) => this.commandKindsIn(line)),
+    ];
+  }
+
+  private namedOf(kinds: readonly (ActionKind | 'plan')[]): ActionKind | 'plan' {
+    return COMMAND_KINDS.find((kind) => kinds.includes(kind)) ?? kinds[0]!;
+  }
+
+  /** Words as one line: joined as they are, and with each word that holds a space read as one plain word. */
+  private linesOf(words: readonly string[]): readonly string[] {
+    return [words.join(' '), words.map((word) => (/\s/.test(word) ? '_' : word)).join(' ')];
   }
 
   /**
-   * The rows the command's words read as, apart from the request's own title and text. A form that names no row says
-   * nothing, so it never makes a request stricter than its own words do.
+   * The rows a command's text names. Unquoted, every command in it counts. As written, the one that says the most counts,
+   * both with git's options before its verb and with only the verbs that follow it directly, so that a command inside
+   * quotes is still read.
    */
-  private partKindsOf({
-    toolKind,
-    commandParts = [],
-    caretless = [],
-  }: Dialled): readonly ActionKind[] {
-    if (toolKind !== 'execute') return [];
-    const lines = [...commandParts.flatMap((words) => this.linesOf(words)), ...caretless];
-    return lines.map((line) => this.commandKindOf(line)).filter((kind) => kind !== 'run');
+  private commandKindsIn(text: string): readonly ActionKind[] {
+    const git = this.gitKindsIn(text);
+    const direct: ActionKind[] = [];
+    if (git.has('commit')) direct.push('commit');
+    if (DIRECT_GIT_NETWORK.test(text)) direct.push('network');
+    if (DIRECT_GIT_DELETE.test(text)) direct.push('delete');
+    const unquoted = text.replace(KEPT_TOGETHER, '_');
+    return [
+      ...this.rowsOf(text, git).slice(0, 1),
+      ...this.rowsOf(text, new Set(direct)).slice(0, 1),
+      ...this.rowsOf(unquoted, this.gitKindsIn(unquoted)),
+    ];
   }
 
-  /** Words as one line: joined as they are, and with each word that holds a space kept as one, in quotes. */
-  private linesOf(words: readonly string[]): readonly string[] {
-    const quoted = words.map((word) => (/\s/.test(word) ? `"${word.replaceAll('"', '')}"` : word));
-    return [words.join(' '), quoted.join(' ')];
+  /** The rows of a text, the one that says the most first, given those its git commands fall on. */
+  private rowsOf(text: string, git: ReadonlySet<ActionKind>): readonly ActionKind[] {
+    const rows: ActionKind[] = [];
+    if (PULL_REQUEST.test(text)) rows.push('pullRequest');
+    if (git.has('commit')) rows.push('commit');
+    if (git.has('network') || NETWORK.test(text)) rows.push('network');
+    if (git.has('delete') || DELETE.test(text)) rows.push('delete');
+    return rows;
   }
 
-  /** The row a command's text falls on. */
-  private commandKindOf(text: string): ActionKind {
-    // Also read with each quoted or escaped text as a plain word, so that an option's value with a space in it does not
-    // hide the verb after it.
-    const reads = [text, text.replace(KEPT_TOGETHER, '_')];
-    const found = (pattern: RegExp) => reads.some((read) => pattern.test(read));
-    if (found(PULL_REQUEST)) return 'pullRequest';
-    if (found(COMMIT)) return 'commit';
-    if (found(NETWORK)) return 'network';
-    if (found(DELETE)) return 'delete';
-    return 'run';
+  /**
+   * The rows of what git is told to do, read word by word: after `git` come its options, some with their value in the
+   * next word, then the verb. A word that may be either a value or the verb is read as both.
+   */
+  private gitKindsIn(text: string): ReadonlySet<ActionKind> {
+    const kinds = new Set<ActionKind>();
+    let inGit = false;
+    let valueNext = false;
+    let reset = false;
+    for (const word of text.split(/\s+/)) {
+      if (reset && HARD.test(word)) kinds.add('delete');
+      reset = inGit && RESET.test(word);
+      for (const [kind, verb] of GIT_VERBS) if (inGit && verb.test(word)) kinds.add(kind);
+      const option: boolean = inGit && word.length > 1 && word.startsWith('-');
+      const value: boolean = valueNext && !word.startsWith('-');
+      valueNext = option && VALUE_OPTIONS.has(word.toLowerCase());
+      inGit = option || value || GIT_WORD.test(word);
+    }
+    return kinds;
   }
 
-  /** The row a request falls on by its kind, or by its own title and text. */
-  private ownKindOf(request: Dialled, planFirst: boolean): ActionKind | 'plan' {
+  /** The row of a request that runs no command: by its kind, or by what its title and text name. */
+  private fixedKindOf(request: Dialled, planFirst: boolean): ActionKind | 'plan' {
     if (request.actionKind === 'outside') return 'outside';
     const kind = request.toolKind;
     if (kind === 'switch_mode') return planFirst ? 'plan' : 'read';
@@ -175,7 +224,6 @@ export class PermissionPolicy {
     if (kind === 'edit') return 'edit';
     if (kind === 'delete' || kind === 'move') return 'delete';
     const text = `${request.title}\n${request.detail ?? ''}`;
-    if (kind === 'execute') return this.commandKindOf(text);
     if (SCHEDULE.test(text)) return 'schedule';
     if (SHAPE.test(text)) return 'shape';
     return 'run';
@@ -190,8 +238,9 @@ export class PermissionPolicy {
     autonomy: TaskAutonomy,
     request: PermissionRequest & Pick<CommandWords, 'commandParts' | 'caretless'>,
   ): DialDecision {
-    const kind = this.actionKindOf(request, autonomy.planFirst);
-    const level = kind === 'plan' ? 'ask' : this.strictestLevelOf(autonomy, kind, request);
+    const kinds = this.kindsOf(request, autonomy.planFirst);
+    const kind = this.namedOf(kinds);
+    const level = kind === 'plan' ? 'ask' : this.strictestLevelOf(autonomy.levels, kinds, request);
     const option = level === 'ask' ? undefined : this.allowOnce(request.options);
     return option
       ? { kind, level, decision: { outcome: 'selected', optionId: option.id } }
@@ -262,19 +311,16 @@ export class PermissionPolicy {
       : levels.network;
   }
 
-  /** The strictest level of the rows a request reads as: the one named, its own words' and its command's. */
+  /** The strictest level of the rows a request reads as. */
   private strictestLevelOf(
-    { levels, planFirst }: TaskAutonomy,
-    named: ActionKind,
+    levels: AutonomyLevels,
+    kinds: readonly (ActionKind | 'plan')[],
     request: Dialled,
   ): AutonomyLevel {
-    const own = this.ownKindOf(request, planFirst);
-    const kinds = [named, ...(own === 'plan' ? [] : [own]), ...this.partKindsOf(request)];
-    return this.stricterFirst(kinds.map((kind) => this.levelOf(levels, kind, request)))[0]!;
-  }
-
-  private stricterFirst(levels: readonly AutonomyLevel[]): readonly AutonomyLevel[] {
-    return levels.toSorted((a, b) => AUTONOMY_LEVELS.indexOf(a) - AUTONOMY_LEVELS.indexOf(b));
+    const each = kinds
+      .filter((kind) => kind !== 'plan')
+      .map((kind) => this.levelOf(levels, kind, request));
+    return each.toSorted((a, b) => AUTONOMY_LEVELS.indexOf(a) - AUTONOMY_LEVELS.indexOf(b))[0]!;
   }
 
   private allowOnce(options: readonly PermissionOption[]): PermissionOption | undefined {

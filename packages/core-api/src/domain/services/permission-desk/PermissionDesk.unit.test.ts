@@ -2747,6 +2747,41 @@ describe('PermissionDesk', () => {
       expect([level, goneAhead.mock.calls[0]?.[0].kind]).toEqual(['ask', 'commit']);
     });
 
+    it('asks for a push a terminal starts in a folder with a space in its name', async () => {
+      // Arrange
+      const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const, run: 'go' as const };
+      const { journal, permissions } = await working({ levels });
+
+      // Act
+      void permissions.commandToStart('task-1', {
+        ...START,
+        command: 'git',
+        args: ['-C', '/my dir', 'push'],
+      });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)).toBeDefined();
+    });
+
+    it('asks for a terminal start by the line a Windows shell would run', async () => {
+      // Arrange
+      const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const, run: 'go' as const };
+      const { journal, permissions } = await working({ levels });
+
+      // Act
+      void permissions.commandToStart('task-1', {
+        ...START,
+        command: 'g^it',
+        args: ['push'],
+        caretless: ['git push'],
+      });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)).toBeDefined();
+    });
+
     it('cuts long variable names on a terminal’s card and says where and by how much', async () => {
       // Arrange
       const { journal, permissions } = await working();

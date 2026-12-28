@@ -370,6 +370,85 @@ describe('PermissionPolicy', () => {
     });
   });
 
+  describe('a line that reads as more than one row', () => {
+    const dialOf = (given: Partial<Record<ActionKind, AutonomyLevel>>) => ({
+      levels: { ...PRESET_LEVELS.autopilot, run: 'go' as const, ...given },
+      planFirst: false,
+    });
+
+    it.each<[string, ActionKind, ActionKind]>([
+      ['git commit -m x && curl https://example.com', 'network', 'commit'],
+      ['git push; rm -r dist', 'delete', 'commit'],
+      ['git -C "a b" commit -m x; rm -r y', 'delete', 'commit'],
+      ['git -C x pull && rm y', 'delete', 'network'],
+      ['git -C x pull; bash -c "cd z; rm -r y"', 'delete', 'network'],
+      ['gh pr create; npm install', 'network', 'pullRequest'],
+    ])('asks for %s where only the %s row asks', (title, asking, named) => {
+      // Arrange
+      const asked = { ...request('execute'), title };
+
+      // Act
+      const dial = models.permissionPolicy.dialDecision(dialOf({ [asking]: 'ask' }), asked);
+
+      // Assert
+      expect(dial).toEqual({ kind: named, level: 'ask' });
+    });
+
+    it('does not count what a quoted message only says', () => {
+      // Arrange
+      const asked = { ...request('execute'), title: 'git commit -m "drop the rm step"' };
+
+      // Act
+      const dial = models.permissionPolicy.dialDecision(dialOf({ delete: 'ask' }), asked);
+
+      // Assert
+      expect({ kind: dial.kind, level: dial.level }).toEqual({
+        kind: 'commit',
+        level: PRESET_LEVELS.autopilot.commit,
+      });
+    });
+  });
+
+  describe('git read word by word', () => {
+    it.each<[string, ActionKind]>([
+      ['cd x;git push', 'commit'],
+      ['(git push)', 'commit'],
+      ['git\npush', 'commit'],
+      ['git -c clean status', 'delete'],
+      ['git -c a=b push', 'commit'],
+      ['git -c -x push', 'commit'],
+      ['git status push', 'run'],
+      ['git reset --soft HEAD', 'run'],
+      ['git reset HEAD --hard', 'run'],
+      ['mygit push', 'run'],
+      [`${'-git '.repeat(50)}push`, 'commit'],
+    ])('reads %j on the %s row', (title, expected) => {
+      // Arrange
+      const asked = { ...request('execute'), title };
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe(expected);
+    });
+
+    it.each<[readonly string[]]>([
+      [['git', '-C', '/my dir', 'push']],
+      [['git', '-C', 'C:\\my dir\\', 'push']],
+      [['git', '-c', 'user.name=A\nB', 'push']],
+    ])('reads %j, a value with a space in it, on the commit row', (words) => {
+      // Arrange
+      const asked = { ...request('execute'), title: 'Run command', commandParts: [words] };
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe('commit');
+    });
+  });
+
   describe('a command given in parts', () => {
     const dialOf = (given: Partial<Record<ActionKind, AutonomyLevel>>) => ({
       levels: { ...PRESET_LEVELS.careful, ...given },
