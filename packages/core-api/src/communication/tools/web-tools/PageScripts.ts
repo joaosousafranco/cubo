@@ -570,7 +570,7 @@ export class PageScripts {
     };
 
     /**
-     * A field's value without the signs a page adds to a figure as it writes it, each only when the text asked for has
+     * A field's value without the signs a page adds as it writes it, each only when the text asked for has
      * none of its kind: a currency, brackets, slashes, hyphens inside, decimals that are nothing, and what parts the
      * thousands. A minus in front, and any other point or comma, stay.
      */
@@ -585,19 +585,14 @@ export class PageScripts {
 
     /**
      * Whether a field holds the text asked for. A password or a number field must hold exactly it. Elsewhere a field may
-     * reformat: spaces and case may differ. A text with digits must otherwise equal what is held; in one without, signs
-     * the text does not have may differ, and a character of the text may not be lost. A value that is what it was before
-     * holds the text only when it equals it.
+     * reformat: spaces, case and the signs `figures` leaves out may differ, and nothing else.
      */
-    const holds = (held: string, wanted: string, exact: boolean, kept: boolean): boolean => {
+    const holds = (held: string, wanted: string, exact: boolean): boolean => {
       if (exact) return held === wanted;
       const bare = (text: string) => text.toLowerCase().replace(/\s+/g, '');
       const asked = bare(wanted);
       if (!asked) return !/[\p{L}\p{N}]/u.test(held);
-      if (/\p{N}/u.test(asked)) return figures(bare(held), asked) === asked;
-      const signs = new Set(asked);
-      const loose = bare(held).replace(/[^\p{L}\p{N}]/gu, (sign) => (signs.has(sign) ? sign : ''));
-      return kept ? loose === asked : loose.includes(asked);
+      return figures(bare(held), asked) === asked;
     };
 
     /**
@@ -769,10 +764,10 @@ export class PageScripts {
         const numeric = field.type === 'number';
         const exact = numeric || field.type === 'password';
         let nothing = false;
-        const before = field.value;
         // Nothing to add to what stays: a delete at the caret would take a character away.
         if (command.text || command.clear) {
           place(field, command.clear);
+          const before = field.value;
           let heard = false;
           const hear = () => {
             heard = true;
@@ -790,7 +785,7 @@ export class PageScripts {
             : !taken && field.value !== '';
         }
         if (nothing) return { outcome: 'nothing', ...(numeric ? { number: true } : {}) };
-        if (holds(field.value, wanted, exact, field.value === before)) return { outcome: 'done' };
+        if (holds(field.value, wanted, exact)) return { outcome: 'done' };
         return { outcome: 'done', held: false };
       }
       case 'select': {

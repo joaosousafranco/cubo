@@ -659,6 +659,9 @@ describe('onPage', () => {
       ['a date’s slashes', 'text', '25122026', '25/12/2026', { outcome: 'done' }],
       ['anything, in a number field', 'number', '1234', '1234.00', { outcome: 'done', held: false }],
       ['nothing, in a number field', 'number', '1234', '1234', { outcome: 'done' }],
+      ['letters added before', 'text', 'ana@x.pt', 'joana@x.pt', { outcome: 'done', held: false }],
+      ['words added after', 'text', 'yes', 'yes, delete', { outcome: 'done', held: false }],
+      ['words in capitals', 'text', 'ana silva', 'Ana  Silva', { outcome: 'done' }],
     ])('says whether the field holds the text, through %s', (_case, kind, text, held, expected) => {
       // Arrange
       marked(`<input type="${kind}">`);
