@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { ADDRESS_LOGIN } from '@cubo/contract/kernel/AddressLogin';
 import { Injectable } from '@nestjs/common';
 
 /** What the web tools ask a page to do; `onPage` does it inside the page. */
@@ -27,7 +28,9 @@ export type PageCommand =
 export class PageScripts {
   /** The script that runs a command on a page: `onPage`'s own source, called with the command. */
   script(command: PageCommand): string {
-    return `(${this.onPage.toString()})(${JSON.stringify(command)})`;
+    // The page can import nothing, so what the script shares with the office is sent with the call.
+    const login = JSON.stringify(ADDRESS_LOGIN.source);
+    return `(${this.onPage.toString()})(${JSON.stringify(command)}, ${login})`;
   }
 
   /**
@@ -35,7 +38,7 @@ export class PageScripts {
    * no imports and no helpers of this module. Elements the agent may act on are marked with a number, `[ref=N]`, kept
    * on the element itself so a later command finds it again.
    */
-  readonly onPage = (command: PageCommand): unknown => {
+  readonly onPage = (command: PageCommand, login: string): unknown => {
     const REF = 'data-xpo-ref';
     const ACTIONABLE = [
       'link',
@@ -199,10 +202,10 @@ export class PageScripts {
       }
       const disabled =
         element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true';
-      // A link that is no web address, one that runs code among them, is shown as it is.
+      // A link that runs or holds code or text is shown as it is.
       const link =
         element instanceof HTMLAnchorElement
-          ? ` → ${element.href.replace(/^((?:https?|ftp|wss?):\/\/)[^/?#\\]*@/i, '$1')}`
+          ? ` → ${element.href.replace(new RegExp(login, 'i'), '$1')}`
           : '';
       return `${unsigned(line)}${link}${disabled ? ' [disabled]' : ''}`;
     };

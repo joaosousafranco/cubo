@@ -1,3 +1,4 @@
+import { ADDRESS_LOGIN } from '@cubo/contract/kernel/AddressLogin';
 import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -53,8 +54,6 @@ const CLICK = { click: true } as const;
 const AWAY = { x: -1, y: -1 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
 const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
-/** The login before the host of an address that is the whole text: what follows the host is the address's own. */
-const HOST_LOGIN = /^([a-z][a-z\d+.-]*:\/\/)[^/?#\\]*@/i;
 /** The addresses whose login the browser takes apart from the rest: only that of these is left out of a typed one. */
 const WEB_SCHEMES = ['http:', 'https:', 'ftp:', 'ws:', 'wss:'];
 /** What runs, or is read as written, and names no host: a card shows it whole. */
@@ -691,7 +690,7 @@ export class WebTools extends ToolFamily {
     if (AS_WRITTEN.test(rest)) return typed;
     const unsigned = this.browser.searches(rest)
       ? rest.replace(LOGIN, '$1')
-      : rest.replace(HOST_LOGIN, '$1');
+      : rest.replace(ADDRESS_LOGIN, '$1');
     return `${viewed}${unsigned.replace(TYPED_LOGIN, '')}`;
   }
 

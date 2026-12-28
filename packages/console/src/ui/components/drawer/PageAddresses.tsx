@@ -1,3 +1,4 @@
+import { ADDRESS_LOGIN } from '@cubo/contract/kernel/AddressLogin';
 import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { useTranslation } from 'react-i18next';
@@ -6,8 +7,6 @@ import { cutText } from './cutText';
 
 /** The most characters of an address a card shows; what is left off is counted. */
 export const ADDRESS_MAX = 500;
-/** A username and password in a web address: never shown. What is no web address, such as code, is shown whole. */
-const LOGIN = /^((?:https?|ftp|wss?):\/\/)[^/?#\\]*@/i;
 
 /**
  * What the office read of an action on a page: the page it is on, the link it would follow and the address its form is
@@ -33,7 +32,7 @@ export function PageAddresses({
   ];
   const shown = (read: string) => {
     // Gone before anything is cut, so the host is never pushed out of what is shown.
-    const address = read.replace(LOGIN, '$1');
+    const address = read.replace(ADDRESS_LOGIN, '$1');
     if (address.length <= ADDRESS_MAX) return texts.writtenOut(address);
     return cutText(
       t,

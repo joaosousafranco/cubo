@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { ADDRESS_LOGIN } from '@cubo/contract/kernel/AddressLogin';
+
 import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
-import { PageScripts } from './PageScripts';
+import { type PageCommand, PageScripts } from './PageScripts';
 
 const scripts = new PageScripts();
-const { onPage } = scripts;
+const onPage = (command: PageCommand) => scripts.onPage(command, ADDRESS_LOGIN.source);
 const focused = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
 
 function show(html: string) {
@@ -1579,6 +1581,7 @@ describe('onPage, a username or password in an address', () => {
       "javascript:go('https://ada:secret@example.com')",
     ],
     ['https://example.com/?next=https://a@b', 'https://example.com/?next=https://a@b'],
+    ['javascript://%0aalert(1)//@x', 'javascript://%0aalert(1)//@x'],
   ])('shows the link %s whole on its line', (href, shown) => {
     // Arrange
     show(`<a data-xpo-ref="1" href="${href}">Go</a>`);
@@ -1589,6 +1592,20 @@ describe('onPage, a username or password in an address', () => {
     // Assert
     expect(answer.label).toBe(`- link "Go" [ref=1] → ${shown}`);
   });
+
+  it.each(['ssh', 'ftp', 'postgres', 'HTTPS'])(
+    'leaves them off a %s link on its line',
+    (scheme) => {
+      // Arrange
+      show(`<a data-xpo-ref="1" href="${scheme}://ada:secret@example.com/x">Go</a>`);
+
+      // Act
+      const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+      // Assert
+      expect(answer.label).toBe(`- link "Go" [ref=1] → ${scheme.toLowerCase()}://example.com/x`);
+    },
+  );
 
   it('leaves them out of the control a label acts on, and of a frame’s address', () => {
     // Arrange

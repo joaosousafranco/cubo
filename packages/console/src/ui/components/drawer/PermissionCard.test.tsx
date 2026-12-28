@@ -654,15 +654,41 @@ describe('RequestCard, a request that acts on an element of a page', () => {
     ]);
   });
 
-  it('shows a link that runs code whole', () => {
+  it.each(['ssh', 'ftp', 'postgres', 'HTTPS', 'FtP'])(
+    'shows no login of a %s page, link or form address',
+    (scheme) => {
+      // Arrange
+      const address = `${scheme}://ada:secret@example.com/x`;
+
+      // Act
+      renderCard({
+        ...acting,
+        pageAddress: address,
+        linkAddress: address,
+        formAddress: address,
+        pageUnread: undefined,
+      });
+
+      // Assert
+      expect(screen.getAllByText(/:\/\//).map((line) => line.textContent)).toEqual(
+        Array(3).fill(`${scheme}://example.com/x`),
+      );
+    },
+  );
+
+  it.each([
+    "javascript://a@b%0Aalert('x')",
+    'javascript://%0aalert(1)//@x',
+    'https://example.com/?to=x://ada:secret@host',
+  ])('shows %s whole', (code) => {
     // Arrange
-    const code = "javascript://a@b%0Aalert('x')";
+    const acted = { ...acting, linkAddress: code, pageAddress: undefined, pageUnread: undefined };
 
     // Act
-    renderCard({ ...acting, linkAddress: code, pageAddress: undefined, pageUnread: undefined });
+    renderCard(acted);
 
     // Assert
-    expect(screen.getByText(/javascript:/).textContent).toBe(code);
+    expect(screen.getByText(code).textContent).toBe(code);
   });
 
   it('cuts a very long address that names no host where it stands', () => {

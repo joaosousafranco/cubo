@@ -75,7 +75,9 @@ const commandShape = z.looseObject({ do: z.string() });
 /** The command a page script carries, as `pageScript` wrote it. */
 function commandIn(expression: string) {
   const at = expression.lastIndexOf('})({');
-  return at < 0 ? undefined : commandShape.parse(JSON.parse(expression.slice(at + 3, -1)));
+  return at < 0
+    ? undefined
+    : commandShape.parse(JSON.parse(`[${expression.slice(at + 3, -1)}]`)[0]);
 }
 
 type Answers = Record<string, unknown | ((command: z.output<typeof commandShape>) => unknown)>;
@@ -394,6 +396,7 @@ describe('WebTools', () => {
       ['data:text/plain,a@b.com', 'data:text/plain,a@b.com'],
       ['mailto:ada@example.com', 'mailto:ada@example.com'],
       ['postgres://ada:secret@db.example.com/a', 'postgres://db.example.com/a'],
+      ['SSH://ada:secret@example.com/x', 'SSH://example.com/x'],
       ['ada:se=cr(e)t;@example.com', 'example.com'],
       ['ada:p@ss@example.com:8080/a', 'example.com:8080/a'],
       ['find https://ada:secret@example.com', 'find https://example.com'],
