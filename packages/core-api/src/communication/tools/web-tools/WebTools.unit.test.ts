@@ -1512,3 +1512,21 @@ describe('web tools, what the page says of an element', () => {
     expect(live).toEqual([{ tool: name, input: { address: tab.url, ...parts, ...SENT } }]);
   });
 });
+
+describe('web tools, an element whose inside cannot be read', () => {
+  it.each<[string, unknown]>([
+    ['web_click', { ref: 3 }],
+    ['web_type', { ref: 3, text: 'a' }],
+    ['web_select', { ref: 3, values: ['a'] }],
+  ])('%s says so to the reviewer', async (name, input) => {
+    // Arrange
+    const { call, userTab, live } = setup({ approve: () => false });
+    await userTab({ point: { ...BUTTON, unread: true } });
+
+    // Act
+    await call(name, input);
+
+    // Assert
+    expect(live).toMatchObject([{ tool: name, unread: true }]);
+  });
+});

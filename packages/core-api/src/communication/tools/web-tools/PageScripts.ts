@@ -48,6 +48,26 @@ export class PageScripts {
       'treeitem',
     ];
     const SKIPPED = ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'svg'];
+    /** The plain elements a page can give a shadow of their own; none of them takes focus by itself. */
+    const SHADOW_HOSTS = [
+      'article',
+      'aside',
+      'blockquote',
+      'div',
+      'footer',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'header',
+      'main',
+      'nav',
+      'p',
+      'section',
+      'span',
+    ];
     const root = document.body ?? document.documentElement;
     const squash = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
     const clip = (text: string, limit: number) =>
@@ -144,9 +164,12 @@ export class PageScripts {
       return line;
     };
 
-    /** The nearest element that matches around one, out of the shadow roots it sits in. */
+    /**
+     * The nearest element that matches around one, out of the shadow roots it sits in. A page can name a form's fields
+     * like anything the form is read with, so what may be a form is read with the element's own methods.
+     */
     const around = (element: Element, selector: string): Element | null => {
-      const found = element.closest(selector);
+      const found = Element.prototype.closest.call(element, selector);
       if (found) return found;
       const top = element.getRootNode();
       return top instanceof ShadowRoot ? around(top.host, selector) : null;
@@ -168,6 +191,40 @@ export class PageScripts {
       return squash(typeof shown === 'string' ? shown : element.textContent);
     };
 
+    const isSubmitter = (element: Element): element is HTMLButtonElement | HTMLInputElement =>
+      (element instanceof HTMLButtonElement && element.type === 'submit') ||
+      (element instanceof HTMLInputElement && ['submit', 'image'].includes(element.type));
+
+    /** The address the form of an element is sent to, when it sits in one. */
+    const sentTo = (element: Element): string | undefined => {
+      // A click on what is inside a button, or on a label, acts on the control.
+      const label = around(element, 'label');
+      const control =
+        around(element, 'button, input') ??
+        (label instanceof HTMLLabelElement ? label.control : null) ??
+        element;
+      const owner =
+        control instanceof HTMLButtonElement ||
+        control instanceof HTMLInputElement ||
+        control instanceof HTMLSelectElement ||
+        control instanceof HTMLTextAreaElement
+          ? control.form
+          : null;
+      const form = owner ?? around(control, 'form');
+      if (!(form instanceof HTMLFormElement)) return undefined;
+      // Enter in a field presses the form's first submit button, which may send it elsewhere.
+      const field = control instanceof HTMLInputElement && !isSubmitter(control);
+      const presses = field
+        ? Array.from(document.querySelectorAll('button, input'))
+            .filter(isSubmitter)
+            .find((each) => each.form === form)
+        : control;
+      const written =
+        presses?.getAttribute('formaction') ?? Element.prototype.getAttribute.call(form, 'action');
+      // A form with no address is sent to the page itself.
+      return written ? addressOf(written) : location.href;
+    };
+
     /**
      * What an element shows and where it leads, apart from its label, which the page words as it likes: each is the
      * page's own data, under a name of its own.
@@ -178,16 +235,25 @@ export class PageScripts {
       const link =
         anchor?.getAttribute('href') ??
         anchor?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-      const named = element.getAttribute('form');
-      const form = named ? document.getElementById(named) : around(element, 'form');
-      const sends = element.getAttribute('formaction') ?? form?.getAttribute('action');
+      const form = sentTo(element);
       return {
         ...(text ? { text } : {}),
         ...(typeof link === 'string' ? { link: addressOf(link) } : {}),
-        // A form with no address is sent to the page itself.
-        ...(form?.localName === 'form' ? { form: sends ? addressOf(sends) : location.href } : {}),
+        ...(form === undefined ? {} : { form }),
       };
     };
+
+    /** Whether an element holds what cannot be read: another document, or a shadow that may be closed. */
+    const opaque = (element: Element): boolean =>
+      ['iframe', 'frame', 'object', 'embed'].includes(element.localName) ||
+      (element.localName.includes('-') && !element.shadowRoot);
+
+    /** Focus on an element that cannot have it is focus inside a closed shadow of it. */
+    const holdsFocusUnseen = (element: Element): boolean =>
+      !element.shadowRoot &&
+      SHADOW_HOSTS.includes(element.localName) &&
+      !element.hasAttribute('tabindex') &&
+      !element.hasAttribute('contenteditable');
 
     const refOf = (element: Element) => Number(element.getAttribute(REF));
     const marked = () => Array.from(document.querySelectorAll(`[${REF}]`));
@@ -291,6 +357,7 @@ export class PageScripts {
           found: true,
           label: described(element, role, command.ref),
           ...seen(element),
+          ...(opaque(element) ? { unread: true } : {}),
           x: Math.round(box.left + box.width / 2),
           y: Math.round(box.top + box.height / 2),
           visible: box.width > 0 && box.height > 0 && !hidden(element),
@@ -349,9 +416,7 @@ export class PageScripts {
         }
         const role = roleOf(element) ?? element.tagName.toLowerCase();
         const read = { ...labelled(described(element, role, mark(element))), ...seen(element) };
-        // An embedded document is not read, nor a shadow that is closed, as an element of the page's own may hold.
-        const closed = kind.includes('-') && !element.shadowRoot;
-        return kind === 'object' || kind === 'embed' || closed ? { ...read, unread: true } : read;
+        return opaque(element) || holdsFocusUnseen(element) ? { ...read, unread: true } : read;
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());

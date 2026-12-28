@@ -65,6 +65,7 @@ const pointShape = z.union([
     x: z.number(),
     y: z.number(),
     visible: z.boolean(),
+    unread: z.boolean().optional(),
     ...seenShape,
   }),
 ]);
@@ -82,7 +83,12 @@ const selectShape = z.object({
 
 type Seen = { readonly [Field in keyof typeof seenShape]?: string | undefined };
 
-type Point = Seen & { readonly label: string; readonly x: number; readonly y: number };
+type Point = Seen & {
+  readonly label: string;
+  readonly x: number;
+  readonly y: number;
+  readonly unread?: boolean | undefined;
+};
 
 /**
  * The floor browser for agents, Playwright-like: the same tabs the user watches live in the dock. Reading a page,
@@ -279,6 +285,7 @@ export class WebTools extends ToolFamily {
                 ...this.seenFields(point),
                 double: double === true,
               },
+              ...this.unreadOf(point),
             },
           );
           if (denied) return Fail(denied);
@@ -333,6 +340,7 @@ export class WebTools extends ToolFamily {
                 append: append === true,
                 submit: submit === true,
               },
+              ...this.unreadOf(point),
             },
           );
           if (denied) return Fail(denied);
@@ -422,6 +430,7 @@ export class WebTools extends ToolFamily {
                 ...this.seenFields(point),
                 values,
               },
+              ...this.unreadOf(point),
             },
           );
           if (denied) return Fail(denied);
@@ -635,6 +644,11 @@ export class WebTools extends ToolFamily {
       ...(link === undefined ? {} : { linkAddress: link }),
       ...(form === undefined ? {} : { formAddress: form }),
     };
+  }
+
+  /** Part of what an action on the element would reach could not be read. */
+  private unreadOf({ unread }: Point): { readonly unread?: true } {
+    return unread ? { unread: true } : {};
   }
 
   private async allowed(
