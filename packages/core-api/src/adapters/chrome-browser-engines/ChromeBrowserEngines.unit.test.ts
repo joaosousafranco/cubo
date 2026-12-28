@@ -406,6 +406,57 @@ describe('ChromeBrowserEngines', () => {
       expect(value).toEqual(result);
     });
 
+    it('runs the office’s own script in a world of its own, which the page’s scripts cannot reach', async () => {
+      // Arrange
+      const socket = fakeChrome({
+        'Page.createIsolatedWorld': { executionContextId: 7 },
+        'Runtime.evaluate': { result: { value: 'read' } },
+      });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect([
+        value,
+        onSession(socket, 'Page.createIsolatedWorld'),
+        onSession(socket, 'Runtime.evaluate'),
+      ]).toEqual([
+        ['read', undefined],
+        [{ params: { frameId: 'target-1', worldName: 'cubo' }, sessionId: 'session-1' }],
+        [
+          {
+            params: {
+              expression: 'document.title',
+              returnByValue: true,
+              awaitPromise: true,
+              contextId: 7,
+            },
+            sessionId: 'session-1',
+          },
+        ],
+      ]);
+    });
+
+    it.each<[string, Replies, string]>([
+      ['no world can be made', { 'Page.createIsolatedWorld': { error: 'No frame' } }, 'No frame'],
+      ['the script fails in it', { 'Runtime.evaluate': { error: 'Context gone' } }, 'Context gone'],
+    ])('says why it could not read the page: %s', async (_case, replies, message) => {
+      // Arrange
+      const socket = fakeChrome({
+        'Page.createIsolatedWorld': { executionContextId: 7 },
+        ...replies,
+      });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect(value).toEqual([undefined, new BrowserFailure(message)]);
+    });
+
     it.each([
       [{ data: 'cG5n' }, ['cG5n', undefined]],
       [{}, ['', undefined]],

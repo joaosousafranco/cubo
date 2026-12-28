@@ -32,6 +32,9 @@ const DEDICATED_WORKERS = ['worker'];
 /** Ports a web address leaves out: a request to one cannot be told by its port, so every request is held to be checked. */
 const DEFAULT_WEB_PORTS = [80, 443];
 
+/** The world the office's own page scripts run in, apart from the page's. */
+const OFFICE_WORLD = 'cubo';
+
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
 /** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
@@ -146,11 +149,29 @@ class ChromePage implements BrowserPage {
     }
   }
 
-  async evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
+  evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    return this.run(expression);
+  }
+
+  async inspect(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    // Chrome gives the same world again for one name, until the page is left: the main frame has its target's id.
+    const [world, failure] = await this.send('Page.createIsolatedWorld', {
+      frameId: this.id,
+      worldName: OFFICE_WORLD,
+    });
+    if (failure) return Fail(failure);
+    return this.run(expression, { contextId: this.fields.number(world, 'executionContextId') });
+  }
+
+  private async run(
+    expression: string,
+    where: Fields = {},
+  ): Promise<Result<unknown, BrowserFailure>> {
     const [result, failure] = await this.send('Runtime.evaluate', {
       expression,
       returnByValue: true,
       awaitPromise: true,
+      ...where,
     });
     if (failure) return Fail(failure);
     const exception = this.fields.record(result, 'exceptionDetails');
