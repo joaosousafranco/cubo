@@ -246,7 +246,7 @@ export const docsEn = {
           s1: 'Open the task, or {attention.title} in the top bar.',
           s2: 'Pick one of the quick answers, or {needs.other} to write your own.',
           s3: 'Send the answers: they go back as one message.',
-          t1: 'Permissions an agent asks for also wait there, and so does a command its harness wants to start in a terminal; the autonomy dial decides which reach you. A command you have just allowed is not asked about again: only the very same command. A task shows one card at a time, and the next appears once you answer. Only a paired console can answer them.',
+          t1: 'Permissions an agent asks for also wait there, and so does a command its harness wants to start in a terminal; the autonomy dial decides which reach you. A command you have just allowed starts without a second question, once. Only the very same command counts. A task shows one card at a time, and the next appears once you answer. Only a paired console can answer them.',
         },
         palette: {
           q: 'Is there a quicker way to find things?',
