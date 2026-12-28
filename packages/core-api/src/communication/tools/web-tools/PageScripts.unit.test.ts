@@ -1573,6 +1573,23 @@ describe('onPage, a username or password in an address', () => {
     ]);
   });
 
+  it.each<[string, string]>([
+    [
+      "javascript:go('https://ada:secret@example.com')",
+      "javascript:go('https://ada:secret@example.com')",
+    ],
+    ['https://example.com/?next=https://a@b', 'https://example.com/?next=https://a@b'],
+  ])('shows the link %s whole on its line', (href, shown) => {
+    // Arrange
+    show(`<a data-xpo-ref="1" href="${href}">Go</a>`);
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect(answer.label).toBe(`- link "Go" [ref=1] → ${shown}`);
+  });
+
   it('leaves them out of the control a label acts on, and of a frame’s address', () => {
     // Arrange
     show(

@@ -36,7 +36,11 @@ const menu = () =>
     h(
       DropdownMenu.Portal,
       null,
-      h(DropdownMenu.Content, null, h(DropdownMenu.Item, null, 'Rename')),
+      h(
+        DropdownMenu.Content,
+        null,
+        h(DropdownMenu.Item, { onSelect: () => document.body.append('Chose Rename') }, 'Rename'),
+      ),
     ),
   );
 

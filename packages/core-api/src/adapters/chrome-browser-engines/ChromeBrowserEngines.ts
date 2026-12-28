@@ -44,6 +44,8 @@ const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: t
 class ChromePage implements BrowserPage {
   /** The unique id of each of the office's worlds in the page, by the number Chrome answers for it. */
   private readonly worlds = new Map<number, string>();
+  /** The last look for the office's world; the next one waits for it. */
+  private looking: Promise<unknown> = Promise.resolve();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
   closing = false;
 
@@ -58,10 +60,9 @@ class ChromePage implements BrowserPage {
     return this.cdp.send(method, params, this.sessionId);
   }
 
-  /** Turns on the page's events, its script worlds among them. */
+  /** Turns on the page's events. */
   async prepare(): Promise<void> {
     await this.send('Page.enable');
-    await this.send('Runtime.enable');
   }
 
   /** A script world was made in the page: the office's own in the main frame, which has the target's id, is kept. */
@@ -178,6 +179,27 @@ class ChromePage implements BrowserPage {
   }
 
   async inspect(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    // One look at a time: the end of one would stop another from hearing of its world.
+    const look = this.looking.then(() => this.officeWorld());
+    this.looking = look;
+    const [uniqueContextId, failure] = await look;
+    return failure ? Fail(failure) : this.run(expression, { uniqueContextId });
+  }
+
+  /**
+   * The unique id of the office's world, made if it is not there. Chrome tells of worlds only while Runtime is on, which
+   * also has it send all the page logs: it is on only for the look, with the logs kept so far discarded.
+   */
+  private async officeWorld(): Promise<Result<string, BrowserFailure>> {
+    this.worlds.clear();
+    await this.send('Runtime.discardConsoleEntries');
+    const [, deaf] = await this.send('Runtime.enable');
+    const found: Result<string, BrowserFailure> = deaf ? Fail(deaf) : await this.madeWorld();
+    await this.send('Runtime.disable');
+    return found;
+  }
+
+  private async madeWorld(): Promise<Result<string, BrowserFailure>> {
     // Chrome gives the same world again for one name, until the page is left.
     const [world, failure] = await this.send('Page.createIsolatedWorld', {
       frameId: this.id,
@@ -187,7 +209,7 @@ class ChromePage implements BrowserPage {
     // A world's number may be given to one of the page's own once the page is left; its unique id never is.
     const uniqueContextId = this.worlds.get(this.fields.number(world, 'executionContextId'));
     if (!uniqueContextId) return Fail(new BrowserFailure('The page changed while it was read.'));
-    return this.run(expression, { uniqueContextId });
+    return Ok(uniqueContextId);
   }
 
   private async run(

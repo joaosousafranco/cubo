@@ -6,8 +6,8 @@ import { cutText } from './cutText';
 
 /** The most characters of an address a card shows; what is left off is counted. */
 export const ADDRESS_MAX = 500;
-/** A username and password in an address, after its scheme: never shown. */
-const LOGIN = /^([a-z][a-z\d+.-]*:\/\/)[^/?#\\]*@/i;
+/** A username and password in a web address: never shown. What is no web address, such as code, is shown whole. */
+const LOGIN = /^((?:https?|ftp|wss?):\/\/)[^/?#\\]*@/i;
 
 /**
  * What the office read of an action on a page: the page it is on, the link it would follow and the address its form is

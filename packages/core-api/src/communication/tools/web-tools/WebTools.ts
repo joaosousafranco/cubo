@@ -53,10 +53,12 @@ const CLICK = { click: true } as const;
 const AWAY = { x: -1, y: -1 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
 const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
+/** The login before the host of an address that is the whole text: what follows the host is the address's own. */
+const HOST_LOGIN = /^([a-z][a-z\d+.-]*:\/\/)[^/?#\\]*@/i;
 /** The addresses whose login the browser takes apart from the rest: only that of these is left out of a typed one. */
 const WEB_SCHEMES = ['http:', 'https:', 'ftp:', 'ws:', 'wss:'];
-/** What runs, or is read as written: a card shows it whole. */
-const AS_WRITTEN = /^(?:javascript|data|mailto|tel|blob|about|file):/i;
+/** What runs, or is read as written, and names no host: a card shows it whole. */
+const AS_WRITTEN = /^(?:javascript|data|mailto|tel|facetime|npm|node|blob|about|file):/i;
 /** `user:password@host`, typed with no scheme. */
 const TYPED_LOGIN = /^[^\s/?#@:]+:[^\s/?#]*@(?=[a-z\d.-]+(?::\d+)?(?:[/?#]|$))/i;
 /** A label with no name, as the page script writes it: `- role [ref=N]` and what follows. */
@@ -141,8 +143,11 @@ type Point = Read & {
   readonly landed?: boolean | undefined;
 };
 
-/** How a click ended: as usual, or with something over the element that came there as it was pressed. */
-type Clicked = 'clicked' | 'came-over';
+/**
+ * How a click ended: as usual, with something over the element that came there as it was pressed, or with something over
+ * it that the press may have gone to instead.
+ */
+type Clicked = 'clicked' | 'came-over' | 'covered';
 
 type Focused = z.output<typeof focusedShape> & { readonly readAt: number };
 
@@ -358,10 +363,13 @@ export class WebTools extends ToolFamily {
           const [ended, failure] = await this.clicks(open, at, target, double ? 2 : 1);
           if (failure) return Fail(failure);
           const { label } = this.named(target, point);
-          const said =
-            ended === 'came-over'
-              ? `Pressed ${label}: something came over it as it was pressed; take a web_snapshot.`
-              : `Clicked ${label}.`;
+          const said = {
+            clicked: `Clicked ${label}.`,
+            'came-over': `Pressed ${label}: something came over it as it was pressed; take a web_snapshot.`,
+            covered:
+              `Pressed ${label}: something lies over it, so the press may not have reached it; take a ` +
+              'web_snapshot.',
+          }[ended];
           return Ok(`${said} ${await this.settled(open)}`);
         },
       }),
@@ -667,7 +675,10 @@ export class WebTools extends ToolFamily {
     return URL.parse(address)?.protocol === 'file:';
   }
 
-  /** An address as the agent typed it, for a card: with no username or password, and all the rest as it is. */
+  /**
+   * An address as the agent typed it, for a card: with no username or password, and all the rest as it is. In words that
+   * are searched for, every address loses its login.
+   */
   private shownAddress(typed: string): string {
     const rest = typed.replace(/^\s*(?:view-source:\s*)*/i, '');
     const viewed = typed.slice(0, typed.length - rest.length);
@@ -678,7 +689,10 @@ export class WebTools extends ToolFamily {
       return `${viewed}${url.href}`;
     }
     if (AS_WRITTEN.test(rest)) return typed;
-    return `${viewed}${rest.replace(LOGIN, '$1').replace(TYPED_LOGIN, '')}`;
+    const unsigned = this.browser.searches(rest)
+      ? rest.replace(LOGIN, '$1')
+      : rest.replace(HOST_LOGIN, '$1');
+    return `${viewed}${unsigned.replace(TYPED_LOGIN, '')}`;
   }
 
   private where(open: BrowserTab): string {
@@ -758,7 +772,10 @@ export class WebTools extends ToolFamily {
         );
       }
       // Something else over it now than was approved: what the page did with the click is not known.
-      if (cameOver && now.unread?.some((why) => why.startsWith(COVERED))) ended = 'came-over';
+      if (now?.unread?.some((why) => why.startsWith(COVERED))) {
+        if (cameOver) ended = 'came-over';
+        else if (!now.landed) ended = 'covered';
+      }
     }
     return Ok(ended);
   }

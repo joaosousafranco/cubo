@@ -196,12 +196,15 @@ export class PageScripts {
           .map((option) => squash(option.text));
         const all = options.slice(0, 20).map((option) => squash(option.text));
         line += ` value=${quoted(chosen.join(', '))} options: ${all.map(escaped).join(' | ')}${options.length > 20 ? ' | …' : ''}`;
-      } else if (element instanceof HTMLAnchorElement) {
-        line += ` → ${element.href}`;
       }
-      if (element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true')
-        line += ' [disabled]';
-      return unsigned(line);
+      const disabled =
+        element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true';
+      // A link that is no web address, one that runs code among them, is shown as it is.
+      const link =
+        element instanceof HTMLAnchorElement
+          ? ` → ${element.href.replace(/^((?:https?|ftp|wss?):\/\/)[^/?#\\]*@/i, '$1')}`
+          : '';
+      return `${unsigned(line)}${link}${disabled ? ' [disabled]' : ''}`;
     };
 
     /**

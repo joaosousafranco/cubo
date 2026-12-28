@@ -654,6 +654,17 @@ describe('RequestCard, a request that acts on an element of a page', () => {
     ]);
   });
 
+  it('shows a link that runs code whole', () => {
+    // Arrange
+    const code = "javascript://a@b%0Aalert('x')";
+
+    // Act
+    renderCard({ ...acting, linkAddress: code, pageAddress: undefined, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/javascript:/).textContent).toBe(code);
+  });
+
   it('cuts a very long address that names no host where it stands', () => {
     // Arrange
     const long = `data:text/html,${'a'.repeat(ADDRESS_MAX)}`;

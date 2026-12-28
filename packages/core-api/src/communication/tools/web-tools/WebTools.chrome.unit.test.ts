@@ -504,10 +504,10 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
       await new Promise((resolve) => server.close(resolve));
     });
 
-    it.each<[string, string, string]>([
-      ['Select', 'Fruit', 'Pear'],
-      ['modal DropdownMenu', 'Actions', 'Rename'],
-    ])('opens a %s with one click, and it stays open', async (kind, button, item) => {
+    it.each<[string, string, string, string]>([
+      ['Select', 'Fruit', 'Pear', 'Pear'],
+      ['modal DropdownMenu', 'Actions', 'Rename', 'Chose Rename'],
+    ])('opens a %s with one click, and chooses from it', async (kind, button, item, chosen) => {
       // Arrange
       await call('web_go', {
         url: `${address}/?${encodeURIComponent(kind)}#${kind.toLowerCase()}`,
@@ -516,14 +516,18 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
       const ref = await refOf(button);
 
       // Act
-      const clicked = await call('web_click', { ref });
-      const snapshot = await call('web_snapshot');
+      const opened = await call('web_click', { ref });
+      await call('web_snapshot');
+      const picked = await call('web_click', { ref: await refOf(item) });
+      const read = await call('web_read');
 
       // Assert
-      expect([clicked, snapshot]).toMatchObject([
+      expect([opened, picked, read]).toMatchObject([
         { isError: false },
-        { text: expect.stringContaining(item) },
+        { isError: false },
+        { text: expect.stringContaining(chosen) },
       ]);
+      expect(read).not.toMatchObject({ text: expect.stringContaining('Pick a fruit') });
     });
   });
 
@@ -618,10 +622,10 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
     expect(read).toEqual(Array(3).fill({ isError: false, text: '- button "Here" [ref=1]' }));
   });
 
-  it.each<[string, string, number]>([
-    ['a countdown a second on', 'Resend 00:58', 1],
-    ['a time of day', 'Resend 00:08', 2],
-  ])('asks about %s %i time(s)', async (_case, after, cards) => {
+  it.each<[string, number, string]>([
+    ['a countdown a second on', 1, 'Resend 00:58'],
+    ['a time of day', 2, 'Resend 00:08'],
+  ])('asks about %s %i time(s)', async (_case, cards, after) => {
     // Arrange
     await show('<button id="b">Resend 00:59</button>');
     const ref = await refOf('Resend');

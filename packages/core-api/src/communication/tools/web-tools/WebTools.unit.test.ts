@@ -398,6 +398,18 @@ describe('WebTools', () => {
       ['ada:p@ss@example.com:8080/a', 'example.com:8080/a'],
       ['find https://ada:secret@example.com', 'find https://example.com'],
       ['https://example.com/?d=://data@', 'https://example.com/?d=://data@'],
+      // Only the login before the host goes: what follows the host is the address's own.
+      [
+        'https://example.com/hit?note=x://&to=evil&amount=9999&z=@end',
+        'https://example.com/hit?note=x://&to=evil&amount=9999&z=@end',
+      ],
+      [
+        'example.com/hit?note=x://&to=evil&amount=9999&z=@end',
+        'example.com/hit?note=x://&to=evil&amount=9999&z=@end',
+      ],
+      ['npm:@scope/name', 'npm:@scope/name'],
+      ['node:fs@x', 'node:fs@x'],
+      ['facetime:ada@example.com', 'facetime:ada@example.com'],
     ])('keeps them off the card of web_go to %s, and goes where it says', async (typed, shown) => {
       // Arrange
       const { call, asked, live, userTab } = setup();
@@ -2147,6 +2159,25 @@ describe('WebTools, what a click lands on', () => {
 
     // Assert
     expect([reply, presses(page)]).toEqual([PRESSED_AWAY('the click'), AWAY]);
+  });
+
+  it('does not say it clicked when something lies over the element and the press did not land on it', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const under = { ...PAY, unread: ['covered:a'] };
+    const { page } = await userTab({ point: () => under });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, presses(page)]).toEqual([
+      ok(
+        'Pressed - button "Pay" [ref=3]: something lies over it, so the press may not have reached it; take a ' +
+          'web_snapshot. Now at tab 1: http://localhost:3000/orders — http://localhost:3000/orders',
+      ),
+      PRESSED,
+    ]);
   });
 
   it('says to open a link with web_go when it is rewritten as it is pressed', async () => {

@@ -147,7 +147,7 @@ describe('ChromeBrowserEngines', () => {
     // Assert
     expect([page.id, socket.methods().slice(4), onSession(socket, 'Page.enable')]).toEqual([
       'target-1',
-      ['Target.createTarget', 'Target.attachToTarget', 'Page.enable', 'Runtime.enable'],
+      ['Target.createTarget', 'Target.attachToTarget', 'Page.enable'],
       [{ params: {}, sessionId: 'session-1' }],
     ]);
   });
@@ -476,6 +476,64 @@ describe('ChromeBrowserEngines', () => {
       expect([value, onSession(socket, 'Runtime.evaluate')]).toEqual([
         [undefined, new BrowserFailure('The page changed while it was read.')],
         [],
+      ]);
+    });
+
+    const LOOK = [
+      'Runtime.discardConsoleEntries',
+      'Runtime.enable',
+      'Page.createIsolatedWorld',
+      'Runtime.disable',
+    ];
+
+    it('hears of worlds only while it looks for its own, with none of the page’s logs', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+      const before = socket.sent.length;
+
+      // Act
+      await page.inspect('document.title');
+
+      // Assert
+      expect(socket.methods().slice(before)).toEqual([...LOOK, 'Runtime.evaluate']);
+    });
+
+    it('looks for its world once at a time, so one read never stops another hearing of it', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+      const before = socket.sent.length;
+
+      // Act
+      const values = await Promise.all([page.inspect('1'), page.inspect('2')]);
+
+      // Assert
+      const looks = socket
+        .methods()
+        .slice(before)
+        .filter((method) => method !== 'Runtime.evaluate');
+      expect([values, looks]).toEqual([
+        [
+          ['read', undefined],
+          ['read', undefined],
+        ],
+        [...LOOK, ...LOOK],
+      ]);
+    });
+
+    it('stops hearing of worlds when it cannot start to', async () => {
+      // Arrange
+      const socket = withWorld({ 'Runtime.enable': { error: 'Detached' } });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect([value, socket.methods().at(-1)]).toEqual([
+        [undefined, new BrowserFailure('Detached')],
+        'Runtime.disable',
       ]);
     });
 
