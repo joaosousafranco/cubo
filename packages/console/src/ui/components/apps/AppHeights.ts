@@ -76,16 +76,27 @@ export function fittedHeight(
   windowHeight: number,
   room: AppRoom | undefined,
 ): FittedHeight {
-  const wanted = appHeight(chosen ?? DEFAULT_APP_HEIGHT[place], windowHeight);
-  if (!room) return { height: wanted, min: MIN_APP_HEIGHT, max: maxAppHeight(windowHeight) };
+  const usual = appHeight(DEFAULT_APP_HEIGHT[place], windowHeight);
+  if (!room) {
+    const height = chosen === undefined ? usual : appHeight(chosen, windowHeight);
+    return { height, min: MIN_APP_HEIGHT, max: maxAppHeight(windowHeight) };
+  }
   const beside = (rem: number) =>
     Math.max(
       0,
       Math.floor(room.free - Math.min(rem * room.rem, windowHeight * COMMANDS_ROOM_WINDOW_SHARE)),
     );
+  const opens = Math.min(usual, beside(COMMANDS_ROOM_REM.usual));
+  // The least is never more than the height it opens at, so asking for less never gives more.
+  const min = Math.min(MIN_APP_HEIGHT, opens);
   const max = beside(COMMANDS_ROOM_REM.chosen);
-  const height = Math.min(wanted, chosen === undefined ? beside(COMMANDS_ROOM_REM.usual) : max);
-  return { height, min: Math.min(MIN_APP_HEIGHT, height), max };
+  const height = chosen === undefined ? opens : heightWithin(chosen, { min, max });
+  return { height, min, max };
+}
+
+/** A height asked for, in whole pixels, within the range the handle moves in. */
+export function heightWithin(height: number, range: { min: number; max: number }): number {
+  return Math.round(Math.max(range.min, Math.min(height, range.max)));
 }
 
 /** The height the person chose for an app's page in a place, if any. */

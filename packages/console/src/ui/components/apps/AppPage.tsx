@@ -18,9 +18,9 @@ import {
   APP_HEIGHTS,
   type AppPlace,
   type AppRoom,
-  appHeight,
   chosenAppHeight,
   fittedHeight,
+  heightWithin,
   readAppHeights,
   withAppHeight,
 } from './AppHeights';
@@ -82,8 +82,8 @@ export function AppPage({
   const [room, setRoom] = useState<AppRoom>();
   const chosen = dragged ?? chosenAppHeight(kept, app.id, place);
   const { height, min, max } = fittedHeight(chosen, place, windowHeight, room);
-  // The most the handle gives: what is chosen past it would not be seen.
-  const within = (to: number) => Math.min(appHeight(to, window.innerHeight), max);
+  // Nothing past what the handle gives: it would not be seen.
+  const within = (to: number) => heightWithin(to, { min, max });
   const keep = (to: number | undefined) => {
     const heights = withAppHeight(
       readAppHeights(preferences.recall(APP_HEIGHTS)),

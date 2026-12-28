@@ -48,7 +48,7 @@ describe('AppHeights', () => {
       { height: 448, min: 384, max: 900 },
       { height: 650, min: 384, max: 650 },
       { height: 368, min: 368, max: 448 },
-      { height: 448, min: 384, max: 448 },
+      { height: 448, min: 368, max: 448 },
       // A short window leaves the commands its share of it rather than their rows.
       { height: 10, min: 10, max: 10 },
       { height: 0, min: 0, max: 0 },

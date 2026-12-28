@@ -374,6 +374,27 @@ describe('AppPage', () => {
       expect(range()).toEqual(['369', '460']);
     });
 
+    it('never grows the page when asked to shrink it, where it opens under the usual least', async () => {
+      // Arrange
+      screenOfHeight(562);
+      const { handle, now, range } = await slider('dialog');
+      const opened = now();
+
+      // Act
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      const shrunk = now();
+      fireEvent.keyDown(handle, { key: 'End' });
+      fireEvent.keyDown(handle, { key: 'Home' });
+
+      // Assert
+      expect({ opened, shrunk, least: now(), range: range() }).toEqual({
+        opened: ['370', '370px'],
+        shrunk: ['370', '370px'],
+        least: ['370', '370px'],
+        range: ['370', '450'],
+      });
+    });
+
     it('says the height the page really has when the screen has less room than it asks', async () => {
       // Arrange
       screenOfHeight(450);
