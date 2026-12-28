@@ -20,7 +20,16 @@ function boxed(selector: string, box = { x: 10, y: 20, width: 100, height: 40 })
   return element;
 }
 
+// jsdom lays nothing out: the browser says a click lands on the element with the first number.
+beforeEach(() => {
+  Object.defineProperty(document, 'elementFromPoint', {
+    configurable: true,
+    value: () => document.querySelector('[data-xpo-ref="1"]'),
+  });
+});
+
 afterEach(() => {
+  Reflect.deleteProperty(document, 'elementFromPoint');
   document.body.innerHTML = '';
 });
 
@@ -271,7 +280,7 @@ describe('onPage', () => {
           y: 40,
           visible: true,
         },
-        [{ block: 'center', inline: 'center' }],
+        [{ block: 'center', inline: 'center', behavior: 'instant' }],
       ]);
     });
 
@@ -303,6 +312,21 @@ describe('onPage', () => {
 
       // Assert
       expect(answer).toEqual({ found: true, label: '- input [ref=1]', x: 0, y: 0, visible: false });
+    });
+
+    it('says not all was read where nothing is at the point', () => {
+      // Arrange
+      show('<button data-xpo-ref="1">Pay</button>');
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: () => null,
+      });
+
+      // Act
+      const answer = onPage({ do: 'point', ref: 1 });
+
+      // Assert
+      expect(answer).toMatchObject({ unread: true });
     });
 
     it('says when there is no such element', () => {

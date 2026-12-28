@@ -374,7 +374,8 @@ export class PageScripts {
       case 'point': {
         const element = byRef(command.ref);
         if (!element) return { found: false };
-        element.scrollIntoView?.({ block: 'center', inline: 'center' });
+        // At once, whatever the page says of its scrolling: the place is read as soon as this returns.
+        element.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'instant' });
         const box = element.getBoundingClientRect();
         const role = roleOf(element) ?? element.tagName.toLowerCase();
         const x = Math.round(box.left + box.width / 2);
@@ -384,9 +385,10 @@ export class PageScripts {
         const chain = hit ? chainOf(hit) : [];
         const covered = hit !== null && !chain.includes(element);
         const acted = hit !== null && !covered ? hit : element;
-        // Not all was read where anything between the hit and the element may hide what it does, or where the hit is in a
+        // Not all was read where nothing is at the point, as for a place outside the window, or where anything between the hit and the element may hide what it does, or where the hit is in a
         // shadow, or the element is or holds one, whose text the element's does not hold.
         const unread =
+          hit === null ||
           covered ||
           opaque(element) ||
           chain.slice(0, chain.indexOf(element) + 1).some(opaque) ||
