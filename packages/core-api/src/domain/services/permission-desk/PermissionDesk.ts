@@ -101,6 +101,8 @@ export const ACTED_DETAIL_MAX = 4000;
 export const WHOLE_DETAIL_MAX = 200_000;
 export const CUT_UNANSWERABLE =
   'It is too long to show in full, and the agent offered no way to deny it.';
+export const UNREAD_UNANSWERABLE =
+  'It was not read in full, and the agent offered no way to deny it.';
 /** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
 const UNFIT_NAME = /[=\p{Cc}]/u;
 
@@ -413,12 +415,13 @@ export class PermissionDesk {
       command,
       wholeDetail,
     );
-    // A cut card offers only to deny: with no refusal on offer, there is nothing the person could answer.
+    // Such a card offers only to deny: with no refusal on offer, there is nothing the person could answer.
     if (
       card.options.length > 0 &&
       this.onCard({ request: card, ...passing }).options.length === 0
     ) {
-      this.noteRefused(taskId, full.title, CUT_UNANSWERABLE, undefined, card);
+      const why = card.partlyUnread ? UNREAD_UNANSWERABLE : CUT_UNANSWERABLE;
+      this.noteRefused(taskId, full.title, why, undefined, card);
       return CANCELLED;
     }
     return (
@@ -483,10 +486,12 @@ export class PermissionDesk {
   ): Promise<RuleReviewVerdict> {
     const [harness] = await this.harnesses.get(task.harnessId);
     let looked = reviewInput;
+    // What an earlier look asked, for a later one that gives up to say.
+    let asked: PermissionReview | undefined;
     for (let again = 0; ; again += 1) {
       // Asked of every look: what is there now may be something no model is to be sent.
       const cause = this.uncheckedRequests.causeFor(harness, looked);
-      if (cause) return this.reviewer.unjudged(task, cause);
+      if (cause) return this.reviewer.unjudged(task, cause, asked);
       const verdict = await this.reviewer.check(
         task,
         request,
@@ -500,6 +505,7 @@ export class PermissionDesk {
       if (isDeepStrictEqual(now, looked)) return verdict;
       if (again === MAX_REVIEW_LOOKS_AGAIN)
         return this.reviewer.unjudged(task, 'changed', verdict.review);
+      asked = verdict.review;
       looked = now;
     }
   }
@@ -1143,7 +1149,8 @@ export class PermissionDesk {
   /**
    * A request as its card shows it: the characters that cannot be read written out, and a long title cut, with how much
    * was left out for the card to say, and the whole of it in the card's text. A question is read whole. What the desk
-   * keeps is the request as asked. A card that leaves out the middle of its text offers no answer that allows.
+   * keeps is the request as asked. Where rules that block were not fully checked, a card that leaves out the middle of
+   * its text, or whose request was not read in full, offers no answer that allows.
    */
   private onCard({
     request,
@@ -1161,14 +1168,17 @@ export class PermissionDesk {
       text === undefined
         ? undefined
         : this.textOnCard(request, this.written.writtenOut(text), command);
+    // The text is cut only where such rules went unchecked.
+    const unallowable =
+      onCard?.detailCutAt !== undefined || (request.partlyUnread && request.review?.unchecked);
     return {
       ...request,
       title: this.written.writtenOut(shown),
       ...(more ? { titleCut: more } : {}),
       ...onCard,
-      ...(onCard?.detailCutAt === undefined
-        ? {}
-        : { options: request.options.filter((option) => !option.kind.startsWith('allow')) }),
+      ...(unallowable
+        ? { options: request.options.filter((option) => !option.kind.startsWith('allow')) }
+        : {}),
     };
   }
 
