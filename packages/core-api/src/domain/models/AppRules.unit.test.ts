@@ -751,7 +751,7 @@ describe('AppRules', () => {
     it('writes out what would not show in the title of an app installed before it was refused, and in its notes', () => {
       // Arrange
       const at = '2026-12-12T10:00:00.000Z';
-      const run = { command: 'refresh-notes', at, ok: true, output: '' };
+      const run = { command: 'refresh-notes', at, by: 'page' as const, ok: true, output: '' };
       const app = anApp({
         title: 'Board \u202Eenod',
         runs: [
