@@ -52,8 +52,6 @@ const CLICK = { click: true } as const;
 const AWAY = { x: -1, y: -1 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
 const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
-/** The addresses whose login the browser takes apart from the rest: only that of these is left out of a typed one. */
-const WEB_SCHEMES = ['http:', 'https:', 'ftp:', 'ws:', 'wss:'];
 /** What runs, or is read as written, and names no host: a card shows it whole. */
 const AS_WRITTEN = /^(?:javascript|data|mailto|tel|facetime|npm|node|blob|about|file):/i;
 /** `user:password@host`, typed with no scheme. */
@@ -703,7 +701,8 @@ export class WebTools extends ToolFamily {
     const rest = typed.replace(/^\s*(?:view-source:\s*)*/i, '');
     const viewed = typed.slice(0, typed.length - rest.length);
     const url = URL.parse(this.browser.addressOf(rest));
-    if (url && WEB_SCHEMES.includes(url.protocol) && (url.username || url.password)) {
+    // A login the browser takes apart from the rest is left out however it is written.
+    if (url && !AS_WRITTEN.test(url.protocol) && (url.username || url.password)) {
       url.username = '';
       url.password = '';
       return `${viewed}${url.href}`;
