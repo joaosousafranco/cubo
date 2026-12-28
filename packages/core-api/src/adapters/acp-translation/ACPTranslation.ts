@@ -12,11 +12,11 @@ import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
-
 import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
 import type { ReviewInput } from '../../domain/models/ReviewInput';
 import {
+  ARGUMENT_KEYS,
   DESCRIPTION_KEYS,
   DESTINATION_KEYS,
   MOVE_DESTINATION_KEYS,
@@ -51,8 +51,6 @@ export type ControlTargets = {
 };
 
 const text = z.string().nullish();
-/** The fields a command's arguments may be sent under, apart from the command itself. */
-const ARGUMENT_KEYS = ['args', 'arguments', 'argv', 'flags', 'options', 'subcommand'];
 
 const inputRecord = z.record(z.string(), z.unknown());
 

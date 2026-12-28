@@ -472,10 +472,11 @@ export class PermissionDesk {
     },
   ): Promise<RuleReviewVerdict> {
     const [harness] = await this.harnesses.get(task.harnessId);
-    const cause = this.uncheckedRequests.causeFor(harness, reviewInput);
-    if (cause) return this.reviewer.unjudged(task, cause);
     let looked = reviewInput;
     for (let again = 0; ; again += 1) {
+      // Asked of every look: what is there now may be something no model is to be sent.
+      const cause = this.uncheckedRequests.causeFor(harness, looked);
+      if (cause) return this.reviewer.unjudged(task, cause);
       const verdict = await this.reviewer.check(
         task,
         request,

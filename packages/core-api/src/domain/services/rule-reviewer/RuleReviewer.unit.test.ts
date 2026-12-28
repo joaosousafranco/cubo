@@ -34,6 +34,7 @@ import {
 } from '../../models/RuleReviewPolicy';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
+import { UncheckedRequests } from '../../models/UncheckedRequests';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { OfficeSecrets } from '../../ports/OfficeSecrets';
 import type { TextDigest } from '../../ports/System';
@@ -992,6 +993,24 @@ describe('RuleReviewer', () => {
         next: expect.objectContaining({ review: expect.objectContaining(JUDGED) }),
         calls: 1,
       });
+    });
+
+    it('says so of a long command written to take a password', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      const long = inputOf(`docker login -p x ${'x'.repeat(MAX_REVIEW_INPUT)}`);
+
+      // Act
+      const cause = new UncheckedRequests(models.browser).causeFor(aHarness(), long);
+      const verdict = await check(aRequest(), undefined, long);
+
+      // Assert
+      expect([cause, verdict, askMeasured.mock.calls]).toEqual([
+        undefined,
+        { kind: 'failed', review: { verdict: 'failed', cause: 'too-long', ms: 0 } },
+        [],
+      ]);
     });
 
     it('says a focused label just under the limit is too long with the rest of the request', async () => {
@@ -2392,7 +2411,7 @@ describe('RuleReviewer, the checks of a task that repeats', () => {
   });
 
   it.each([
-    ['used up before the task repeats', undefined, 1],
+    ['used up before the task repeats', undefined, 0],
     ['used up in a run, and the schedule is then set again', 5, 0],
   ])('starts again with the next run when the checks were %s', async (_case, first, restart) => {
     // Arrange
@@ -2420,5 +2439,52 @@ describe('RuleReviewer, the checks of a task that repeats', () => {
       { kind: 'failed', review: { cause: 'budget' } },
       { kind: 'none', review: { checks: { used: 1 } } },
     ]);
+  });
+
+  it('counts from the first check of a schedule that has not run yet', async () => {
+    // Arrange
+    const repeat = {
+      instruction: 'Check the inbox',
+      everySeconds: 600,
+      paused: false,
+      runs: 0,
+      quietRuns: 0,
+    };
+    const { addRule, check } = await setup({ task: aTask({ repeat }) });
+    await addRule(ASK_RULE);
+
+    // Act
+    const first = await check(aRequest({ title: 'first' }));
+
+    // Assert
+    expect(first).toMatchObject({ review: { checks: { used: 1 } } });
+  });
+
+  it.each([
+    ['used up before its schedule is set', undefined],
+    ['used up in a run, and the schedule is then set again', 5],
+  ])('gives the first run its checks when they were %s', async (_case, first) => {
+    // Arrange
+    const repeat = {
+      instruction: 'Check the inbox',
+      everySeconds: 600,
+      paused: false,
+      runs: first ?? 0,
+      quietRuns: 0,
+    };
+    const task = aTask(first === undefined ? {} : { repeat });
+    const { addRule, check, journal } = await setup({ task });
+    await addRule(ASK_RULE);
+    for (let index = 0; index < TASK_REVIEW_BUDGET; index += 1)
+      await check(aRequest({ title: `command ${index}` }));
+    // Set, with nothing asked before its first run.
+    journal.save({ ...task, repeat: { ...repeat, runs: 0 } });
+
+    // Act
+    journal.save({ ...task, repeat: { ...repeat, runs: 1 } });
+    const next = await check(aRequest({ title: 'one more' }));
+
+    // Assert
+    expect(next).toMatchObject({ kind: 'none', review: { checks: { used: 1 } } });
   });
 });

@@ -251,14 +251,14 @@ export class RuleReviewer {
   }
 
   /**
-   * The checks of the run a root task is in. Only a later run starts the count again: a schedule stopped, or set again,
-   * is no new run.
+   * The checks of the run a root task is in. Only another run starts the count again: a schedule stopped, or set again,
+   * is at no run until its first one starts.
    */
   private usedBy(root: string): Used {
     const run = this.journal.get(root)?.repeat?.runs;
     const spent = this.used.get(root);
     if (run === undefined) return { run: spent?.run, count: spent?.count ?? 0 };
-    const later = spent?.run !== undefined && run > spent.run;
+    const later = run > 0 && run !== spent?.run;
     return { run, count: later ? 0 : (spent?.count ?? 0) };
   }
 
