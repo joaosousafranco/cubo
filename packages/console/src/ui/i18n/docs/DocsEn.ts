@@ -394,6 +394,7 @@ export const docsEn = {
           t1: 'The usual reasons it cannot decide: the request is too long; something was hidden from it, such as a password, and no rule applied to the rest; the action is on a web page; it cannot tell what the action does; the harness does not say enough of what it asks; the check failed or took too long; or the checks are used up. A task and its sub-tasks share 200, and a repeating task has them for each run.',
           t2: 'It runs on the harness chosen in {nav.settings} under {settings.officeHarness}, not on the task’s, so it may be another provider than the agent’s. Each check takes time and uses your plan or tokens.',
           t3: 'It cannot see what an agent does without asking, or what a command does later, and it does not check plans or plain reading. Where these rules apply, only you answer an agent’s forms, not the floor’s director.',
+          s6: 'On that card, a text longer than 200,000 characters has its middle left out, and the card says how much.',
         },
         scripts: {
           q: 'How do agents use scripts and tools?',

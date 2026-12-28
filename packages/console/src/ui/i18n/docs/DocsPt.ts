@@ -396,6 +396,7 @@ export const docsPt: typeof docsEn = {
           t1: 'As razões habituais para não conseguir decidir: o pedido é demasiado longo; algo foi escondido ao revisor, como uma palavra-passe, e nenhuma regra se aplicou ao resto; a ação é numa página web; o revisor não consegue perceber o que a ação faz; o harness não diz o suficiente do que pede; a verificação falhou ou demorou demasiado; ou as verificações esgotaram-se. Uma tarefa e as suas subtarefas partilham 200, e uma tarefa que se repete tem-nas em cada execução.',
           t2: 'Corre no harness escolhido em {nav.settings}, em {settings.officeHarness}, e não no da tarefa, por isso pode ser de um fornecedor diferente do do agente. Cada verificação demora e gasta o seu plano ou tokens.',
           t3: 'Não vê o que um agente faz sem perguntar, nem o que um comando faz depois, e não verifica planos nem a simples leitura. Onde estas regras se aplicam, só o utilizador responde aos formulários de um agente, não o diretor do piso.',
+          s6: 'Nesse cartão, se o texto passar os 200 000 caracteres, o meio é omitido e o cartão diz quanto falta.',
         },
         scripts: {
           q: 'Como é que os agentes usam scripts e ferramentas?',
