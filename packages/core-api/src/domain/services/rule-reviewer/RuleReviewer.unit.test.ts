@@ -731,20 +731,18 @@ describe('RuleReviewer', () => {
       });
     });
 
-    it.each<[string, 'none' | 'block', (rules: RulesService, id: string) => Promise<unknown>]>([
-      ['stands while its rule is still there', 'block', async () => undefined],
+    it.each<[string, 'none' | 'block', (rules: RulesService, id: string) => unknown]>([
+      ['stands while its rule is still there', 'block', () => undefined],
       ['is asked about again when its rule is removed', 'none', (rules, id) => rules.remove(id)],
       [
         'is asked about again when its rule’s text changes',
         'none',
-        (rules, id) =>
-          rules.update(id, { kind: 'sentence', title: '', text: ASK_RULE, outcome: 'block' }),
+        (rules, id) => rules.update(id, { text: ASK_RULE }),
       ],
       [
         'is asked about again when its rule turns to “Ask me”',
         'none',
-        (rules, id) =>
-          rules.update(id, { kind: 'sentence', title: '', text: BLOCK_RULE, outcome: 'ask' }),
+        (rules, id) => rules.update(id, { outcome: 'ask' }),
       ],
     ])('a block %s', async (_case, kind, change) => {
       // Arrange
@@ -766,10 +764,13 @@ describe('RuleReviewer', () => {
       });
     });
 
-    it.each<[string, 'failed' | 'block', (rules: RulesService, id: string) => Promise<unknown>]>([
-      ['stands when it comes on the second asking', 'block', async () => undefined],
-      ['of the second asking, whose rule is gone, leaves it to you', 'failed', (rules, id) =>
-        rules.remove(id)],
+    it.each<[string, 'failed' | 'block', (rules: RulesService, id: string) => unknown]>([
+      ['stands when it comes on the second asking', 'block', () => undefined],
+      [
+        'of the second asking, whose rule is gone, leaves it to you',
+        'failed',
+        (rules, id) => rules.remove(id),
+      ],
     ])('a block %s', async (_case, kind, change) => {
       // Arrange
       const { rules, addRule, check, askMeasured } = await setup();
