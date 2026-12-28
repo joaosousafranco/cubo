@@ -204,12 +204,16 @@ export class PlaybookRunner {
     const lines: string[] = [];
     let passed = true;
     for (const rule of named) {
-      const [, failure] = await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS);
-      passed &&= !failure;
+      // A check the office refuses does not start, and has not passed.
+      const refused = this.rules.lineRefusal(task, rule.text);
+      const failed = refused
+        ? refused.explanation
+        : (await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS))[1]?.message;
+      passed &&= failed === undefined;
       lines.push(
-        failure
-          ? `✗ ${rule.title}\n${this.reviewRules.outputTail(failure.message)}`
-          : `✓ ${rule.title}`,
+        failed === undefined
+          ? `✓ ${rule.title}`
+          : `✗ ${rule.title}\n${this.reviewRules.outputTail(failed)}`,
       );
     }
     return { passed, output: lines.join('\n') || 'The floor has no checks.' };

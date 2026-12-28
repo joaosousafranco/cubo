@@ -39,6 +39,8 @@ import { TasksService } from '../tasks-service/TasksService';
 
 /** The longest an app's command may run. */
 export const APP_COMMAND_TIMEOUT_MS = 120_000;
+/** How long after refusing a page's run the office drops the page asking for it again. */
+export const REFUSED_PAGE_RUN_QUIET_MS = 60_000;
 
 type Read = Result<
   AppManifest & { readonly pageHtml?: string },
@@ -61,6 +63,8 @@ type Installed = Result<
 export class AppsService {
   private readonly apps = new Map<string, App>();
   private readonly running = new Set<string>();
+  /** The last run refused to each page's ask, by floor, app and command: a repeat of it soon after is dropped. */
+  private readonly refusedPageRuns = new Map<string, AppRun>();
   /** The wall changes, one after another, so two apps pinned at once cannot both take the last screen. */
   private walls: Promise<unknown> = Promise.resolve();
   /** The user's apps folder: where a global app an agent makes is written, outside any project. */
@@ -332,13 +336,14 @@ export class AppsService {
   }
 
   /**
-   * Runs one of the app's commands in its floor's folder, with no model: by the user, by a person's tool or by an
-   * automation, each only as far as the user let it. What a state command printed becomes the app's state. A page's
-   * `input` reaches the command only as the env var `CUBO_INPUT`. When a command that starts its lead succeeds and prints
-   * something, a task for its lead starts with what it printed, if the user lets the app hand work to its lead; the run
-   * notes whether it started and why not. A command you did not run yourself starts only if its line does not name the
-   * office's own address and no limit of the floor, or of the agent type that asks, denies it as the limits are now; one
-   * that may not start is a run that failed, saying why.
+   * Runs one of the app's commands in its floor's folder, with no model: by the user, by the app's page, by a person's
+   * tool or by an automation, each only as far as the user let it. What a state command printed becomes the app's state. A
+   * page's `input` reaches the command only as the env var `CUBO_INPUT`. When a command that starts its lead succeeds and
+   * prints something, a task for its lead starts with what it printed, if the user lets the app hand work to its lead; the
+   * run notes whether it started and why not. A command you did not run yourself, one your app's page asked for without
+   * your click included, starts only if its line does not name the office's own address and no limit of the floor, or of
+   * the agent type that asks, denies it as the limits are now; one that may not start is a run that failed, saying why. A
+   * page asking again for what was just refused, for the same reason, gets that run back and nothing is recorded.
    */
   async run(
     appId: string,
@@ -374,10 +379,15 @@ export class AppsService {
     const [floor, floorFailure] = await this.floors.get(floorId);
     if (floorFailure) return Fail(floorFailure);
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
-    this.running.add(key);
-    this.events.publish({ type: 'office.changed' });
     const refusal =
       by === 'you' ? undefined : this.rules.lineRefusal({ floorId, agentTypeId }, command.run);
+    const pageKey = `${floorId}:${key}`;
+    if (by === 'page' && refusal) {
+      const earlier = this.justRefused(pageKey, refusal.explanation);
+      if (earlier) return Ok(earlier);
+    }
+    this.running.add(key);
+    this.events.publish({ type: 'office.changed' });
     const [printed, failed] = refusal
       ? this.refused(key, refusal.explanation)
       : await this.runCommand(key, command.run, floor.path, input);
@@ -389,7 +399,10 @@ export class AppsService {
       ok: !failed,
       output: failed ? failed.message : printed,
       ...(note === undefined ? {} : { note }),
+      ...(refusal ? { refused: refusal.refusal } : {}),
     };
+    // Kept before anything is awaited, so a page's next ask finds it.
+    if (by === 'page' && refusal) this.refusedPageRuns.set(pageKey, run);
     // The app may have been removed or changed while the command ran.
     const latest = this.apps.get(app.id);
     if (!latest) {
@@ -401,6 +414,14 @@ export class AppsService {
     );
     if (saveFailure) return Fail(saveFailure);
     return Ok(run);
+  }
+
+  /** The page's run refused for this reason less than the quiet time ago, if any. */
+  private justRefused(pageKey: string, why: string): AppRun | undefined {
+    const run = this.refusedPageRuns.get(pageKey);
+    if (run?.output !== why) return undefined;
+    const since = Date.parse(this.clock.now()) - Date.parse(run.at);
+    return since < REFUSED_PAGE_RUN_QUIET_MS ? run : undefined;
   }
 
   /** A run the office refused: nothing started, so it is no longer running. */

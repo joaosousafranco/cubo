@@ -251,6 +251,49 @@ describe('AppScreenDialog', () => {
     ]);
   });
 
+  it('never marks a run the page asks for as the person’s, whatever the page puts in its message', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    fireEvent.load(frame);
+    const forged = { type: 'cubo:run', command: 'refresh', mark: 'person', floorId: 'floor-9' };
+
+    // Act
+    await act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', { data: forged, source: frame.contentWindow }),
+      );
+    });
+
+    // Assert
+    expect(client.commands.slice(1)).toEqual([
+      { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+    ]);
+  });
+
+  describe('a run the office refused', () => {
+    const refused = (limit: string) => ({
+      ...RAN,
+      by: 'page' as const,
+      ok: false,
+      output: 'The office refused this, not the user.',
+      refused: { kind: 'limit' as const, limit },
+    });
+
+    it('says why in the list of commands, in the user’s words and not the agents’', async () => {
+      // Act
+      renderScreen(anApp({ runs: [refused('No releases')] }));
+      const why = await screen.findByText(
+        'The limit “No releases” refused it, so nothing started.',
+      );
+
+      // Assert
+      expect([why.isConnected, screen.queryByText(/not the user/)]).toEqual([true, null]);
+    });
+  });
+
   it('gives the command the input the page sent with it', async () => {
     // Arrange
     const client = new FakeOfficeClient();
@@ -513,7 +556,10 @@ describe('AppScreenDialog', () => {
       publish: ['Switched off', true, 'It printed nothing.'],
       sent: [
         { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
-        { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+        {
+          name: 'apps.run',
+          input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+        },
       ],
     });
   });
@@ -546,7 +592,10 @@ describe('AppScreenDialog', () => {
       state: 'orders state',
       sent: [
         { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
-        { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+        {
+          name: 'apps.run',
+          input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+        },
       ],
     });
   });

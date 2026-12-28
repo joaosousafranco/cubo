@@ -1,4 +1,5 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
+import { PERSON_RUN_MARK } from '@cubo/contract/kernel/Apps';
 import { useInjection, useService } from '@jsfsi-core/ts-react';
 import { CheckCircle2, Play, Send, XCircle } from 'lucide-react';
 import { useState } from 'react';
@@ -8,6 +9,7 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { StartedTasks } from '../../../domain/models/StartedTasks';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
+import { useRefusalText } from '../../pages/rules/refusalText';
 import { Button } from '../primitives/button';
 import { Textarea } from '../primitives/textarea';
 import type { AppPlace } from './AppHeights';
@@ -18,6 +20,7 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
   const floorApps = useInjection(Apps);
   const { t, i18n } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const refusalText = useRefusalText();
   return (
     <ul aria-label={t('apps.commands')} className="flex flex-col gap-2">
       {app.commands.map((command) => {
@@ -42,7 +45,12 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
                   variant="outline"
                   disabled={running}
                   onClick={() =>
-                    void run('apps.run', { appId: app.id, command: command.name, floorId })
+                    void run('apps.run', {
+                      appId: app.id,
+                      command: command.name,
+                      floorId,
+                      mark: PERSON_RUN_MARK,
+                    })
                   }
                 >
                   <Play />
@@ -69,7 +77,7 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
                   })}
                 </summary>
                 <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 font-mono whitespace-pre-wrap">
-                  {last.output || t('review.noOutput')}
+                  {last.refused ? refusalText(last.refused) : last.output || t('review.noOutput')}
                 </pre>
               </details>
             ) : (

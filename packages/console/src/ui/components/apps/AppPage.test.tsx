@@ -1,17 +1,24 @@
-import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
-import { Ok } from '@jsfsi-core/ts-crossplatform';
+import type { AppView, RuleView } from '@cubo/contract/contract/OfficeSnapshot';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { anApp, aSnapshot } from '../../../../test/fixtures';
+import { anApp, aRule, aSnapshot, NOW } from '../../../../test/fixtures';
 import { APP_HEIGHTS_KEY } from '../../../../test/kept-keys';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import type { AppPlace } from './AppHeights';
 import { AppPage } from './AppPage';
 
 const WINDOW_HEIGHT = window.innerHeight;
 
-function renderPage(place: AppPlace = 'dialog', app: AppView = anApp(), scrolls = false) {
+function renderPage(
+  place: AppPlace = 'dialog',
+  app: AppView = anApp(),
+  scrolls = false,
+  rules: readonly RuleView[] = [],
+) {
   const client = new FakeOfficeClient();
   client.commandResults['apps.page'] = Ok('<p>board</p>');
   const page = <AppPage app={app} floorId="floor-1" place={place} />;
@@ -20,7 +27,7 @@ function renderPage(place: AppPlace = 'dialog', app: AppView = anApp(), scrolls 
     {
       client,
       route: '/floors/floor-1',
-      snapshot: aSnapshot({ apps: [app] }),
+      snapshot: aSnapshot({ apps: [app], rules }),
     },
   );
   return { ...rendered, client };
@@ -307,6 +314,125 @@ describe('AppPage', () => {
         now: ['500', '500px'],
         max: '500',
       });
+    });
+  });
+
+  describe('a run the office refused', () => {
+    const answer = (refused?: object) =>
+      Ok({
+        command: 'refresh',
+        at: NOW,
+        by: 'page',
+        ok: !refused,
+        output: 'Office words.',
+        refused,
+      });
+    const limit = (title: string) => answer({ kind: 'limit', limit: title });
+
+    const BOTH = anApp({ grants: { ...anApp().grants, commands: ['refresh', 'publish'] } });
+
+    async function asking(rules: readonly RuleView[] = []) {
+      const rendered = renderPage('dialog', BOTH, false, rules);
+      const { frame } = await handleAndFrame();
+      const ask = (command = 'refresh') =>
+        act(async () => {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              data: { type: 'cubo:run', command },
+              source: frame.contentWindow,
+            }),
+          );
+        });
+      const notes = () => screen.queryAllByRole('alert').map((note) => note.textContent);
+      return { ...rendered, ask, notes };
+    }
+
+    it('says which limit refused it, once however often the page asks, in either language', async () => {
+      // Arrange
+      const { client, ask, notes } = await asking();
+      client.commandResults['apps.run'] = limit('No releases');
+
+      // Act
+      await ask();
+      await ask();
+      const english = notes();
+      await act(() => i18n.changeLanguage('pt-PT'));
+      const portuguese = notes();
+
+      // Assert
+      expect({ english, portuguese }).toEqual({
+        english: [
+          'The page asked to run “Refresh”. The limit “No releases” refused it, so nothing started.',
+        ],
+        portuguese: [
+          'A página pediu para correr “Refresh”. O limite “No releases” recusou-o, por isso nada arrancou.',
+        ],
+      });
+    });
+
+    it('names a built-in limit in the user’s language', async () => {
+      // Arrange
+      const rule = aRule({
+        id: 'builtin:npm-publish',
+        kind: 'limit',
+        title: 'Never publish a package',
+        builtIn: true,
+      });
+      const { client, ask, notes } = await asking([rule]);
+      client.commandResults['apps.run'] = limit(rule.title);
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(notes()).toEqual([expect.stringContaining('“Nunca publicar um pacote”')]);
+    });
+
+    it('says the office’s own address refused it', async () => {
+      // Arrange
+      const { client, ask, notes } = await asking();
+      client.commandResults['apps.run'] = answer({ kind: 'officeAddress' });
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(notes()).toEqual([
+        'The page asked to run “Refresh”. The command names the office’s own address, so nothing started.',
+      ]);
+    });
+
+    it('takes the note down when the command the page asks for next does start', async () => {
+      // Arrange
+      const { client, ask, notes } = await asking();
+      client.commandResults['apps.run'] = limit('No releases');
+      await ask();
+      client.commandResults['apps.run'] = answer();
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(notes()).toEqual([]);
+    });
+
+    it('keeps the note when another command starts, or an ask fails', async () => {
+      // Arrange
+      const { client, ask, notes } = await asking();
+      client.commandResults['apps.run'] = limit('No releases');
+      await ask();
+      client.commandResults['apps.run'] = Fail(
+        new OfficeFailure({ name: 'InvalidAppFailure', message: 'Refresh is running already.' }),
+      );
+      await ask();
+      client.commandResults['apps.run'] = answer();
+
+      // Act
+      await ask('publish');
+
+      // Assert
+      expect(notes()).toHaveLength(1);
     });
   });
 });

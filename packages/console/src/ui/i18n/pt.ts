@@ -1874,7 +1874,12 @@ export const pt: Dictionary = {
       notStarted: 'O seu líder não começou: o escritório não conseguiu iniciar a sua tarefa.',
       notStartedBecause: 'O seu líder não começou: {{detail}}',
     },
-    by: { you: 'si', tool: 'uma pessoa', automation: 'uma automatização' },
+    by: { you: 'si', page: 'a página da app', tool: 'uma pessoa', automation: 'uma automatização' },
+    refusal: {
+      limit: 'O limite “{{limit}}” recusou-o, por isso nada arrancou.',
+      officeAddress: 'O comando indica o endereço do próprio escritório, por isso nada arrancou.',
+    },
+    pageRefused: 'A página pediu para correr “{{command}}”. {{why}}',
     ok: 'Correu bem',
     failed: 'Falhou',
     never: 'Ainda não correu.',

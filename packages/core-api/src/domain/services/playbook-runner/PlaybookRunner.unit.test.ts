@@ -220,6 +220,34 @@ describe('PlaybookRunner', () => {
       });
     });
 
+    it('does not pass a gate whose check a limit refuses, and starts nothing', async () => {
+      // Arrange
+      const built = await office([
+        idleWith(playbookOf([step('Build', by('software-engineer'), 'checks')]), {
+          worktree: WORKTREE,
+        }),
+      ]);
+      await built.rules.add({ kind: 'check', title: 'Release', text: 'npm run publish' });
+      await built.rules.add({
+        kind: 'limit',
+        limitOn: 'command',
+        title: 'No publishing',
+        text: 'run publish',
+      });
+      replied(built, 'Built it.');
+
+      // Act
+      await built.playbooks.turnEnded(built.journal.get('task-1')!);
+
+      // Assert
+      expect({ said: (await said(built)).at(-1), started: built.checks.calls }).toEqual({
+        said: expect.stringContaining(
+          '✗ Release\nThe office refused this, not the user: the limit “No publishing” stops it.',
+        ),
+        started: [],
+      });
+    });
+
     it('runs only the check a gate names, whatever its case, in the floor’s folder', async () => {
       // Arrange
       const built = await office([

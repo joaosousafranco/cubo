@@ -15,6 +15,7 @@ import type {
   AutonomyPreset,
   FloorAutonomy,
 } from '../kernel/Autonomy';
+import type { CommandRefusal } from '../kernel/CommandRefusal';
 import type {
   CompactionRecord,
   CompactionSettings,
@@ -457,6 +458,8 @@ export type ReviewView = {
     readonly command: string;
     readonly passed: boolean;
     readonly output: string;
+    /** Why the office did not run it, when it refused. */
+    readonly refused?: CommandRefusal;
   }[];
   /** Files the task and the floor both changed, that accepting the task's copy needs the user to pick a version of. */
   readonly conflicts?: readonly {

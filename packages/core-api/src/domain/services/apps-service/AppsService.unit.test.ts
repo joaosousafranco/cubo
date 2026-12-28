@@ -8,7 +8,7 @@ import { AppNotFoundFailure } from '../../models/AppNotFoundFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidAppFailure } from '../../models/InvalidAppFailure';
 import { StorageFailure } from '../../models/StorageFailure';
-import { APP_COMMAND_TIMEOUT_MS } from './AppsService';
+import { APP_COMMAND_TIMEOUT_MS, REFUSED_PAGE_RUN_QUIET_MS } from './AppsService';
 
 const FOLDER = '/apps/notes';
 
@@ -146,6 +146,152 @@ describe('AppsService and the limits', () => {
         step: `The command did not succeed:\n${REFUSED}`,
         calls: 1,
       });
+    });
+  });
+});
+
+describe('AppsService and a run the app’s page asks for', () => {
+  const REFUSED =
+    'The office refused this, not the user: the limit “No publishing” stops it. Do not try to get around it.';
+  const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
+  const noPublishing = {
+    kind: 'limit',
+    limitOn: 'command',
+    title: 'No publishing',
+    text: 'run publish',
+  } as const;
+
+  async function limited() {
+    const made = await installed();
+    await made.rules.add(noPublishing);
+    const lift = () => {
+      for (const rule of made.rules.list().filter((each) => each.title === 'No publishing'))
+        made.rules.remove(rule.id);
+    };
+    const ask = () => made.apps.run(made.appId, 'publish', 'page', 'floor-1');
+    return { ...made, ask, lift };
+  }
+
+  describe('happy path', () => {
+    it('runs a command no limit denies, even with people’s tools and automations off', async () => {
+      // Arrange
+      const grants = { ...ALL, tools: false, automations: false };
+      const { apps, appCommands, appId } = await installed(grants);
+      appCommands.prints('notes');
+
+      // Act
+      const [run] = await apps.run(appId, 'refresh', 'page');
+
+      // Assert
+      expect(run).toEqual({
+        command: 'refresh',
+        at: TEST_NOW,
+        by: 'page',
+        ok: true,
+        output: 'notes',
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('starts nothing when a limit denies the line, and says which limit refused it', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask } = await limited();
+
+      // Act
+      const [run] = await ask();
+
+      // Assert
+      expect({ run, calls: appCommands.calls, running: apps.runningOf(appId) }).toEqual({
+        run: {
+          command: 'publish',
+          at: TEST_NOW,
+          by: 'page',
+          ok: false,
+          output: REFUSED,
+          refused: { kind: 'limit', limit: 'No publishing' },
+        },
+        calls: [],
+        running: [],
+      });
+    });
+
+    it('says the office’s own address refused it', async () => {
+      // Arrange
+      const made = office();
+      made.addresses.listening([4517], ['127.0.0.1']);
+      const line = 'node ping.js http://127.0.0.1:4517/api/snapshot';
+      made.appFolders.write(FOLDER, 'APP.md', APP_MD.replace('npm run publish', line));
+      const [app] = await made.apps.install('floor-1', FOLDER, ALL);
+
+      // Act
+      const [run] = await made.apps.run(app!.id, 'publish', 'page');
+
+      // Assert
+      expect([run?.refused, made.appCommands.calls]).toEqual([{ kind: 'officeAddress' }, []]);
+    });
+
+    it('drops a repeat of a run just refused: the same answer, nothing recorded or announced', async () => {
+      // Arrange
+      const { apps, clock, events, ask } = await limited();
+      const [first] = await ask();
+      const announced = events.events.length;
+      clock.set(later(REFUSED_PAGE_RUN_QUIET_MS - 1));
+
+      // Act
+      const [repeat] = await ask();
+
+      // Assert
+      expect({
+        repeat,
+        recorded: apps.list()[0]?.runs.length,
+        announced: events.events.length - announced,
+      }).toEqual({ repeat: first, recorded: 1, announced: 0 });
+    });
+
+    it('records it again once the quiet time passed', async () => {
+      // Arrange
+      const { apps, clock, ask } = await limited();
+      await ask();
+      clock.set(later(REFUSED_PAGE_RUN_QUIET_MS));
+
+      // Act
+      const [again] = await ask();
+
+      // Assert
+      expect([again?.at, apps.list()[0]?.runs.length]).toEqual([
+        later(REFUSED_PAGE_RUN_QUIET_MS),
+        2,
+      ]);
+    });
+
+    it('records it again when another limit is the one that refuses now', async () => {
+      // Arrange
+      const { rules, ask, lift } = await limited();
+      await ask();
+      lift();
+      await rules.add({ ...noPublishing, title: 'Nothing out' });
+
+      // Act
+      const [again] = await ask();
+
+      // Assert
+      expect(again?.refused).toEqual({ kind: 'limit', limit: 'Nothing out' });
+    });
+
+    it('never drops the person’s own run, and runs at once when the limit is gone', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask, lift } = await limited();
+      await ask();
+      appCommands.prints('mine', 'published');
+      const [mine] = await apps.run(appId, 'publish', 'you', 'floor-1');
+      lift();
+
+      // Act
+      const [asked] = await ask();
+
+      // Assert
+      expect([mine?.output, asked?.output]).toEqual(['mine', 'published']);
     });
   });
 });

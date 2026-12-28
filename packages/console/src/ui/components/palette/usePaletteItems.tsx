@@ -1,4 +1,5 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
+import { PERSON_RUN_MARK } from '@cubo/contract/kernel/Apps';
 import { Autonomy } from '@cubo/contract/kernel/Autonomy';
 import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
@@ -136,6 +137,7 @@ function useCommands(
                 appId: app.id,
                 command: command.name,
                 floorId: floor.id,
+                mark: PERSON_RUN_MARK,
               }),
           })),
       ])

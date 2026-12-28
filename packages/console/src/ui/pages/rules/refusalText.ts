@@ -1,0 +1,17 @@
+import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
+import { useTranslation } from 'react-i18next';
+
+import { useSnapshot } from '../../app/OfficeHooks';
+import { useRuleText } from './ruleText';
+
+/** Why the office did not start a command, as the user reads it; a built-in limit by its name in their language. */
+export function useRefusalText(): (refusal: CommandRefusal) => string {
+  const { t } = useTranslation();
+  const ruleText = useRuleText();
+  const { rules } = useSnapshot();
+  return (refusal) => {
+    if (refusal.kind === 'officeAddress') return t('apps.refusal.officeAddress');
+    const rule = rules.find((each) => each.kind === 'limit' && each.title === refusal.limit);
+    return t('apps.refusal.limit', { limit: rule ? ruleText(rule).title : refusal.limit });
+  };
+}

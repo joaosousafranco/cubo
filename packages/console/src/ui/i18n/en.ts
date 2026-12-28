@@ -1835,7 +1835,12 @@ export const en = {
       notStarted: 'Its lead did not start: the office could not start its task.',
       notStartedBecause: 'Its lead did not start: {{detail}}',
     },
-    by: { you: 'you', tool: 'a person', automation: 'an automation' },
+    by: { you: 'you', page: 'the app’s page', tool: 'a person', automation: 'an automation' },
+    refusal: {
+      limit: 'The limit “{{limit}}” refused it, so nothing started.',
+      officeAddress: 'The command names the office’s own address, so nothing started.',
+    },
+    pageRefused: 'The page asked to run “{{command}}”. {{why}}',
     ok: 'Succeeded',
     failed: 'Failed',
     never: 'Not run yet.',

@@ -124,7 +124,10 @@ describe('AppsDock', () => {
     expect({ commands: client.commands, url: locationSpy.current }).toEqual({
       commands: [
         { name: 'apps.state', input: { appId: 'app-2', floorId: 'floor-1' } },
-        { name: 'apps.run', input: { appId: 'app-2', command: 'refresh', floorId: 'floor-1' } },
+        {
+          name: 'apps.run',
+          input: { appId: 'app-2', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+        },
         { name: 'apps.ask', input: { appId: 'app-2', request: 'Tidy it', floorId: 'floor-1' } },
       ],
       url: '/floors/floor-1/tasks/task-9',
