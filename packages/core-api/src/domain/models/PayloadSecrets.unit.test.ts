@@ -579,4 +579,15 @@ describe('PayloadSecrets, keys told from names by what they hold', () => {
       '[hidden] [hidden]',
     ]);
   });
+
+  it('hideKnown hides a fine-grained repository token and keeps what the command does', () => {
+    // Arrange
+    const token = ['github', 'pat', 'a1B2c3D4e5F6g7H8i9J0', 'k'.repeat(20)].join('_');
+
+    // Act
+    const shown = new PayloadSecrets().hideKnown(`push --token ${token} origin`, []);
+
+    // Assert
+    expect(shown).toBe('push --token [hidden] origin');
+  });
 });
