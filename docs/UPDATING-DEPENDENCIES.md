@@ -154,3 +154,39 @@ The macOS arm64 job (`macos-latest`) often waits a long time for a runner: GitHu
 machines, and a free account gets no priority. If GitHub gives up ("The job was not acquired by Runner of type hosted
 even after multiple attempts"), the job shows as cancelled, and the cause is not in the code. Run it again with
 `gh run rerun <run id> --failed`.
+
+## The weekly check
+
+`.github/workflows/dependency-audit.yml` runs every Monday morning, and by hand from the Actions tab ("Dependency
+audit", then "Run workflow"). It runs `npm audit` on `package-lock.json` and fails when a locked version has a known
+problem. It installs nothing, opens no issue and changes no file. It never runs on a pull request, so it cannot block a
+merge.
+
+GitHub notifies whoever last changed the schedule in that file, as their notification settings for Actions say. In a
+public repository, GitHub turns a schedule off after 60 days without activity: turn it on again from the Actions tab.
+
+The run's summary lists each package with its severity, its advisory, and where it is:
+
+- **Ships with the app**: a runtime dependency, or Electron. Deal with these first.
+- **Build tool only**: used to build, test or package Cubo.
+
+See the same list here with `node scripts/lib/dependency-audit.mjs`.
+
+**It found a problem.** Read the advisory, and check whether Cubo uses the part it describes.
+
+1. See what brings the package in: `npm ls <pkg> --all`.
+2. A fixed version of it, or of its parent, is out: update as above, from step 1.
+3. The fix is out but the parent does not take it yet: add an entry to `overrides`, as in step 2.
+4. No fix yet, and Cubo can live with it for a while: accept it until a date, in a pull request, with an entry in
+   `scripts/lib/accepted-advisories.json`:
+
+   ```json
+   [{ "id": "GHSA-xxxx-xxxx-xxxx", "reason": "Only the tests load it.", "until": "2027-03-31" }]
+   ```
+
+   The check passes over that advisory up to and including that date (UTC), then fails again. The file and the run's
+   summary are public: do not describe how Cubo could be attacked. Remove the entry when the summary says it is no
+   longer found.
+
+**"The audit could not run".** Nothing was checked, so this is not a clean result. The summary gives the reason. When
+the registry did not answer, run the workflow again later. When it names `accepted-advisories.json`, fix that entry.
