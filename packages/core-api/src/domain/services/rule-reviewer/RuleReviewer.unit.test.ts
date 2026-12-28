@@ -765,6 +765,22 @@ describe('RuleReviewer', () => {
       });
     });
 
+    it('leaves the request unchecked when the rule of its block was the only one and is removed', async () => {
+      // Arrange
+      const { rules, addRule, check, askMeasured } = await setup();
+      const { id } = await addRule(BLOCK_RULE, 'block');
+      askMeasured.mockImplementationOnce(async () => {
+        await rules.remove(id);
+        return answered(['r1']);
+      });
+
+      // Act
+      const verdict = await check();
+
+      // Assert
+      expect([verdict, askMeasured.mock.calls.length]).toEqual([{ kind: 'off' }, 1]);
+    });
+
     it.each<[string, 'failed' | 'block', (rules: RulesService, id: string) => unknown]>([
       ['stands when it comes on the second asking', 'block', () => undefined],
       [
