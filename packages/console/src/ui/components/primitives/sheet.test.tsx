@@ -64,4 +64,42 @@ describe('SheetContent', () => {
       left: true,
     });
   });
+
+  it('stays open, and the click goes no further, when a notification over it is clicked', async () => {
+    // Arrange
+    const user = setupUser();
+    const onOpenChange = vi.fn();
+    const onInteractOutside = vi.fn();
+    render(
+      <>
+        {/* The styles give the notifications their clicks back; jsdom reads none. */}
+        <ol data-sonner-toaster style={{ pointerEvents: 'auto' }}>
+          <li>
+            <button type="button">Dismiss</button>
+          </li>
+        </ol>
+        <button type="button" style={{ pointerEvents: 'auto' }}>
+          elsewhere
+        </button>
+        <Sheet open onOpenChange={onOpenChange}>
+          <SheetContent aria-describedby={undefined} onInteractOutside={onInteractOutside}>
+            <SheetTitle>Task</SheetTitle>
+          </SheetContent>
+        </Sheet>
+      </>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    // Act
+    await user.click(screen.getByText('Dismiss'));
+    const onToast = onOpenChange.mock.calls.length;
+    await user.click(screen.getByText('elsewhere'));
+
+    // Assert
+    expect({
+      onToast,
+      outside: onOpenChange.mock.calls,
+      told: onInteractOutside.mock.calls.length > 0,
+    }).toEqual({ onToast: 0, outside: [[false]], told: true });
+  });
 });

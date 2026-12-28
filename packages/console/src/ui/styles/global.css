@@ -336,11 +336,6 @@
   pointer-events: auto;
 }
 
-/* One being pushed out of the stack is still on screen while it fades, so it keeps its clicks until it is gone. */
-.toaster [data-sonner-toast][data-visible="false"] {
-  pointer-events: auto;
-}
-
 /* The lift: a floor button pressed glows until its floor comes; doors close over the page, show the floor, and part. */
 .elevator-called {
   animation: elevator-call 0.5s ease-in-out infinite alternate;
