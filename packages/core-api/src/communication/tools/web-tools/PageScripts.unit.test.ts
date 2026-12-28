@@ -1276,6 +1276,26 @@ describe('onPage, the address a drawing’s link really goes to', () => {
     expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/shown', true]);
   });
 
+  it('reads a drawing’s link inside a shadow root, and none for one that leads nowhere', () => {
+    // Arrange
+    show('<div></div>');
+    const shadow = document.querySelector('div')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `${DRAWN}<svg><a id="none"><text>Nowhere</text></a></svg>`;
+    const [drawn, nowhere] = Array.from(shadow.querySelectorAll('a'));
+    drawn!.querySelector('text')!.focus();
+    drawn!.setAttribute('tabindex', '0');
+    nowhere!.setAttribute('tabindex', '0');
+
+    // Act
+    drawn!.focus();
+    const followed = Object(focused());
+    nowhere!.focus();
+    const dead = Object(focused());
+
+    // Assert
+    expect([followed.link, dead.link]).toEqual(['http://localhost:3000/shown', undefined]);
+  });
+
   it('reads a drawing’s link that nothing animates, whatever else is animated', () => {
     // Act
     const answer = at(`<svg><animate attributeName="x" values="1;2"/></svg>${DRAWN}`, 'text');
@@ -1308,6 +1328,11 @@ describe('onPage, a label that acts on another control', () => {
       '- checkbox "consent"',
     ],
     ['a field with no name at all', '<label>Cancel<input type="checkbox"></label>', '- checkbox'],
+    [
+      'a button another element names',
+      '<span id="n">Wipe all</span><label for="d">Cancel</label><button id="d" aria-labelledby="n missing">Go</button>',
+      '- button "Wipe all"',
+    ],
   ])('names %s', (_case, html, control) => {
     // Act
     const answer = at(html, 'label');
@@ -1367,8 +1392,12 @@ describe('onPage, a button that is only a picture', () => {
       'Archive',
     ],
   ])('sends the text of %s', (_case, html, selector, label, text) => {
+    // Arrange: a browser shows a reader no text of a picture or of a drawing's title.
+    Object.defineProperty(HTMLElement.prototype, 'innerText', { configurable: true, value: '' });
+
     // Act
     const answer = at(html, selector);
+    Reflect.deleteProperty(HTMLElement.prototype, 'innerText');
 
     // Assert
     expect([answer.label, answer.text]).toEqual([label, text]);

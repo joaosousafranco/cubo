@@ -306,14 +306,12 @@ export class PageScripts {
       const href: unknown = Reflect.get(anchor, 'href');
       const now: unknown = typeof href === 'object' && href ? Reflect.get(href, 'animVal') : '';
       const top = anchor.getRootNode();
-      const animations = (top instanceof ShadowRoot ? top : document).querySelectorAll(
-        '[attributeName]',
+      const moves = (top instanceof ShadowRoot ? top : document).querySelector(
+        '[attributeName="href"], [attributeName$=":href"]',
       );
       return {
         link: typeof now === 'string' && now ? now : (written ?? undefined),
-        moving: Array.from(animations).some((each) =>
-          /(^|:)href$/.test(each.getAttribute('attributeName') ?? ''),
-        ),
+        moving: moves !== null,
       };
     };
 

@@ -1866,4 +1866,31 @@ describe('WebTools, what an action lands on', () => {
       [],
     ]);
   });
+
+  it.each<[string, string, object, number, object]>([
+    ['the press', 'web_click', { ref: 3 }, 2, {}],
+    ['the move to where it went', 'web_click', { ref: 3 }, 2, { x: 90 }],
+    ['the typing', 'web_type', { ref: 3, text: 'a' }, 2, {}],
+    ['Enter', 'web_type', { ref: 3, text: 'a', submit: true }, 3, {}],
+    ['the choosing', 'web_select', { ref: 3, values: ['eu'] }, 2, {}],
+  ])('says why the browser could not do %s', async (_case, name, input, last, change) => {
+    // Arrange: the browser is lost as the element is read for the `last` time.
+    const { call, userTab } = setup();
+    let count = 0;
+    const { page } = await userTab({
+      point: () => {
+        count += 1;
+        if (count < last) return HELD;
+        page.failing = 'Target closed';
+        return { ...HELD, ...change };
+      },
+      focus: FOCUS,
+    });
+
+    // Act
+    const reply = await call(name, input);
+
+    // Assert
+    expect(reply).toEqual(refused('The browser could not do it: Target closed'));
+  });
 });

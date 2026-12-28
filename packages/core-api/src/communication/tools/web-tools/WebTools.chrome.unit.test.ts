@@ -99,7 +99,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         browsers,
         mock<TaskTerminalAccess>({
           seat: async () => ({ floorId: 'floor-1', name: 'Ada', cwd: folder }),
-          decide: async (_taskId, title, detail, live) => {
+          decide: async (_taskId: string, title: string, detail: string, live?: LiveAction) => {
             asked.push({ title, detail, live });
             const meanwhile = whileAsked;
             whileAsked = undefined;
