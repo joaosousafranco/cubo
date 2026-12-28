@@ -570,14 +570,30 @@ export class PageScripts {
     };
 
     /**
-     * Whether a field holds the text asked for. A password must be exactly it. Elsewhere a field may reformat: spaces,
-     * case, and signs the text does not have, such as a currency's, may differ; a character of the text may not be lost.
+     * A field's value without the signs a page adds to a figure as it writes it, each only when the text asked for has
+     * none of its kind: a currency, brackets, slashes, hyphens inside, decimals that are nothing, and what parts the
+     * thousands. A minus in front, and any other point or comma, stay.
+     */
+    const figures = (held: string, asked: string): string => {
+      const added = (sign: string) => (asked.includes(sign) ? sign : '');
+      return held
+        .replace(/[\p{Sc}()[\]{}/]/gu, added)
+        .replace(/(?<=[\p{L}\p{N}])-(?=[\p{L}\p{N}])/gu, added)
+        .replace(/[.,]00?$/, (end) => (asked.includes(end.charAt(0)) ? end : ''))
+        .replace(/(?<=\p{N})[.,](?=\p{N}{3}(?!\p{N}))/gu, added);
+    };
+
+    /**
+     * Whether a field holds the text asked for. A password or a number field must hold exactly it. Elsewhere a field may
+     * reformat: spaces and case may differ. A text with digits must otherwise equal what is held; in one without, signs
+     * the text does not have may differ, and a character of the text may not be lost.
      */
     const holds = (held: string, wanted: string, exact: boolean): boolean => {
       if (exact) return held === wanted;
       const bare = (text: string) => text.toLowerCase().replace(/\s+/g, '');
       const asked = bare(wanted);
       if (!asked) return !/[\p{L}\p{N}]/u.test(held);
+      if (/\p{N}/u.test(asked)) return figures(bare(held), asked) === asked;
       const signs = new Set(asked);
       return bare(held)
         .replace(/[^\p{L}\p{N}]/gu, (sign) => (signs.has(sign) ? sign : ''))
@@ -750,7 +766,8 @@ export class PageScripts {
         if (deepFocus() !== field) return { outcome: 'unfocused' };
         if (now.fingerprint !== command.fingerprint) return { outcome: 'changed', now };
         const wanted = `${command.clear ? '' : field.value}${command.text}`;
-        const exact = field.type === 'password';
+        const secret = field.type === 'password';
+        const exact = secret || field.type === 'number';
         let nothing = false;
         // Nothing to add to what stays: a delete at the caret would take a character away.
         if (command.text || command.clear) {
@@ -774,7 +791,7 @@ export class PageScripts {
         }
         if (holds(field.value, wanted, exact)) return { outcome: 'done' };
         if (nothing) return { outcome: 'nothing' };
-        return { outcome: 'done', held: false, ...(exact ? { secret: true } : {}) };
+        return { outcome: 'done', held: false, ...(secret ? { secret: true } : {}) };
       }
       case 'select': {
         const element = byRef(command.ref);

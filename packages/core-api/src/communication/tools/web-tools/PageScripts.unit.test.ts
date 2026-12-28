@@ -645,6 +645,20 @@ describe('onPage', () => {
         { outcome: 'done', held: false, secret: true },
       ],
       ['a password left as typed', 'password', 'ab c', 'ab c', { outcome: 'done' }],
+      ['a point put between digits', 'text', '100', '1.00', { outcome: 'done', held: false }],
+      ['digits added before', 'text', '5', '1005', { outcome: 'done', held: false }],
+      ['a digit added after', 'text', '5', '50', { outcome: 'done', held: false }],
+      ['a minus put before', 'text', '5', '-5', { outcome: 'done', held: false }],
+      ['decimals made of the digits', 'text', '1234', '12.34', { outcome: 'done', held: false }],
+      ['a letter added to digits', 'text', '100', '100k', { outcome: 'done', held: false }],
+      ['thousands taken for one', 'text', '1', '1.000', { outcome: 'done', held: false }],
+      ['a point put first', 'text', '500', '.500', { outcome: 'done', held: false }],
+      ['a minus put last', 'text', '5', '5-', { outcome: 'done', held: false }],
+      ['a minus before a currency', 'text', '-5', '-$5.00', { outcome: 'done' }],
+      ['a comma’s decimals of nothing', 'text', '1234', '1.234,0 €', { outcome: 'done' }],
+      ['a date’s slashes', 'text', '25122026', '25/12/2026', { outcome: 'done' }],
+      ['anything, in a number field', 'number', '1234', '1234.00', { outcome: 'done', held: false }],
+      ['nothing, in a number field', 'number', '1234', '1234', { outcome: 'done' }],
     ])('says whether the field holds the text, through %s', (_case, kind, text, held, expected) => {
       // Arrange
       marked(`<input type="${kind}">`);
