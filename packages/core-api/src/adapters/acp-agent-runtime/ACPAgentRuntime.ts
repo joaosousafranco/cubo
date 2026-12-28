@@ -117,7 +117,7 @@ export class ACPAgentRuntime implements AgentRuntime {
         const input = this.translation.reviewInputFrom({ ...params, toolCall });
         return this.translation.permissionResponseFrom(
           await listener.onPermission(
-            this.translation.permissionRequestFrom(params),
+            this.translation.permissionRequestFrom(params, toolCall),
             tooLong ? { ...input, tooLong } : input,
           ),
           params.options,

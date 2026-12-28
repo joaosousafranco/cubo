@@ -19,6 +19,7 @@ import type { ReviewInput } from '../../domain/models/ReviewInput';
 import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from '../../domain/models/RuleReviewPolicy';
 import type { AgentPermissionRequest, AskedCommand, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
+import { NestedInput } from '../acp-nested-input/NestedInput';
 
 const MAX_DETAIL = 2000;
 
@@ -257,14 +258,33 @@ export class ACPTranslation {
     };
   }
 
-  permissionRequestFrom(params: acp.RequestPermissionRequest): AgentPermissionRequest {
-    const { toolCall } = params;
+  /**
+   * The request as the office takes it, from `filled` where the call's earlier reports add to what it says itself. A
+   * limit never reads less for it: a request that named no command is read by its title and detail, which stay read.
+   */
+  permissionRequestFrom(
+    params: acp.RequestPermissionRequest,
+    filled: acp.ToolCallUpdate = params.toolCall,
+  ): AgentPermissionRequest {
+    const asked = this.requestFrom(params.toolCall, params.options);
+    if (filled === params.toolCall) return asked;
+    const full = this.requestFrom(filled, params.options);
+    const read = `${asked.title}\n${asked.detail ?? ''}`;
+    const unchanged = full.command === undefined && read === `${full.title}\n${full.detail ?? ''}`;
+    if (asked.command !== undefined || unchanged) return full;
+    return { ...full, commandContext: [...(full.commandContext ?? []), read] };
+  }
+
+  private requestFrom(
+    toolCall: acp.ToolCallUpdate,
+    options: readonly acp.PermissionOption[],
+  ): AgentPermissionRequest {
     const detail = this.detailOf(toolCall);
     const paths = (toolCall.locations ?? []).map((location) => location.path);
     return {
       id: toolCall.toolCallId,
       title: toolCall.title ?? toolCall.name ?? 'Permission requested',
-      options: params.options.map((option) => ({
+      options: options.map((option) => ({
         id: option.optionId,
         name: option.name,
         kind: option.kind,
@@ -309,7 +329,7 @@ export class ACPTranslation {
     detail: string,
   ): { readonly starts?: AskedCommand } {
     const parsed = askedInput.safeParse(rawInput);
-    if (!parsed.success) return {};
+    if (!parsed.success || new NestedInput(rawInput).tooDeep()) return {};
     const { command, args, cwd, env } = parsed.data;
     if (Array.isArray(command) && args) return {};
     const [first, ...rest] = Array.isArray(command) ? command : [command, ...(args ?? [])];
@@ -317,7 +337,7 @@ export class ACPTranslation {
     // nothing else to hide.
     const line = [first, ...rest].join(' ');
     const shown =
-      detail === JSON.stringify(rawInput, null, 2) ||
+      detail === this.onOneLine(rawInput) ||
       (cwd === undefined &&
         env === undefined &&
         [title ?? '', detail].some((text) => this.unquoted(text) === line));
@@ -342,10 +362,13 @@ export class ACPTranslation {
   reviewInputFrom({ toolCall }: acp.RequestPermissionRequest): ReviewInput {
     const { title, name, rawInput, content, locations, _meta } = toolCall;
     const tool = claudeMeta.safeParse(_meta).data?.claudeCode.toolName ?? name;
+    // Input nested too deeply is not written out for the reviewer, and what was not read is never judged.
+    const deep = new NestedInput(rawInput).tooDeep();
     return {
       title: title ?? name ?? 'Permission requested',
       ...(tool ? { tool } : {}),
-      ...(rawInput === undefined || rawInput === null ? {} : { input: rawInput }),
+      ...(rawInput === undefined || rawInput === null || deep ? {} : { input: rawInput }),
+      ...(deep ? { unread: true as const } : {}),
       ...(content?.length ? { content } : {}),
       ...(locations?.length ? { locations } : {}),
     };
@@ -481,8 +504,19 @@ export class ACPTranslation {
     return lines.filter((line) => line.includes('^')).map((line) => line.replaceAll('^', ''));
   }
 
+  /** A value as text: written out, or by its words alone when it is nested too deeply for that. */
   private writtenAs(value: unknown): string {
-    return typeof value === 'string' ? value : JSON.stringify(value);
+    if (typeof value === 'string') return value;
+    return new NestedInput(value).tooDeep() ? this.wordsIn(value).join(' ') : JSON.stringify(value);
+  }
+
+  /**
+   * A tool's input on one line, its parts apart, without indentation: that grows with the square of the nesting. Every
+   * line break of the text is one the writing made, as those of a string are escaped.
+   */
+  private onOneLine(value: unknown): string {
+    if (new NestedInput(value).tooDeep()) return this.wordsIn(value).join(' ');
+    return JSON.stringify(value, null, 1).replace(/\n */g, ' ');
   }
 
   /** Whether the shell that runs a command quotes otherwise than a POSIX one: PowerShell, and any on Windows. */
@@ -727,8 +761,7 @@ export class ACPTranslation {
         item.type === 'content' ? this.textOf(item.content) : '',
       ),
     );
-    const raw =
-      text || (toolCall.rawInput === undefined ? '' : JSON.stringify(toolCall.rawInput, null, 2));
+    const raw = text || (toolCall.rawInput === undefined ? '' : this.onOneLine(toolCall.rawInput));
     return raw.length <= MAX_DETAIL ? raw : `${raw.slice(0, MAX_DETAIL - 1)}…`;
   }
 

@@ -1,6 +1,7 @@
 import type * as acp from '@agentclientprotocol/sdk';
 
 import { MAX_REVIEW_INPUT } from '../../domain/models/RuleReviewPolicy';
+import { NestedInput } from '../acp-nested-input/NestedInput';
 
 /** The calls a session keeps at most: one that never says it ended is let go once this many came after it. */
 export const REMEMBERED_CALLS = 64;
@@ -91,7 +92,10 @@ export class ACPToolCalls {
 
   /** A report as it came, or only that it was too long. */
   private kept<T>(report: T): T | typeof TOO_LONG {
-    return JSON.stringify(report).length > MAX_REVIEW_INPUT ? TOO_LONG : report;
+    // One nested too deeply is measured without being written out, and kept whole for the limits to read.
+    const nested = new NestedInput(report);
+    const length = nested.tooDeep() ? nested.length() : JSON.stringify(report).length;
+    return length > MAX_REVIEW_INPUT ? TOO_LONG : report;
   }
 
   private keptTitle(title: string): string | typeof TOO_LONG {

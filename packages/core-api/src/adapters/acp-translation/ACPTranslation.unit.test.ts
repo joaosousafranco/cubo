@@ -1,6 +1,6 @@
 import type * as acp from '@agentclientprotocol/sdk';
 import { TestModels } from '../../../test/TestModels';
-import { BUILT_IN_RULES } from '../../domain/models/Rule';
+import { BUILT_IN_RULES, type Rule } from '../../domain/models/Rule';
 import type { AgentPermissionRequest } from '../../domain/models/Task';
 
 import { ACPTranslation } from './ACPTranslation';
@@ -1530,5 +1530,146 @@ describe('ACPTranslation', () => {
         needsSignIn: false,
       });
     });
+  });
+});
+
+/** A limit of the person's own, on a word no other limit names. */
+const NO_SHIPPING: Rule = {
+  id: 'no-shipping',
+  kind: 'limit',
+  limitOn: 'command',
+  title: 'No shipping',
+  text: 'shipit *',
+  builtIn: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+describe('ACPTranslation, a request filled in from the call’s earlier reports', () => {
+  const matching = new TestModels().ruleMatching;
+  const BARE = { sessionId: 's1', toolCall: { toolCallId: 't1' }, options: [] };
+  const said = (text: string) => [
+    { type: 'content' as const, content: { type: 'text' as const, text } },
+  ];
+
+  it('gives the card what the request left out, and the limits the command it lacked', () => {
+    // Arrange
+    const filled = {
+      toolCallId: 't1',
+      title: 'mcp.shop.publish',
+      rawInput: { command: 'publish' },
+      locations: [{ path: '/work/a.ts' }],
+    };
+
+    // Act
+    const request = translation.permissionRequestFrom(BARE, filled);
+
+    // Assert
+    expect(request).toMatchObject({
+      title: 'mcp.shop.publish',
+      detail: '{ "command": "publish" }',
+      paths: ['/work/a.ts'],
+      command: 'publish',
+      commandContext: ['mcp.shop.publish', 'Permission requested\n'],
+    });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['its text', { content: said('shipit now') }],
+    ['its title', { title: 'shipit now' }],
+    ['the tool’s name', { name: 'shipit now' }],
+  ])('keeps a limit on what %s says once a command is filled in', (_case, asked) => {
+    // Arrange
+    const toolCall = { toolCallId: 't1', kind: 'execute' as const, ...asked };
+    const filled = { title: 'Run', ...toolCall, rawInput: { command: 'ls' } };
+
+    // Act
+    const request = translation.permissionRequestFrom({ ...BARE, toolCall }, filled);
+
+    // Assert
+    expect(matching.brokenLimit([NO_SHIPPING], request, '/work')?.id).toBe('no-shipping');
+  });
+
+  it('adds nothing to a request that named its command itself', () => {
+    // Arrange
+    const toolCall = { toolCallId: 't1', title: 'Run', rawInput: { command: 'ls' } };
+
+    // Act
+    const request = translation.permissionRequestFrom(
+      { ...BARE, toolCall },
+      { ...toolCall, locations: [{ path: '/a' }] },
+    );
+
+    // Assert
+    expect(request.commandContext).toEqual(['Run']);
+  });
+
+  it('adds nothing when the reports filled in nothing the limits read', () => {
+    // Act
+    const request = translation.permissionRequestFrom(BARE, { toolCallId: 't1' });
+
+    // Assert
+    expect(request).toEqual(translation.permissionRequestFrom(BARE));
+  });
+});
+
+describe('ACPTranslation, input nested deeply', () => {
+  const matching = new TestModels().ruleMatching;
+  const nested = (levels: number, value: unknown) => {
+    let held = value;
+    for (let level = 0; level < levels; level += 1) held = [held];
+    return held;
+  };
+  const params = (rawInput: unknown) => ({
+    sessionId: 's1',
+    toolCall: { toolCallId: 't1', title: 'Run', kind: 'execute' as const, rawInput },
+    options: [],
+  });
+  const DEEP = { script: nested(100_000, ['shipit', 'now']) };
+
+  it('shows its words on the card, not written out level by level', () => {
+    // Act
+    const request = translation.permissionRequestFrom(params(DEEP));
+
+    // Assert
+    expect(request.detail).toBe('script shipit now');
+  });
+
+  it('still shows the limits the command it holds', () => {
+    // Arrange
+    const rawInput = { command: 'ls', extra: nested(100, ['shipit', 'now']) };
+
+    // Act
+    const request = translation.permissionRequestFrom(params(rawInput));
+
+    // Assert
+    expect(matching.brokenLimit([NO_SHIPPING], request, '/work')?.id).toBe('no-shipping');
+  });
+
+  it('never takes it for a command already asked about', () => {
+    // Act
+    const request = translation.permissionRequestFrom(
+      params({ command: 'ls', extra: nested(100, 1) }),
+    );
+
+    // Assert
+    expect(request).not.toHaveProperty('starts');
+  });
+
+  it('gives the reviewer none of it, and says so, so that the person is asked', () => {
+    // Act
+    const reviewInput = translation.reviewInputFrom(params(DEEP));
+
+    // Assert
+    expect(reviewInput).toEqual({ title: 'Run', unread: true });
+  });
+
+  it('writes input within the limit on one line, its words apart', () => {
+    // Act
+    const request = translation.permissionRequestFrom(
+      params({ script: 'say hi', all: [true, 'a\nb'], none: {} }),
+    );
+
+    // Assert
+    expect(request.detail).toBe('{ "script": "say hi", "all": [ true, "a\\nb" ], "none": {} }');
   });
 });

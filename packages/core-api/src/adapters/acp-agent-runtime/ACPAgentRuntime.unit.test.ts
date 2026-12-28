@@ -393,13 +393,15 @@ describe('ACPAgentRuntime', () => {
 
     it('reads the change from the call’s earlier report when the request leaves it out', async () => {
       // Arrange
+      const cards: string[] = [];
       const reviewInputs: (ReviewInput | undefined)[] = [];
       const { sessionRequest } = request(fakeHarness());
       const [session] = await newRuntime().openSession({
         ...sessionRequest,
         listener: {
           ...sessionRequest.listener,
-          onPermission: async (_permission, reviewInput) => {
+          onPermission: async (permission, reviewInput) => {
+            cards.push(permission.title);
             reviewInputs.push(reviewInput);
             return { outcome: 'cancelled' };
           },
@@ -410,6 +412,7 @@ describe('ACPAgentRuntime', () => {
       await session!.prompt([{ type: 'text', text: 'fake: bare-permission' }]);
 
       // Assert
+      expect(cards).toEqual(['Edit files']);
       expect(reviewInputs).toEqual([
         {
           title: 'Edit files',

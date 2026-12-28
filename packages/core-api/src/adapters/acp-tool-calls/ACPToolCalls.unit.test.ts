@@ -315,3 +315,30 @@ describe('ACPToolCalls, a report longer than the reviewer is sent', () => {
     });
   });
 });
+
+describe('ACPToolCalls, input nested deeply', () => {
+  const nested = (levels: number, value: unknown) => {
+    let held = value;
+    for (let level = 0; level < levels; level += 1) held = [held];
+    return held;
+  };
+
+  it.each<[string, string, boolean]>([
+    ['keeps one of an ordinary size, for the limits to read', 'x', false],
+    ['lets one longer than the reviewer is sent go', 'x'.repeat(MAX_REVIEW_INPUT + 1), true],
+  ])('%s', (_case, text, tooLong) => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    const rawInput = nested(100_000, text);
+    calls.note(started({ rawInput }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1' });
+
+    // Assert
+    expect([full.toolCall.rawInput === rawInput, full.tooLong === true]).toEqual([
+      !tooLong,
+      tooLong,
+    ]);
+  });
+});
