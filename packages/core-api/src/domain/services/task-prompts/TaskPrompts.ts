@@ -16,8 +16,11 @@ export type StartIntent =
   | { readonly kind: 'first' }
   /** Carries on after a stop; `colleagues` when the task's sub-tasks carry on too. */
   | { readonly kind: 'continue'; readonly colleagues?: boolean }
-  /** `steered` when it was sent while the person worked, which a session that kept the conversation is told. */
-  | { readonly kind: 'message'; readonly text: string; readonly steered?: boolean };
+  /**
+   * `followsOn` when it follows a turn just ended into a new session: it was queued, or `steered`, sent while the person
+   * worked, which a session that kept the conversation is told.
+   */
+  | { readonly kind: 'message'; readonly text: string; readonly followsOn?: 'queued' | 'steered' };
 
 export const CONTINUE_PROMPT =
   'You were interrupted. Carry on with the task from where you left off.';

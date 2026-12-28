@@ -3652,6 +3652,121 @@ describe('TaskRunner', () => {
       });
     });
 
+    describe('a change while a session is opening', () => {
+      const original = anAgentType({ instructions: 'Old rules.' });
+      const edited = { ...original, instructions: 'New rules.' };
+
+      /** A first task whose agent has not opened its session yet. */
+      async function opening() {
+        const context = setup({ agentType: original });
+        context.runtime.holdOpen = true;
+        await startedFrom(context);
+        return context;
+      }
+
+      /** Lets every session asked for open. */
+      async function opened(runtime: FakeAgentRuntime) {
+        runtime.holdOpen = false;
+        runtime.finishOpen();
+        await flush();
+      }
+
+      it.each([
+        [
+          'agent type is edited',
+          async ({ agentTypes, runner }: ReturnType<typeof setup>) => {
+            await agentTypes.save(edited);
+            await runner.refreshInstructions();
+          },
+        ],
+        [
+          'person is given another model',
+          async ({ staff, runner }: ReturnType<typeof setup>) => {
+            await staff.save(aStaffMember({ modelId: 'sonnet' }));
+            await runner.recycle('staff-1');
+          },
+        ],
+      ])('opens the session again when the %s, and prompts only that one', async (_, change) => {
+        // Arrange
+        const context = await opening();
+        const { runtime, runner } = context;
+
+        // Act
+        await change(context);
+        await opened(runtime);
+
+        // Assert
+        const [stale, current] = runtime.sessions;
+        expect({
+          sessions: runtime.sessions.length,
+          stale: [stale!.closed, stale!.prompts.length],
+          current: [current!.closed, current!.prompts.length],
+          live: runner.hasSession('task-1'),
+        }).toEqual({ sessions: 2, stale: [true, 0], current: [false, 1], live: true });
+      });
+
+      it('gives the new session the edited instructions', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime } = await opening();
+        await agentTypes.save(edited);
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(
+          runtime.requests.map((request) => request.instructions.includes('New rules.')),
+        ).toEqual([false, true]);
+      });
+
+      it('keeps the session it opened when the change does not reach its person', async () => {
+        // Arrange
+        const { runner, runtime } = await opening();
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [[false, 1]],
+        );
+      });
+
+      it('keeps the session it opened when its person can no longer be read', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime } = await opening();
+        await agentTypes.remove(original.id);
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [[false, 1]],
+        );
+      });
+
+      it('opens no other session for a task stopped while it opened', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime, journal } = await opening();
+        await agentTypes.save(edited);
+        await runner.refreshInstructions();
+        await runner.stop('task-1');
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect({
+          sessions: runtime.sessions.map((session) => [session.closed, session.prompts.length]),
+          status: journal.get('task-1')!.status,
+        }).toEqual({ sessions: [[true, 0]], status: 'stopped' });
+      });
+    });
+
     describe('refreshInstructions', () => {
       const typeA = anAgentType({ id: 'type-a', title: 'Type A', instructions: 'Rules of A.' });
       const typeB = anAgentType({ id: 'type-b', title: 'Type B', instructions: 'Rules of B.' });

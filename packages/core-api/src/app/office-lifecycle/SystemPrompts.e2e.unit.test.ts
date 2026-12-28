@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -162,6 +163,61 @@ describe('System prompts (end to end with a real ACP agent process)', () => {
         beforeHadIt: before.includes('Always answer in haiku.'),
         afterHasIt: second?.includes('Always answer in haiku.'),
       }).toEqual({ beforeHadIt: false, afterHasIt: true });
+    });
+
+    it('opens a task’s session with its agent type as edited while the session was opening', async () => {
+      // Arrange
+      await office.start();
+      // The agent holds the session it was asked for until the test lets it open.
+      const opening = join(office.project, 'open-the-session');
+      const harness = valueIn(
+        await office.run(
+          'harnesses.create',
+          fakeHarness('Fake', { FAKE_ACP_NEW_HOLD_FILE: opening }),
+        ),
+        created,
+      );
+      await office.run('settings.update', { officeHarnessId: harness.id });
+      const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
+      const { departments } = valueIn(
+        await office.run('departments.add', { floorId: floor.id, name: 'Engineering' }),
+        floorWithDepartment,
+      );
+      const ada = valueIn(
+        await office.run('staff.hire', {
+          floorId: floor.id,
+          departmentId: departments[0].id,
+          agentTypeId: 'software-engineer',
+          name: 'Ada',
+        }),
+        created,
+      ).id;
+      const taskId = valueIn(
+        await office.run('tasks.create', {
+          floorId: floor.id,
+          prompt: 'hello there',
+          target: { kind: 'person', staffId: ada },
+          finishOnItsOwn: false,
+        }),
+        started,
+      ).task.id;
+      await vi.waitFor(() => expect(existsSync(`${opening}.asked`)).toBe(true), {
+        timeout: 4_500,
+        interval: 10,
+      });
+
+      // Act
+      await office.run('agentTypes.update', {
+        agentTypeId: 'software-engineer',
+        title: 'Software Engineer',
+        instructions: 'Always answer in haiku.',
+        defaultRunMode: 'manual',
+      });
+      await writeFile(opening, '');
+      const prompt = await systemPromptOf(taskId);
+
+      // Assert
+      expect(prompt).toContain('Always answer in haiku.');
     });
   });
 });

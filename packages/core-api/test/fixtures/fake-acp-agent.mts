@@ -371,6 +371,12 @@ acp
     }
     sessionCount += 1;
     const sessionId = `fake-session-${sessionCount}`;
+    // With FAKE_ACP_NEW_HOLD_FILE, the agent says in `<file>.asked` that a session was asked for, and opens it only once
+    // that file is there, for a test to act while it opens.
+    if (env.FAKE_ACP_NEW_HOLD_FILE) {
+      writeFileSync(`${env.FAKE_ACP_NEW_HOLD_FILE}.asked`, '');
+      while (!existsSync(env.FAKE_ACP_NEW_HOLD_FILE)) await sleep(10);
+    }
     // With FAKE_ACP_NEW_DELAY_MS, the agent takes that long to open a session, as a busy one does.
     await sleep(Number(env.FAKE_ACP_NEW_DELAY_MS ?? 0));
     // Before the answer, the earliest an agent could: the client has no handler for the session yet.

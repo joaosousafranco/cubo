@@ -93,8 +93,17 @@ export class FakeAgentSession implements AgentSession {
     return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
   }
 
+  /** Keeps a close waiting until the test ends it, as an agent slow to end its session does. */
+  holdClose = false;
+  private closing: (() => void) | undefined;
+
   async close(): Promise<void> {
     this.closed = true;
+    if (this.holdClose) await new Promise<void>((resolve) => (this.closing = resolve));
+  }
+
+  finishClose(): void {
+    this.closing?.();
   }
 
   get turnRunning(): boolean {
@@ -166,8 +175,17 @@ export class FakeAgentRuntime implements AgentRuntime {
   authenticated: string[] = [];
   shutDown = false;
 
+  /** Keeps a session opening until the test ends it, as an agent slow to start one does. */
+  holdOpen = false;
+  private opening: (() => void) | undefined;
+
+  finishOpen(): void {
+    this.opening?.();
+  }
+
   async openSession(request: SessionRequest): Promise<Result<AgentSession, ConnectionFailure>> {
     this.requests.push(request);
+    if (this.holdOpen) await new Promise<void>((resolve) => (this.opening = resolve));
     if (this.nextFailure) {
       const failure = this.nextFailure;
       this.nextFailure = undefined;

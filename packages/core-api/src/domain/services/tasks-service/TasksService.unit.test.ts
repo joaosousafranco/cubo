@@ -1867,6 +1867,117 @@ Who: software-engineer
     });
   });
 
+  describe('a message while a session is being replaced', () => {
+    /** A working task whose person changed: its turn ended with a queued message, and the old session is still closing. */
+    async function replacing(way: 'queued' | 'steered') {
+      const office = await loaded();
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+      const taskId = start!.task.id;
+      const old = office.runtime.lastSession;
+      old.holdClose = true;
+      await office.runner.recycle('staff-1');
+      if (way === 'queued') {
+        await office.tasksService.send(taskId, 'First');
+        old.finishTurn();
+      } else {
+        await office.tasksService.steer(taskId, 'First');
+      }
+      await flush();
+      return { office, taskId, old };
+    }
+
+    it.each(['queued', 'steered'] as const)(
+      'queues it, and the new session gets it once, after the %s one that replaced the session',
+      async (way) => {
+        // Arrange
+        const { office, taskId, old } = await replacing(way);
+
+        // Act
+        await office.tasksService.send(taskId, 'Second');
+        const during = {
+          sessions: office.runtime.sessions.length,
+          queued: office.journal.get(taskId)!.queuedMessages,
+        };
+        old.finishClose();
+        await flush();
+        const replacement = office.runtime.lastSession;
+        replacement.finishTurn();
+        await flush();
+        replacement.finishTurn();
+        await flush();
+
+        // Assert
+        expect({
+          during,
+          sessions: office.runtime.sessions.length,
+          old: old.prompts.length,
+          replacement: replacement.prompts.map((prompt) => /First|Second/.exec(prompt)?.[0]),
+          queued: office.journal.get(taskId)!.queuedMessages,
+          status: office.journal.get(taskId)!.status,
+        }).toEqual({
+          during: { sessions: 1, queued: ['Second'] },
+          sessions: 2,
+          old: 1,
+          replacement: ['First', 'Second'],
+          queued: [],
+          status: 'idle',
+        });
+      },
+    );
+
+    it.each(['queued', 'steered'] as const)(
+      'stops the task when you stop it then, leaving no session open and keeping the %s message for the next one',
+      async (way) => {
+        // Arrange
+        const { office, taskId, old } = await replacing(way);
+
+        // Act
+        await office.tasksService.stop(taskId);
+        old.finishClose();
+        await flush();
+        const stopped = {
+          status: office.journal.get(taskId)!.status,
+          live: office.runner.hasSession(taskId),
+          open: office.runtime.sessions.filter((session) => !session.closed).length,
+          prompted: office.runtime.sessions.flatMap((session) => session.prompts).length,
+        };
+        await office.tasksService.send(taskId, 'Second');
+        await flush();
+
+        // Assert
+        const next = office.runtime.lastSession.prompts.join('');
+        expect({
+          stopped,
+          first: next.indexOf('First') >= 0,
+          inOrder: next.indexOf('First') < next.indexOf('Second'),
+        }).toEqual({
+          stopped: { status: 'stopped', live: false, open: 0, prompted: 1 },
+          first: true,
+          inOrder: true,
+        });
+      },
+    );
+
+    it('keeps nothing of the message when the task is closed then', async () => {
+      // Arrange
+      const { office, taskId, old } = await replacing('queued');
+
+      // Act
+      await office.runner.dismiss(taskId);
+      old.finishClose();
+      await flush();
+      const [transcript] = await office.journal.transcript(taskId);
+
+      // Assert
+      expect({
+        said: transcript!.some((entry) => entry.kind === 'user' && entry.text === 'First'),
+        live: office.runner.hasSession(taskId),
+        open: office.runtime.sessions.filter((session) => !session.closed).length,
+      }).toEqual({ said: false, live: false, open: 0 });
+    });
+  });
+
   describe('what you do to a task', () => {
     it('counts the touch before the work starts, and a review round on a packet or a send-back', async () => {
       // Arrange

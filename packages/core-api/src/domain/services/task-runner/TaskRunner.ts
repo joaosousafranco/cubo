@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type { AgentActivity, SessionControls } from '@cubo/contract/kernel/AgentActivity';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type Attachment, Attachments } from '@cubo/contract/kernel/Attachments';
@@ -145,6 +147,14 @@ type Parts = {
  */
 type Opening = { readonly said: string; readonly recap: string; readonly described: boolean };
 
+/** What a session takes from its person, type and skills: a change to any of it needs another session. */
+type PersonVersion = {
+  readonly instructions: string;
+  readonly agentTypeId: string;
+  readonly modelId: string | undefined;
+  readonly effort: string | undefined;
+};
+
 /** A model or effort chosen for a person that their harness does not offer now. */
 type ChoiceFailure = ModelUnavailableFailure | EffortUnavailableFailure;
 
@@ -170,11 +180,13 @@ export class TaskRunner {
   private readonly unaskedTasks = new Set<string>();
   /** Tasks whose session closes when the turn running now ends, because their person changed. */
   private readonly recycling = new Set<string>();
-  /** What each live session was opened with: its instructions (for the types and skills), and their digest (as sent). */
+  /** What each live session was opened with: its person's version, and the digest of the instructions as sent. */
   private readonly opened = new Map<
     string,
-    { readonly composed: string; readonly digest: string }
+    { readonly version: PersonVersion; readonly digest: string }
   >();
+  /** Counts the changes to people, types and skills, so a session that opened across one is checked against it. */
+  private edits = 0;
   /** Refreshes of the sessions' instructions run one after another, so a session is not closed twice. */
   private refreshing: Promise<void> = Promise.resolve();
   private readonly staffing = new Set<string>();
@@ -362,7 +374,7 @@ export class TaskRunner {
       return Fail(failure);
     }
     const previousSessionId = starting.sessionId;
-    const pending = this.open(starting);
+    const pending = this.open(starting, intent);
     this.opening.add(pending);
     const opened = await pending;
     this.opening.delete(pending);
@@ -388,6 +400,7 @@ export class TaskRunner {
     }
     // Stopped while its run mode was set: its session closes and no turn starts.
     if (this.stopRequests.delete(taskId)) {
+      await this.keepFollowOn(taskId, session, intent);
       await this.closeSession(taskId, session);
       return Ok(undefined);
     }
@@ -395,7 +408,7 @@ export class TaskRunner {
     // After a rewind the new session starts from a recap of the conversation up to there; it is said once.
     // It stays on the task until a prompt goes out; a kept prompt that already holds it does not get it twice.
     const recap = resumedContext || this.unsent.get(taskId)?.recap ? '' : (starting.recap ?? '');
-    const steered = intent.kind === 'message' && intent.steered && resumedContext;
+    const steered = intent.kind === 'message' && intent.followsOn === 'steered' && resumedContext;
     await this.runTurn(taskId, opening, steered ? `${STEER_PREFIX} ${opening}` : opening, {
       said: intent.kind === 'message' ? intent.text : '',
       recap,
@@ -578,6 +591,7 @@ export class TaskRunner {
    * where the harness can).
    */
   async recycle(staffId: string): Promise<void> {
+    this.edits += 1;
     for (const task of this.journal.all()) {
       const session = this.sessions.get(task.id);
       if (task.staffId === staffId && session) await this.recycleTask(task.id, session);
@@ -590,6 +604,7 @@ export class TaskRunner {
    * nothing, a skill's body (read when asked for), and a skill the session's floor or type does not have.
    */
   refreshInstructions(): Promise<void> {
+    this.edits += 1;
     this.refreshing = this.refreshing.then(() => this.refreshAll());
     return this.refreshing;
   }
@@ -601,7 +616,7 @@ export class TaskRunner {
       const [context, failure] = await this.contexts.resolve(task);
       // A task whose context cannot be read now keeps the session it has, and one that closed meanwhile has none to recycle.
       if (failure || this.sessions.get(task.id) !== session) continue;
-      if (this.composeFor(context) !== this.opened.get(task.id)!.composed)
+      if (this.composeFor(context) !== this.opened.get(task.id)!.version.instructions)
         await this.recycleTask(task.id, session);
     }
   }
@@ -699,6 +714,7 @@ export class TaskRunner {
    */
   private async open(
     starting: Task,
+    intent: StartIntent,
   ): Promise<{ readonly session: AgentSession; readonly live: boolean } | undefined> {
     const taskId = starting.id;
     this.journal.save(starting);
@@ -722,6 +738,7 @@ export class TaskRunner {
       return undefined;
     }
     if (this.stopRequests.delete(taskId)) {
+      await this.keepFollowOn(taskId, session, intent);
       await this.closeSession(taskId, session);
       return undefined;
     }
@@ -738,7 +755,41 @@ export class TaskRunner {
     return { session, live: Boolean(live) };
   }
 
+  private versionOf(context: TaskContext): PersonVersion {
+    const { agentTypeId, modelId, effort } = context.member;
+    return { instructions: this.composeFor(context), agentTypeId, modelId, effort };
+  }
+
+  /**
+   * Opens a session with the task's person as they are: one edited while it opened is closed and opened again, as there
+   * was no live session to recycle then.
+   */
   private async connect(
+    task: Task,
+  ): Promise<
+    Result<AgentSession, ConnectionFailure | TaskContextFailure | FolderFailure | ChoiceFailure>
+  > {
+    const edits = this.edits;
+    const [session, failure] = await this.openFor(task);
+    if (failure) return Fail(failure);
+    if (!(await this.editedSince(task, edits))) return Ok(session);
+    await session.close();
+    return this.connect(task);
+  }
+
+  /** Whether the task's person changed since `edits`; a task asked to stop opens no other session. */
+  private async editedSince(task: Task, edits: number): Promise<boolean> {
+    let checked = edits;
+    while (checked !== this.edits && !this.stopRequests.has(task.id)) {
+      checked = this.edits;
+      const [context] = await this.contexts.resolve(task);
+      if (context && !isDeepStrictEqual(this.versionOf(context), this.opened.get(task.id)!.version))
+        return true;
+    }
+    return false;
+  }
+
+  private async openFor(
     task: Task,
   ): Promise<
     Result<AgentSession, ConnectionFailure | TaskContextFailure | FolderFailure | ChoiceFailure>
@@ -758,7 +809,8 @@ export class TaskRunner {
     const modelId = this.modelChoice.modelFor(context.member.modelId, harness.tierMap);
     const tools = this.tools.grant(task.id);
     const browser = await this.testBrowserFor(task, context);
-    const composed = this.composeFor(context);
+    const version = this.versionOf(context);
+    const composed = version.instructions;
     const instructions = browser ? `${composed}\n\n${browser.guide}` : composed;
     const digest = this.digests.digest(instructions);
     const [session, failure] = await this.runtime.openSession({
@@ -824,7 +876,7 @@ export class TaskRunner {
       }
       await session.setEffort(effort);
     }
-    this.opened.set(task.id, { composed, digest });
+    this.opened.set(task.id, { version, digest });
     return Ok(session);
   }
 
@@ -1221,12 +1273,37 @@ export class TaskRunner {
     this.stopRequests.delete(taskId);
   }
 
+  /**
+   * A message that followed a turn into a new session, stopped before that session took it, waits for the next prompt: it
+   * left the queue already, and nothing else holds it.
+   */
+  private async keepFollowOn(
+    taskId: string,
+    session: AgentSession,
+    intent: StartIntent,
+  ): Promise<void> {
+    if (intent.kind !== 'message' || !intent.followsOn) return;
+    // A dismissed task has no next prompt.
+    if (this.journal.get(taskId)!.status === 'closed') return;
+    const words = intent.followsOn === 'steered' ? `${STEER_PREFIX} ${intent.text}` : intent.text;
+    await this.keepWords(taskId, session, intent.text, words);
+  }
+
   /** Adds a steer that did not go out to what was kept, with the files sent with it. */
-  private async keepSteer(taskId: string, session: AgentSession, steer: string): Promise<void> {
+  private keepSteer(taskId: string, session: AgentSession, steer: string): Promise<void> {
+    return this.keepWords(taskId, session, steer, `${STEER_PREFIX} ${steer}`);
+  }
+
+  /** Keeps a message for the next prompt, after what is kept already, and shows it in the transcript. */
+  private async keepWords(
+    taskId: string,
+    session: AgentSession,
+    text: string,
+    words: string,
+  ): Promise<void> {
     const attachments = await this.attachments.take(
       this.taskLifecycle.placeOf(this.journal.get(taskId)!),
     );
-    const words = `${STEER_PREFIX} ${steer}`;
     const added = await this.draft(taskId, session, {
       preamble: '',
       words,
@@ -1237,13 +1314,18 @@ export class TaskRunner {
     });
     // Dismissed while its files were placed: nothing of it is kept.
     if (this.journal.get(taskId)!.status === 'closed') return;
-    this.addUserEntry(taskId, steer, attachments);
-    const kept = this.unsent.get(taskId)!;
-    this.unsent.set(taskId, {
-      content: this.paragraphs(kept.content, added.content),
-      bare: this.paragraphs(kept.bare, added.bare),
-      ...this.together(kept, added),
-    });
+    this.addUserEntry(taskId, text, attachments);
+    const kept = this.unsent.get(taskId);
+    this.unsent.set(
+      taskId,
+      kept
+        ? {
+            content: this.paragraphs(kept.content, added.content),
+            bare: this.paragraphs(kept.bare, added.bare),
+            ...this.together(kept, added),
+          }
+        : added,
+    );
   }
 
   private addUserEntry(
@@ -1419,8 +1501,10 @@ export class TaskRunner {
    * the message reaches its person as they are now.
    */
   private async followOn(taskId: string, text: string, steered: boolean): Promise<void> {
-    if (this.recycling.has(taskId)) await this.start(taskId, { kind: 'message', text, steered });
-    else await this.runTurn(taskId, text, steered ? `${STEER_PREFIX} ${text}` : text);
+    if (this.recycling.has(taskId)) {
+      const followsOn = steered ? 'steered' : 'queued';
+      await this.start(taskId, { kind: 'message', text, followsOn });
+    } else await this.runTurn(taskId, text, steered ? `${STEER_PREFIX} ${text}` : text);
   }
 
   private async applyRunMode(
