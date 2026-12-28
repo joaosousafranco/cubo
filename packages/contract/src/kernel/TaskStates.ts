@@ -37,7 +37,13 @@ export type WorkingOn =
 export type DisplayState =
   | { readonly state: 'queued'; readonly starting?: true }
   | { readonly state: 'working'; readonly on?: WorkingOn }
-  | { readonly state: 'needsYou'; readonly need: 'approve'; readonly title: string }
+  | {
+      readonly state: 'needsYou';
+      readonly need: 'approve';
+      readonly title: string;
+      /** The characters of the title its card left off. */
+      readonly titleCut?: number;
+    }
   | { readonly state: 'needsYou'; readonly need: Exclude<TaskNeed, 'approve'> }
   | { readonly state: 'readyForReview' | 'failed' | 'stopped' }
   | { readonly state: 'closed'; readonly ending?: TaskOutcome };
@@ -87,9 +93,9 @@ export class TaskStates {
 
   private waitingState(task: TaskView): DisplayState {
     const request = task.pendingPermission;
-    return request && !request.question
-      ? { state: 'needsYou', need: 'approve', title: request.title }
-      : { state: 'needsYou', need: 'question' };
+    if (!request || request.question) return { state: 'needsYou', need: 'question' };
+    const { title, titleCut } = request;
+    return { state: 'needsYou', need: 'approve', title, ...(titleCut ? { titleCut } : {}) };
   }
 
   /**

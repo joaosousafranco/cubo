@@ -81,6 +81,25 @@ describe('TaskStates', () => {
       ]);
     });
 
+    it('says how much of a cut title was left off the card', () => {
+      // Arrange
+      const asks = task({
+        status: 'waiting',
+        pendingPermission: { ...permission(), titleCut: 40 },
+      });
+
+      // Act
+      const shown = states.displayStateOf(asks, none);
+
+      // Assert
+      expect(shown).toEqual({
+        state: 'needsYou',
+        need: 'approve',
+        title: 'npm test',
+        titleCut: 40,
+      });
+    });
+
     it('reads an idle task by what it holds: a followed pull request, then its questions, then its packet', () => {
       // Arrange
       const open = task({ id: 'lead' });
