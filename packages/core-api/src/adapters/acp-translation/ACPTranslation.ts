@@ -19,6 +19,7 @@ import type { ReviewInput } from '../../domain/models/ReviewInput';
 import {
   DESCRIPTION_KEYS,
   DESTINATION_KEYS,
+  MOVE_DESTINATION_KEYS,
   PATH_KEYS,
   TIMEOUT_KEYS,
 } from '../../domain/models/RuleReviewPolicy';
@@ -310,7 +311,9 @@ export class ACPTranslation {
     const { detail, detailCut } = this.onCard(text);
     const paths = this.pathsOf(toolCall);
     const locations = (toolCall.locations ?? []).map((location) => location.path);
-    const destinations = this.namedUnder(DESTINATION_KEYS, toolCall);
+    const destinationKeys =
+      toolCall.kind === 'move' ? [...DESTINATION_KEYS, ...MOVE_DESTINATION_KEYS] : DESTINATION_KEYS;
+    const destinations = this.namedUnder(destinationKeys, toolCall);
     return {
       id: toolCall.toolCallId,
       title: toolCall.title ?? toolCall.name ?? 'Permission requested',

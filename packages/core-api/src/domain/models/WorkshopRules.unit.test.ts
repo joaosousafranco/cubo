@@ -210,7 +210,7 @@ describe('WorkshopRules', () => {
     expect(answer).toEqual({ outcome: 'selected', optionId });
   });
 
-  it.each(['notas/revisão.md', 'resume\u0301.md', '.env.example', './.cubo/notes.md'])(
+  it.each(['notas/revisão.md', 'resume\u0301.md', '.env.example', './notas/.gitkeep'])(
     'lets the agent write the relative name %s',
     (path) => {
       // Act
@@ -224,19 +224,32 @@ describe('WorkshopRules', () => {
     },
   );
 
-  it.each(['..', '.', '.../a', '../a', 'a/../b', '~/a', '$HOME/a', 'file:a', ' a'])(
-    'refuses the relative name %s',
-    (path) => {
-      // Act
-      const answer = models.workshopRules.workshopDecision(
-        { toolKind: 'edit', paths: [path], options: OPTIONS },
-        '/w/1',
-      );
+  it.each([
+    '..',
+    '.',
+    '.../a',
+    '../a',
+    'a/../b',
+    '~/a',
+    '$HOME/a',
+    'file:a',
+    ' a',
+    // What a harness reads its own settings from.
+    '.claude/settings.json',
+    '.git/config',
+    'notas/.cursor/rules.md',
+    '.mcp.json',
+    'notas/.MCP.json',
+  ])('refuses the relative name %s', (path) => {
+    // Act
+    const answer = models.workshopRules.workshopDecision(
+      { toolKind: 'edit', paths: [path], options: OPTIONS },
+      '/w/1',
+    );
 
-      // Assert
-      expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
-    },
-  );
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
+  });
 
   it('refuses a write that reports no location, whatever its change or input names', () => {
     // Arrange

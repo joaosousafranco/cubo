@@ -542,6 +542,10 @@ describe('ACPTranslation', () => {
       'targetPath',
       'move_path',
       'movePath',
+      'dest',
+      'dst',
+      'to',
+      'target',
     ])('takes where a move sends a file from %s, apart from its paths', (key) => {
       // Act
       const request = translation.permissionRequestFrom({
@@ -559,6 +563,22 @@ describe('ACPTranslation', () => {
         paths: ['/w/a'],
         destinations: ['/w/b'],
       });
+    });
+
+    it.each(['to', 'target'])('reads %s as a destination for a move alone', (key) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          rawInput: { path: '/w/a', [key]: 'the new text' },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.destinations).toBeUndefined();
     });
 
     // Digests taken from main's code: a rule saved there still covers the very same request.

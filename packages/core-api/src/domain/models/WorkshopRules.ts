@@ -31,10 +31,16 @@ import { SkillFiles } from './SkillFiles';
 import type { NamedFiles, PermissionRequest } from './Task';
 import { DRAFT_FILES, type RuleDraft } from './Workshop';
 
-/** Letters of any language, digits, `_`, `-`, spaces and dots, after one dot or none: never `.` or `..`, nor a space first. */
-const NAME = String.raw`\.?[\p{L}\p{M}\p{N}_-][\p{L}\p{M}\p{N}_ .-]*`;
-/** Such names, one under another, and `./` before them or not. */
-const PLAIN_RELATIVE_PATH = new RegExp(String.raw`^(?:\.[/\\])*${NAME}(?:[/\\]${NAME})*$`, 'u');
+/** Letters of any language, digits, `_`, `-`, spaces and dots, never a dot or a space first. */
+const NAME = String.raw`[\p{L}\p{M}\p{N}_-][\p{L}\p{M}\p{N}_ .-]*`;
+/**
+ * Such names, one under another, and `./` before them or not. A file's name may start with one dot, a folder's may not,
+ * nor the file that names tool servers: a harness reads its own settings from those.
+ */
+const PLAIN_RELATIVE_PATH = new RegExp(
+  String.raw`^(?:\.[/\\])*(?:${NAME}[/\\])*(?!\.[mM][cC][pP]\.[jJ][sS][oO][nN]$)\.?${NAME}$`,
+  'u',
+);
 
 /** The words of a list as prose: `a, b or c`. */
 /** The kinds a workshop drafts: a rule written as a sentence is not drafted as a RULE.md. */
