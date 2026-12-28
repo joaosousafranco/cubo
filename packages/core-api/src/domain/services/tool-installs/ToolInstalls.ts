@@ -28,6 +28,9 @@ export type Overdue = () => Promise<void>;
 /** The failures after which the manager's record may still say something. */
 const RECORD_READ: readonly InstallWhy[] = ['exited', 'timed-out', 'other-version'];
 
+/** What would break a log line in two. The cleaner has already dropped `\r` and the Unicode line separators. */
+const LINE_BREAKS = /[\t\n]+/g;
+
 const settled = (): void => undefined;
 const unheard: Overdue = async () => undefined;
 
@@ -71,9 +74,10 @@ export class ToolInstalls {
     return outcome;
   }
 
-  /** Why a run failed inside the office, safe for the server's log. */
+  /** Why a run failed inside the office, safe for the server's log, in one line. */
   async cause(error: unknown): Promise<string> {
-    return (await this.detailOf(String(error))) || 'not shown';
+    const detail = await this.detailOf(String(error));
+    return detail.replace(LINE_BREAKS, ' ') || 'not shown';
   }
 
   private async ended(

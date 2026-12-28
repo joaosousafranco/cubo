@@ -1,8 +1,9 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
+import { useInjection } from '@jsfsi-core/ts-react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
-import { WAITING_TOOL_STATES } from '../../../domain/models/Attention';
+import { Attention } from '../../../domain/models/Attention';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { ActingTab } from './ActingTab';
@@ -22,6 +23,7 @@ const isTab = (value: string | null): value is Tab => TABS.some((tab) => tab ===
 export function RulesSection({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
+  const attention = useInjection(Attention);
   const [params, setParams] = useSearchParams();
   const asked = params.get('rules');
   const tab: Tab = isTab(asked) ? asked : 'rules';
@@ -38,7 +40,7 @@ export function RulesSection({ floor }: { floor: FloorView }) {
   const scriptProposals =
     snapshot.scripts.filter((script) => script.floorId === floor.id && !script.kept).length +
     snapshot.toolProposals.filter(
-      (proposal) => proposal.floorId === floor.id && WAITING_TOOL_STATES.includes(proposal.state),
+      (proposal) => proposal.floorId === floor.id && attention.waitingTool(proposal),
     ).length;
   const acts = snapshot.acting.filter((act) => act.floorId === floor.id).length;
   const choose = (value: string) => {

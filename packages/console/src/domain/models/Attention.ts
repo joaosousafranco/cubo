@@ -76,7 +76,7 @@ const HEALTH_KINDS: readonly Notice['kind'][] = [
 const DECISION_KINDS: readonly Notice['kind'][] = ['needsYou', 'taskFailed'];
 
 /** The states of a tool proposal that wait for you: undecided, or approved and failed, until you answer it again. */
-export const WAITING_TOOL_STATES: readonly ToolProposalViewState[] = [
+const WAITING_TOOL_STATES: readonly ToolProposalViewState[] = [
   'pending',
   'cannot-install',
   'failed',
@@ -101,6 +101,11 @@ export class Attention {
   /** The same request, whoever makes it: its words and its detail, whatever the spacing. */
   askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
     return `permission:${this.words(request.title).toLowerCase()}\n${this.words(request.detail ?? '')}`;
+  }
+
+  /** Whether a tool proposal waits for you: a failed install does not once a newer proposal replaced it. */
+  waitingTool({ state, replaced }: Pick<ToolProposalView, 'state' | 'replaced'>): boolean {
+    return !replaced && WAITING_TOOL_STATES.includes(state);
   }
 
   /**
@@ -150,7 +155,7 @@ export class Attention {
       ];
     });
     const tools: Decision[] = snapshot.toolProposals
-      .filter((proposal) => WAITING_TOOL_STATES.includes(proposal.state))
+      .filter((proposal) => this.waitingTool(proposal))
       .map((proposal) => ({
         kind: 'tool',
         key: `tool:${proposal.id}`,

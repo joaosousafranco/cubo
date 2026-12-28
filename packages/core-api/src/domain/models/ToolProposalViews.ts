@@ -10,6 +10,7 @@ export class ToolProposalViews {
     proposal: ToolProposal,
     approveOffered = false,
     approveRefused?: ApproveRefusedView,
+    replaced = false,
   ): ToolProposalView {
     const { plan, cannotInstall, install } = proposal;
     return {
@@ -44,6 +45,7 @@ export class ToolProposalViews {
       ...(install ? { install } : {}),
       ...(approveOffered ? { approveOffered } : {}),
       ...(approveRefused ? { approveRefused } : {}),
+      ...(replaced ? { replaced: true as const } : {}),
       ...this.expiry(proposal),
       ...(cannotInstall
         ? { cannotInstall: { message: cannotInstall.message, ids: cannotInstall.ids } }
