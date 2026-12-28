@@ -571,8 +571,8 @@ export class PageScripts {
 
     /**
      * A field's value without the signs a page adds as it writes it, each only when the text asked for has
-     * none of its kind: a currency, brackets, slashes, hyphens inside, decimals that are nothing, and what parts the
-     * thousands. A minus in front, and any other point or comma, stay.
+     * none of its kind: a currency, brackets, slashes, hyphens inside, decimals that are nothing, and the one kind of
+     * sign that parts the thousands of a properly grouped number. A minus in front, and any other point or comma, stay.
      */
     const figures = (held: string, asked: string): string => {
       const added = (sign: string) => (asked.includes(sign) ? sign : '');
@@ -580,7 +580,9 @@ export class PageScripts {
         .replace(/[\p{Sc}()[\]{}/]/gu, added)
         .replace(/(?<=[\p{L}\p{N}])-(?=[\p{L}\p{N}])/gu, added)
         .replace(/[.,]00?$/, (end) => (asked.includes(end.charAt(0)) ? end : ''))
-        .replace(/(?<=\p{N})[.,](?=\p{N}{3}(?!\p{N}))/gu, added);
+        .replace(/(?<![\p{N}.,])[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?!\p{N})/gu, (run, sign) =>
+          asked.includes(sign) ? run : run.replaceAll(sign, ''),
+        );
     };
 
     /**

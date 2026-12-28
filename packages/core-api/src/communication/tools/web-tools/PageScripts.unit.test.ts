@@ -670,6 +670,16 @@ describe('onPage', () => {
       ['letters added before', 'text', 'ana@x.pt', 'joana@x.pt', { outcome: 'done', held: false }],
       ['words added after', 'text', 'yes', 'yes, delete', { outcome: 'done', held: false }],
       ['words in capitals', 'text', 'ana silva', 'Ana  Silva', { outcome: 'done' }],
+      [
+        'a point after four digits',
+        'text',
+        '1234567',
+        '1234.567',
+        { outcome: 'done', held: false },
+      ],
+      ['two kinds of separator', 'text', '1234567', '1.234,567', { outcome: 'done', held: false }],
+      ['a point after a zero', 'text', '0500', '0.500', { outcome: 'done', held: false }],
+      ['thousands parted twice', 'text', '1234567', '1,234,567', { outcome: 'done' }],
     ])('says whether the field holds the text, through %s', (_case, kind, text, held, expected) => {
       // Arrange
       marked(`<input type="${kind}">`);
