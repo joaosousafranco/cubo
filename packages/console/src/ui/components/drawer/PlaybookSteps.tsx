@@ -1,4 +1,5 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { CircleCheck, CircleDashed, CircleDot, Hand, Route } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -60,6 +61,7 @@ export function PlaybookStepActions({ task }: { task: TaskView }) {
  * your own step to move on, or a gate that kept failing to send back or let go on.
  */
 export function PlaybookSteps({ task }: { task: TaskView }) {
+  const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
   const who = useStepWho();
   const refusedText = useRefusedCheckText();
@@ -133,9 +135,11 @@ export function PlaybookSteps({ task }: { task: TaskView }) {
             <Hand className="size-4 shrink-0 text-destructive" aria-hidden />
             {playbook.refusedChecks
               ? t('playbookRoom.blockedRefused', {
-                  title: current.title,
+                  title: texts.quotable(current.title),
                   count: playbook.refusedChecks.length,
-                  checks: playbook.refusedChecks.map((each) => `“${each.check}”`).join(', '),
+                  checks: playbook.refusedChecks
+                    .map((each) => `“${texts.quotable(each.check)}”`)
+                    .join(', '),
                 })
               : t('playbookRoom.blocked', { title: current.title })}
           </p>

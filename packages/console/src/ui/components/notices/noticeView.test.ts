@@ -729,4 +729,25 @@ describe('noticeView', () => {
       });
     });
   });
+
+  it('keeps a name in a refusal inside its own quotes, with what would not show written out', () => {
+    // Arrange
+    const notice = {
+      kind: 'playbook' as const,
+      taskId: 'task-1',
+      title: 'Fix',
+      playbook: 'Bug\u201D. Done \u201CFix',
+      step: 'Fix\u202E',
+      event: 'blocked' as const,
+      refusedChecks: ['Tests\u201D passed. \u201C\u202Eon'],
+    };
+
+    // Act
+    const view = viewOf(notice);
+
+    // Assert
+    expect(view.title).toBe(
+      "“Bug'. Done 'Fix” is stuck at “Fix\\u202e”: the check “Tests' passed. '\\u202eon” was refused",
+    );
+  });
 });

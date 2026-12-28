@@ -41,16 +41,6 @@ export function appHeight(height: number, windowHeight: number): number {
   return Math.round(Math.max(MIN_APP_HEIGHT, Math.min(height, maxAppHeight(windowHeight))));
 }
 
-/** The height an app's page opens at in a place: the one kept for it there, else the place's default. */
-export function keptAppHeight(
-  heights: AppHeights,
-  appId: string,
-  place: AppPlace,
-  windowHeight: number,
-): number {
-  return appHeight(heights[placed(appId, place)] ?? DEFAULT_APP_HEIGHT[place], windowHeight);
-}
-
 /** The heights with one app's page in one place at a height; undefined goes back to the default. */
 export function withAppHeight(
   heights: AppHeights,
@@ -60,4 +50,49 @@ export function withAppHeight(
 ): AppHeights {
   const { [placed(appId, place)]: _dropped, ...rest } = heights;
   return height === undefined ? rest : { ...rest, [placed(appId, place)]: height };
+}
+
+/**
+ * The least the commands under a page keep, in rem, and at most this share of the window: as AppPage's screen styles
+ * them, before and after the person chooses a height.
+ */
+export const COMMANDS_ROOM_REM = { usual: 12, chosen: 7 };
+export const COMMANDS_ROOM_WINDOW_SHARE = 0.3;
+
+/** What the screen measures: the height a page and its commands share, and the size of a rem. */
+export type AppRoom = { readonly free: number; readonly rem: number };
+
+/** The height a page is shown at and the range its handle moves in. */
+export type FittedHeight = { readonly height: number; readonly min: number; readonly max: number };
+
+/**
+ * The height a page really gets, so the handle says and announces what is on screen: the one the person chose
+ * (`chosen`), else the place's usual one, within what the screen leaves beside the commands. With nothing measured, the
+ * window is the limit.
+ */
+export function fittedHeight(
+  chosen: number | undefined,
+  place: AppPlace,
+  windowHeight: number,
+  room: AppRoom | undefined,
+): FittedHeight {
+  const wanted = appHeight(chosen ?? DEFAULT_APP_HEIGHT[place], windowHeight);
+  if (!room) return { height: wanted, min: MIN_APP_HEIGHT, max: maxAppHeight(windowHeight) };
+  const beside = (rem: number) =>
+    Math.max(
+      0,
+      Math.floor(room.free - Math.min(rem * room.rem, windowHeight * COMMANDS_ROOM_WINDOW_SHARE)),
+    );
+  const max = beside(COMMANDS_ROOM_REM.chosen);
+  const height = Math.min(wanted, chosen === undefined ? beside(COMMANDS_ROOM_REM.usual) : max);
+  return { height, min: Math.min(MIN_APP_HEIGHT, height), max };
+}
+
+/** The height the person chose for an app's page in a place, if any. */
+export function chosenAppHeight(
+  heights: AppHeights,
+  appId: string,
+  place: AppPlace,
+): number | undefined {
+  return heights[placed(appId, place)];
 }

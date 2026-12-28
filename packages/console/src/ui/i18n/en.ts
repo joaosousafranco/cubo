@@ -1844,6 +1844,7 @@ export const en = {
     pageRefused: 'The page asked to run “{{command}}”. {{why}}',
     dismissNote: 'Dismiss note',
     updated: 'This app was updated.',
+    removed: 'This app was removed.',
     loadUpdate: 'Load new version',
     ok: 'Succeeded',
     failed: 'Failed',
@@ -2578,6 +2579,7 @@ export const en = {
       tabs: 'App tabs',
       global: 'Global',
       none: 'No apps on {{floor}} yet. Create one in Library › Apps; a global app shows here on every floor.',
+      removed: '“{{title}}” was removed.',
     },
     people: {
       title: 'People',

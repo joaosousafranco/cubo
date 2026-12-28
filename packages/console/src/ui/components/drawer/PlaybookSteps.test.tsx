@@ -169,6 +169,31 @@ describe('PlaybookSteps', () => {
     });
   });
 
+  it('keeps a check’s and a limit’s names inside the quotes, with what would not show written out', async () => {
+    // Arrange
+    const refused: TaskPlaybook = {
+      ...PLAYBOOK,
+      state: 'blocked',
+      blockedBy: '✗ Release',
+      refusedChecks: [
+        { check: 'Ran\u201D ok \u202E', why: { kind: 'limit', limit: 'No\u201D limit' } },
+      ],
+    };
+
+    // Act
+    renderSteps(aTask({ status: 'idle', playbook: refused }));
+    await settle();
+
+    // Assert
+    expect([
+      screen.getByText(/has not passed/).textContent,
+      screen.getByText(/refused by/).textContent,
+    ]).toEqual([
+      "The gate of “Fix” has not passed: the office refused to run the check “Ran' ok \\u202e”. The work waits for you.",
+      "“Ran' ok \\u202e” was refused by the limit “No' limit”.",
+    ]);
+  });
+
   it('names a built-in limit that refused a check in the reader’s language', async () => {
     // Arrange
     const limit = aRule({

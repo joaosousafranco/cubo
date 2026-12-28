@@ -111,6 +111,7 @@ function useCommands(
   chooseTheme: (theme: Theme) => void,
 ): PaletteCommand[] {
   const floorApps = useInjection(Apps);
+  const texts = useInjection(WrittenOutTexts);
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { openDialog } = useDialogs();
@@ -131,7 +132,10 @@ function useCommands(
           .map((command) => ({
             id: `app-${app.id}-${command.name}`,
             icon: Play,
-            label: t('palette.command.runApp', { title: app.title, command: command.title }),
+            label: t('palette.command.runApp', {
+              title: texts.writtenOut(app.title),
+              command: texts.writtenOut(command.title),
+            }),
             run: () =>
               void runCommand('apps.run', {
                 appId: app.id,

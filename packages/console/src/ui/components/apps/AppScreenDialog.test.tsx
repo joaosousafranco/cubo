@@ -833,4 +833,106 @@ describe('AppScreenDialog', () => {
       heading: 'Release notes',
     });
   });
+
+  const emit = (client: FakeOfficeClient, apps: AppView[]) =>
+    act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps }) }));
+
+  it('leaves the focus ring of what scrolls room to show', async () => {
+    // Act
+    renderScreen(anApp());
+    await settle();
+
+    // Assert
+    const scrolls = document.querySelector('[data-app-controls]')!;
+    expect([
+      scrolls.parentElement?.className.split(' ').includes('-mx-1'),
+      scrolls.className.split(' ').includes('-mx-1'),
+      scrolls.className.split(' ').includes('px-1'),
+    ]).toEqual([true, false, true]);
+  });
+
+  it('shows a long description whole, in a box a mouse, a finger and a keyboard can scroll', async () => {
+    // Arrange
+    const long = 'Collects the merged work. '.repeat(20);
+
+    // Act
+    renderScreen(anApp({ description: long }));
+    await settle();
+
+    // Assert
+    const description = screen.getByText(/Collects the merged work/);
+    expect([description.getAttribute('tabindex'), description.className]).toEqual([
+      '0',
+      expect.stringMatching(/^(?!.*(line-clamp|sr-only)).*max-h-10.*overflow-y-auto/),
+    ]);
+  });
+
+  it('keeps the app’s title in view under the note of a new version', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderScreen(anApp(), client);
+    await settle();
+
+    // Act
+    await emit(client, [anApp({ description: 'Newer.' })]);
+
+    // Assert
+    const laidOver = screen.getByRole('status').parentElement!;
+    expect([laidOver.querySelector('h2'), laidOver.textContent?.includes('On orders-api')]).toEqual(
+      [null, true],
+    );
+  });
+
+  it('moves the focus to the title once the new version is loaded', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderScreen(anApp(), client);
+    await settle();
+    await emit(client, [anApp({ description: 'Newer.' })]);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Load new version' }));
+
+    // Assert
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Release notes' }));
+  });
+
+  it('says the open app was removed, in either language, with none of its Run buttons', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderScreen(anApp(), client);
+    await settle();
+
+    // Act
+    await emit(client, []);
+    const english = screen.getByRole('dialog', { name: 'Release notes' }).textContent;
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const portuguese = screen.getByRole('dialog', { name: 'Release notes' }).textContent;
+
+    // Assert
+    expect({
+      english: english?.includes('This app was removed.'),
+      portuguese: portuguese?.includes('Esta app foi removida.'),
+      run: screen.queryByRole('list'),
+    }).toEqual({ english: true, portuguese: true, run: null });
+  });
+
+  it('names a removed app as it was last titled, and closes', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderScreen(anApp(), client);
+    await settle();
+    await emit(client, [anApp({ title: 'Notes' })]);
+    await emit(client, []);
+    const named = screen.getByRole('dialog').querySelector('h2')?.textContent;
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    expect({ named, dialog: screen.queryByRole('dialog') }).toEqual({
+      named: 'Notes',
+      dialog: null,
+    });
+  });
 });

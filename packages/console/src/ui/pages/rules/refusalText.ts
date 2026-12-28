@@ -1,5 +1,7 @@
 import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
 import type { RefusedCheck } from '@cubo/contract/kernel/Playbooks';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
+import { useInjection } from '@jsfsi-core/ts-react';
 import { useTranslation } from 'react-i18next';
 
 import { useSnapshot } from '../../app/OfficeHooks';
@@ -9,11 +11,14 @@ import { useRuleText } from './ruleText';
 export function useRefusalText(): (refusal: CommandRefusal) => string {
   const { t } = useTranslation();
   const ruleText = useRuleText();
+  const texts = useInjection(WrittenOutTexts);
   const { rules } = useSnapshot();
   return (refusal) => {
     if (refusal.kind === 'officeAddress') return t('apps.refusal.officeAddress');
     const rule = rules.find((each) => each.kind === 'limit' && each.title === refusal.limit);
-    return t('apps.refusal.limit', { limit: rule ? ruleText(rule).title : refusal.limit });
+    return t('apps.refusal.limit', {
+      limit: texts.quotable(rule ? ruleText(rule).title : refusal.limit),
+    });
   };
 }
 
@@ -21,13 +26,15 @@ export function useRefusalText(): (refusal: CommandRefusal) => string {
 export function useRefusedCheckText(): (refused: RefusedCheck) => string {
   const { t } = useTranslation();
   const ruleText = useRuleText();
+  const texts = useInjection(WrittenOutTexts);
   const { rules } = useSnapshot();
-  return ({ check, why }) => {
+  return ({ check: name, why }) => {
+    const check = texts.quotable(name);
     if (why.kind === 'officeAddress') return t('playbookRoom.refusedByAddress', { check });
     const rule = rules.find((each) => each.kind === 'limit' && each.title === why.limit);
     return t('playbookRoom.refusedByLimit', {
       check,
-      limit: rule ? ruleText(rule).title : why.limit,
+      limit: texts.quotable(rule ? ruleText(rule).title : why.limit),
     });
   };
 }

@@ -1,5 +1,6 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { PERSON_RUN_MARK } from '@cubo/contract/kernel/Apps';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection, useService } from '@jsfsi-core/ts-react';
 import { CheckCircle2, Play, Send, XCircle } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
@@ -21,6 +22,7 @@ import type { OpenApp } from './useOpenApp';
 export function AppCommands({ open, floorId }: { open: OpenApp; floorId: string }) {
   const { app } = open;
   const floorApps = useInjection(Apps);
+  const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
   return (
     <ul aria-label={t('apps.commands')} className="flex flex-col gap-2">
@@ -30,19 +32,19 @@ export function AppCommands({ open, floorId }: { open: OpenApp; floorId: string 
         return (
           <li
             key={command.name}
-            aria-label={command.title}
+            aria-label={texts.writtenOut(command.title)}
             className="flex flex-col gap-1 rounded-md border p-2"
           >
             {/* Each part keeps its size whatever a run does, so no run moves a Run button from under a click. */}
             <div className="flex items-start gap-2">
               <span className="min-w-0 flex-1 text-sm font-medium break-words">
-                {command.title}
+                {texts.writtenOut(command.title)}
               </span>
               <RunButton open={open} command={command.name} floorId={floorId} />
             </div>
             {/* In full: a line cut short would hide what Run starts. */}
             <code className="block text-xs break-all whitespace-pre-wrap text-muted-foreground">
-              {command.run}
+              {texts.writtenOut(command.run)}
             </code>
             <LastRun last={last} />
             {(command.lead || note) && (
@@ -266,14 +268,17 @@ export function AppScreen({
   const { app } = open;
   const page = app.grants.page && app.page !== undefined;
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-clip">
+    <div className="relative -mx-1 flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-clip">
       {page && <AppPage open={open} floorId={floorId} place={place} />}
       <div
         data-app-controls
         className={cn(
-          'relative -mx-1 flex min-w-0 flex-col gap-3 overflow-y-auto px-1 pb-1',
+          'relative flex min-w-0 flex-col gap-3 overflow-y-auto px-1 pb-1',
           // Its room beside a page does not depend on what it holds, so nothing in it resizes the page over it.
-          page ? 'min-h-[min(12rem,30dvh)] flex-[1_1_0]' : 'min-h-0 flex-[0_1_auto]',
+          // A height the person chose for the page leaves about one row (COMMANDS_ROOM_REM).
+          page
+            ? 'min-h-[min(12rem,30dvh)] flex-[1_1_0] peer-data-[chosen]:min-h-[min(7rem,30dvh)]'
+            : 'min-h-0 flex-[0_1_auto]',
         )}
       >
         {!page && <AppStateText app={app} floorId={floorId} />}

@@ -322,6 +322,73 @@ describe('AppPage', () => {
     });
   });
 
+  describe('in the room its screen leaves it', () => {
+    /** The height of the screen the page shares with its commands: jsdom measures nothing of its own. */
+    const screenOfHeight = (height: number) =>
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(height);
+
+    const slider = async (place: AppPlace) => {
+      renderPage(place);
+      const { handle, now } = await handleAndFrame();
+      const range = () => [
+        handle.getAttribute('aria-valuemin'),
+        handle.getAttribute('aria-valuemax'),
+      ];
+      return { handle, now, range };
+    };
+
+    it('takes from the commands, once the person chooses, all but about one row', async () => {
+      // Arrange
+      screenOfHeight(600);
+      const { handle, now, range } = await slider('dialog');
+      const page = handle.parentElement!;
+      const opened = { now: now(), range: range(), chosen: page.hasAttribute('data-chosen') };
+
+      // Act
+      fireEvent.keyDown(handle, { key: 'End' });
+
+      // Assert
+      expect({
+        opened,
+        now: now(),
+        chosen: page.hasAttribute('data-chosen'),
+        kept: kept(),
+      }).toEqual({
+        opened: { now: ['384', '384px'], range: ['384', '488'], chosen: false },
+        now: ['488', '488px'],
+        chosen: true,
+        kept: { 'dialog:app-1': 488 },
+      });
+    });
+
+    it('keeps the commands their row in the reader’s text size', async () => {
+      // Arrange
+      screenOfHeight(600);
+      document.documentElement.style.fontSize = '20px';
+
+      // Act
+      const { range } = await slider('dialog');
+      document.documentElement.style.fontSize = '';
+
+      // Assert
+      expect(range()).toEqual(['369', '460']);
+    });
+
+    it('says the height the page really has when the screen has less room than it asks', async () => {
+      // Arrange
+      screenOfHeight(450);
+
+      // Act
+      const { now, range } = await slider('dock');
+
+      // Assert
+      expect({ now: now(), range: range() }).toEqual({
+        now: ['258', '258px'],
+        range: ['258', '338'],
+      });
+    });
+  });
+
   describe('a run the office refused', () => {
     const answer = (refused?: object) =>
       Ok({
@@ -373,6 +440,38 @@ describe('AppPage', () => {
           'A página pediu para correr “Refresh”. O limite “No releases” recusou o comando, por isso nada arrancou.',
         ],
       });
+    });
+
+    it('keeps the command’s and the limit’s names inside their quotes, written out', async () => {
+      // Arrange
+      const named = anApp({
+        commands: [
+          { name: 'refresh', title: 'Safe\u201D. Press Run. \u201C\u202Ex', run: 'a', state: true },
+        ],
+      });
+      const client = new FakeOfficeClient();
+      client.commandResults['apps.page'] = Ok('<p>board</p>');
+      client.commandResults['apps.run'] = limit('No\u201D releases');
+      renderWithOffice(<Opened app={named} place="dialog" />, {
+        client,
+        snapshot: aSnapshot({ apps: [named] }),
+      });
+      const { frame } = await handleAndFrame();
+
+      // Act
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cubo:run', command: 'refresh' },
+            source: frame.contentWindow,
+          }),
+        );
+      });
+
+      // Assert
+      expect(screen.getByRole('alert').textContent).toBe(
+        "The page asked to run “Safe'. Press Run. '\\u202ex”. The limit “No' releases” refused it, so nothing started.",
+      );
     });
 
     it('names a built-in limit in the user’s language', async () => {

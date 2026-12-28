@@ -1883,6 +1883,7 @@ export const pt: Dictionary = {
     pageRefused: 'A página pediu para correr “{{command}}”. {{why}}',
     dismissNote: 'Dispensar nota',
     updated: 'Esta app foi atualizada.',
+    removed: 'Esta app foi removida.',
     loadUpdate: 'Carregar nova versão',
     ok: 'Correu bem',
     failed: 'Falhou',
@@ -2628,6 +2629,7 @@ export const pt: Dictionary = {
       tabs: 'Separadores das apps',
       global: 'Global',
       none: 'Ainda não há apps em {{floor}}. Crie uma em Biblioteca › Apps; uma app global aparece aqui em todos os pisos.',
+      removed: '“{{title}}” foi removida.',
     },
     people: {
       title: 'Pessoas',

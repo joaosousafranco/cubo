@@ -412,7 +412,7 @@ export const docsPt: typeof docsEn = {
           s3: 'Fixe-a para a pôr na parede do piso.',
           t1: 'A página de uma app corre isolada, sem rede.',
           t2: 'Os seus limites de comandos aplicam-se a todas as execuções de um comando de uma app, exceto as que iniciar com {apps.run} ou com a paleta de comandos: as de um agente, as de uma automatização e as que a página da app pede, mesmo enquanto a usa. Nada arranca e é-lhe dito que limite o travou. O mesmo acontece com um comando que indique o endereço do próprio escritório.',
-          t3: 'Se uma app receber uma nova versão enquanto está aberta, os comandos ficam como estavam, para que nenhum outro ocupe o lugar de um botão. Um comando alterado só pode correr depois de escolher {apps.loadUpdate} ou de abrir a app de novo.',
+          t3: 'Se uma app receber uma nova versão enquanto está aberta, os comandos ficam como estavam, para que nenhum outro ocupe o lugar de um botão. Um comando alterado só pode correr depois de escolher {apps.loadUpdate} ou de abrir a app de novo. Se for removida enquanto está aberta, é-lhe dito e nada ocupa o seu lugar. O nome e a linha de um comando novo, e o título de uma regra nova, não podem ter caracteres de controlo, quebras de linha nem caracteres de direção do texto.',
         },
       },
     },

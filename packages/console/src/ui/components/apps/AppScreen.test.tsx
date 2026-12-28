@@ -68,6 +68,25 @@ describe('AppScreen', () => {
       });
     });
 
+    it('writes out what would not show in the name and the line of an app kept with it', async () => {
+      // Act
+      screenOf(
+        anApp({
+          commands: [
+            { name: 'refresh', title: 'Publish \u202Eenod', run: 'make \u202E# x', state: false },
+          ],
+        }),
+      );
+      await settle();
+
+      // Assert
+      const kept = screen.getByRole('listitem', { name: 'Publish \\u202eenod' });
+      expect([
+        kept.querySelector('span')?.textContent,
+        kept.querySelector('code')?.textContent,
+      ]).toEqual(['Publish \\u202eenod', 'make \\u202e# x']);
+    });
+
     it('keeps room for a lead’s note before the command ever ran, and none for a command without a lead', async () => {
       // Act
       screenOf(BOTH);

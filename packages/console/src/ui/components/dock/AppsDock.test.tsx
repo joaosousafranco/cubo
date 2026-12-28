@@ -149,21 +149,70 @@ describe('AppsDock', () => {
     });
   });
 
-  it('keeps the app on screen when another comes first, until it is removed', async () => {
+  it('keeps the app on screen when another comes first, and says so when it is removed', async () => {
     // Arrange
     const client = new FakeOfficeClient();
-    renderApps({}, [NOTES], client);
+    const { user } = renderApps({}, [NOTES], client);
     const emit = (apps: AppView[]) =>
       act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps }) }));
     const selected = () => tabs().find(([, is]) => is === 'true')?.[0];
     const first = anApp({ id: 'app-0', name: 'first', title: 'A first one', grants: NO_PAGE });
-
-    // Act
     await emit([first, NOTES]);
     const added = selected();
+
+    // Act
     await emit([first]);
+    const removed = {
+      selected: selected(),
+      said: screen.getByRole('alert').textContent,
+      commands: screen.queryByRole('list', { name: 'Commands' }),
+    };
+    await user.click(screen.getByRole('tab', { name: 'A first one' }));
 
     // Assert
-    expect([added, selected()]).toEqual(['Release notes', 'A first one']);
+    expect({ added, removed, picked: selected() }).toEqual({
+      added: 'Release notes',
+      removed: { selected: undefined, said: '“Release notes” was removed.', commands: null },
+      picked: 'A first one',
+    });
+  });
+
+  it('says the last app on the floor was removed', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderApps({}, [NOTES], client);
+
+    // Act
+    await act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps: [] }) }));
+
+    // Assert
+    expect(screen.getByRole('alert').textContent).toBe('“Release notes” was removed.');
+  });
+
+  it('shows a long description whole, and moves the focus to its tab once a new version loads', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderApps({}, [NOTES], client);
+    const described = screen.getByText(/On orders-api/);
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({ apps: [{ ...NOTES, description: 'Newer.' }] }),
+      }),
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Load new version' }));
+
+    // Assert
+    expect({
+      tabindex: described.getAttribute('tabindex'),
+      box: described.className,
+      focused: document.activeElement,
+    }).toEqual({
+      tabindex: '0',
+      box: expect.stringMatching(/^(?!.*(line-clamp|sr-only)).*max-h-10.*overflow-y-auto/),
+      focused: screen.getByRole('tab', { name: 'Release notes' }),
+    });
   });
 });
