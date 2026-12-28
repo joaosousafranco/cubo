@@ -52,7 +52,7 @@ const CLICK = { click: true } as const;
 /** Off the page: the button let go there clicks nothing. */
 const AWAY = { x: -1, y: -1 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
-const LOGIN = /(:\/\/)[^\s/?#\\"]*@/g;
+const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
 /** The addresses whose login the browser takes apart from the rest: only that of these is left out of a typed one. */
 const WEB_SCHEMES = ['http:', 'https:', 'ftp:', 'ws:', 'wss:'];
 /** What runs, or is read as written: a card shows it whole. */
@@ -669,8 +669,8 @@ export class WebTools extends ToolFamily {
 
   /** An address as the agent typed it, for a card: with no username or password, and all the rest as it is. */
   private shownAddress(typed: string): string {
-    const [viewed = ''] = /^\s*(?:view-source:\s*)*/i.exec(typed) ?? [];
-    const rest = typed.slice(viewed.length);
+    const rest = typed.replace(/^\s*(?:view-source:\s*)*/i, '');
+    const viewed = typed.slice(0, typed.length - rest.length);
     const url = URL.parse(this.browser.addressOf(rest));
     if (url && WEB_SCHEMES.includes(url.protocol) && (url.username || url.password)) {
       url.username = '';

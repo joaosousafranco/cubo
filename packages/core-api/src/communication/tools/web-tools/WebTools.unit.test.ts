@@ -397,6 +397,7 @@ describe('WebTools', () => {
       ['ada:se=cr(e)t;@example.com', 'example.com'],
       ['ada:p@ss@example.com:8080/a', 'example.com:8080/a'],
       ['find https://ada:secret@example.com', 'find https://example.com'],
+      ['https://example.com/?d=://data@', 'https://example.com/?d=://data@'],
     ])('keeps them off the card of web_go to %s, and goes where it says', async (typed, shown) => {
       // Arrange
       const { call, asked, live, userTab } = setup();
@@ -2199,6 +2200,25 @@ describe('WebTools, what a click lands on', () => {
 
     // Assert
     expect([reply.isError, presses(page)]).toEqual([true, []]);
+  });
+
+  it('says why the browser could not press the button', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab();
+    answering(page, {
+      point: PAY,
+      arm: () => {
+        page.failing = 'Target closed';
+        return true;
+      },
+    });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(reply).toEqual(refused('The browser could not do it: Target closed'));
   });
 
   it('releases where it pressed when only the words changed', async () => {
