@@ -491,6 +491,17 @@ describe('RuleMatching', () => {
       expect(held?.id).toBe(broken);
     });
 
+    it('leaves a file whose name only ends like a `**/name` limit', () => {
+      // Arrange
+      const limit = aRule({ id: 'named', kind: 'limit', limitOn: 'path', text: '**/name' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit([limit], editOf('othername'), '/work/app');
+
+      // Assert
+      expect(held).toBeUndefined();
+    });
+
     it.each([
       ['mac', undefined],
       ['windows', undefined],

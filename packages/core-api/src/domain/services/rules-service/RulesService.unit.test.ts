@@ -1144,6 +1144,35 @@ describe('RulesService', () => {
       expect(limit?.id).toBe('lock');
     });
 
+    const parentCopy = { taskId: 'parent', source: '/work/orders-api', path: '/copies/parent' };
+    it.each([
+      [
+        'a sub-task at the top of its parent’s copy',
+        aTask({ parentTaskId: 'parent' }),
+        aTask({ id: 'parent', copy: parentCopy }),
+        '/copies/parent/secret.txt',
+      ],
+      [
+        'a parent task at the top of its own copy',
+        aTask({ id: 'parent', copy: parentCopy }),
+        undefined,
+        '/copies/parent/secret.txt',
+      ],
+      ['a floor task at the top of the folder', aTask(), undefined, 'secret.txt'],
+    ])('holds a `**/name` limit for %s', async (_case, task, parent, path) => {
+      // Arrange
+      const { service } = setup([
+        aRule({ id: 'secret', kind: 'limit', limitOn: 'path', text: '**/secret.txt' }),
+      ]);
+      await service.load();
+
+      // Act
+      const limit = await service.broken(task, edit(path), parent);
+
+      // Assert
+      expect(limit?.id).toBe('secret');
+    });
+
     it('refuses the security limits’ risky commands and files, and lets the harmless ones pass', async () => {
       // Arrange
       const { service } = setup();
@@ -1356,8 +1385,8 @@ describe('RulesService', () => {
         'builtin:secret-ssh-ecdsa',
         'builtin:secret-ssh-dsa',
         'builtin:secret-ssh',
-        'builtin:secret-ssh-here',
-        'builtin:secret-ssh-ed25519-here',
+        'builtin:secret-ssh',
+        'builtin:secret-ssh-ed25519',
         undefined,
         undefined,
         undefined,

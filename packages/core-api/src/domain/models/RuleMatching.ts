@@ -304,7 +304,10 @@ export class RuleMatching {
     return text.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
 
-  /** A path pattern: `**` any folders, `*` within one name, `?` one character; it matches the whole path. */
+  /**
+   * A path pattern: `**` any folders, `*` within one name, `?` one character; it matches the whole path. A pattern that
+   * starts with `**` and a slash matches no folder too, so it holds a file at the top of the folder.
+   */
   globPattern(pattern: string): RegExp {
     const slashed = pattern.normalize().trim().replace(/\\/g, '/').replace(/^\.\//, '');
     const source = slashed
@@ -315,7 +318,8 @@ export class RuleMatching {
           .map((piece) => this.escapeRegExp(piece).replace(/\?/g, '[^/]'))
           .join('[^/]*'),
       )
-      .join('.*');
+      .join('.*')
+      .replace(/^\.\*\//, '(?:.*/)?');
     return new RegExp(`^${source}$`, 'is');
   }
 
