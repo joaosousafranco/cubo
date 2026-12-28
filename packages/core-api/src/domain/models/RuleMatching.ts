@@ -115,7 +115,7 @@ export class RuleMatching {
 
   /**
    * The limit a request breaks, if any: an edit, delete or move of a path, or a move to one, that matches a path limit
-   * (relative to the task's folder or to the second one given, or as written when it lies outside them), or a command that matches
+   * (relative to the task's folder when inside it, else to the second one given, or as written), or a command that matches
    * a command limit. Command limits apply to every request that names its command, whatever its kind.
    */
   brokenLimit(
@@ -130,8 +130,7 @@ export class RuleMatching {
     const kind = request.toolKind;
     if (kind !== undefined && EDIT_KINDS.includes(kind)) {
       const paths = [...(request.paths ?? []), ...(request.destinations ?? [])];
-      const roots = otherRoot === undefined ? [root] : [root, otherRoot];
-      const names = roots.flatMap((folder) => this.namesOf(folder, paths, host));
+      const names = this.namesOf(root, otherRoot, paths, host);
       const edited = limits.find((rule) => {
         if (rule.limitOn !== 'path') return false;
         const pattern = this.globPattern(rule.text);
@@ -232,25 +231,39 @@ export class RuleMatching {
   }
 
   /**
-   * What a path limit reads for paths under a folder: each as written and as what it names, so `.` and `..` never hide a
-   * file from its limit. Text is compared in one Unicode form, however it was typed.
+   * What a path limit reads for the paths a request names: each as written and as what it names, so `.` and `..` never
+   * hide a file from its limit. One inside the task's own folder is read from there alone; any other from the second
+   * folder too. Text is compared in one Unicode form, however it was typed.
    */
   private namesOf(
     root: string,
+    otherRoot: string | undefined,
     paths: readonly string[],
     host: HostPlatform | undefined,
   ): readonly string[] {
     const windows = host?.isWindows() ?? false;
     const caseless = windows || (host?.isMac() ?? false);
-    const folder = root.normalize();
-    const base = this.resolved(folder, folder, windows);
+    const folderOf = (given: string) => {
+      const written = given.normalize();
+      return { written, whole: this.resolved(written, written, windows) };
+    };
+    const own = folderOf(root);
+    const other = otherRoot === undefined ? undefined : folderOf(otherRoot);
     return paths.flatMap((path) => {
       const given = path.normalize();
-      return [
-        ...this.relativeTo(folder, given, caseless),
-        ...this.relativeTo(base, this.resolved(folder, given, windows), caseless),
+      const whole = this.resolved(own.whole, given, windows);
+      const read = (folder: typeof own) => [
+        ...this.relativeTo(folder.written, given, caseless),
+        ...this.relativeTo(folder.whole, whole, caseless),
       ];
+      if (other === undefined || this.isUnder(own.whole, whole, caseless)) return read(own);
+      return [...read(own), ...read(other)];
     });
+  }
+
+  private isUnder(root: string, path: string, caseless: boolean): boolean {
+    const prefix = `${root.replace(/\/+$/, '')}/`;
+    return caseless ? path.toLowerCase().startsWith(prefix.toLowerCase()) : path.startsWith(prefix);
   }
 
   /**

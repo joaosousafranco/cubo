@@ -177,7 +177,7 @@ export class Workshops {
         },
         onReach: REACH_UNHEEDED,
         onPermission: async (request) =>
-          request.question ? this.asked(id, request) : this.decided(id, request, folder),
+          request.question ? this.asked(id, request) : this.decided(id, request, folder, kind),
       },
     });
     if (failure) return this.abandoned(folder, failure);
@@ -334,13 +334,16 @@ export class Workshops {
     workshopId: string,
     request: AgentPermissionRequest,
     folder: string,
+    kind: WorkshopKind,
   ): PermissionDecision {
-    const decision = this.workshopRules.workshopDecision(request, folder);
+    const decision = this.workshopRules.workshopDecision(request, folder, kind);
     if (this.workshopRules.refusedWrite(request, decision)) {
       this.book.record(WORKSHOPS_FLOOR, workshopId, {
         type: 'notice',
         severity: 'warning',
-        text: 'office:workshop-write-refused',
+        text: this.workshopRules.unreadOnly(request, folder, kind)
+          ? 'office:workshop-write-refused-size'
+          : 'office:workshop-write-refused',
       });
     }
     return decision;

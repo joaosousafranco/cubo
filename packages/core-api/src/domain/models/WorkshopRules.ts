@@ -31,18 +31,6 @@ import { SkillFiles } from './SkillFiles';
 import type { NamedFiles, PermissionRequest } from './Task';
 import { DRAFT_FILES, type RuleDraft } from './Workshop';
 
-/** Letters of any language, digits, `_`, `-`, spaces and dots, never a dot or a space first. */
-const NAME = String.raw`[\p{L}\p{M}\p{N}_-][\p{L}\p{M}\p{N}_ .-]*`;
-/**
- * Such names, one under another, and `./` before them or not. A file's name may start with one dot, a folder's may not,
- * nor the file that names tool servers: a harness reads its own settings from those.
- */
-const PLAIN_RELATIVE_PATH = new RegExp(
-  String.raw`^(?:\.[/\\])*(?:${NAME}[/\\])*(?!\.mcp\.json[ .]*$)\.?${NAME}$`,
-  // Without case, as a system may take one name for another.
-  'iu',
-);
-
 /** The words of a list as prose: `a, b or c`. */
 /** The kinds a workshop drafts: a rule written as a sentence is not drafted as a RULE.md. */
 const DRAFTED_KINDS = RULE_KINDS.filter(
@@ -203,12 +191,30 @@ export class WorkshopRules {
     );
   }
 
-  /** As `isInside`, for a path a request names: a relative one is read from the workshop's own folder. */
-  private writesInside(path: string, folder: string): boolean {
+  /** As `isInside`, for a path a request names; of the relative ones, only the workshop's own draft. */
+  private writesInside(path: string, folder: string, kind: WorkshopKind): boolean {
     // Rooted or on a drive: not relative.
     if (/^(?:[/\\]|[A-Za-z]:[/\\])/.test(path)) return this.isInside(path, folder);
-    // Only plain names: nothing a tool could read as another place, such as a scheme, a variable or a home folder.
-    return PLAIN_RELATIVE_PATH.test(path);
+    return path === DRAFT_FILES[kind] || path === `./${DRAFT_FILES[kind]}`;
+  }
+
+  /** Every file a request names, as a write of them would have to be allowed. */
+  private allInside(
+    request: Pick<PermissionRequest, 'paths'> & NamedFiles,
+    folder: string,
+    kind: WorkshopKind,
+  ): boolean {
+    const named = [...(request.paths ?? []), ...(request.destinations ?? [])];
+    return named.every((path) => this.writesInside(path, folder, kind));
+  }
+
+  /** Whether part of a request was not read and nothing that was read is a reason to refuse it. */
+  unreadOnly(
+    request: Pick<PermissionRequest, 'paths' | 'partlyUnread'> & NamedFiles,
+    folder: string,
+    kind: WorkshopKind,
+  ): boolean {
+    return request.partlyUnread === true && this.allInside(request, folder, kind);
   }
 
   /**
@@ -220,14 +226,13 @@ export class WorkshopRules {
     request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths' | 'partlyUnread'> &
       NamedFiles,
     folder: string,
+    kind: WorkshopKind,
   ): PermissionDecision {
     // Nobody is there to choose between two ways of allowing once.
     if (request.options.filter((option) => option.kind === 'allow_once').length > 1) {
       return this.permissionPolicy.readOnlyDecision({ options: request.options });
     }
-    const paths = request.paths ?? [];
-    const named = [...paths, ...(request.destinations ?? [])];
-    const inside = paths.length > 0 && named.every((path) => this.writesInside(path, folder));
+    const inside = (request.paths?.length ?? 0) > 0 && this.allInside(request, folder, kind);
     if (!this.writes(request) || request.partlyUnread || request.unlocated || !inside) {
       return this.permissionPolicy.readOnlyDecision(request);
     }

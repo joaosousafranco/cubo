@@ -581,6 +581,23 @@ describe('ACPTranslation', () => {
       expect(request.destinations).toBeUndefined();
     });
 
+    it.each(['to', 'target'])(
+      'reads %s as a destination where only an earlier report said it is a move',
+      (key) => {
+        // Arrange
+        const toolCall = { toolCallId: 't1', rawInput: { path: '/w/a', [key]: '/w/b' } };
+
+        // Act
+        const request = translation.permissionRequestFrom(
+          { sessionId: 's1', toolCall, options: [] },
+          { toolCall: { ...toolCall }, reportedKind: 'move' },
+        );
+
+        // Assert
+        expect(request.destinations).toEqual(['/w/b']);
+      },
+    );
+
     // Digests taken from main's code: a rule saved there still covers the very same request.
     it.each([
       [

@@ -1105,6 +1105,23 @@ describe('RulesService', () => {
       requestedAt: TEST_NOW,
     });
 
+    it('holds a path limit for a task in its own copy that edits in the floor’s folder', async () => {
+      // Arrange
+      const { service } = setup([
+        aRule({ id: 'lock', kind: 'limit', limitOn: 'path', text: 'package-lock.json' }),
+      ]);
+      await service.load();
+      const task = aTask({
+        copy: { taskId: 'task-1', source: '/work/orders-api', path: '/copies/task-1' },
+      });
+
+      // Act
+      const limit = await service.broken(task, edit('/work/orders-api/package-lock.json'));
+
+      // Assert
+      expect(limit?.id).toBe('lock');
+    });
+
     it.each([
       ['its parent’s copy', '/copies/parent/package-lock.json'],
       ['the floor’s folder', '/work/orders-api/package-lock.json'],

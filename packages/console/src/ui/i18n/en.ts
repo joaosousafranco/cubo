@@ -435,6 +435,8 @@ export const en = {
         'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
       workshopWriteRefused:
         'Cubo refused a change the agent asked for: a workshop only lets it write a file that Cubo can see is in the workshop’s own folder.',
+      workshopWriteRefusedSize:
+        'Cubo refused a change the agent asked for: it was too large for Cubo to read in full.',
       accessCancelled:
         'You stopped this task: Cubo may not use its folder. Restart it once your account has the access back.',
       accessInPlace:

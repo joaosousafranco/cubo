@@ -258,6 +258,28 @@ describe('Workshops', () => {
     expect(await said('workshop-1')).toEqual(['user', 'warning: office:workshop-write-refused']);
   });
 
+  it('says in the conversation when it refused a write because of its size', async () => {
+    // Arrange
+    const { workshops, runtime, said } = setup();
+    await workshops.start('skill', 'A lint skill');
+
+    // Act
+    await runtime.lastSession.requestPermission({
+      id: 'p',
+      title: 'Write',
+      toolKind: 'edit',
+      paths: ['/workshops/workshop-1/SKILL.md'],
+      partlyUnread: true,
+      options: [{ id: 'no', name: 'Reject', kind: 'reject_once' }],
+    });
+
+    // Assert
+    expect(await said('workshop-1')).toEqual([
+      'user',
+      'warning: office:workshop-write-refused-size',
+    ]);
+  });
+
   describe("the agent's questions", () => {
     const question = (id: string) => ({
       id,

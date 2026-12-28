@@ -474,6 +474,52 @@ describe('RuleMatching', () => {
       expect(broken?.id).toBe('lock');
     });
 
+    it.each([
+      ['inside the task’s own folder', '/floors/t/copy/files/src/a.ts', undefined],
+      ['relative to the task’s own folder', 'src/a.ts', undefined],
+      ['in the floor’s folder', '/work/files/a.ts', 'files'],
+    ])('reads a path %s against one folder', (_case, path, broken) => {
+      // Arrange
+      const limit = aRule({ id: 'files', kind: 'limit', limitOn: 'path', text: '**/files/**' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit([limit], editOf(path), '/floors/t/copy/files', {
+        otherRoot: '/work/files',
+      });
+
+      // Assert
+      expect(held?.id).toBe(broken);
+    });
+
+    it.each([
+      ['by a `..` out of its own folder', '/copies/task-1/../../work/app/package-lock.json'],
+      ['by its whole path', '/work/app/package-lock.json'],
+    ])('holds a limit on a file of the floor’s folder reached %s', (_case, path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(rules, editOf(path), '/copies/task-1', {
+        otherRoot: '/work/app',
+      });
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it('holds a limit written as a whole path on a file of the floor’s folder', () => {
+      // Arrange
+      const limit = aRule({ id: 'whole', kind: 'limit', limitOn: 'path', text: '/work/app/a.ts' });
+
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        [limit],
+        editOf('/work/app/a.ts'),
+        '/copies/task-1',
+        { otherRoot: '/work/app' },
+      );
+
+      // Assert
+      expect(broken?.id).toBe('whole');
+    });
+
     it('builds the pattern of each path limit once, however many paths the request names', () => {
       // Arrange
       const built = vi.spyOn(models.ruleMatching, 'globPattern');

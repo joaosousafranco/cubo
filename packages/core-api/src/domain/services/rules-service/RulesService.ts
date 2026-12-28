@@ -186,8 +186,8 @@ export class RulesService implements LimitKeeper {
   }
 
   /**
-   * The limit a task's request breaks, matched against paths in the folder it works in: a sub-task's is its parent's,
-   * and it is held in the floor's folder as well.
+   * The limit a task's request breaks, matched against paths in the folder it works in (a sub-task's is its parent's),
+   * and against paths outside it as the floor's folder names them.
    */
   async broken(
     task: Task,
@@ -201,7 +201,7 @@ export class RulesService implements LimitKeeper {
       rules,
       request,
       this.taskLifecycle.folderOf(task, parent) ?? floor?.path ?? '',
-      { host: this.platform, ...(task.parentTaskId ? { otherRoot: floor?.path } : {}) },
+      { host: this.platform, otherRoot: floor?.path },
     );
   }
 

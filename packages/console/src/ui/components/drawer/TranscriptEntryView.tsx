@@ -64,6 +64,7 @@ const NOTICE_KEYS = {
   'office:worktree-in-place': 'drawer.notice.worktreeInPlace',
   'office:access-cancelled': 'drawer.notice.accessCancelled',
   'office:workshop-write-refused': 'drawer.notice.workshopWriteRefused',
+  'office:workshop-write-refused-size': 'drawer.notice.workshopWriteRefusedSize',
 } as const;
 
 const isNoticeCode = (text: string): text is keyof typeof NOTICE_KEYS =>

@@ -277,8 +277,9 @@ export class ACPTranslation {
     completed: CompletedCall = { toolCall: params.toolCall },
   ): AgentPermissionRequest {
     const { toolCall: filled, reportedKind, tooLong } = completed;
-    const asked = this.requestFrom(params.toolCall, params.options);
-    const full = filled === params.toolCall ? asked : this.requestFrom(filled, params.options);
+    const asked = this.requestFrom(params.toolCall, params.options, reportedKind);
+    const full =
+      filled === params.toolCall ? asked : this.requestFrom(filled, params.options, reportedKind);
     const changed = asked.title !== full.title || asked.detail !== full.detail;
     const read = `${asked.title}\n${asked.detail ?? ''}`;
     const unchanged = full.command === undefined && read === `${full.title}\n${full.detail ?? ''}`;
@@ -306,13 +307,16 @@ export class ACPTranslation {
   private requestFrom(
     toolCall: acp.ToolCallUpdate,
     options: readonly acp.PermissionOption[],
+    reportedKind?: acp.ToolKind,
   ): AgentPermissionRequest {
     const text = this.textFrom(toolCall);
     const { detail, detailCut } = this.onCard(text);
     const paths = this.pathsOf(toolCall);
     const locations = (toolCall.locations ?? []).map((location) => location.path);
     const destinationKeys =
-      toolCall.kind === 'move' ? [...DESTINATION_KEYS, ...MOVE_DESTINATION_KEYS] : DESTINATION_KEYS;
+      (toolCall.kind ?? reportedKind) === 'move'
+        ? [...DESTINATION_KEYS, ...MOVE_DESTINATION_KEYS]
+        : DESTINATION_KEYS;
     const destinations = this.namedUnder(destinationKeys, toolCall);
     return {
       id: toolCall.toolCallId,

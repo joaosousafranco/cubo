@@ -301,6 +301,10 @@ describe('TranscriptEntryView', () => {
         'Cubo refused a change the agent asked for: a workshop only lets it write a file that Cubo can see is in the workshop’s own folder.',
       ],
       [
+        'office:workshop-write-refused-size',
+        'Cubo refused a change the agent asked for: it was too large for Cubo to read in full.',
+      ],
+      [
         'office:packet-failed',
         'Cubo could not get this work ready for review after it restarted. Send the task a message to carry on.',
       ],
