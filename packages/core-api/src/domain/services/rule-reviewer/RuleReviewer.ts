@@ -216,7 +216,11 @@ export class RuleReviewer {
       }
       const root = this.rootOf(task);
       const { run, count: used } = this.usedBy(root);
-      if (used >= TASK_REVIEW_BUDGET) return settled(this.spentOut(used));
+      if (used >= TASK_REVIEW_BUDGET) {
+        // The run is noted with no check left too, so that a later one starts the count again.
+        this.used.set(root, { run, count: used });
+        return settled(this.spentOut(used));
+      }
       this.used.set(root, { run, count: used + 1 });
       const judge = { harnessId, checks: { used: used + 1, limit: TASK_REVIEW_BUDGET } };
       const verdict = await this.ask(asked, action, rules, judge);
@@ -347,7 +351,6 @@ export class RuleReviewer {
     return reviews;
   }
 
-  /** Keeps the stricter of this decision and one kept meanwhile for the same request, and gives that one. */
   /** A decision used again: nothing was asked, so it cost nothing. */
   private again(decision: Decision): Decision {
     const { tokens: _tokens, checks: _checks, ...review } = decision.review;

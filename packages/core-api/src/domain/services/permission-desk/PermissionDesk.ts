@@ -221,6 +221,7 @@ export class PermissionDesk {
   ) {
     journal.onClosed((task) => {
       this.abortChecks(task.id);
+      this.turns.delete(task.id);
       // Only for good: the reviewer keeps the budget a task shares with those still open.
       reviewer.forget(task.id);
     });
@@ -820,6 +821,8 @@ export class PermissionDesk {
     );
     if (at < 0) return false;
     passes.splice(at, 1);
+    // The start it covered is the one the check’s “no rule applies” was to spare: the next is checked again.
+    this.useUnruled(task.id, run);
     return true;
   }
 

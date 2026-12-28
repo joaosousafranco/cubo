@@ -1113,6 +1113,18 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       ]);
     });
 
+    it('lets go of the count of turns of a closed task', async () => {
+      // Arrange
+      const desked = await office();
+      desked.permissions.turnStarted('task-1');
+
+      // Act
+      desked.journal.save({ ...desked.now(), status: 'closed' });
+
+      // Assert
+      expect(desked.permissions['turns'].has('task-1')).toBe(false);
+    });
+
     it('answers a request of a removed task as cancelled', async () => {
       // Arrange
       const slow = later<RuleReviewVerdict>();
@@ -1317,6 +1329,22 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
 
       // Act
       change(desked);
+      await start(desked);
+
+      // Assert
+      expect(desked.check).toHaveBeenCalledTimes(2);
+    });
+
+    it('is checked again once the person’s pass for it was spent', async () => {
+      // Arrange
+      const desked = await office({ task: taskAt('ask') });
+      const asking = desked.permissions.ask('task-1', request, INPUT);
+      await flush();
+      desked.permissions.answer('task-1', desked.card()!.id, 'ok');
+      await asking;
+      await desked.permissions.commandToStart('task-1', RUN);
+
+      // Act
       await start(desked);
 
       // Assert
