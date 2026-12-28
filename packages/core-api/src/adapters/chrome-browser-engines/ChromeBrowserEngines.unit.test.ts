@@ -147,12 +147,7 @@ describe('ChromeBrowserEngines', () => {
     // Assert
     expect([page.id, socket.methods().slice(4), onSession(socket, 'Page.enable')]).toEqual([
       'target-1',
-      [
-        'Target.createTarget',
-        'Target.attachToTarget',
-        'Page.enable',
-        'Runtime.enable',
-      ],
+      ['Target.createTarget', 'Target.attachToTarget', 'Page.enable', 'Runtime.enable'],
       [{ params: {}, sessionId: 'session-1' }],
     ]);
   });
@@ -471,10 +466,7 @@ describe('ChromeBrowserEngines', () => {
       ['not isolated', { auxData: { type: 'default', frameId: 'target-1' } }],
     ])('runs nothing in a world that is %s', async (_case, context) => {
       // Arrange
-      const socket = withWorld(
-        { 'Page.createIsolatedWorld': { executionContextId: 7 } },
-        context,
-      );
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } }, context);
       const { page } = await aPage(socket);
 
       // Act
@@ -500,10 +492,7 @@ describe('ChromeBrowserEngines', () => {
       const value = await page.inspect('document.title');
 
       // Assert
-      expect(value).toEqual([
-        undefined,
-        new BrowserFailure('The page changed while it was read.'),
-      ]);
+      expect(value).toEqual([undefined, new BrowserFailure('The page changed while it was read.')]);
     });
 
     it.each<[string, Replies, string]>([

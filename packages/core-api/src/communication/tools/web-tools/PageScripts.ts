@@ -14,6 +14,8 @@ export type PageCommand =
       /** Read what is at this point, as it is, without scrolling to the element. */
       readonly at?: { readonly x: number; readonly y: number };
     }
+  /** Forgets where the last press landed, so the next one is recorded. */
+  | { readonly do: 'arm' }
   | { readonly do: 'focus'; readonly ref: number; readonly clear: boolean }
   | { readonly do: 'select'; readonly ref: number; readonly values: readonly string[] }
   | { readonly do: 'contains'; readonly text: string }
@@ -80,7 +82,7 @@ export class PageScripts {
     /** The most elements looked through for words CSS writes; a larger one was not read whole. */
     const STYLED = 2000;
     /** The elements that hold a document of their own, which takes the clicks made on it. */
-    const FRAMES = ['iframe', 'frame', 'object', 'embed'];
+    const FRAMES = ['iframe', 'frame', 'fencedframe', 'object', 'embed'];
     /** List markers that are only a sign. */
     const MARKS = ['', 'none', 'disc', 'circle', 'square', 'disclosure-open', 'disclosure-closed'];
     const root = document.body ?? document.documentElement;
@@ -90,14 +92,19 @@ export class PageScripts {
     // A page's words go inside quotes on the card: none of their own may end them.
     const escaped = (text: string) => text.replace(/["\\]/g, '\\$&');
     const quoted = (text: string) => `"${escaped(text)}"`;
+    /** What a card may show of a line with an address in it: never a username or password. */
+    const unsigned = (text: string) =>
+      text.replace(/([a-z][a-z\d+.-]*:\/\/)[^\s/?#\\"']*@/gi, '$1');
     const page = { title: document.title, url: location.href };
 
-    const hidden = (element: Element): boolean => {
-      if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true')
-        return true;
+    /** Whether the page shows nothing of an element to a person looking. */
+    const unshown = (element: Element): boolean => {
+      if (element.hasAttribute('hidden')) return true;
       const style = getComputedStyle(element);
       return style.display === 'none' || style.visibility === 'hidden';
     };
+    const hidden = (element: Element): boolean =>
+      element.getAttribute('aria-hidden') === 'true' || unshown(element);
 
     const roleOf = (element: Element): string | undefined => {
       // A role goes on the card outside any quotes, so only a plain word of the page's is taken: the first, as ARIA does.
@@ -132,14 +139,18 @@ export class PageScripts {
       return squash(pictures.map((each) => each.getAttribute('alt') ?? each.textContent).join(' '));
     };
 
-    const nameOf = (element: Element): string => {
-      const label = squash(element.getAttribute('aria-label'));
-      if (label) return label;
+    /** The name the page gives an element apart from its content: `aria-label`, or what `aria-labelledby` points at. */
+    const ariaName = (element: Element): string => {
       const ids = squash(element.getAttribute('aria-labelledby')).split(' ').filter(Boolean);
-      const labelledBy = squash(
-        ids.map((id) => document.getElementById(id)?.textContent).join(' '),
+      return (
+        squash(element.getAttribute('aria-label')) ||
+        squash(ids.map((id) => document.getElementById(id)?.textContent).join(' '))
       );
-      if (labelledBy) return labelledBy;
+    };
+
+    const nameOf = (element: Element): string => {
+      const given = ariaName(element);
+      if (given) return given;
       const field =
         element instanceof HTMLInputElement ||
         element instanceof HTMLTextAreaElement ||
@@ -190,7 +201,7 @@ export class PageScripts {
       }
       if (element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true')
         line += ' [disabled]';
-      return line;
+      return unsigned(line);
     };
 
     /**
@@ -315,13 +326,11 @@ export class PageScripts {
 
     /** A control by what it is and calls itself, never by the label that is pressed for it. */
     const controlName = (control: Element): string => {
-      const ids = squash(control.getAttribute('aria-labelledby')).split(' ').filter(Boolean);
       const name =
-        squash(control.getAttribute('aria-label')) ||
-        squash(ids.map((id) => document.getElementById(id)?.textContent).join(' ')) ||
+        ariaName(control) ||
         visibleText(control) ||
         squash(control.getAttribute('title') ?? control.getAttribute('name') ?? control.id);
-      return `- ${roleOf(control)}${name ? ` ${quoted(name)}` : ''}`;
+      return unsigned(`- ${roleOf(control)}${name ? ` ${quoted(name)}` : ''}`);
     };
 
     /** The link a click follows: the nearest anchor around it that leads somewhere. */
@@ -391,8 +400,12 @@ export class PageScripts {
         ...(text.length > SEEN_TEXT ? ['cut'] : []),
         ...(moving ? ['moving'] : []),
         ...(styledUnread(element) || (within ? styledUnread(within) : false) ? ['css'] : []),
-        // A button with no words is a picture: what it shows was not read.
-        ...(!text && roleOf(element) === 'button' ? ['textless'] : []),
+        // A button with no words and no name is a picture: what it shows was not read.
+        ...(!text &&
+        roleOf(element) === 'button' &&
+        !(ariaName(element) || squash(element.getAttribute('title')) || pictured(element))
+          ? ['textless']
+          : []),
       ];
       return {
         fields: {
@@ -499,7 +512,27 @@ export class PageScripts {
       return element;
     };
 
+    /**
+     * Notes where each press the browser itself makes lands, in the office's own world; a page's scripts can neither
+     * see the note nor write it. A pointer press, since a page that takes it may keep the mouse's from following.
+     */
+    const listen = () => {
+      if (Reflect.get(globalThis, 'cuboListens') === true) return;
+      Reflect.set(globalThis, 'cuboListens', true);
+      addEventListener(
+        'pointerdown',
+        (event) => {
+          if (event.isTrusted) Reflect.set(globalThis, 'cuboPressed', event.composedPath()[0]);
+        },
+        true,
+      );
+    };
+
     switch (command.do) {
+      case 'arm':
+        listen();
+        Reflect.set(globalThis, 'cuboPressed', undefined);
+        return true;
       case 'snapshot': {
         for (const element of marked()) element.removeAttribute(REF);
         next = 1;
@@ -575,6 +608,9 @@ export class PageScripts {
         )
           unread.push('shadow');
         const label = described(element, role, command.ref);
+        // Read at a point, under a press: whether that press landed on the element.
+        const pressed: unknown = command.at && Reflect.get(globalThis, 'cuboPressed');
+        const landed = pressed instanceof Element && chainOf(pressed).includes(element);
         const focused = deepFocus();
         return {
           found: true,
@@ -583,10 +619,12 @@ export class PageScripts {
           ...fields,
           ...(unread.length > 0 ? { unread } : {}),
           ...(blocked ? { blocked: true } : {}),
+          ...(landed ? { landed: true } : {}),
           ...(focused && chainOf(focused).includes(element) ? { focused: true } : {}),
           x,
           y,
-          visible: box.width > 0 && box.height > 0 && !hidden(element),
+          // A menu hides all but itself from screen readers as it opens, its own button among them: still in sight.
+          visible: box.width > 0 && box.height > 0 && !(landed ? unshown : hidden)(element),
         };
       }
       case 'focus': {
@@ -647,7 +685,9 @@ export class PageScripts {
           const source = element.getAttribute('src');
           return {
             url: page.url,
-            ...labelled(`a frame: ${quoted(name)} ${source === null ? '' : addressOf(source)}`),
+            ...labelled(
+              unsigned(`a frame: ${quoted(name)} ${source === null ? '' : addressOf(source)}`),
+            ),
             unread: ['frame'],
           };
         }

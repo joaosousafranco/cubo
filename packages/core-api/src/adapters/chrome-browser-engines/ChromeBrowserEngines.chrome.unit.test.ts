@@ -198,7 +198,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     const slow = mock<CdpSockets>({
       open: async (endpoint: string) => {
         const [socket, failure] = await sockets.open(endpoint);
-        if (!socket) return Fail(failure);
+        if (failure) return Fail(failure);
         return Ok<CdpSocket>({
           send: (text) => {
             if (holding && JSON.parse(text).method === 'Runtime.evaluate') {

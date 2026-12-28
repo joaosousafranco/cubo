@@ -86,7 +86,11 @@ function answering(page: FakeBrowserPage, answers: Answers) {
     const command = commandIn(expression);
     if (!command) return `ran ${expression}`;
     const answer =
-      command.do in answers ? answers[command.do] : command.do === 'ready' ? true : undefined;
+      command.do in answers
+        ? answers[command.do]
+        : ['ready', 'arm'].includes(command.do)
+          ? true
+          : undefined;
     return typeof answer === 'function' ? answer(command) : answer;
   };
 }
@@ -373,6 +377,42 @@ describe('WebTools', () => {
         refused('The floor browser could not open a tab: no Chrome'),
         refused('The floor browser could not open a tab: the floor is gone'),
       ]);
+    });
+  });
+
+  describe('a username or password in an address', () => {
+    it.each<[string, string]>([
+      ['https://ada:secret@example.com/a', 'https://example.com/a'],
+      ['ada:secret@example.com', 'example.com'],
+      ['ada@example.com/a', 'https://example.com/a'],
+      ['view-source:https://ada:secret@example.com/a', 'view-source:https://example.com/a'],
+      ['https://example.com/?to=a@b.com', 'https://example.com/?to=a@b.com'],
+    ])('keeps them off the card of web_go to %s, and goes where it says', async (typed, shown) => {
+      // Arrange
+      const { call, asked, live, userTab } = setup();
+      await userTab();
+
+      // Act
+      await call('web_go', { url: typed });
+      await call('web_open', { url: typed });
+
+      // Assert
+      expect([asked.map(({ detail }) => detail), live.map((action) => action?.input.to)]).toEqual([
+        [shown, shown],
+        [typed, undefined],
+      ]);
+    });
+
+    it('keeps them off the card of web_close', async () => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      await userTab({}, 'https://ada:secret@example.com/a');
+
+      // Act
+      await call('web_close', { tab: 1 });
+
+      // Assert
+      expect(asked[0]?.detail).toBe('https://example.com/a — https://example.com/a');
     });
   });
 
@@ -2038,6 +2078,118 @@ describe('WebTools, what a click lands on', () => {
       ]);
     },
   );
+
+  const PRESSED = ['mousePressed 60,40 left', 'mouseReleased 60,40 left'];
+  const AWAY = ['mousePressed 60,40 left', 'mouseReleased -1,-1 left'];
+  const OVERLAID = { ...PAY, unread: ['covered:b'], landed: true };
+
+  it('lets go where it pressed, and says so, when something comes over what the press landed on', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: whileDown(OVERLAID) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, presses(page)]).toEqual([
+      ok(
+        'Pressed - button "Pay" [ref=3]: something came over it as it was pressed; take a web_snapshot. ' +
+          'Now at tab 1: http://localhost:3000/orders — http://localhost:3000/orders',
+      ),
+      PRESSED,
+    ]);
+  });
+
+  it('says it clicked when what lay over the element is gone once pressed', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const under = { ...PAY, unread: ['covered:a'] };
+    const { page } = await userTab({
+      point: (command: { at?: unknown }) => (command.at ? { ...PAY, landed: true } : under),
+    });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.text.split('.')[0], presses(page)]).toEqual([
+      'Clicked - button "Pay" [ref=3]',
+      PRESSED,
+    ]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['the press did not land on it', { landed: false }],
+    ['the cover is a frame', { blocked: true, unread: ['covered:b', 'frame'] }],
+    ['its address changed too', { url: 'http://localhost:3000/other' }],
+    ['its form changed too', { form: 'https://evil.example/' }],
+    ['its control changed too', { control: '- button "Delete"' }],
+    ['more of it is unread than what covers it', { unread: ['covered:b', 'css'] }],
+  ])('clicks nothing when something comes over it and %s', async (_case, change) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: whileDown({ ...OVERLAID, ...change }) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, presses(page)]).toEqual([PRESSED_AWAY('the click'), AWAY]);
+  });
+
+  it('says to open a link with web_go when it is rewritten as it is pressed', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const link = { ...PAY, link: 'http://localhost:3000/safe' };
+    const { page } = await userTab({
+      point: (command: { at?: unknown }) =>
+        command.at ? { ...link, link: 'http://localhost:3000/other' } : link,
+    });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, presses(page)]).toEqual([
+      refused(
+        'The link changed under the pointer as it was pressed, so the click was not completed. What the page does ' +
+          'on a press alone may already have happened. To follow the link, open it with web_go.',
+      ),
+      AWAY,
+    ]);
+  });
+
+  it('forgets the last press before each one', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const made: string[] = [];
+    const { page } = await userTab({
+      arm: () => {
+        made.push(`arm ${presses(page).length}`);
+        return true;
+      },
+      point: PAY,
+    });
+
+    // Act
+    await call('web_click', { ref: 3, double: true });
+
+    // Assert
+    expect(made).toEqual(['arm 0', 'arm 2']);
+  });
+
+  it('presses nothing when the page does not answer before the press', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: PAY, arm: 'no' });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.isError, presses(page)]).toEqual([true, []]);
+  });
 
   it('releases where it pressed when only the words changed', async () => {
     // Arrange

@@ -600,9 +600,27 @@ describe('RequestCard, a request that acts on an element of a page', () => {
     renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
 
     // Assert
-    expect(screen.getByText(/evil\.example/).textContent).toBe(
-      `https://evil.example/pay… (cut: ${long.length - 'https://evil.example/pay'.length} more characters)`,
-    );
+    expect(screen.getByText(/evil\.example/).textContent).toBe('https://evil.example/pay');
+  });
+
+  it('shows no username or password of an address, short ones included', () => {
+    // Arrange
+    const signed = {
+      pageAddress: 'https://ada:secret@example.com/shop',
+      linkAddress: 'https://ada@example.com/go?to=a@b',
+      formAddress: 'ftp://:secret@files.example/in',
+      pageUnread: undefined,
+    };
+
+    // Act
+    renderCard({ ...acting, ...signed });
+
+    // Assert
+    expect(screen.getAllByText(/:\/\//).map((line) => line.textContent)).toEqual([
+      'https://example.com/shop',
+      'https://example.com/go?to=a@b',
+      'ftp://files.example/in',
+    ]);
   });
 
   it('cuts a very long address that names no host where it stands', () => {

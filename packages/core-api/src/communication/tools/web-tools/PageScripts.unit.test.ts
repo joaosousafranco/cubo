@@ -1556,6 +1556,131 @@ function pointedUnder(html: string, hit: string, command: { click?: true } = {})
   return Object(onPage({ do: 'point', ref: 1, ...command }));
 }
 
+describe('onPage, a username or password in an address', () => {
+  it('leaves them out of a label, and keeps the address whole to compare', () => {
+    // Arrange
+    show('<a data-xpo-ref="1" href="https://ada:secret@example.com/a">https://ada@example.com</a>');
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect([answer.label, answer.link]).toEqual([
+      '- link "https://example.com" [ref=1] → https://example.com/a',
+      'https://ada:secret@example.com/a',
+    ]);
+  });
+
+  it('leaves them out of the control a label acts on, and of a frame’s address', () => {
+    // Arrange
+    show(
+      '<label data-xpo-ref="1" for="d">Go</label><button id="d" aria-label="https://ada:x@example.com">d</button>' +
+        '<iframe tabindex="0" title="Pay" src="https://ada:secret@example.com/pay"></iframe>',
+    );
+    const pointed = Object(onPage({ do: 'point', ref: 1 }));
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect([pointed.control, answer.label]).toEqual([
+      '- button "https://example.com"',
+      'a frame: "Pay" https://example.com/pay',
+    ]);
+  });
+});
+
+describe('onPage, where a press lands', () => {
+  /** The press listener the script puts on the window, and a way to make the browser's own press on an element. */
+  function armed() {
+    Reflect.deleteProperty(globalThis, 'cuboListens');
+    const added = vi.spyOn(window, 'addEventListener');
+    onPage({ do: 'arm' });
+    const [type, listener, capture] = added.mock.calls[0] ?? [];
+    const press = (selector: string, isTrusted = true) => {
+      const target = document.querySelector(selector);
+      if (typeof listener === 'function')
+        Reflect.apply(listener, window, [{ isTrusted, composedPath: () => [target] }]);
+    };
+    return { added, type, capture, press };
+  }
+  const read = () => Object(onPage({ do: 'point', ref: 1, at: { x: 7, y: 9 } }));
+  const PAGE = '<button data-xpo-ref="1"><b>Go</b></button><p>over</p>';
+
+  it('listens once, before the page’s own handlers, for a press on its way down', () => {
+    // Arrange
+    show(PAGE);
+    const { added, type, capture } = armed();
+
+    // Act
+    const again = onPage({ do: 'arm' });
+
+    // Assert
+    expect([again, added.mock.calls.length, type, capture]).toEqual([true, 1, 'pointerdown', true]);
+  });
+
+  it.each<[string, string, boolean, boolean | undefined]>([
+    ['the element', 'button', true, true],
+    ['what is inside it', 'b', true, true],
+    ['something else', 'p', true, undefined],
+    ['the element, by the page’s own script', 'button', false, undefined],
+  ])('says whether a press landed on the element: on %s', (_case, on, trusted, landed) => {
+    // Arrange
+    show(PAGE);
+    const { press } = armed();
+
+    // Act
+    press(on, trusted);
+
+    // Assert
+    expect(read().landed).toBe(landed);
+  });
+
+  it('forgets the press once armed again', () => {
+    // Arrange
+    show(PAGE);
+    const { press } = armed();
+    press('button');
+
+    // Act
+    onPage({ do: 'arm' });
+
+    // Assert
+    expect(read().landed).toBeUndefined();
+  });
+
+  it('keeps a button in sight that a menu hides from screen readers as the press opens it', () => {
+    // Arrange
+    show('<button data-xpo-ref="1">Actions</button>');
+    boxed('button');
+    const { press } = armed();
+    press('button');
+    document.querySelector('button')!.setAttribute('aria-hidden', 'true');
+
+    // Act
+    const [under, plain] = [read(), Object(onPage({ do: 'point', ref: 1 }))];
+
+    // Assert
+    expect([under.visible, plain.visible]).toEqual([true, false]);
+  });
+
+  it('does not keep in sight one the press took away', () => {
+    // Arrange
+    show('<button data-xpo-ref="1">Actions</button>');
+    boxed('button');
+    const { press } = armed();
+    press('button');
+    document.querySelector('button')!.setAttribute('hidden', '');
+
+    // Act
+    const answer = read();
+
+    // Assert
+    expect(answer.visible).toBe(false);
+  });
+});
+
 describe('onPage, why not all of an element was read', () => {
   it.each<[string, string, string, unknown[]]>([
     [
@@ -1573,14 +1698,14 @@ describe('onPage, why not all of an element was read', () => {
     ['it is a frame', '<iframe data-xpo-ref="1"></iframe>', 'iframe', ['frame']],
     ['it may hide a shadow', '<pay-box data-xpo-ref="1">Go</pay-box>', 'pay-box', ['shadow']],
     [
-      'it is a button that is only a picture with no words',
-      '<button data-xpo-ref="1" aria-label="Close"><img src="x.png"></button>',
+      'it is a button that is only a picture with no name',
+      '<button data-xpo-ref="1"><img src="x.png"></button>',
       'button',
       ['textless'],
     ],
     [
-      'it is an image button with no words',
-      '<input type="image" data-xpo-ref="1" aria-label="Search">',
+      'it is an image button with no name',
+      '<input type="image" data-xpo-ref="1">',
       'input',
       ['textless'],
     ],
@@ -1590,6 +1715,25 @@ describe('onPage, why not all of an element was read', () => {
 
     // Assert
     expect(answer.unread).toEqual(reasons);
+  });
+
+  it.each<[string, string]>([
+    ['aria-label', '<button data-xpo-ref="1" aria-label="Close"><img src="x.png"></button>'],
+    [
+      'aria-labelledby',
+      '<span id="n" hidden>Close</span><button data-xpo-ref="1" aria-labelledby="n"><img src="x.png"></button>',
+    ],
+    ['title', '<button data-xpo-ref="1" title="Close"><img src="x.png"></button>'],
+    ['the alt of its picture', '<button data-xpo-ref="1"><img alt="Close" src="x.png"></button>'],
+    ['aria-label, on an image button', '<input type="image" data-xpo-ref="1" aria-label="Close">'],
+    ['title, on an image button', '<input type="image" data-xpo-ref="1" title="Close">'],
+    ['alt, on an image button', '<input type="image" data-xpo-ref="1" alt="Close">'],
+  ])('takes a picture button named by %s as read', (_case, html) => {
+    // Act
+    const answer = pointedUnder(html, '[data-xpo-ref]');
+
+    // Assert
+    expect(answer).not.toHaveProperty('unread');
   });
 
   it('tells one cover from another, and knows the same one again', () => {
@@ -1617,6 +1761,11 @@ describe('onPage, why not all of an element was read', () => {
     ['an iframe', '<button data-xpo-ref="1">Go</button><iframe></iframe>', 'iframe'],
     ['an object', '<button data-xpo-ref="1">Go</button><object></object>', 'object'],
     ['an embed', '<button data-xpo-ref="1">Go</button><embed>', 'embed'],
+    [
+      'a fenced frame',
+      '<button data-xpo-ref="1">Go</button><fencedframe></fencedframe>',
+      'fencedframe',
+    ],
     ['a frame inside it', '<div data-xpo-ref="1"><iframe></iframe></div>', 'iframe'],
     [
       'the fallback of an object over it',

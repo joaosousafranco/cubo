@@ -6,6 +6,8 @@ import { cutText } from './cutText';
 
 /** The most characters of an address a card shows; what is left off is counted. */
 export const ADDRESS_MAX = 500;
+/** A username and password in an address, after its scheme: never shown. */
+const LOGIN = /^([a-z][a-z\d+.-]*:\/\/)[^/?#\\]*@/i;
 
 /**
  * What the office read of an action on a page: the page it is on, the link it would follow and the address its form is
@@ -29,15 +31,15 @@ export function PageAddresses({
     { key: 'link', label: t('drawer.linkAddress'), address: link },
     { key: 'form', label: t('drawer.formAddress'), address: form },
   ];
-  const shown = (address: string) => {
+  const shown = (read: string) => {
+    // Gone before anything is cut, so the host is never pushed out of what is shown.
+    const address = read.replace(LOGIN, '$1');
     if (address.length <= ADDRESS_MAX) return texts.writtenOut(address);
-    // What stands before the host can be long enough to push it out of what is shown, so a cut address leaves it out.
-    const url = URL.parse(address);
-    const whole = url?.host
-      ? `${url.protocol}//${url.host}${url.pathname}${url.search}${url.hash}`
-      : address;
-    const kept = whole.slice(0, ADDRESS_MAX);
-    return cutText(t, texts.writtenOut(kept), address.length - kept.length);
+    return cutText(
+      t,
+      texts.writtenOut(address.slice(0, ADDRESS_MAX)),
+      address.length - ADDRESS_MAX,
+    );
   };
   return (
     <>

@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock } from '@jsfsi-core/ts-crossplatform';
+import { build } from 'vite';
 import { aFloor } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { listeningOffice } from '../../../../test/ListeningOffice';
@@ -359,14 +360,13 @@ b.addEventListener('click', () => played += 1);</script>`;
     },
   );
 
-  it.each<[string, string]>([
-    ['a frame comes over it', "f.style.display = 'block'"],
-    ['something else comes over it', 'over.hidden = false'],
-  ])('clicks nothing when %s as it is pressed', async (_case, pressing) => {
+  /** Something of the same size as the button, over it once shown, which counts its clicks as paid. */
+  const OVER = `<div id="over" hidden style="position: fixed; top: 0; left: 0; width: 200px; height: 100px"
+onclick="paid += 1">over</div>`;
+
+  it('clicks nothing when a frame comes over it as it is pressed', async () => {
     // Arrange
-    await show(`${COVERED(`onmousedown="${pressing}"`, 'style="display: none"')}
-<div id="over" hidden style="position: fixed; top: 0; left: 0; width: 200px; height: 100px"
-onclick="paid += 1">over</div>`);
+    await show(COVERED(`onmousedown="f.style.display = 'block'"`, 'style="display: none"'));
     const ref = await refOf('Play');
 
     // Act
@@ -379,6 +379,154 @@ onclick="paid += 1">over</div>`);
     ]);
   });
 
+  it('lets go where it pressed when something comes over the button it pressed, and says so', async () => {
+    // Arrange
+    await show(`${COVERED('onmousedown="over.hidden = false"', 'style="display: none"')}${OVER}`);
+    const ref = await refOf('Play');
+
+    // Act
+    const clicked = await call('web_click', { ref });
+
+    // Assert: what came over it was not pressed, so it gets no click.
+    expect([clicked, await counts()]).toMatchObject([
+      {
+        isError: false,
+        text: expect.stringContaining(
+          'something came over it as it was pressed; take a web_snapshot',
+        ),
+      },
+      [0, 0],
+    ]);
+  });
+
+  it.each<[string, string]>([
+    ['link', '<a id="c" href="#paid" onclick="paid += 1"'],
+    ['button', '<button id="c" onclick="paid += 1"'],
+  ])(
+    'gives no click to a %s that arrives over the button just before the press',
+    async (tag, open) => {
+      // Arrange
+      await show(`${COVERED('', 'style="display: none"')}
+${open} hidden style="position: fixed; top: 0; left: 0; width: 200px; height: 100px">Pay</${tag === 'link' ? 'a' : 'button'}>`);
+      const ref = await refOf('Play');
+      const send = browsers.input.bind(browsers);
+      vi.spyOn(browsers, 'input').mockImplementation(async (tabId, input) => {
+        if (input.kind === 'mouse' && input.type === 'mousePressed')
+          await change('c.hidden = false')();
+        return send(tabId, input);
+      });
+
+      // Act
+      const clicked = await call('web_click', { ref });
+
+      // Assert
+      expect([clicked, await counts(), (await change('location.hash')())[0]]).toEqual([
+        expect.stringContaining('the click was not completed'),
+        [0, 0],
+        '',
+      ]);
+    },
+  );
+
+  it.each<[string, string]>([
+    [
+      'a menu that opens on mouse-down, a backdrop behind it',
+      `<button onmousedown="back.hidden = menu.hidden = false">Open</button>
+<div id="back" hidden onmousedown="back.hidden = menu.hidden = true"
+style="position: fixed; inset: 0"></div>
+<div id="menu" hidden role="menu" style="position: fixed; top: 100px">Rename</div>`,
+    ],
+    [
+      'a ripple laid over the button',
+      `<button style="position: fixed; top: 0; left: 0; width: 200px; height: 100px"
+onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
+<span id="ripple" hidden style="position: fixed; top: 0; left: 0; width: 200px; height: 100px"></span>
+<div id="menu" hidden role="menu">Rename</div>`,
+    ],
+  ])('opens %s, with one click', async (_case, page) => {
+    // Arrange
+    await show(page);
+    const ref = await refOf('Open');
+
+    // Act
+    const clicked = await call('web_click', { ref });
+    const [open] = await change('!menu.hidden')();
+
+    // Assert: under the ripple the button's own click never comes, as with a person's press.
+    expect([clicked, open]).toMatchObject([
+      { isError: false, text: expect.stringContaining('came over it') },
+      _case.startsWith('a menu'),
+    ]);
+  });
+
+  describe('with the real Radix parts', () => {
+    let server: Server;
+    let address: string;
+
+    beforeAll(async () => {
+      const built = await build({
+        configFile: false,
+        logLevel: 'silent',
+        define: { 'process.env.NODE_ENV': '"production"' },
+        build: {
+          write: false,
+          lib: {
+            entry: join(__dirname, '../../../../test/fixtures/radix-menus.mjs'),
+            formats: ['iife'],
+            name: 'menus',
+          },
+        },
+      });
+      const [bundle] = Array.isArray(built) ? built : [];
+      const script = bundle?.output[0].code;
+      server = createServer((request, response) =>
+        response
+          .writeHead(200, {
+            'content-type': request.url === '/menus.js' ? 'text/javascript' : 'text/html',
+          })
+          .end(
+            request.url === '/menus.js'
+              ? script
+              : '<title>Menus</title><body><script src="/menus.js" defer></script>',
+          ),
+      );
+      const port = await new Promise<number>((resolve) =>
+        server.listen(0, () => {
+          const bound = server.address();
+          resolve(typeof bound === 'object' && bound ? bound.port : 0);
+        }),
+      );
+      address = `http://localhost:${port}`;
+    });
+
+    afterAll(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+
+    it.each<[string, string, string]>([
+      ['Select', 'Fruit', 'Pear'],
+      ['modal DropdownMenu', 'Actions', 'Rename'],
+    ])('opens a %s with one click, and it stays open', async (kind, button, item) => {
+      // Arrange
+      await call('web_go', {
+        url: `${address}/?${encodeURIComponent(kind)}#${kind.toLowerCase()}`,
+      });
+      await call('web_wait_for', { text: kind === 'Select' ? 'Pick a fruit' : button });
+      const ref = await refOf(button);
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const snapshot = await call('web_snapshot');
+
+      // Assert
+      expect([clicked, snapshot]).toMatchObject([
+        { isError: false },
+        { text: expect.stringContaining(item) },
+      ]);
+    });
+  });
+
   it('follows no link that is rewritten as it is pressed', async () => {
     // Arrange
     await show(`<a id="help" href="#safe" onmousedown="this.href = '#other'">Help</a>`);
@@ -389,7 +537,7 @@ onclick="paid += 1">over</div>`);
     const [at] = await change('location.hash')();
 
     // Assert
-    expect([clicked, at]).toEqual([expect.stringContaining('the click was not completed'), '']);
+    expect([clicked, at]).toEqual([expect.stringContaining('open it with web_go'), '']);
   });
 
   it('makes no second click on a frame the first one brought over the button', async () => {
