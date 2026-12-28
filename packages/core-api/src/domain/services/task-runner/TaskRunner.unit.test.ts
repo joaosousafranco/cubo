@@ -120,8 +120,12 @@ class FakeStaffer extends TaskTurns {
 
   readonly ended: string[] = [];
 
+  /** Keeps the end of a turn under way until `finish`, as a report slow to go out does. */
+  holdEnd = false;
+
   override async turnEnded(task: Task): Promise<void> {
     this.ended.push(task.id);
+    if (this.holdEnd) await new Promise<void>((resolve) => (this.release = resolve));
   }
 }
 
@@ -3636,6 +3640,23 @@ describe('TaskRunner', () => {
           message: prompt?.includes('Use the other file'),
           saidMidTurn: prompt?.includes(STEER_PREFIX),
         }).toEqual({ brief: true, message: true, saidMidTurn: false });
+      });
+
+      it('closes the session of a change that came as the turn was ending, before the next message', async () => {
+        // Arrange
+        const { runtime, runner, staffer } = await started();
+        const first = runtime.lastSession;
+        staffer.holdEnd = true;
+        first.finishTurn();
+        await flush();
+
+        // Act
+        await runner.recycle('staff-1');
+        staffer.finish();
+        await flush();
+
+        // Assert
+        expect([first.closed, runner.hasSession('task-1')]).toEqual([true, false]);
       });
 
       it('closes the session of a stopped task at once', async () => {

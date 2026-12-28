@@ -616,6 +616,8 @@ export class TaskRunner {
    * what was not sent goes too.
    */
   async forget(taskId: string): Promise<void> {
+    // A start giving up keeps its message: waited for, so that it goes with the rest.
+    while (this.starting.has(taskId)) await this.starting.get(taskId);
     this.unsent.delete(taskId);
     this.held.delete(taskId);
     await this.closeSession(taskId, this.sessions.get(taskId));
@@ -710,10 +712,14 @@ export class TaskRunner {
     if (this.recycling.has(taskId)) await this.closeSession(taskId, session);
   }
 
-  /** Recycles as a turn ends, unless the task was restarted meanwhile, whose turn now has the session. */
-  private async recycleAfterTurn(taskId: string, session: AgentSession): Promise<void> {
-    if (!this.taskLifecycle.isActive(this.journal.get(taskId)!))
-      await this.recycleIfAsked(taskId, session);
+  /**
+   * Closes the session a change marked while the turn ran or ended, as the last turn lets the task go: still busy then, so
+   * what was queued goes to a new one. A task restarted meanwhile keeps it for its new turn.
+   */
+  private async recycleOnRelease(taskId: string): Promise<void> {
+    const last = this.turning.get(taskId) === 1;
+    if (last && !this.taskLifecycle.isActive(this.journal.get(taskId)!))
+      await this.recycleIfAsked(taskId, this.sessions.get(taskId));
   }
 
   async setRunMode(taskId: string, runMode: RunMode): Promise<void> {
@@ -1162,6 +1168,7 @@ export class TaskRunner {
     try {
       ended = await this.takeTurn(taskId, text, prompt, opening, files);
     } finally {
+      await this.recycleOnRelease(taskId);
       const others = this.turning.get(taskId)! - 1;
       if (others > 0) this.turning.set(taskId, others);
       else this.turning.delete(taskId);
@@ -1233,12 +1240,10 @@ export class TaskRunner {
       // Interrupted with nothing to say next: no packet comes of it, and only the user's next message moves it on.
       const after = this.journal.get(taskId)!;
       if (after.status === 'idle') this.journal.save({ ...after, turnInterrupted: true });
-      await this.recycleAfterTurn(taskId, session);
     } else if (end.stopReason === 'cancelled' || stopRequested) {
       // A shutdown already stopped the task, or it failed, while this turn ran: there is nothing left to stop.
       const [stopped] = this.taskLifecycle.taskStopped(task, this.clock.now());
       if (stopped) this.journal.save(stopped);
-      await this.recycleAfterTurn(taskId, session);
     } else {
       this.turnWatch.settled(taskId);
       this.journal.save(this.taskLifecycle.turnEnded(task, this.clock.now())[0]!);
@@ -1250,10 +1255,9 @@ export class TaskRunner {
       if (this.stillIdleIn(taskId, session) && (await this.sendQueuedMessages(taskId))) {
         return false;
       }
-      await this.recycleAfterTurn(taskId, session);
       // Stopped, closed or shut down while the checkpoint was kept: whatever ended the task already freed its place, so
-      // the turn neither ends for the staffer nor pumps. A task still idle whose session was closed meanwhile (its person
-      // changed, or it was rewound) still ends its turn: its report goes out and its place is freed.
+      // the turn neither ends for the staffer nor pumps. A task still idle whose session was closed meanwhile (it was
+      // rewound) still ends its turn: its report goes out and its place is freed.
       if (this.closed || this.journal.get(taskId)!.status !== 'idle') return false;
       await this.turns.turnEnded(this.journal.get(taskId)!);
     }

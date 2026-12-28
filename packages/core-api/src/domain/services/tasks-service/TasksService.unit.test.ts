@@ -2371,6 +2371,28 @@ Who: software-engineer
       ]);
     });
 
+    it('drops one still opening when the conversation is rewritten', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+      office.runtime.holdOpen = true;
+      await office.tasksService.send(taskId, 'First');
+      await flush();
+      await office.tasksService.stop(taskId);
+      const forgotten = office.runner.forget(taskId);
+      office.runtime.holdOpen = false;
+      office.runtime.finishOpen();
+      await forgotten;
+
+      // Act
+      await office.tasksService.send(taskId, 'Second');
+      await flush();
+
+      // Assert
+      expect(office.runtime.lastSession.prompts.join('').match(/First|Second/g)).toEqual([
+        'Second',
+      ]);
+    });
+
     it('refuses one whose task closes while its files are kept', async () => {
       // Arrange
       const { office, taskId } = await sessionless();
