@@ -237,7 +237,8 @@ describe('PlaybookRunner', () => {
       replied(built, 'Built it.');
       return built;
     }
-    const EXPLANATION = 'The office refused this, not the user: the limit “No publishing” stops it.';
+    const EXPLANATION =
+      'The office refused this, not the user: the limit “No publishing” stops it.';
 
     it('comes to you when a limit refuses its only check: nothing started, sent back or spent', async () => {
       // Arrange

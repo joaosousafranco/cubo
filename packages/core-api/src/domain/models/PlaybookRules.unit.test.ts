@@ -1,8 +1,8 @@
-import { OfficeAddressRefusedFailure } from './OfficeAddressRefusedFailure';
 import { TestModels } from '../../../test/TestModels';
 import { BUILT_IN_AGENT_TYPES } from './BuiltInAgentTypes';
 import { BUILT_IN_PLAYBOOKS } from './BuiltInPlaybooks';
 import { InvalidPlaybookFailure } from './InvalidPlaybookFailure';
+import { OfficeAddressRefusedFailure } from './OfficeAddressRefusedFailure';
 import { AUTO_PLAYBOOK, MAX_HANDOVER, MAX_PLAYBOOK_TEXT } from './Playbook';
 
 const models = new TestModels();

@@ -3,6 +3,7 @@ import { MAX_APP_INPUT } from '@cubo/contract/kernel/Apps';
 import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
 import { useInjection, useService } from '@jsfsi-core/ts-react';
+import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -165,12 +166,23 @@ export function AppPage({
           />
         )}
         {refused?.on === shownOn && (
-          <p
+          <div
             role="alert"
-            className="absolute inset-x-2 top-2 max-h-[calc(100%-1rem)] overflow-y-auto rounded-md border border-destructive/40 bg-background px-3 py-2 text-sm shadow-md"
+            className="absolute inset-x-2 top-2 flex max-h-[calc(100%-1rem)] items-start gap-2 overflow-y-auto rounded-md border border-destructive/40 bg-background px-3 py-2 text-sm shadow-md"
           >
-            {t('apps.pageRefused', { command: refused.title, why: refusalText(refused.refusal) })}
-          </p>
+            <p className="min-w-0 flex-1">
+              {t('apps.pageRefused', { command: refused.title, why: refusalText(refused.refusal) })}
+            </p>
+            {/* The note covers the top of the page, whose own buttons may be there. */}
+            <button
+              type="button"
+              aria-label={t('app.close')}
+              onClick={() => setRefused(undefined)}
+              className="shrink-0 cursor-pointer rounded-sm opacity-70 hover:opacity-100"
+            >
+              <X className="size-4" aria-hidden />
+            </button>
+          </div>
         )}
       </div>
       <HeightHandle

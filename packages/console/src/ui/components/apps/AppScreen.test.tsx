@@ -118,6 +118,37 @@ describe('AppScreen', () => {
   });
 
   describe('Behavior', () => {
+    it('lets the person close the refusal, which uncovers the page and starts nothing', async () => {
+      // Arrange
+      const { client, user, container } = screenOf(BOTH);
+      const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+      client.commandResults['apps.run'] = Ok({
+        ...RAN,
+        ok: false,
+        refused: { kind: 'limit', limit: 'No releases' },
+      });
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cubo:run', command: 'refresh' },
+            source: frame.contentWindow,
+          }),
+        );
+      });
+      const before = inFlow(container);
+      const sent = client.commands.length;
+
+      // Act
+      await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Close' }));
+
+      // Assert
+      expect({
+        note: screen.queryByRole('alert'),
+        started: client.commands.length - sent,
+        unmoved: inFlow(container).every((each, at) => each === before[at]),
+      }).toEqual({ note: null, started: 0, unmoved: true });
+    });
+
     it('lays the page’s refusal over its frame: the commands keep their place as it arrives, changes and clears', async () => {
       // Arrange
       const { client, container } = screenOf(BOTH);

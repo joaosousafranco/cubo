@@ -281,7 +281,11 @@ describe('AppsService and a run the app’s page asks for', () => {
       // Arrange
       const { apps, appFolders, appId, ask } = await limited();
       await ask();
-      appFolders.write(FOLDER, 'APP.md', APP_MD.replace('npm run publish', 'npm run publish --tag'));
+      appFolders.write(
+        FOLDER,
+        'APP.md',
+        APP_MD.replace('npm run publish', 'npm run publish --tag'),
+      );
       await apps.reinstall(appId);
       await apps.grant(appId, ALL);
 
