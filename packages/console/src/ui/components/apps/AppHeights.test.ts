@@ -1,6 +1,7 @@
 import {
   appHeight,
-  keptAppHeight,
+  chosenAppHeight,
+  fittedHeight,
   maxAppHeight,
   readAppHeights,
   withAppHeight,
@@ -19,18 +20,39 @@ describe('AppHeights', () => {
     expect({
       kept,
       reset,
-      dialog: keptAppHeight(kept, 'app-1', 'dialog', 900),
-      dock: keptAppHeight(kept, 'app-1', 'dock', 900),
-      other: keptAppHeight(kept, 'app-3', 'dock', 900),
-      shorterWindow: keptAppHeight(kept, 'app-1', 'dock', 650),
+      dialog: chosenAppHeight(kept, 'app-1', 'dialog'),
+      dock: chosenAppHeight(kept, 'app-1', 'dock'),
+      other: chosenAppHeight(kept, 'app-3', 'dock'),
     }).toEqual({
       kept: { 'dialog:app-1': 600, 'dock:app-1': 700, 'dialog:app-2': 500 },
       reset: { 'dialog:app-1': 600, 'dialog:app-2': 500 },
       dialog: 600,
       dock: 700,
-      other: 448,
-      shorterWindow: 650,
+      other: undefined,
     });
+  });
+
+  it('fits a height into the window when nothing is measured, and else into the room beside the commands', () => {
+    // Act
+    const fitted = [
+      fittedHeight(undefined, 'dock', 900, undefined),
+      fittedHeight(700, 'dock', 650, undefined),
+      fittedHeight(undefined, 'dialog', 800, { free: 560, rem: 16 }),
+      fittedHeight(600, 'dialog', 800, { free: 560, rem: 16 }),
+      fittedHeight(600, 'dialog', 300, { free: 100, rem: 16 }),
+      fittedHeight(undefined, 'dialog', 800, { free: 50, rem: 16 }),
+    ];
+
+    // Assert
+    expect(fitted).toEqual([
+      { height: 448, min: 384, max: 900 },
+      { height: 650, min: 384, max: 650 },
+      { height: 368, min: 368, max: 448 },
+      { height: 448, min: 368, max: 448 },
+      // A short window leaves the commands its share of it rather than their rows.
+      { height: 10, min: 10, max: 10 },
+      { height: 0, min: 0, max: 0 },
+    ]);
   });
 
   it('keeps a height between the least and the window, never under the least in a short window', () => {

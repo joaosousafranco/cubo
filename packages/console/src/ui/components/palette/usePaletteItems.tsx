@@ -1,4 +1,5 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
+import { PERSON_RUN_MARK } from '@cubo/contract/kernel/Apps';
 import { Autonomy } from '@cubo/contract/kernel/Autonomy';
 import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
@@ -110,6 +111,7 @@ function useCommands(
   chooseTheme: (theme: Theme) => void,
 ): PaletteCommand[] {
   const floorApps = useInjection(Apps);
+  const texts = useInjection(WrittenOutTexts);
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { openDialog } = useDialogs();
@@ -130,12 +132,16 @@ function useCommands(
           .map((command) => ({
             id: `app-${app.id}-${command.name}`,
             icon: Play,
-            label: t('palette.command.runApp', { title: app.title, command: command.title }),
+            label: t('palette.command.runApp', {
+              title: texts.writtenOut(app.title),
+              command: texts.writtenOut(command.title),
+            }),
             run: () =>
               void runCommand('apps.run', {
                 appId: app.id,
                 command: command.name,
                 floorId: floor.id,
+                mark: PERSON_RUN_MARK,
               }),
           })),
       ])

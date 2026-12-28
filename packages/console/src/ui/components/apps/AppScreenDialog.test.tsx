@@ -7,6 +7,7 @@ import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anAgentType, anApp, aSnapshot, aStateMark, NOW } from '../../../../test/fixtures';
 import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
 import { PAGE_POLICY } from '../../../domain/models/Apps';
 import i18n from '../../i18n/i18n';
 import { applyTheme, type ThemeEnvironment } from '../../theme/Theme';
@@ -14,7 +15,9 @@ import { useThemeEnvironment } from '../../theme/ThemeContext';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { DEFAULT_DOCK, readDock } from '../dock/DockState';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { error: vi.fn(), dismiss: vi.fn(), getToasts: () => [] },
+}));
 
 function Open({ appId }: { appId: string }) {
   const { openDialog } = useDialogs();
@@ -251,6 +254,49 @@ describe('AppScreenDialog', () => {
     ]);
   });
 
+  it('never marks a run the page asks for as the person’s, whatever the page puts in its message', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    fireEvent.load(frame);
+    const forged = { type: 'cubo:run', command: 'refresh', mark: 'person', floorId: 'floor-9' };
+
+    // Act
+    await act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', { data: forged, source: frame.contentWindow }),
+      );
+    });
+
+    // Assert
+    expect(client.commands.slice(1)).toEqual([
+      { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+    ]);
+  });
+
+  describe('a run the office refused', () => {
+    const refused = (limit: string) => ({
+      ...RAN,
+      by: 'page' as const,
+      ok: false,
+      output: 'The office refused this, not the user.',
+      refused: { kind: 'limit' as const, limit },
+    });
+
+    it('says why in the list of commands, in the user’s words and not the agents’', async () => {
+      // Act
+      renderScreen(anApp({ runs: [refused('No releases')] }));
+      const why = await screen.findByText(
+        'The limit “No releases” refused it, so nothing started.',
+      );
+
+      // Assert
+      expect([why.isConnected, screen.queryByText(/not the user/)]).toEqual([true, null]);
+    });
+  });
+
   it('gives the command the input the page sent with it', async () => {
     // Arrange
     const client = new FakeOfficeClient();
@@ -315,9 +361,10 @@ describe('AppScreenDialog', () => {
         input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', input: longest },
       },
     ]);
+    const ownKey = expect.objectContaining({ id: expect.stringMatching(/^app-input:app-1:\d+$/) });
     expect(vi.mocked(toast.error).mock.calls).toEqual([
-      ['“Refresh” did not run: the page gave it more than 200 characters.'],
-      ['“Refresh” did not run: the page gave it control characters.'],
+      ['“Refresh” did not run: the page gave it more than 200 characters.', ownKey],
+      ['“Refresh” did not run: the page gave it control characters.', ownKey],
     ]);
   });
 
@@ -475,6 +522,18 @@ describe('AppScreenDialog', () => {
     });
   });
 
+  it('hangs from the top of the window, so what grows inside it moves nothing above', async () => {
+    // Act
+    renderScreen(anApp({ grants: { ...anApp().grants, page: false } }));
+    const dialog = await screen.findByRole('dialog', { name: 'Release notes' });
+
+    // Assert
+    expect(dialog.className.split(' ')).toEqual(
+      expect.arrayContaining(['top-[5dvh]', 'translate-y-0']),
+    );
+    expect(dialog.className.split(' ')).not.toContain('-translate-y-1/2');
+  });
+
   it('shows the state without a page, runs a command, and how each last ran', async () => {
     // Arrange
     const app = anApp({
@@ -513,7 +572,10 @@ describe('AppScreenDialog', () => {
       publish: ['Switched off', true, 'It printed nothing.'],
       sent: [
         { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
-        { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+        {
+          name: 'apps.run',
+          input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+        },
       ],
     });
   });
@@ -546,7 +608,10 @@ describe('AppScreenDialog', () => {
       state: 'orders state',
       sent: [
         { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
-        { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+        {
+          name: 'apps.run',
+          input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+        },
       ],
     });
   });
@@ -743,5 +808,134 @@ describe('AppScreenDialog', () => {
     // Assert
     await waitFor(() => expect(wall.hasAttribute('disabled')).toBe(false));
     expect(vi.mocked(toast.error).mock.calls).toEqual([["Couldn't change the wall. Try again."]]);
+  });
+
+  it('says over its heading, clear of every Run button, that the app was updated', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderScreen(anApp(), client);
+    await settle();
+
+    // Act
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({ apps: [anApp({ description: 'Newer.' })] }),
+      }),
+    );
+    const note = screen.getByRole('status');
+
+    // Assert
+    expect({
+      said: note.textContent,
+      amongRuns: note.closest('[data-app-controls]'),
+      heading: note.closest('[data-slot="dialog-content"] > div')?.querySelector('h2')?.textContent,
+    }).toEqual({
+      said: 'This app was updated.Load new version',
+      amongRuns: null,
+      heading: 'Release notes',
+    });
+  });
+
+  const emit = (client: FakeOfficeClient, apps: AppView[]) =>
+    act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps }) }));
+
+  it('leaves the focus ring of what scrolls room to show', async () => {
+    // Act
+    renderScreen(anApp());
+    await settle();
+
+    // Assert
+    const scrolls = document.querySelector('[data-app-controls]')!;
+    expect([
+      scrolls.parentElement?.className.split(' ').includes('-mx-1'),
+      scrolls.className.split(' ').includes('-mx-1'),
+      scrolls.className.split(' ').includes('px-1'),
+    ]).toEqual([true, false, true]);
+  });
+
+  it('shows a long description whole, in a box a mouse, a finger and a keyboard can scroll', async () => {
+    // Arrange
+    const long = 'Collects the merged work. '.repeat(20);
+
+    // Act
+    renderScreen(anApp({ description: long }));
+    await settle();
+
+    // Assert
+    const description = screen.getByText(/Collects the merged work/);
+    expect([description.getAttribute('tabindex'), description.className]).toEqual([
+      '0',
+      expect.stringMatching(/^(?!.*(line-clamp|sr-only)).*max-h-12.*overflow-y-auto/),
+    ]);
+  });
+
+  it('keeps the app’s title in view under the note of a new version', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderScreen(anApp(), client);
+    await settle();
+
+    // Act
+    await emit(client, [anApp({ description: 'Newer.' })]);
+
+    // Assert
+    const laidOver = screen.getByRole('status').parentElement!;
+    expect([laidOver.querySelector('h2'), laidOver.textContent?.includes('On orders-api')]).toEqual(
+      [null, true],
+    );
+  });
+
+  it('moves the focus to the title once the new version is loaded', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderScreen(anApp(), client);
+    await settle();
+    await emit(client, [anApp({ description: 'Newer.' })]);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Load new version' }));
+
+    // Assert
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Release notes' }));
+  });
+
+  it('says the open app was removed, in either language, with none of its Run buttons', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderScreen(anApp(), client);
+    await settle();
+
+    // Act
+    await emit(client, []);
+    const english = screen.getByRole('dialog', { name: 'Release notes' }).textContent;
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const portuguese = screen.getByRole('dialog', { name: 'Release notes' }).textContent;
+
+    // Assert
+    expect({
+      english: english?.includes('This app was removed.'),
+      portuguese: portuguese?.includes('Esta app foi removida.'),
+      run: screen.queryByRole('list'),
+    }).toEqual({ english: true, portuguese: true, run: null });
+  });
+
+  it('names a removed app as it was last titled, and closes', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderScreen(anApp(), client);
+    await settle();
+    await emit(client, [anApp({ title: 'Notes' })]);
+    await emit(client, []);
+    const named = screen.getByRole('dialog').querySelector('h2')?.textContent;
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    expect({ named, dialog: screen.queryByRole('dialog') }).toEqual({
+      named: 'Notes',
+      dialog: null,
+    });
   });
 });

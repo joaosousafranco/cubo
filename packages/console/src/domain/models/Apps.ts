@@ -1,6 +1,7 @@
 import type { AppPreview, AppView, OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import type { AppInput, AppInputProblem } from '@cubo/contract/kernel/AppInput';
 import { APP_RUN_NOTE_KINDS, type AppGrants, MAX_WALL_SCREENS } from '@cubo/contract/kernel/Apps';
+import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
 import { z } from 'zod';
 
 export { MAX_WALL_SCREENS } from '@cubo/contract/kernel/Apps';
@@ -61,6 +62,13 @@ const runRequest = z.object({
   input: z.string().optional(),
 });
 
+const refusedRun = z.object({
+  refused: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('limit'), limit: z.string() }),
+    z.object({ kind: z.literal('officeAddress') }),
+  ]),
+});
+
 /** An app command an automation may run first: its key ("appId/command") and how it reads ("App: Command"). */
 export type AppStep = { readonly key: string; readonly label: string };
 
@@ -82,6 +90,12 @@ export class Apps {
   /** What `apps.state` answers: the app's whole state on the floor, or undefined when it has none. */
   readState(value: unknown): string | undefined {
     return typeof value === 'string' ? value : undefined;
+  }
+
+  /** Why the office did not start the run `apps.run` answered with, when it refused it. */
+  readRefusal(value: unknown): CommandRefusal | undefined {
+    const parsed = refusedRun.safeParse(value);
+    return parsed.success ? parsed.data.refused : undefined;
   }
 
   /**

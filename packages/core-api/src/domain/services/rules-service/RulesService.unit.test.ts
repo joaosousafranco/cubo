@@ -619,6 +619,56 @@ describe('RulesService', () => {
     });
   });
 
+  describe('a title that could pass for something else', () => {
+    const REFUSED = new InvalidRuleFailure(
+      'A rule’s title may not hold control characters, line breaks or text-direction characters.',
+    );
+
+    it.each(['check', 'instruction'] as const)('is refused for a new %s rule', async (kind) => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+
+      // Act
+      const [, failure] = await service.add({ kind, title: 'Tests \u202Edetsurt', text: 'true' });
+
+      // Assert
+      expect(failure).toEqual(REFUSED);
+    });
+
+    it('is refused as a new title of a rule, and left alone on one that already has it', async () => {
+      // Arrange
+      const old = aRule({ id: 'old', kind: 'check', title: 'Tests\u202E', text: 'true' });
+      const { service } = setup([old, aRule({ id: 'plain', kind: 'check', text: 'true' })]);
+      await service.load();
+
+      // Act
+      const [, renamed] = service.update('plain', { title: 'Tests\nnow' });
+      const [, switched] = service.update('old', { off: true });
+      const [, resent] = service.update('old', { title: 'Tests\u202E', text: 'false' });
+
+      // Assert
+      expect({
+        renamed,
+        switched,
+        resent,
+        kept: service.list().find((rule) => rule.id === 'old')?.title,
+      }).toEqual({ renamed: REFUSED, switched: undefined, resent: undefined, kept: 'Tests\u202E' });
+    });
+
+    it('is not asked of a rule made from a card, which carries the request’s own title', async () => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+
+      // Act
+      const [rule] = await service.add({ kind: 'allow', title: 'echo\none', text: 'echo one' });
+
+      // Assert
+      expect(rule?.title).toBe('echo\none');
+    });
+  });
+
   describe('rules that let a request go ahead', () => {
     const exact = { kind: 'exact' as const, title: 'Allow: npm test', text: 'npm test' };
 

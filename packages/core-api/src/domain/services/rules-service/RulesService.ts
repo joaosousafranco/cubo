@@ -1,3 +1,4 @@
+import { MISLEADING_IN_NAMES } from '@cubo/contract/kernel/PlainTexts';
 import type { LimitTarget, RuleKind, SentenceOutcome } from '@cubo/contract/kernel/Rules';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -283,6 +284,8 @@ export class RulesService implements LimitKeeper {
     }
     const [text, invalid] = this.ruleMatching.ruleText(input);
     if (invalid) return Fail(invalid);
+    const misleading = this.misleadingTitle(input.kind, text.title);
+    if (misleading) return Fail(misleading);
     if (this.list().filter((rule) => !rule.builtIn).length >= MAX_RULES) {
       return Fail(
         new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
@@ -310,6 +313,17 @@ export class RulesService implements LimitKeeper {
     };
     this.keep(rule);
     return Ok(rule);
+  }
+
+  /**
+   * Why a title someone wrote cannot be taken, if it could pass for something else. A rule made from a card carries the
+   * request's own title, which the console writes out as it does on the card.
+   */
+  private misleadingTitle(kind: RuleKind, title: string): InvalidRuleFailure | undefined {
+    if (kind === 'allow' || kind === 'exact' || !MISLEADING_IN_NAMES.test(title)) return undefined;
+    return new InvalidRuleFailure(
+      'A rule’s title may not hold control characters, line breaks or text-direction characters.',
+    );
   }
 
   /** Changes a rule; a built-in one's text is fixed, so only its switch changes. */
@@ -342,6 +356,10 @@ export class RulesService implements LimitKeeper {
       ...(outcome ? { outcome } : {}),
     });
     if (invalid) return Fail(invalid);
+    // Only a new title is asked: a rule that already has such a one can still be switched and changed.
+    const misleading =
+      text.title === rule.title ? undefined : this.misleadingTitle(rule.kind, text.title);
+    if (misleading) return Fail(misleading);
     const { floorId: _floorId, agentTypeId: _agentTypeId, off: _off, ...rest } = rule;
     const floorId = changes.floorId === null ? undefined : (changes.floorId ?? rule.floorId);
     const agentTypeId =

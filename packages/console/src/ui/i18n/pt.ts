@@ -1883,7 +1883,16 @@ export const pt: Dictionary = {
       notStarted: 'O seu líder não começou: o escritório não conseguiu iniciar a sua tarefa.',
       notStartedBecause: 'O seu líder não começou: {{detail}}',
     },
-    by: { you: 'si', tool: 'uma pessoa', automation: 'uma automatização' },
+    by: { you: 'si', page: 'a página da app', tool: 'uma pessoa', automation: 'uma automatização' },
+    refusal: {
+      limit: 'O limite “{{limit}}” recusou o comando, por isso nada arrancou.',
+      officeAddress: 'O comando indica o endereço do próprio escritório, por isso nada arrancou.',
+    },
+    pageRefused: 'A página pediu para correr “{{command}}”. {{why}}',
+    dismissNote: 'Dispensar nota',
+    updated: 'Esta app foi atualizada.',
+    removed: 'Esta app foi removida.',
+    loadUpdate: 'Carregar nova versão',
     ok: 'Correu bem',
     failed: 'Falhou',
     never: 'Ainda não correu.',
@@ -2084,6 +2093,13 @@ export const pt: Dictionary = {
     },
   },
   playbookRoom: {
+    refusedByLimit: 'O limite “{{limit}}” recusou a verificação “{{check}}”.',
+    refusedByAddress:
+      'A verificação “{{check}}” foi recusada: o comando refere o endereço do próprio escritório.',
+    blockedRefused_one:
+      'O portão de “{{title}}” não passou: o escritório recusou correr a verificação {{checks}}. O trabalho espera por si.',
+    blockedRefused_other:
+      'O portão de “{{title}}” não passou: o escritório recusou correr as verificações {{checks}}. O trabalho espera por si.',
     title: 'Procedimento: {{title}}',
     steps: 'Passos de {{title}}',
     byYou: 'avançado por si',
@@ -2688,6 +2704,7 @@ export const pt: Dictionary = {
       tabs: 'Separadores das apps',
       global: 'Global',
       none: 'Ainda não há apps em {{floor}}. Crie uma em Biblioteca › Apps; uma app global aparece aqui em todos os pisos.',
+      removed: '“{{title}}” foi removida.',
     },
     people: {
       title: 'Pessoas',
@@ -2957,6 +2974,10 @@ export const pt: Dictionary = {
     playbook: {
       yourStep: '“{{playbook}}” chegou ao seu passo: {{step}}',
       blocked: '“{{playbook}}” parou em “{{step}}”: o portão continuou a falhar',
+      blockedRefused_one:
+        '“{{playbook}}” parou em “{{step}}”: a verificação {{checks}} foi recusada',
+      blockedRefused_other:
+        '“{{playbook}}” parou em “{{step}}”: as verificações {{checks}} foram recusadas',
       done: '“{{playbook}}” terminou',
     },
     taskFailed: '“{{title}}” falhou',

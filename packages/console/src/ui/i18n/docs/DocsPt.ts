@@ -361,7 +361,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra {nav.library} e escolha {library.tabPlaybooks}.',
           s2: 'Escolha {playbooks.add} para escrever um, ou abra um de origem.',
           s3: 'Ao dar uma tarefa, escolha um procedimento ou deixe o escritório escolher.',
-          t1: 'Um portão que falha devolve o trabalho.',
+          t1: 'Um portão que falha devolve o trabalho. Quando os seus limites de comandos recusam uma verificação e nenhuma outra falha, nada é devolvido: a tarefa vem para si e diz que limite a travou.',
         },
         rules: {
           q: 'Como faço os agentes fazerem sempre algo?',
@@ -371,7 +371,7 @@ export const docsPt: typeof docsEn = {
           s3: 'Ative-a para toda a nova tarefa, ou escolha regras ao dar uma tarefa.',
           t1: 'O seletor de autonomia ({autonomy.careful}, {autonomy.balanced} ou {autonomy.autopilot}) decide o que os agentes podem fazer sem perguntar. Só uma consola emparelhada pode alterar as regras e o seletor.',
           t2: 'Dois limites integrados apanham comandos de instalação comuns (por exemplo, a instalação de um gestor de pacotes ou uma instalação global com npm ou pip) e o sudo escrito num comando, mesmo em confiança total. São um empurrão, não uma garantia: o cartão de proposta é o caminho para instalar uma ferramenta. Cada padrão tem o seu próprio interruptor em {nav.library}, {library.tabRules}.',
-          t3: 'Os limites travam um comando que venha escrito no pedido. Apanham enganos e mantêm no bom caminho um agente honesto. Não são uma sandbox: um agente pode pôr o mesmo comando num script e executar o script. Leem também os valores das variáveis de ambiente que um harness envia com um comando para um terminal, por isso um valor inofensivo que contenha o texto de um limite também é recusado. Um limite sobre ficheiros lê os ficheiros que uma edição nomeia como localizações, nas alterações ou nos campos habituais de ficheiro dos dados de entrada, e o destino de um ficheiro movido. Não consegue travar uma edição que não nomeie nenhum aí, e alguns harnesses não dizem ao escritório em que ficheiro uma edição mexe.',
+          t3: 'Os limites travam um comando que venha escrito no pedido. Apanham enganos e mantêm no bom caminho um agente honesto. Não são uma sandbox: um agente pode pôr o mesmo comando num script e executar o script. Leem também os valores das variáveis de ambiente que um harness envia com um comando para um terminal, por isso um valor inofensivo que contenha o texto de um limite também é recusado. Um limite sobre ficheiros lê os ficheiros que uma edição nomeia como localizações, nas alterações ou nos campos habituais de ficheiro dos dados de entrada, e o destino de um ficheiro movido. Não consegue travar uma edição que não nomeie nenhum aí, e alguns harnesses não dizem ao escritório em que ficheiro uma edição mexe. Os limites são lidos no que os agentes pedem permissão para fazer, nos comandos que o escritório arranca por eles ou sozinho (terminais, comandos de apps, as verificações de automatizações, revisões e playbooks) e no que a página de uma app pede para correr. O que iniciar com {apps.run} ou com a paleta de comandos, ou escrever num terminal, não é lido.',
         },
         scripts: {
           q: 'Como é que os agentes usam scripts e ferramentas?',
@@ -413,7 +413,8 @@ export const docsPt: typeof docsEn = {
           s2: 'Escolha {apps.add} e descreva a app que quer.',
           s3: 'Fixe-a para a pôr na parede do piso.',
           t1: 'A página de uma app corre isolada, sem rede.',
-          t2: 'Os seus limites de comandos também se aplicam quando um agente ou uma automatização corre um comando de uma app: nada arranca e a execução diz que limite o travou. O mesmo acontece com um comando que indique o endereço do próprio escritório. Um comando que corra o próprio utilizador arranca como antes.',
+          t2: 'Os seus limites de comandos aplicam-se a todas as execuções de um comando de uma app, exceto as que iniciar com {apps.run} ou com a paleta de comandos: as de um agente, as de uma automatização e as que a página da app pede, mesmo enquanto a usa. Nada arranca e é-lhe dito que limite o travou. O mesmo acontece com um comando que indique o endereço do próprio escritório.',
+          t3: 'Se uma app receber uma nova versão enquanto está aberta, os comandos ficam como estavam, para que nenhum outro ocupe o lugar de um botão. Um comando alterado só pode correr depois de escolher {apps.loadUpdate} ou de abrir a app de novo. Se for removida enquanto está aberta, é-lhe dito e nada ocupa o seu lugar. O título de uma app nova, o nome e a linha de um comando novo, e o título de uma regra nova, não podem ter caracteres de controlo, quebras de linha nem caracteres de direção do texto.',
         },
       },
     },

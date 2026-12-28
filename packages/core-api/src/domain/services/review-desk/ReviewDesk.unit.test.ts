@@ -55,6 +55,43 @@ function replied(built: Awaited<ReturnType<typeof office>>, reply: string, taskI
 
 describe('ReviewDesk', () => {
   describe('packets', () => {
+    it('starts no check a limit refuses, and reports it as failed, saying which limit', async () => {
+      // Arrange
+      const built = await office([aTask({ status: 'idle', turns: 1, worktree: WORKTREE })]);
+      await built.rules.add({ kind: 'check', title: 'Release', text: 'npm run publish' });
+      await built.rules.add({ kind: 'check', title: 'Tests', text: 'npm test' });
+      await built.rules.add({
+        kind: 'limit',
+        limitOn: 'command',
+        title: 'No publishing',
+        text: 'run publish',
+      });
+      built.checks.prints('ok');
+      replied(built, 'Done.');
+
+      // Act
+      await built.review.turnEnded(built.journal.get('task-1')!);
+
+      // Assert
+      expect({
+        checks: built.journal.get('task-1')!.review?.checks,
+        started: built.checks.calls.map((call) => call.command),
+      }).toEqual({
+        checks: [
+          {
+            title: 'Release',
+            command: 'npm run publish',
+            passed: false,
+            output:
+              'The office refused this, not the user: the limit “No publishing” stops it. Do not try to get around it.',
+            refused: { kind: 'limit', limit: 'No publishing' },
+          },
+          { title: 'Tests', command: 'npm test', passed: true, output: 'ok' },
+        ],
+        started: ['npm test'],
+      });
+    });
+
     it('turns a finished turn into a packet with the summary and the checks the office ran', async () => {
       // Arrange
       const built = await office([aTask({ status: 'idle', turns: 1, worktree: WORKTREE })]);
