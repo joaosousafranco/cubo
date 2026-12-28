@@ -28,7 +28,7 @@ import type { RulesService } from '../rules-service/RulesService';
 import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { TaskJournal } from '../task-journal/TaskJournal';
 import {
-  CARD_NAME_MAX,
+  ACTED_DETAIL_MAX,
   CARD_TITLE_MAX,
   type CommandToStart,
   type LimitKeeper,
@@ -2752,18 +2752,142 @@ describe('PermissionDesk', () => {
       expect(goneAhead).toHaveBeenCalledTimes(1);
     });
 
-    it('cuts long variable names on a terminal’s card and says so', async () => {
+    it('shows long variable names whole, so two that differ at the end are told apart', async () => {
       // Arrange
       const { journal, permissions } = await working();
-      const name = 'N'.repeat(CARD_NAME_MAX + 3);
+      const names = ['a', 'b'].map((end) => `${'N'.repeat(VARIABLE_NAME_MAX - 1)}${end}`);
 
       // Act
-      void permissions.commandToStart('task-1', { ...START, env: { [name]: '1' } });
+      void permissions.commandToStart('task-1', {
+        ...START,
+        env: Object.fromEntries(names.map((name) => [name, '1'])),
+      });
       await flush();
 
       // Assert
-      expect(JSON.parse(pendingOf(journal)!.detail!).environment).toEqual([
-        `${'N'.repeat(CARD_NAME_MAX)}… (cut: 3 more characters)`,
+      expect(JSON.parse(pendingOf(journal)!.detail!).environment).toEqual(names);
+    });
+
+    it.each([
+      [
+        'control characters',
+        'a\u0000b\u001Bc\u007Fd\u0085e\rf',
+        'a\\u0000b\\u001bc\\u007fd\\u0085e\\u000df',
+      ],
+      [
+        'characters that show as nothing',
+        'a\u200Bb\u00ADc\uFEFFd\u2060e',
+        'a\\u200bb\\u00adc\\ufeffd\\u2060e',
+      ],
+      ['line and paragraph separators', 'a\u2028b\u2029c', 'a\\u2028b\\u2029c'],
+      ['a tag character', 'a\u{E0041}b', 'a\\u{e0041}b'],
+      [
+        'a joiner that joins nothing',
+        'r\u200Dm \u200C-rf \u2764\u200D',
+        'r\\u200dm \\u200c-rf \u2764\\u200d',
+      ],
+      ['a variation selector after no emoji', 'rm 1\uFE0F', 'rm 1\\ufe0f'],
+    ])('writes out %s on a card', async (_, title, shown) => {
+      // Arrange
+      const { journal, permissions } = await working();
+
+      // Act
+      void permissions.ask('task-1', { ...REQUEST, title });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.title).toBe(shown);
+    });
+
+    it.each([
+      ['new lines and tabs', 'one\n\ttwo\r\nthree'],
+      ['accented words', 'ação café São João'],
+      [
+        'joined emoji',
+        '\u{1F469}\u{1F3FD}\u200D\u{1F4BB} \u{1F468}\u200D\u{1F469}\u200D\u{1F467} \u{1F3F3}\uFE0F\u200D\u{1F308}',
+      ],
+      [
+        'emoji with a selector, a key cap and a flag',
+        '\u2764\uFE0F 1\uFE0F\u20E3 \u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}',
+      ],
+      ['words that need a joiner, in Persian and Sinhala', 'می\u200Cروم ක්\u200Dර'],
+    ])('keeps %s as they are on a card', async (_, detail) => {
+      // Arrange
+      const { journal, permissions } = await working();
+
+      // Act
+      void permissions.ask('task-1', { ...REQUEST, detail });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.detail).toBe(detail);
+    });
+
+    it('cuts and writes out what it lists as done under your name, and says it was cut', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const { permissions } = await working({ runMode: 'yolo' }, { goneAhead });
+      const title = `git push \u202E${'a'.repeat(CARD_TITLE_MAX)}`;
+      const detail = `\u200B${'d'.repeat(ACTED_DETAIL_MAX)}`;
+
+      // Act
+      await permissions.ask('task-1', { ...REQUEST, title, detail });
+
+      // Assert
+      expect(goneAhead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: `git push \\u202e${'a'.repeat(CARD_TITLE_MAX - 10)}… (cut: 10 more characters)`,
+          detail: `\\u200b${'d'.repeat(ACTED_DETAIL_MAX - 1)}… (cut: 1 more characters)`,
+        }),
+      );
+    });
+
+    it.each([
+      ['allowed by you', 'ok', 'allowed'],
+      ['refused by you', 'no', 'denied'],
+      ['withdrawn', undefined, 'cancelled'],
+    ])('cuts and writes out the journal’s title of a request %s', async (_, answer, outcome) => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const title = `a\u200B${'b'.repeat(CARD_TITLE_MAX)}`;
+      const options = [...REQUEST.options, { id: 'no', name: 'No', kind: 'reject_once' as const }];
+      void permissions.ask('task-1', { ...REQUEST, title, options });
+      await flush();
+
+      // Act
+      if (answer) permissions.answer('task-1', cardOf(journal), answer);
+      else permissions.turnEnded('task-1');
+      const [transcript] = await journal.transcript('task-1');
+
+      // Assert
+      expect(transcript).toEqual([
+        expect.objectContaining({
+          outcome,
+          title: `a\\u200b${'b'.repeat(CARD_TITLE_MAX - 2)}… (cut: 2 more characters)`,
+        }),
+      ]);
+    });
+
+    it('writes out the variable name a limit is refused for', async () => {
+      // Arrange
+      const { journal, permissions } = await working(
+        {},
+        {
+          limits: {
+            broken: async () => undefined,
+            brokenByValue: () => ({ title: 'No keys' }),
+            allowed: async () => undefined,
+          },
+        },
+      );
+
+      // Act
+      await permissions.checkCommand('task-1', { title: 'a\u202Eb', env: { 'K\u200BEY': 'v' } });
+      const [transcript] = await journal.transcript('task-1');
+
+      // Assert
+      expect(transcript).toEqual([
+        expect.objectContaining({ title: 'a\\u202eb', rule: 'No keys (K\\u200bEY)' }),
       ]);
     });
 

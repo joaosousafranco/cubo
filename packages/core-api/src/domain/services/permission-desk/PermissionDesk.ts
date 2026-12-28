@@ -56,11 +56,39 @@ const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
 /** How many of a task's requests may wait behind the one on its card. */
 export const MAX_QUEUED_CARDS = 20;
 export const QUEUE_FULL_REFUSAL = 'Too many requests of this task already wait for an answer.';
-/** The longest title, and variable name, a card shows whole. */
+/** The longest title a card, the journal and what was done as you show whole, and the longest text the last keeps. */
 export const CARD_TITLE_MAX = 300;
-export const CARD_NAME_MAX = 64;
-/** Characters that turn the text around them, so what is read is not what runs: a card writes them out. */
-const TEXT_DIRECTION = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+export const ACTED_DETAIL_MAX = 4000;
+/** The scripts whose words may need a joiner between two letters. */
+const JOINING_SCRIPTS = [
+  'Arab',
+  'Beng',
+  'Deva',
+  'Gujr',
+  'Guru',
+  'Khmr',
+  'Knda',
+  'Mlym',
+  'Mong',
+  'Mymr',
+  'Nkoo',
+  'Orya',
+  'Sinh',
+  'Syrc',
+  'Taml',
+  'Telu',
+  'Thaa',
+]
+  .map((script) => String.raw`\p{scx=${script}}`)
+  .join('');
+/**
+ * Characters that show as nothing, or turn the text around them, so what is read is not what runs: they are written
+ * out. The first group is what is kept: an emoji, a new line, a tab, and a joiner between letters that may need it.
+ */
+const UNSEEN = new RegExp(
+  String.raw`(\p{RGI_Emoji}|\r\n|[\n\t]|(?<=[[\p{L}\p{M}]&&[${JOINING_SCRIPTS}]])[\u200C\u200D](?=[\p{L}&&[${JOINING_SCRIPTS}]]))|[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029]`,
+  'gv',
+);
 /** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
 const UNFIT_NAME = /[=\p{Cc}]/u;
 
@@ -192,7 +220,7 @@ export class PermissionDesk {
     if (refusal) {
       this.journal.addEntry(taskId, {
         kind: 'permission',
-        title: full.title,
+        title: this.listedAs(full.title, CARD_TITLE_MAX),
         outcome: 'auto-denied',
       });
       return refusal;
@@ -206,7 +234,7 @@ export class PermissionDesk {
       const option = full.options.find((o) => o.id === optionId);
       this.journal.addEntry(taskId, {
         kind: 'permission',
-        title: full.title,
+        title: this.listedAs(full.title, CARD_TITLE_MAX),
         outcome: 'auto-allowed',
         optionName: option!.name,
         ...(standing ? { rule: standing.title } : {}),
@@ -389,7 +417,7 @@ export class PermissionDesk {
   }
 
   private shownOf({ command, args, cwd, env }: CommandToStart): string {
-    const names = Object.keys(env).map((name) => this.cut(name, CARD_NAME_MAX));
+    const names = Object.keys(env);
     return JSON.stringify(
       { command, args, cwd, ...(names.length > 0 ? { environment: names } : {}) },
       null,
@@ -483,7 +511,7 @@ export class PermissionDesk {
     for (const [variable, value] of Object.entries(env)) {
       const broken = this.limits.brokenByValue(task, value);
       if (!broken) continue;
-      this.noteRefused(taskId, noted, `${broken.title} (${variable})`);
+      this.noteRefused(taskId, noted, `${broken.title} (${this.writtenOut(variable)})`);
       return Fail(new LimitRefusedFailure(broken.title, variable));
     }
     return Ok(undefined);
@@ -508,7 +536,12 @@ export class PermissionDesk {
 
   /** Notes in the task a request the office refused on its own, and why. */
   private noteRefused(taskId: string, title: string, rule: string): void {
-    this.journal.addEntry(taskId, { kind: 'permission', title, outcome: 'auto-denied', rule });
+    this.journal.addEntry(taskId, {
+      kind: 'permission',
+      title: this.listedAs(title, CARD_TITLE_MAX),
+      outcome: 'auto-denied',
+      rule,
+    });
   }
 
   /**
@@ -538,7 +571,7 @@ export class PermissionDesk {
   ): Promise<PermissionDecision> | undefined {
     const inLine = this.queued.get(task.id) ?? [];
     if (inLine.length >= MAX_QUEUED_CARDS) {
-      this.noteRefused(task.id, this.cut(asked.title, CARD_TITLE_MAX), QUEUE_FULL_REFUSAL);
+      this.noteRefused(task.id, asked.title, QUEUE_FULL_REFUSAL);
       return undefined;
     }
     // Only a top-level task records an intended change, so only its plan shows one to approve.
@@ -581,7 +614,7 @@ export class PermissionDesk {
   }
 
   /**
-   * A request as its card shows it: the characters that turn text around written out, and a long title cut and said to
+   * A request as its card shows it: the characters that cannot be read written out, and a long title cut and said to
    * be, with the whole of it in the card's text. A question is read whole. What the desk keeps is the request as asked.
    */
   private onCard({ request, ofTerminal }: Waiting): PermissionRequest {
@@ -605,11 +638,19 @@ export class PermissionDesk {
       : `${text.slice(0, max)}… (cut: ${text.length - max} more characters)`;
   }
 
+  /** A text as the journal and what was done as you keep it: cut, and said to be, then written out. */
+  private listedAs(text: string, max: number): string {
+    return this.writtenOut(this.cut(text, max));
+  }
+
   private writtenOut(text: string): string {
-    return text.replace(
-      TEXT_DIRECTION,
-      (mark) => `\\u${mark.charCodeAt(0).toString(16).padStart(4, '0')}`,
-    );
+    return text.replace(UNSEEN, (mark, kept?: string) => kept ?? this.escapeOf(mark));
+  }
+
+  private escapeOf(mark: string): string {
+    const code = mark.codePointAt(0)!;
+    const hex = code.toString(16);
+    return code > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, '0')}`;
   }
 
   private showNext(taskId: string): void {
@@ -714,7 +755,7 @@ export class PermissionDesk {
     const outcome = option.kind.startsWith('allow') ? 'allowed' : 'denied';
     this.journal.addEntry(taskId, {
       kind: 'permission',
-      title: pending.request.title,
+      title: this.listedAs(pending.request.title, CARD_TITLE_MAX),
       outcome,
       optionName: option.name,
       ...(answeredBy ? { answeredBy } : {}),
@@ -746,8 +787,8 @@ export class PermissionDesk {
       task,
       kind,
       level,
-      title: request.title,
-      ...(request.detail ? { detail: request.detail } : {}),
+      title: this.listedAs(request.title, CARD_TITLE_MAX),
+      ...(request.detail ? { detail: this.listedAs(request.detail, ACTED_DETAIL_MAX) } : {}),
     });
   }
 
@@ -769,7 +810,7 @@ export class PermissionDesk {
     this.waiting.delete(taskId);
     this.journal.addEntry(taskId, {
       kind: 'permission',
-      title: pending.request.title,
+      title: this.listedAs(pending.request.title, CARD_TITLE_MAX),
       outcome: 'cancelled',
     });
     pending.resolve(CANCELLED);
