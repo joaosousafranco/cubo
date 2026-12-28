@@ -1,4 +1,5 @@
 import { TestModels } from '../../../test/TestModels';
+import { CommandPattern } from './CommandPattern';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 import { BUILT_IN_RULES, type Rule } from './Rule';
 
@@ -320,6 +321,40 @@ describe('RuleMatching', () => {
 
     // Assert
     expect(matches).toEqual([true, false, true, false, true, true, false, true]);
+  });
+
+  it.each([
+    ['nothing to take off', 'ls', ['ls']],
+    ['quotes', 'ls "a"', ['ls "a"', 'ls a']],
+  ])('matches each way of reading a command once, with %s', (_name, command, readings) => {
+    // Arrange
+    const test = vi.spyOn(CommandPattern.prototype, 'test');
+    const limit = aRule({ kind: 'limit', limitOn: 'command', text: 'sudo' });
+
+    // Act
+    models.ruleMatching.brokenLimit([limit], { title: command, command }, '/work/app');
+
+    // Assert
+    expect(test.mock.calls.map(([text]) => text)).toEqual(readings);
+  });
+
+  it('says who may have refused an edit or a command wherever there is a limit', () => {
+    // Arrange
+    const path = aRule({ kind: 'limit', limitOn: 'path', title: 'Secrets', text: '.env' });
+    const command = aRule({ kind: 'limit', limitOn: 'command', title: 'Force', text: 'push -f' });
+    const instruction = aRule({ kind: 'instruction', title: 'Tests', text: 'Write them first.' });
+
+    // Act
+    const blocks = [[path], [command], [instruction]].map((rules) =>
+      models.ruleMatching.rulesBlock(rules),
+    );
+
+    // Assert
+    expect(
+      blocks.map((block) =>
+        block.includes('an edit or a command that is refused, the office may have refused it'),
+      ),
+    ).toEqual([true, true, false]);
   });
 
   it('writes the block every prompt starts with, or nothing without rules', () => {

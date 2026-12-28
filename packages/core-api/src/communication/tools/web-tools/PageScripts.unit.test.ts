@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 import { PageScripts } from './PageScripts';
 
 const scripts = new PageScripts();
 const { onPage } = scripts;
+const focused = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
 
 function show(html: string) {
   document.title = 'Orders';
@@ -461,5 +463,145 @@ describe('onPage', () => {
 
     // Assert
     expect(ready).toBe(true);
+  });
+});
+
+describe('onPage, the element with focus', () => {
+  it('describes the element the keys go to, a password without its value', () => {
+    // Arrange
+    show('<input type="password" aria-label="Password" value="hunter2">');
+    document.querySelector('input')?.focus();
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).toEqual({ label: '- textbox "Password" [ref=1] value="••••"' });
+  });
+
+  it('follows focus into a shadow root', () => {
+    // Arrange
+    show('<div></div>');
+    const root = document.querySelector('div')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button>Send</button>';
+    root.querySelector('button')!.focus();
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).toEqual({ label: '- button "Send" [ref=1]' });
+  });
+
+  it('names an element with no role by its tag', () => {
+    // Arrange
+    show('<div tabindex="0">Drop files</div>');
+    document.querySelector('div')!.focus();
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).toEqual({ label: '- div "Drop files" [ref=1]' });
+  });
+
+  it('says so when nothing has focus', () => {
+    // Arrange
+    show('<button>Pay</button>');
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).toEqual({ label: 'the page itself: nothing has focus' });
+  });
+
+  it.each<[string, string]>([
+    ['title="Payment" src="about:blank"', 'a frame: "Payment" about:blank'],
+    ['name="pay"', 'a frame: "pay" '],
+    ['', 'a frame: "" '],
+  ])('cannot tell what has focus inside a frame written with %s', (attributes, label) => {
+    // Arrange
+    show(`<iframe tabindex="0" ${attributes}></iframe>`);
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).toEqual({ label, unread: true });
+  });
+});
+
+describe('onPage, a focused element with a long label', () => {
+  const focus = (html: string, selector: string) => {
+    show(html);
+    document.querySelector<HTMLElement>(selector)!.focus();
+    return focused();
+  };
+  const DRAFT = 'd'.repeat(5_000);
+
+  it.each<[string, string, string, string]>([
+    [
+      'a text box',
+      `<textarea aria-label="Body">${DRAFT}</textarea>`,
+      'textarea',
+      `- textbox "Body" [ref=1] value="${DRAFT}"`,
+    ],
+    [
+      'an editor',
+      `<div contenteditable="true" tabindex="0">${DRAFT}</div>`,
+      'div',
+      `- textbox "${DRAFT}" [ref=1]`,
+    ],
+  ])('gives a long draft in %s whole', (_case, html, selector, label) => {
+    // Act
+    const answer = focus(html, selector);
+
+    // Assert
+    expect(answer).toEqual({ label });
+  });
+
+  /** What a button's label holds besides its name. */
+  const AROUND = '- button "" [ref=1]'.length;
+
+  it('gives a label as long as the limit whole', () => {
+    // Arrange
+    const name = 'n'.repeat(MAX_REVIEW_INPUT - AROUND);
+
+    // Act
+    const answer = focus(`<button>${name}</button>`, 'button');
+
+    // Assert
+    expect(answer).toEqual({ label: `- button "${name}" [ref=1]` });
+  });
+
+  it('cuts a longer one, and says that not all of it was read', () => {
+    // Arrange
+    const name = 'n'.repeat(MAX_REVIEW_INPUT + 1 - AROUND);
+    const label = `- button "${name}" [ref=1]`;
+
+    // Act
+    const answer = focus(`<button>${name}</button>`, 'button');
+
+    // Assert
+    expect(answer).toEqual({
+      label: `${label.slice(0, MAX_REVIEW_INPUT)}\n[… cut at ${MAX_REVIEW_INPUT} characters]`,
+      unread: true,
+    });
+  });
+
+  it('cuts the label of a frame just as short', () => {
+    // Arrange
+    const title = 't'.repeat(MAX_REVIEW_INPUT);
+
+    // Act
+    const answer = focus(`<iframe tabindex="0" title="${title}"></iframe>`, 'iframe');
+
+    // Assert
+    expect(answer).toEqual({
+      label: `a frame: "${title.slice('a frame: "'.length)}\n[… cut at ${MAX_REVIEW_INPUT} characters]`,
+      unread: true,
+    });
   });
 });

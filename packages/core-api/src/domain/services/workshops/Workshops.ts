@@ -11,7 +11,7 @@ import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
 import type { InvalidChatMessageFailure } from '../../models/InvalidChatMessageFailure';
 import type { PermissionDecision } from '../../models/PermissionPolicy';
 import type { StorageFailure } from '../../models/StorageFailure';
-import type { PermissionRequest } from '../../models/Task';
+import type { AgentPermissionRequest, PermissionRequest } from '../../models/Task';
 import { DRAFT_FILES, type Workshop } from '../../models/Workshop';
 import { WorkshopBusyFailure } from '../../models/WorkshopBusyFailure';
 import { WorkshopDraftFailure } from '../../models/WorkshopDraftFailure';
@@ -20,7 +20,12 @@ import { WorkshopQuestionFailure } from '../../models/WorkshopQuestionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WorkshopRules } from '../../models/WorkshopRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { AgentRuntime, type AgentSession, type ConnectionFailure } from '../../ports/AgentRuntime';
+import {
+  AgentRuntime,
+  type AgentSession,
+  type ConnectionFailure,
+  REACH_UNHEEDED,
+} from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -167,6 +172,7 @@ export class Workshops {
           if (activity.type === 'compaction') this.book.record(WORKSHOPS_FLOOR, id, activity);
           if (this.contexts.apply(id, activity)) this.events.publish({ type: 'office.changed' });
         },
+        onReach: REACH_UNHEEDED,
         onPermission: async (request) =>
           request.question
             ? this.asked(id, request)
@@ -319,14 +325,19 @@ export class Workshops {
   }
 
   /** Holds the agent's question until the user picks an answer, or the workshop stops or ends. */
-  private asked(
-    workshopId: string,
-    request: Omit<PermissionRequest, 'requestedAt'>,
-  ): Promise<PermissionDecision> {
+  private asked(workshopId: string, request: AgentPermissionRequest): Promise<PermissionDecision> {
     this.answered(workshopId, { outcome: 'cancelled' });
+    const {
+      command: _command,
+      commandContext: _context,
+      commandLabel: _label,
+      otherShell: _shell,
+      caretless: _caretless,
+      ...asked
+    } = request;
     return new Promise((resolve) => {
       this.questions.set(workshopId, {
-        question: { ...request, requestedAt: this.clock.now() },
+        question: { ...asked, requestedAt: this.clock.now() },
         resolve,
       });
       this.events.publish({ type: 'office.changed' });

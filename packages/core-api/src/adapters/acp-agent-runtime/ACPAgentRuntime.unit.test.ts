@@ -12,6 +12,7 @@ import type { Harness } from '../../domain/models/Harness';
 import { HarnessAuthenticationFailure } from '../../domain/models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailableFailure';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
+import type { ReviewInput } from '../../domain/models/ReviewInput';
 import { SkillFiles } from '../../domain/models/SkillFiles';
 import type { PermissionRequest } from '../../domain/models/Task';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
@@ -38,6 +39,7 @@ function fakeHarness(env: Record<string, string> = {}): Harness {
 type Recorder = {
   readonly activities: AgentActivity[];
   readonly permissions: Omit<PermissionRequest, 'requestedAt'>[];
+  reaches: number;
 };
 
 function request(
@@ -45,13 +47,16 @@ function request(
   overrides: Partial<SessionRequest> = {},
   answer?: PermissionDecision,
 ) {
-  const recorder: Recorder = { activities: [], permissions: [] };
+  const recorder: Recorder = { activities: [], permissions: [], reaches: 0 };
   const sessionRequest: SessionRequest = {
     harness,
     cwd: process.cwd(),
     instructions: 'You are Rita.',
     listener: {
       onActivity: (activity) => recorder.activities.push(activity),
+      onReach: () => {
+        recorder.reaches += 1;
+      },
       onPermission: async (permission) => {
         recorder.permissions.push(permission);
         return answer ?? { outcome: 'cancelled' };
@@ -72,12 +77,13 @@ class ImpatientRuntime extends ACPAgentRuntime {
 function newRuntime(
   shim?: ToolShim,
   Runtime: typeof ACPAgentRuntime = ACPAgentRuntime,
+  launches: LaunchResolver = new LaunchResolver(new NodeRuntime()),
 ): ACPAgentRuntime {
   const errors = new ACPErrors();
   const translation = new ACPTranslation();
   const runtime = new Runtime(
     new ACPConnector(errors, translation),
-    new LaunchResolver(new NodeRuntime()),
+    launches,
     new ACPToolServers(mock<McpShimLocator>({ shim: () => shim })),
     translation,
     errors,
@@ -335,6 +341,128 @@ describe('ACPAgentRuntime', () => {
       expect(messages(recorder)).toEqual(['Tests pass.']);
     });
 
+    it('hands over the full text of a permission request beside it, never on it', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const requests: object[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (permission, reviewInput) => {
+            requests.push(permission);
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: permission' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Run tests' }]);
+      expect(requests).not.toContainEqual(expect.objectContaining({ input: expect.anything() }));
+    });
+
+    it('hands over both the command words and the full text of a command request', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const requests: object[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (permission, reviewInput) => {
+            requests.push(permission);
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: command-permission' }]);
+
+      // Assert
+      expect(requests).toEqual([expect.objectContaining({ command: 'git push' })]);
+      expect(reviewInputs).toEqual([{ title: 'Publish', input: { command: 'git push' } }]);
+    });
+
+    it('reads the change from the call’s earlier report when the request leaves it out', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (_permission, reviewInput) => {
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: bare-permission' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([
+        {
+          title: 'Edit files',
+          content: [{ type: 'diff', path: '/work/a.ts', oldText: 'a', newText: 'b' }],
+        },
+      ]);
+    });
+
+    it('says that a change reported earlier was too long to keep', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (_permission, reviewInput) => {
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: long-permission' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Edit files', tooLong: true }]);
+    });
+
+    it('lets go of what was reported once the turn ends', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (_permission, reviewInput) => {
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+      await session!.prompt([{ type: 'text', text: 'fake: report-change' }]);
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: ask-about-change' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Permission requested' }]);
+    });
+
     it('asks the office an agent’s question with options and sends the pick back as the answer', async () => {
       const { session, recorder } = await opened(
         newRuntime(),
@@ -438,7 +566,16 @@ describe('ACPAgentRuntime', () => {
           calls: [
             [
               'create',
-              { command: 'npm', args: ['run', 'build'], env: { CI: '1' }, outputByteLimit: 1000 },
+              {
+                command: 'npm',
+                args: ['run', 'build'],
+                env: { CI: '1' },
+                words: {
+                  command: 'npm',
+                  commandContext: ['npm run build', '["run","build"]'],
+                },
+                outputByteLimit: 1000,
+              },
             ],
             ['kill', 'tab-1'],
             ['wait', 'tab-1'],
@@ -495,6 +632,50 @@ describe('ACPAgentRuntime', () => {
         },
       });
       expect(messages(recorder)).toEqual(['turn 1 | mode plan | system You are Rita. | prompt hi']);
+    });
+
+    it('keeps the mode the harness says it is in, when it is not the one asked for', async () => {
+      // Arrange
+      const harness = fakeHarness({ FAKE_ACP_MODE_CONFIG: '1', FAKE_ACP_MODE_KEPT: '1' });
+      const { session } = await opened(newRuntime(), harness);
+
+      // Act
+      const [, failure] = await session.setMode('ask');
+
+      // Assert
+      expect({ failure, mode: session.controls.currentModeId }).toEqual({
+        failure: undefined,
+        mode: 'auto',
+      });
+    });
+
+    it('reports a change of mode the harness refuses, and keeps the mode it had', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness({ FAKE_ACP_MODE_CONFIG: '1' }));
+
+      // Act
+      const [, failure] = await session.setMode('broken');
+
+      // Assert
+      expect({ failed: Boolean(failure), mode: session.controls.currentModeId }).toEqual({
+        failed: true,
+        mode: 'ask',
+      });
+    });
+
+    it.each([
+      ['a terminal it was not given', 'fake: term test'],
+      ['a form question nobody can be asked', 'fake: elicit two'],
+      ['a subagent’s session', 'fake: subagent'],
+    ])('tells the listener of %s', async (_case, command) => {
+      // Arrange
+      const { session, recorder } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      await session.prompt([{ type: 'text', text: command }]);
+
+      // Assert
+      expect(recorder.reaches).toBeGreaterThan(0);
     });
 
     it('reflects a successful mode and model change in its own controls', async () => {
@@ -1071,6 +1252,47 @@ describe('ACPAgentRuntime', () => {
 
       // Assert
       expect(failure).toBeUndefined();
+    });
+  });
+
+  describe('a session without tools', () => {
+    /** The fake agent under the harness that comes bundled with the office, or under one with its own command. */
+    const bundled: Harness = aHarness({ launch: { kind: 'bundled', entry: 'claude-agent-acp' } });
+    const launches = mock<LaunchResolver>({
+      resolve: () => ({ command: process.execPath, args: [FIXTURE], env: {} }),
+    });
+
+    it.each<[string, Harness, boolean | undefined, object | null]>([
+      [
+        'turns off the bundled adapter’s built-in tools, other MCP servers and hooks',
+        bundled,
+        true,
+        {
+          claudeCode: {
+            options: {
+              tools: [],
+              strictMcpConfig: true,
+              settings: { disableAllHooks: true },
+              persistSession: false,
+            },
+          },
+        },
+      ],
+      ['sends the bundled adapter nothing for a session with tools', bundled, undefined, null],
+      ['sends another harness nothing, as it knows no such options', fakeHarness(), true, null],
+    ])('%s', async (_case, harness, toolless, meta) => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(undefined, ACPAgentRuntime, launches),
+        harness,
+        toolless ? { toolless: true } : {},
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'fake: session-meta' }]);
+
+      // Assert
+      expect(JSON.parse(messages(recorder)[0]!)).toEqual(meta);
     });
   });
 

@@ -318,6 +318,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     floors,
     folderInspector,
     new FixedClock(),
+    models.harnessRules,
   );
   const leadRecords = new InMemoryRepository<LeadEntry>();
   const grants = new CountingToolGrants();
@@ -411,7 +412,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     usage,
     notebook,
     checkpoints,
-    new TaskTerminals(terminals),
+    new TaskTerminals(terminals, permissions),
     copies,
     harnessFolders,
     new TaskPrompts(models.playbookRules),

@@ -7,6 +7,7 @@ import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   EMPTY_HISTORY,
+  TERMINAL_TITLE_MAX,
   Terminal,
   type TerminalHistory,
   type TerminalOpener,
@@ -111,7 +112,9 @@ export class FloorTerminals {
       id: this.ids.newId('tab'),
       floorId,
       number: Math.max(0, ...numbers) + 1,
-      title: command ? [command.file, ...command.args].join(' ').slice(0, 80) : floor.name,
+      title: command
+        ? [command.file, ...command.args].join(' ').slice(0, TERMINAL_TITLE_MAX)
+        : floor.name,
       openedBy,
       status: 'running',
       createdAt: this.clock.now(),

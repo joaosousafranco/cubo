@@ -6,6 +6,7 @@ import type { AgentRequestFailure } from '../src/domain/models/AgentRequestFailu
 import { AgentTurnFailure } from '../src/domain/models/AgentTurnFailure';
 import type { Harness, HarnessProbe } from '../src/domain/models/Harness';
 import type { PermissionDecision } from '../src/domain/models/PermissionPolicy';
+import type { ReviewInput } from '../src/domain/models/ReviewInput';
 import type { PermissionRequest } from '../src/domain/models/Task';
 import type {
   AgentRuntime,
@@ -30,6 +31,16 @@ export class FakeAgentSession implements AgentSession {
   closed = false;
   requestFailure: AgentRequestFailure | undefined;
   private pending: PendingTurn | undefined;
+  /**
+   * With `startsLate`, a turn starts only at `startTurn` or when it ends: a cancel before that drops the prompt, as a real
+   * adapter does with one it is still preparing or has queued.
+   */
+  startsLate = false;
+  private unstarted: string | undefined;
+  /** The prompts the agent took in, preamble included: what it knows of the conversation. */
+  readonly received: string[] = [];
+  /** Told ahead of the next prompt only, as on a harness that takes no system prompt. */
+  preamble: string | undefined;
 
   constructor(
     readonly id: string,
@@ -44,9 +55,13 @@ export class FakeAgentSession implements AgentSession {
 
   prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, TurnFailure>> {
     this.contents.push(content);
-    this.prompts.push(
-      content.map((block) => (block.type === 'text' ? block.text : `[${block.mimeType}]`)).join(''),
-    );
+    const text = content
+      .map((block) => (block.type === 'text' ? block.text : `[${block.mimeType}]`))
+      .join('');
+    this.prompts.push(text);
+    this.unstarted = `${this.preamble ?? ''}${text}`;
+    this.preamble = undefined;
+    if (!this.startsLate) this.startTurn();
     return new Promise((resolve) => {
       this.pending = { resolve };
     });
@@ -57,12 +72,15 @@ export class FakeAgentSession implements AgentSession {
 
   async cancel(): Promise<void> {
     this.cancelled += 1;
+    this.unstarted = undefined;
     if (!this.holdCancel) this.finishTurn('cancelled');
   }
 
   async setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
     this.modes.push(modeId);
-    return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
+    if (this.requestFailure) return Fail(this.requestFailure);
+    this.controls = { ...this.controls, currentModeId: modeId };
+    return Ok(undefined);
   }
 
   async setModel(modelId: string): Promise<Result<void, AgentRequestFailure>> {
@@ -87,11 +105,24 @@ export class FakeAgentSession implements AgentSession {
     this.listener.onActivity(activity);
   }
 
-  requestPermission(request: Omit<PermissionRequest, 'requestedAt'>): Promise<PermissionDecision> {
-    return this.listener.onPermission(request);
+  requestPermission(
+    request: Omit<PermissionRequest, 'requestedAt'>,
+    reviewInput?: ReviewInput,
+  ): Promise<PermissionDecision> {
+    return this.listener.onPermission(request, reviewInput);
+  }
+
+  reach(): void {
+    this.listener.onReach();
+  }
+
+  startTurn(): void {
+    if (this.unstarted !== undefined) this.received.push(this.unstarted);
+    this.unstarted = undefined;
   }
 
   finishTurn(stopReason: TurnEnd['stopReason'] = 'end_turn', tokens?: TurnTokens): void {
+    this.startTurn();
     const pending = this.pending;
     this.pending = undefined;
     pending?.resolve(Ok({ stopReason, ...(tokens ? { tokens } : {}) }));

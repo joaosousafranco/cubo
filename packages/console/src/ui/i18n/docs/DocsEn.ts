@@ -238,7 +238,7 @@ export const docsEn = {
           s1: 'Open the person’s drawer or the task room.',
           s2: 'Choose {drawer.interrupt} to cut the turn short, or write a message and choose {drawer.steer}.',
           s3: 'Choose {drawer.stop} to stop the whole task.',
-          t1: 'After an interrupt the task stays with the person, ready for your next message.',
+          t1: 'After an interrupt the task stays with the person, ready for your next message. A message interrupted or stopped before the agent received it, or not accepted because the agent wanted you to sign in, goes along with your next one.',
         },
         needsReply: {
           q: 'An agent asked me something. Where do I answer?',
@@ -360,7 +360,8 @@ export const docsEn = {
           s2: 'Choose {rules.addInstruction} and write the rule.',
           s3: 'Switch it on for every new task, or pick rules when you give a task.',
           t1: 'The autonomy dial ({autonomy.careful}, {autonomy.balanced} or {autonomy.autopilot}) decides what agents may do without asking. Only a paired console can change rules and the dial.',
-          t2: 'Two built-in limits catch common install commands (for example a package manager’s install, or a global npm or pip install) and every sudo, even under full trust. They are a nudge, not a guarantee: the proposal card is the way to install a tool. Each pattern has its own switch in {nav.library}, {library.tabRules}.',
+          t2: 'Two built-in limits catch common install commands (for example a package manager’s install, or a global npm or pip install) and sudo written in a command, even under full trust. They are a nudge, not a guarantee: the proposal card is the way to install a tool. Each pattern has its own switch in {nav.library}, {library.tabRules}.',
+          t3: 'Limits stop a command that is written out in the request. They catch mistakes and keep an honest agent on track. They are not a sandbox: an agent can put the same command in a script and run the script.',
         },
         scripts: {
           q: 'How do agents use scripts and tools?',

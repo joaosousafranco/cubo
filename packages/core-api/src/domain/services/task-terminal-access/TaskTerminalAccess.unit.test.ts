@@ -86,6 +86,22 @@ describe('TaskTerminalAccess', () => {
     ]);
   });
 
+  it('gives the whole of what it asks for to the rule reviewer too, beside the request', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const command = `npm test ${'x'.repeat(5_000)}`;
+
+    // Act
+    await access.approve('task-1', 'Run in terminal tab 1', command);
+
+    // Assert
+    expect(ask.mock.calls[0]?.[2]).toEqual({
+      title: 'Run in terminal tab 1',
+      input: { action: 'Run in terminal tab 1', detail: command },
+    });
+  });
+
   it('lets a task whose run mode allows everything go ahead', async () => {
     // Arrange
     const { access } = await accessFor([aTask({ status: 'idle', runMode: 'yolo' })]);
@@ -106,5 +122,50 @@ describe('TaskTerminalAccess', () => {
 
     // Assert
     expect(allowed).toBe(false);
+  });
+
+  it('names the limit that refused what the user was not asked about', async () => {
+    // Arrange
+    const { access } = await accessFor([aTask({ status: 'working', runMode: 'manual' })]);
+
+    // Act
+    const decided = await access.decide('task-1', 'Run in terminal tab 1', 'git push -f');
+
+    // Assert
+    expect(decided).toEqual({ allowed: false, limit: 'Never force-push (short flag)' });
+  });
+
+  it('gives the reviewer what a live tool would do, each part apart, as a one-off', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const action = { tool: 'web_press', input: { address: 'http://shop', key: 'Enter' } };
+
+    // Act
+    await access.decide('task-1', 'Press a key in browser tab 1', 'Enter', action);
+
+    // Assert
+    expect(ask.mock.calls[0]?.[2]).toEqual({
+      title: 'Press a key in browser tab 1',
+      ...action,
+      onceOnly: true,
+    });
+  });
+
+  it('passes on that part of what a live tool would do could not be read', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
+    const ask = vi.spyOn(office.permissions, 'ask');
+    const action = { tool: 'web_press', input: { key: 'Enter' }, unread: true as const };
+
+    // Act
+    await access.decide('task-1', 'Press a key in browser tab 1', 'Enter', action);
+
+    // Assert
+    expect(ask.mock.calls[0]?.[2]).toEqual({
+      title: 'Press a key in browser tab 1',
+      ...action,
+      onceOnly: true,
+    });
   });
 });

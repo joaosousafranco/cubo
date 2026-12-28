@@ -40,7 +40,28 @@ export type PermissionOption = {
 };
 
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
-export type AgentPermissionRequest = Omit<PermissionRequest, 'requestedAt' | 'actionKind'>;
+export type AgentPermissionRequest = Omit<PermissionRequest, 'requestedAt' | 'actionKind'> &
+  CommandWords;
+
+/**
+ * What a request would run, as its harness says it. It is for matching against limits only: it is never stored, sent to
+ * the console or told to another agent.
+ */
+export type CommandWords = {
+  /** The command itself, never cut. Left out when the harness does not name it apart. */
+  readonly command?: string;
+  /** Every other text the tool call holds, except its description, each matched on its own. */
+  readonly commandContext?: readonly string[];
+  /**
+   * On Windows, the command's lines without `^`, as `cmd.exe` runs them: the office-address check reads them, and
+   * `commandContext` holds them for the limits.
+   */
+  readonly caretless?: readonly string[];
+  /** A title that only names a search or a read: the limits you wrote match it, the built-in ones do not. */
+  readonly commandLabel?: string;
+  /** The command is not a POSIX shell line: another shell runs it, or it was sent as a list. */
+  readonly otherShell?: true;
+};
 
 export type PermissionRequest = {
   readonly id: string;

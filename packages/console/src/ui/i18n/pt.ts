@@ -418,6 +418,8 @@ export const pt: Dictionary = {
         'Não foi possível manter o agente no modo que pergunta primeiro, por isso o Cubo parou-o. Reinicie a tarefa ou diga ao agente o que fazer a seguir.',
       noAskingMode:
         'O agente mudou o seu próprio modo, mas este harness não tem um modo que pergunta primeiro, por isso o Cubo não o pode repor. Continua a trabalhar.',
+      keptMessageDropped:
+        'Uma mensagem retida seguiu num turno que falhou e não volta a ser enviada. Envie-a de novo se ainda precisar dela.',
       turnStalledStopped:
         'O agente ficou em silêncio vezes seguidas, por isso o Cubo parou a tarefa. Reinicie-a ou diga ao agente o que fazer a seguir.',
       startedFresh: 'Recomeçada do zero: a conversa foi limpa e o modo cuidadoso levantado.',
@@ -2302,7 +2304,8 @@ export const pt: Dictionary = {
     tabSpec: 'Especificação',
     limits: 'Limites',
     limitsTag: 'impostos',
-    limitsHint: 'O escritório recusa uma edição ou comando correspondente antes de chegar a si.',
+    limitsHint:
+      'O escritório recusa uma edição ou comando correspondente antes de chegar a si. Os limites travam um comando que venha escrito no pedido. Apanham enganos e mantêm no bom caminho um agente honesto. Não são uma sandbox: um agente pode pôr o mesmo comando num script e executar o script.',
     checks: 'Verificações',
     checksTag: 'condicionam um passo',
     checksHint: 'Um comando que tem de passar antes de uma tarefa ir para revisão.',

@@ -1,20 +1,47 @@
 import { Injectable } from '@nestjs/common';
 
+import { MixedRunShape } from './MixedRunShape';
+import { WebTokenScan } from './WebTokenScan';
+
 const HIDDEN = '[hidden]';
 /** An office secret shorter than this would hide ordinary words; real ones are far longer. */
 const MIN_SECRET = 8;
 
-const SHAPES: readonly RegExp[] = [
+/** Where JSON web tokens come among the shapes: they are found by a scan of their own. */
+const WEB_TOKENS = 'web-tokens';
+type Shape = RegExp | MixedRunShape | typeof WEB_TOKENS;
+
+const SHAPES: readonly Shape[] = [
   /\bBearer(?:\s|\\[tnr])+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bAuthorization\s*:\s*Basic(?:\s|\\[tnr])+[A-Za-z0-9+/=._~-]{4,}/gi,
   /\b(?:Set-)?Cookie\s*:\s*[^\s"\\][^\r\n"\\]*/gi,
-  /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
+  WEB_TOKENS,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bev[sk]_[A-Za-z0-9_-]+/g,
+];
+
+/**
+ * Shapes that end where the secret does, for text that must keep all the rest: none reads on to the end of a line. Each
+ * is as long and as mixed as the real thing, so the name of a folder or a target is not taken for one. A key block
+ * counts only whole, with lines of key between its two ends.
+ */
+const FIXED_SHAPES: readonly Shape[] = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s+[A-Za-z0-9+/=]{40,})+(?:\s+[A-Za-z0-9+/=]{1,39})?\s+-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\bBearer\s+(?=[A-Za-z._+=-]*\d)[A-Za-z0-9][A-Za-z0-9._+=-]{19,}/gi,
+  /\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}/gi,
+  WEB_TOKENS,
+  new MixedRunShape(/\bsk-([A-Za-z0-9_-]{32,})/g, [/\d/, /[A-Z]/]),
+  // Keys written in hex after their prefixes: no name of a thing holds so long a run of it.
+  /\bsk-(?:[a-z0-9]{1,16}-){0,4}[a-f0-9]{32,}\b/g,
+  /\bgh[pousr]_[A-Za-z0-9]{36,}/g,
+  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
+  new MixedRunShape(/\bxox[abprs]-([A-Za-z0-9-]{20,})/g, [/\d/]),
+  // The office's own event secrets and signing keys: 32 random bytes.
+  /\bev[sk]_[A-Za-z0-9_-]{43,}/g,
 ];
 
 const PEM_BEGIN = '-----BEGIN ';
@@ -62,15 +89,38 @@ export class PayloadSecrets {
       hidden += 1;
       return HIDDEN;
     };
-    for (const secret of officeSecrets.filter((candidate) => candidate.length >= MIN_SECRET)) {
+    for (const secret of this.worthHiding(officeSecrets)) {
       const parts = result.split(secret);
       hidden += parts.length - 1;
       result = parts.join(HIDDEN);
     }
     result = this.hidePrivateKeys(result, count);
-    for (const shape of SHAPES) result = result.replace(shape, count);
+    result = this.hideShapes(result, SHAPES, count);
     result = this.hideNamed(result, count);
     return { text: result, hidden };
+  }
+
+  /**
+   * Hides only the office's own secrets and tokens of a fixed shape. Unlike `hide` it never takes the rest of a line, so
+   * what a command does stays readable.
+   */
+  hideKnown(text: string, officeSecrets: readonly string[]): string {
+    let result = text;
+    for (const secret of this.worthHiding(officeSecrets))
+      result = result.split(secret).join(HIDDEN);
+    return this.hideShapes(result, FIXED_SHAPES, () => HIDDEN);
+  }
+
+  private hideShapes(text: string, shapes: readonly Shape[], mark: () => string): string {
+    return shapes.reduce<string>((result, shape) => {
+      if (shape === WEB_TOKENS) return new WebTokenScan(result).replaced(mark);
+      if (shape instanceof MixedRunShape) return shape.replaced(result, mark);
+      return result.replace(shape, mark);
+    }, text);
+  }
+
+  private worthHiding(officeSecrets: readonly string[]): readonly string[] {
+    return officeSecrets.filter((candidate) => candidate.length >= MIN_SECRET);
   }
 
   /**

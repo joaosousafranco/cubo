@@ -22,6 +22,7 @@ import { AppRules } from '../src/domain/models/AppRules';
 import { Browser } from '../src/domain/models/Browser';
 import { BuiltInAgentTypes } from '../src/domain/models/BuiltInAgentTypes';
 import { BuiltInHarnesses } from '../src/domain/models/BuiltInHarnesses';
+import { CommandLine } from '../src/domain/models/CommandLine';
 import { ConnectorRules } from '../src/domain/models/ConnectorRules';
 import { DeckExport } from '../src/domain/models/DeckExport';
 import { DepartmentFit } from '../src/domain/models/DepartmentFit';
@@ -210,7 +211,7 @@ export class TestModels {
   readonly repositorySkills = new RepositorySkills(this.agentManifest, this.skillFiles);
   readonly review = new Review();
   readonly rewind = new Rewind();
-  readonly ruleMatching = new RuleMatching();
+  readonly ruleMatching = new RuleMatching(new CommandLine());
   readonly settingsRules = new SettingsRules();
   readonly skillAdvice = new SkillAdvice();
   readonly skillSourceRefs = new SkillSourceRefs();

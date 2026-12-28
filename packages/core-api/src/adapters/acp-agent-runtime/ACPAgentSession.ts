@@ -41,6 +41,7 @@ export class ACPAgentSession implements AgentSession {
     private readonly onClose: () => void,
     private readonly errors: ACPErrors,
     private readonly translation: ACPTranslation,
+    private readonly onTurnEnd: () => void,
   ) {
     this.id = setup.id;
     this.harnessId = setup.harnessId;
@@ -66,6 +67,7 @@ export class ACPAgentSession implements AgentSession {
       : blocks;
     this.preamble = undefined;
     const [response, failure] = await this.connection.prompt({ sessionId: this.id, prompt });
+    this.onTurnEnd();
     if (failure) {
       // An agent whose sign-in ran out opens sessions but asks for a sign-in on the first prompt: that stays a sign-in.
       const message = this.errors.messageOf(failure.error);
@@ -83,13 +85,23 @@ export class ACPAgentSession implements AgentSession {
     return this.connection.cancel(this.id);
   }
 
+  /** The controls then hold the mode the harness says it is in, or else the one asked for. */
   async setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
     const { modeConfigId } = this.targets;
-    const [, failure] = modeConfigId
-      ? await this.connection.setConfigOption(this.id, modeConfigId, modeId)
-      : await this.connection.setMode(this.id, modeId);
-    if (failure) return Fail(new AgentRequestFailure(this.errors.messageOf(failure.error)));
-    this.current = { ...this.current, currentModeId: modeId };
+    let kept: string | undefined;
+    if (modeConfigId) {
+      const [response, failure] = await this.connection.setConfigOption(
+        this.id,
+        modeConfigId,
+        modeId,
+      );
+      if (failure) return Fail(new AgentRequestFailure(this.errors.messageOf(failure.error)));
+      kept = this.translation.controlsFrom(null, response.configOptions).currentModeId;
+    } else {
+      const [, failure] = await this.connection.setMode(this.id, modeId);
+      if (failure) return Fail(new AgentRequestFailure(this.errors.messageOf(failure.error)));
+    }
+    this.current = { ...this.current, currentModeId: kept ?? modeId };
     return Ok(undefined);
   }
 

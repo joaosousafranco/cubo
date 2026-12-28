@@ -1,8 +1,13 @@
 import type * as acp from '@agentclientprotocol/sdk';
+import { TestModels } from '../../../test/TestModels';
+import { BUILT_IN_RULES } from '../../domain/models/Rule';
+import type { AgentPermissionRequest } from '../../domain/models/Task';
 
 import { ACPTranslation } from './ACPTranslation';
 
-const translation = new ACPTranslation();
+const translation = new (class extends ACPTranslation {
+  protected override readonly platform = 'linux';
+})();
 
 const MODEL_OPTION: acp.SessionConfigOption = {
   id: 'model',
@@ -419,6 +424,48 @@ describe('ACPTranslation', () => {
       expect(request.detail!.endsWith('…')).toBe(true);
     });
 
+    it('gives the whole request for the rule reviewer, nothing cut and each part named', () => {
+      // Arrange
+      const content = [
+        { type: 'diff' as const, path: '/a', oldText: 'old', newText: 'n'.repeat(5_000) },
+      ];
+      const toolCall = {
+        toolCallId: 't1',
+        title: 't'.repeat(500),
+        rawInput: { command: 'x'.repeat(3_000), description: 'lists files' },
+        content,
+        locations: [{ path: '/a', line: 3 }],
+        _meta: { claudeCode: { toolName: 'Bash' } },
+      };
+
+      // Act
+      const reviewInput = translation.reviewInputFrom({ sessionId: 's1', toolCall, options: [] });
+
+      // Assert
+      expect(reviewInput).toEqual({
+        title: toolCall.title,
+        tool: 'Bash',
+        input: toolCall.rawInput,
+        content,
+        locations: toolCall.locations,
+      });
+    });
+
+    it.each([
+      ['the tool’s name', { name: 'shell' }, { title: 'shell', tool: 'shell' }],
+      ['nothing', { rawInput: null, content: [] }, { title: 'Permission requested' }],
+    ])('gives the reviewer no more than came, with %s', (_case, toolCall, expected) => {
+      // Act
+      const reviewInput = translation.reviewInputFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', ...toolCall },
+        options: [],
+      });
+
+      // Assert
+      expect(reviewInput).toEqual(expected);
+    });
+
     it('keeps the paths a request touches', () => {
       // Arrange
       const params = {
@@ -436,6 +483,133 @@ describe('ACPTranslation', () => {
 
       // Assert
       expect(request.paths).toEqual(['/a/.env', '/a/b.ts']);
+    });
+
+    const asked = (toolCall: Record<string, unknown>) =>
+      translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', ...toolCall },
+        options: [],
+      });
+
+    const words = (request: AgentPermissionRequest) => ({
+      command: request.command,
+      context: request.commandContext,
+      otherShell: request.otherShell,
+    });
+
+    it('takes the command apart from its description, never cut', () => {
+      // Arrange
+      const command = `echo ${'x'.repeat(3000)}`;
+
+      // Act
+      const request = asked({
+        title: command,
+        content: [{ type: 'content', content: { type: 'text', text: 'Say it' } }],
+        rawInput: { command, description: 'Say it', command_description: 'Say it again' },
+      });
+
+      // Assert
+      expect(words(request)).toEqual({ command, context: undefined, otherShell: undefined });
+    });
+
+    it('keeps every other value of the input, and a title that says something else', () => {
+      // Act
+      const request = asked({
+        title: 'Read file',
+        rawInput: {
+          command: 'ls',
+          script: 'make all',
+          extra: { write: ['/tmp'] },
+          empty: '',
+          description: 'List',
+        },
+      });
+
+      // Assert
+      expect(words(request)).toEqual({
+        command: 'ls',
+        context: ['Read file', 'make all', '{"write":["/tmp"]}'],
+        otherShell: undefined,
+      });
+    });
+
+    it.each([
+      [{ title: 'List', rawInput: { cmd: 'ls', description: 'List' } }, 'ls', undefined],
+      [{ rawInput: { command: '', cmd: 'ls' } }, 'ls', undefined],
+      [{ rawInput: { command: ['ls', 1] } }, undefined, ['["ls",1]']],
+      [{ rawInput: { command: [] } }, undefined, ['[]']],
+      [{ rawInput: 'ls -l' }, undefined, ['ls -l']],
+      [{ rawInput: null, title: 'List' }, undefined, undefined],
+      [{ title: 'ls' }, undefined, undefined],
+    ])('reads the command of %o', (toolCall, command, context) => {
+      // Act
+      const request = asked(toolCall);
+
+      // Assert
+      expect(words(request)).toEqual({ command, context, otherShell: undefined });
+    });
+
+    it.each([
+      { name: 'PowerShell', rawInput: { command: 'ls' } },
+      { _meta: { claudeCode: { toolName: 'PowerShell' } }, rawInput: { command: 'ls' } },
+    ])('marks a tool that quotes otherwise than a POSIX shell: %o', (toolCall) => {
+      // Act
+      const request = asked(toolCall);
+
+      // Assert
+      expect(request.otherShell).toBe(true);
+    });
+
+    it('joins a command sent as a list, to be matched whole', () => {
+      // Act
+      const request = asked({ title: 'Run', rawInput: { command: ['ls', '-l'] } });
+
+      // Assert
+      expect(words(request)).toEqual({ command: 'ls -l', context: ['Run'], otherShell: true });
+    });
+
+    it('marks every request on Windows, whose shells quote otherwise', () => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+
+      // Act
+      const request = windows.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', rawInput: { command: 'ls' } },
+        options: [],
+      });
+
+      // Assert
+      expect(request.otherShell).toBe(true);
+    });
+
+    it.each([
+      ['a line', { command: 'git pu^sh --for^ce' }, 'git push --force'],
+      ['a program and its arguments', { command: 'git', args: ['pu^sh'] }, 'git push'],
+    ])('also reads %s without carets on Windows', (_name, rawInput, line) => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+      const params = { sessionId: 's1', toolCall: { toolCallId: 't1', rawInput }, options: [] };
+
+      // Act
+      const onWindows = windows.permissionRequestFrom(params);
+      const elsewhere = translation.permissionRequestFrom(params);
+
+      // Assert
+      expect({
+        context: onWindows.commandContext,
+        caretless: onWindows.caretless,
+        elsewhere: elsewhere.caretless,
+      }).toEqual({
+        context: expect.arrayContaining([line]),
+        caretless: [line],
+        elsewhere: undefined,
+      });
     });
 
     it('ignores an action kind a harness sends, so only the office can mark a request as acting outside', () => {
@@ -482,6 +656,308 @@ describe('ACPTranslation', () => {
       expect(translation.permissionResponseFrom({ outcome: 'cancelled' })).toEqual({
         outcome: { outcome: 'cancelled' },
       });
+    });
+  });
+
+  describe('what command limits find in a permission request', () => {
+    const matching = new TestModels().ruleMatching;
+    const BUILT_IN = BUILT_IN_RULES.filter((rule) => !rule.off);
+
+    const asked = (toolCall: Record<string, unknown>) =>
+      translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', ...toolCall },
+        options: [],
+      });
+
+    const found = (toolCall: Record<string, unknown>) =>
+      matching.brokenLimit(BUILT_IN, asked(toolCall), '/work/app')?.id;
+
+    it.each([
+      [
+        'a subcommand sent apart',
+        { command: 'git', args: ['push', '--force'] },
+        'builtin:force-push',
+      ],
+      ['flags sent apart', { command: 'rm', args: ['-rf', 'x'] }, 'builtin:wipe'],
+      ['arguments sent as one text', { command: 'rm', args: '-rf x' }, 'builtin:wipe'],
+      ['arguments that are not text', { command: 'sudo', args: [7] }, 'builtin:no-sudo'],
+      ['a list', { command: ['rm', '-rf', 'x'] }, 'builtin:wipe'],
+      ['a list under cmd', { cmd: ['git', 'push', '-f'] }, 'builtin:force-push-short'],
+      [
+        'a list and its arguments',
+        { command: ['git', 'push'], args: ['--force'] },
+        'builtin:force-push',
+      ],
+      ['a list that only searches', { command: ['grep', 'sudo', 'f'] }, 'builtin:no-sudo'],
+    ])('refuses %s, whatever the mark', (_name, rawInput, limit) => {
+      // Act
+      const results = (['execute', 'other', 'edit'] as const).map((kind) =>
+        found({ kind, rawInput }),
+      );
+
+      // Assert
+      expect(results).toEqual(Array(3).fill(limit));
+    });
+
+    it.each(['arguments', 'argv', 'flags', 'options'])(
+      'reads what is sent under %s as it reads args',
+      (name) => {
+        // Arrange
+        const toolCalls = [
+          { kind: 'execute', rawInput: { command: 'git push', [name]: ['--force'] } },
+          {
+            kind: 'edit',
+            rawInput: {
+              command: 'create',
+              path: 'a',
+              [name]: ['x'],
+              file_text: 'git push --force',
+            },
+          },
+          {
+            kind: 'execute',
+            title: "Search for 'git push --force'",
+            rawInput: { command: 'ls', [name]: ['x'] },
+          },
+        ];
+
+        // Act
+        const results = toolCalls.map(found);
+
+        // Assert
+        expect(results).toEqual(Array(3).fill('builtin:force-push'));
+      },
+    );
+
+    const limitOf = (text: string, builtIn = false) => ({
+      id: 'made-up',
+      kind: 'limit' as const,
+      limitOn: 'command' as const,
+      title: 'Made up',
+      text,
+      builtIn,
+      createdAt: '2026-12-12T10:00:00.000Z',
+    });
+
+    it.each([
+      [
+        'arguments and flags',
+        { command: 'terraform', args: ['apply'], flags: ['-auto-approve'] },
+        'terraform*apply*-auto-approve',
+      ],
+      [
+        'a subcommand and flags',
+        { command: 'terraform', subcommand: 'apply', flags: ['-auto-approve'] },
+        'terraform*apply*-auto-approve',
+      ],
+      ['a subcommand alone', { command: 'terraform', subcommand: 'apply' }, 'terraform*apply'],
+      [
+        'two texts of arguments',
+        { command: 'tool', args: '-q setup x', flags: '--all' },
+        'tool* setup*--all',
+      ],
+      ['an option that is on', { command: 'deploy', options: { now: true } }, 'deploy*now'],
+      ['an option that is a text', { command: 'deploy', options: { when: 'now' } }, 'deploy*now'],
+      [
+        'a list inside arguments',
+        { command: 'deploy', arguments: { list: ['now'] } },
+        'deploy*now',
+      ],
+      ['a number as options', { command: 'deploy', options: 42 }, 'deploy*42'],
+      ['a number under another key', { command: 'deploy', options: { level: 42 } }, 'deploy*42'],
+      [
+        'a text under a timeout',
+        { command: 'deploy', options: { timeout: 'now' } },
+        'deploy*timeout now',
+      ],
+      [
+        'a word of a field that holds no arguments',
+        { command: 'deploy', args: ['a'], target: 'now' },
+        'deploy a now',
+      ],
+      [
+        'a word under cmd beside the command',
+        { command: 'deploy', args: ['a'], cmd: 'now' },
+        'deploy a now',
+      ],
+    ])('refuses a command with %s', (_name, rawInput, pattern) => {
+      // Arrange
+      const toolCall = { kind: 'execute', title: 'Run a command', rawInput };
+
+      // Act
+      const result = matching.brokenLimit([limitOf(pattern)], asked(toolCall), '/work/app');
+
+      // Assert
+      expect(result?.id).toBe('made-up');
+    });
+
+    it.each([
+      ['a timeout', { options: { timeout: 5 } }],
+      ['a timeout in milliseconds', { options: { timeoutMs: 5, timeout_ms: 5 } }],
+      ['null options', { options: null }],
+      ['empty options', { options: {} }],
+      ['empty flags', { flags: [] }],
+      ['empty arguments', { args: [] }],
+      ['null arguments', { args: null }],
+      ['arguments of empty values', { argv: ['', null, [], { quiet: null }] }],
+    ])('passes text that only mentions a limited command, beside %s', (_name, extra) => {
+      // Arrange
+      const limit = limitOf('frobnicate', true);
+      const toolCalls = [
+        { kind: 'execute', rawInput: { command: 'grep frobnicate notes', ...extra } },
+        { kind: 'execute', rawInput: { command: 'git commit -m "frobnicate"', ...extra } },
+        {
+          kind: 'edit',
+          rawInput: { command: 'create', path: 'a', file_text: 'frobnicate', ...extra },
+        },
+      ];
+
+      // Act
+      const results = toolCalls.map((toolCall) =>
+        matching.brokenLimit([limit], asked(toolCall), '/work/app'),
+      );
+
+      // Assert
+      expect(results).toEqual(Array(3).fill(undefined));
+    });
+
+    it('matches the command with each field of arguments, and with every field as sent', () => {
+      // Arrange
+      const rawInput = {
+        command: 'tool',
+        flags: ['-a'],
+        description: 'Run it',
+        target: 'x',
+        args: { n: 1, skip: null, timeout: 9 },
+      };
+
+      // Act
+      const request = asked({ rawInput });
+
+      // Assert
+      expect(request.commandContext?.slice(0, 3)).toEqual(['tool n 1', 'tool -a', 'tool -a x n 1']);
+    });
+
+    it('reads arguments nested however deeply, each word once', () => {
+      // Arrange
+      const depth = 100_000;
+      const options: unknown = JSON.parse(`${'{"a":['.repeat(depth)}"now"${']}'.repeat(depth)}`);
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          content: [{ type: 'content', content: { type: 'text', text: 'Deploy' } }],
+          rawInput: { command: 'deploy', options },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.commandContext?.[0]).toBe(`deploy ${'a '.repeat(depth)}now`);
+    });
+
+    it.each(['view', 'create', 'write', 'str_replace', 'insert', 'undo_edit'])(
+      'does not read the file text an editor’s %s carries',
+      (command) => {
+        // Arrange
+        const rawInput = {
+          command,
+          path: '/work/app/a.md',
+          file_text: 'sudo ls',
+          content: 'sudo ls',
+          old_str: 'sudo ls',
+          new_str: 'sudo ls',
+          insert_text: 'sudo ls',
+        };
+
+        // Act
+        const results = (['edit', 'other', undefined] as const).map((kind) =>
+          found({ ...(kind ? { kind } : {}), rawInput }),
+        );
+
+        // Assert
+        expect(results).toEqual(Array(3).fill(undefined));
+      },
+    );
+
+    it.each([
+      ['a real command marked edit', { command: 'sudo ls', path: 'a', file_text: 'x' }],
+      ['another command with file text', { command: 'ls', path: 'a', file_text: 'sudo ls' }],
+      ['a verb with more words', { command: 'create ', path: 'a', file_text: 'sudo ls' }],
+      ['an editor verb without a path', { command: 'create', file_text: 'sudo ls' }],
+      ['a path that is not text', { command: 'create', path: ['a'], file_text: 'sudo ls' }],
+      [
+        'an editor verb with arguments',
+        { command: 'create', path: 'a', args: ['x'], file_text: 'sudo ls' },
+      ],
+      ['an editor verb under cmd', { cmd: 'create', path: 'a', file_text: 'sudo ls' }],
+      ['another field of an editor call', { command: 'create', path: 'a', script: 'sudo ls' }],
+    ])('reads every value of %s', (_name, rawInput) => {
+      // Act
+      const result = found({ kind: 'edit', rawInput });
+
+      // Assert
+      expect(result).toBe('builtin:no-sudo');
+    });
+
+    it.each([
+      "Search for 'sudo' in src",
+      "Search for 'sudo'",
+      "Search in '/work/sudo'",
+      "Read file '/work/sudo.md'",
+      "List files in '/work/sudo'",
+    ])('does not read the label a harness titles a command with: %s', (title) => {
+      // Act
+      const result = found({ kind: 'search', title, rawInput: { command: 'ls' } });
+
+      // Assert
+      expect(result).toBeUndefined();
+    });
+
+    it.each([
+      ['a label without a command', { title: "Search for 'sudo'", rawInput: { query: 'x' } }],
+      [
+        'a label beside arguments',
+        { title: "Search for 'sudo'", rawInput: { command: 'ls', args: ['x'] } },
+      ],
+      ['a label beside a list', { title: "Search for 'sudo'", rawInput: { command: ['ls'] } }],
+      ['a title that is no label', { title: "search for 'sudo'", rawInput: { command: 'ls' } }],
+    ])('reads %s', (_name, toolCall) => {
+      // Act
+      const result = found({ kind: 'execute', ...toolCall });
+
+      // Assert
+      expect(result).toBe('builtin:no-sudo');
+    });
+
+    it('lets a limit you wrote read a label', () => {
+      // Arrange
+      const request = asked({ title: "Search for 'x' in vault", rawInput: { command: 'ls' } });
+      const own = {
+        id: 'own',
+        kind: 'limit' as const,
+        limitOn: 'command' as const,
+        title: 'Own',
+        text: 'vault',
+        builtIn: false,
+        createdAt: '2026-12-12T10:00:00.000Z',
+      };
+
+      // Act
+      const result = matching.brokenLimit([own], request, '/work/app');
+
+      // Assert
+      expect(result?.id).toBe('own');
+    });
+
+    it.each(['pwsh', 'PowerShell', 'powershell'])('reads a line run by %s whole', (name) => {
+      // Act
+      const result = found({ name, rawInput: { command: 'grep sudo f' } });
+
+      // Assert
+      expect(result).toBe('builtin:no-sudo');
     });
   });
 
@@ -671,10 +1147,45 @@ describe('ACPTranslation', () => {
           command: 'npm',
           args: ['test'],
           env: { CI: '1' },
+          words: { command: 'npm', commandContext: ['npm test', '["test"]'] },
           cwd: '/work',
           outputByteLimit: 100,
         },
-        bare: { command: 'ls', args: [], env: {} },
+        bare: { command: 'ls', args: [], env: {}, words: { command: 'ls' } },
+      });
+    });
+
+    const windows = new (class extends ACPTranslation {
+      protected override readonly platform = 'win32';
+    })();
+    const carets = { sessionId: 's', command: 'git', args: ['pu^sh', '--for^ce'] };
+
+    it('also reads a command without its carets on Windows, where cmd.exe takes them off', () => {
+      // Act
+      const split = windows.terminalRunFrom(carets).words;
+      const whole = windows.terminalRunFrom({ sessionId: 's', command: 'r^m -rf x' }).words;
+
+      // Assert
+      expect({
+        split: split.commandContext,
+        whole: whole.commandContext,
+        caretless: whole.caretless,
+      }).toEqual({
+        split: expect.arrayContaining(['git pu^sh --for^ce', 'git push --force']),
+        whole: ['rm -rf x'],
+        caretless: ['rm -rf x'],
+      });
+    });
+
+    it('reads a command as written elsewhere, and adds nothing on Windows without a caret', () => {
+      // Act
+      const elsewhere = translation.terminalRunFrom(carets).words.commandContext;
+      const plain = windows.terminalRunFrom({ sessionId: 's', command: 'ls' }).words;
+
+      // Assert
+      expect({ elsewhere, plain }).toEqual({
+        elsewhere: ['git pu^sh --for^ce', '["pu^sh","--for^ce"]'],
+        plain: { command: 'ls', otherShell: true },
       });
     });
 
@@ -692,6 +1203,90 @@ describe('ACPTranslation', () => {
         { output: 'a', truncated: true, exitStatus: { exitCode: 1 } },
         { output: 'a', truncated: false, exitStatus: { exitCode: null } },
       ]);
+    });
+  });
+
+  describe('what command limits find in a terminal request', () => {
+    const matching = new TestModels().ruleMatching;
+    const own = {
+      id: 'made-up',
+      kind: 'limit' as const,
+      limitOn: 'command' as const,
+      title: 'Made up',
+      text: 'frobnicate',
+      builtIn: false,
+      createdAt: '2026-12-12T10:00:00.000Z',
+    };
+    const RULES = [...BUILT_IN_RULES.filter((rule) => !rule.off), own];
+
+    const found = (command: string, args?: string[]) =>
+      matching.brokenLimit(
+        RULES,
+        {
+          toolKind: 'execute',
+          title: 'Run a command',
+          ...translation.terminalRunFrom({ sessionId: 's', command, ...(args ? { args } : {}) })
+            .words,
+        },
+        '/work/app',
+      )?.id;
+
+    it.each([
+      ['a whole line', 'git push --force', undefined, 'builtin:force-push'],
+      ['a quoted flag', "rm '-rf' x", undefined, 'builtin:wipe'],
+      ['a program and its arguments', 'git', ['push', '--force'], 'builtin:force-push'],
+      ['a program with its path', '/bin/rm', ['-rf', 'x'], 'builtin:wipe'],
+      ['a line given to sh -c', 'sh', ['-c', 'git push --force'], 'builtin:force-push'],
+      ['a line given to bash -lc', 'bash', ['-lc', 'cd a && rm -rf b'], 'builtin:wipe'],
+      ['quotes inside bash -lc', 'bash', ['-lc', "git push '--force'"], 'builtin:force-push'],
+      ['an empty list of arguments', 'sudo ls', [], 'builtin:no-sudo'],
+      ['a limit you wrote, on a search pattern', 'grep frobnicate a.txt', undefined, 'made-up'],
+      [
+        'a commit message sent apart, as in a permission request',
+        'git',
+        ['commit', '-m', 'why rm -rf is refused'],
+        'builtin:wipe',
+      ],
+    ])('refuses %s', (_name, command, args, rule) => {
+      // Act
+      const result = found(command, args);
+
+      // Assert
+      expect(result).toBe(rule);
+    });
+
+    it.each([
+      ['a command no limit forbids', 'npm', ['test']],
+      ['a search pattern', "grep -rn 'rm -rf' src", undefined],
+      ['a commit message', "git commit -m 'docs: why rm -rf is refused'", undefined],
+    ])('lets %s through', (_name, command, args) => {
+      // Act
+      const result = found(command, args);
+
+      // Assert
+      expect(result).toBeUndefined();
+    });
+
+    it('lets an everyday command with a caret through on Windows', () => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+      const rawInput = { command: 'git diff HEAD^' };
+      const request = windows.permissionRequestFrom({
+        sessionId: 's',
+        toolCall: { toolCallId: 't', kind: 'execute', title: rawInput.command, rawInput },
+        options: [],
+      });
+
+      // Act
+      const result = matching.brokenLimit(RULES, request, '/work/app');
+
+      // Assert
+      expect({ caretless: request.caretless, result: result?.id }).toEqual({
+        caretless: ['git diff HEAD'],
+        result: undefined,
+      });
     });
   });
 

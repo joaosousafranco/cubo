@@ -22,6 +22,7 @@ export type IdKind =
   | 'opened-floor'
   | 'permission'
   | 'req'
+  | 'review'
   | 'rule'
   | 'scn'
   | 'script'

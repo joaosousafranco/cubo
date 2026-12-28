@@ -3,16 +3,20 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type PermissionDecision,
   PermissionPolicy,
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
+import type { ReviewInput } from '../../models/ReviewInput';
 import type {
+  CommandWords,
   PermissionOption,
   PermissionOptionKind,
   PermissionRequest,
@@ -20,6 +24,8 @@ import type {
 } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
+import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+import { TERMINAL_TITLE_MAX } from '../../models/Terminal';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
@@ -55,7 +61,10 @@ export type GoneAhead = {
 
 /** Knows the limits a task may not break: the one a request breaks, if any. */
 export type LimitKeeper = {
-  broken(task: Task, request: PermissionRequest): Promise<{ readonly title: string } | undefined>;
+  broken(
+    task: Task,
+    request: PermissionRequest & CommandWords,
+  ): Promise<{ readonly title: string } | undefined>;
   /** A request you allowed for good: it goes ahead without asking, after limits and abilities. */
   allowed(task: Task, request: PermissionRequest): Promise<{ readonly title: string } | undefined>;
 };
@@ -86,16 +95,23 @@ export class PermissionDesk {
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
+  /**
+   * `_reviewInput` is the request's full text, for the rule reviewer alone, which the desk does not ask yet. It is kept
+   * off the request so that nothing that stores, shows or tells a request can carry it.
+   */
   async ask(
     taskId: string,
-    request: Omit<PermissionRequest, 'requestedAt'>,
+    request: Omit<PermissionRequest, 'requestedAt'> & CommandWords,
+    _reviewInput?: ReviewInput,
   ): Promise<PermissionDecision> {
     const task = this.journal.get(taskId);
     if (!task) {
       return CANCELLED;
     }
+    // What the limits match against goes no further than them: not to the console, the journal or the director.
+    const { command, commandContext, commandLabel, otherShell, caretless, ...asked } = request;
     const full: PermissionRequest = {
-      ...request,
+      ...asked,
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
       requestedAt: this.clock.now(),
     };
@@ -120,25 +136,13 @@ export class PermissionDesk {
         void this.askDirector(task, full);
       return waiting;
     }
-    if (this.reachesOffice(full)) {
-      this.journal.addEntry(taskId, {
-        kind: 'permission',
-        title: full.title,
-        outcome: 'auto-denied',
-        rule: OFFICE_ADDRESS_REFUSAL,
-      });
+    if (this.reachesOffice(full, caretless)) {
+      this.noteRefused(taskId, full.title, OFFICE_ADDRESS_REFUSAL);
       return this.refusalOf(full);
     }
-    const limit = await this.limits.broken(task, full);
-    if (limit) {
-      this.journal.addEntry(taskId, {
-        kind: 'permission',
-        title: full.title,
-        outcome: 'auto-denied',
-        rule: limit.title,
-      });
-      return this.refusalOf(full);
-    }
+    const words = { command, commandContext, commandLabel, otherShell, caretless };
+    const limit = await this.limitOn(task, full, words);
+    if (limit) return { ...this.refusalOf(full), limit };
     const [agentType] = await this.agentTypes.get(task.agentTypeId);
     const refusal = agentType ? this.permissionPolicy.abilityRefusal(agentType, full) : undefined;
     if (refusal) {
@@ -175,14 +179,65 @@ export class PermissionDesk {
   }
 
   /**
+   * Whether a command a harness starts without asking may start: one that names the office may not, nor one that breaks
+   * a limit of its floor or agent type, as they are now. Nothing else is decided here, so nobody is asked. A refusal is
+   * noted under a title cut as a tab's is; the checks read the whole command.
+   */
+  async checkCommand(
+    taskId: string,
+    asked: { readonly title: string } & CommandWords,
+  ): Promise<
+    Result<void, LimitRefusedFailure | OfficeAddressRefusedFailure | TaskNotFoundFailure>
+  > {
+    const task = this.journal.get(taskId);
+    if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    const { title, ...words } = asked;
+    const request: PermissionRequest = {
+      id: '',
+      title,
+      toolKind: 'execute',
+      options: [],
+      requestedAt: this.clock.now(),
+    };
+    const noted = title.slice(0, TERMINAL_TITLE_MAX);
+    if (this.reachesOffice(request, words.caretless)) {
+      this.noteRefused(taskId, noted, OFFICE_ADDRESS_REFUSAL);
+      return Fail(new OfficeAddressRefusedFailure());
+    }
+    const limit = await this.limitOn(task, request, words, noted);
+    return limit ? Fail(new LimitRefusedFailure(limit)) : Ok(undefined);
+  }
+
+  /** The title of the limit a request breaks, if any, noted in the task as refused. */
+  private async limitOn(
+    task: Task,
+    request: PermissionRequest,
+    words: CommandWords,
+    noted: string = request.title,
+  ): Promise<string | undefined> {
+    const limit = await this.limits.broken(task, { ...request, ...words });
+    if (!limit) return undefined;
+    this.noteRefused(task.id, noted, limit.title);
+    return limit.title;
+  }
+
+  /** Notes in the task a request the office refused on its own, and why. */
+  private noteRefused(taskId: string, title: string, rule: string): void {
+    this.journal.addEntry(taskId, { kind: 'permission', title, outcome: 'auto-denied', rule });
+  }
+
+  /**
    * Whether a fetch or a command names the office's own address. This is a nudge, not a barrier: it reads the words of the
    * request, so a command that builds the address another way, or a harness that follows a redirect to it, gets through.
    * The office's own browser and HTTP tools check at the protocol level; this only keeps an honest agent off it.
    */
-  private reachesOffice({ toolKind, title, detail }: PermissionRequest): boolean {
+  private reachesOffice(
+    { toolKind, title, detail }: PermissionRequest,
+    caretless: readonly string[] = [],
+  ): boolean {
     return (
       (toolKind === 'fetch' || toolKind === 'execute') &&
-      this.office.named(`${title}\n${detail ?? ''}`)
+      this.office.named([title, detail ?? '', ...caretless].join('\n'))
     );
   }
 

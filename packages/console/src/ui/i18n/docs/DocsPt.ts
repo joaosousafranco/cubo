@@ -240,7 +240,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra a gaveta da pessoa ou a sala da tarefa.',
           s2: 'Escolha {drawer.interrupt} para cortar o turno, ou escreva uma mensagem e escolha {drawer.steer}.',
           s3: 'Escolha {drawer.stop} para parar a tarefa toda.',
-          t1: 'Depois de interromper, a tarefa fica com a pessoa, pronta para a sua mensagem seguinte.',
+          t1: 'Depois de interromper, a tarefa fica com a pessoa, pronta para a sua mensagem seguinte. Uma mensagem interrompida ou parada antes de o agente a receber, ou não aceite por o agente precisar que inicie sessão, segue junto com a sua próxima.',
         },
         needsReply: {
           q: 'Um agente fez-me uma pergunta. Onde respondo?',
@@ -362,7 +362,8 @@ export const docsPt: typeof docsEn = {
           s2: 'Escolha {rules.addInstruction} e escreva a regra.',
           s3: 'Ative-a para toda a nova tarefa, ou escolha regras ao dar uma tarefa.',
           t1: 'O seletor de autonomia ({autonomy.careful}, {autonomy.balanced} ou {autonomy.autopilot}) decide o que os agentes podem fazer sem perguntar. Só uma consola emparelhada pode alterar as regras e o seletor.',
-          t2: 'Dois limites integrados apanham comandos de instalação comuns (por exemplo, a instalação de um gestor de pacotes ou uma instalação global com npm ou pip) e todos os sudo, mesmo em confiança total. São um empurrão, não uma garantia: o cartão de proposta é o caminho para instalar uma ferramenta. Cada padrão tem o seu próprio interruptor em {nav.library}, {library.tabRules}.',
+          t2: 'Dois limites integrados apanham comandos de instalação comuns (por exemplo, a instalação de um gestor de pacotes ou uma instalação global com npm ou pip) e o sudo escrito num comando, mesmo em confiança total. São um empurrão, não uma garantia: o cartão de proposta é o caminho para instalar uma ferramenta. Cada padrão tem o seu próprio interruptor em {nav.library}, {library.tabRules}.',
+          t3: 'Os limites travam um comando que venha escrito no pedido. Apanham enganos e mantêm no bom caminho um agente honesto. Não são uma sandbox: um agente pode pôr o mesmo comando num script e executar o script.',
         },
         scripts: {
           q: 'Como é que os agentes usam scripts e ferramentas?',

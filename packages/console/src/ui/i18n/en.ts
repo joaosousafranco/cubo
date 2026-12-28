@@ -416,6 +416,8 @@ export const en = {
         'The agent could not be kept in the mode that asks first, so Cubo stopped it. Restart the task, or tell the agent what to do next.',
       noAskingMode:
         'The agent changed its own mode, but this harness has no mode that asks first, so Cubo cannot set it back. It carries on.',
+      keptMessageDropped:
+        'A message held back earlier went with a turn that failed and will not be sent again. Send it again if you still need it.',
       turnStalledStopped:
         'The agent went silent again and again, so Cubo stopped the task. Restart it, or tell the agent what to do next.',
       startedFresh: 'Started fresh: the conversation was cleared and careful mode lifted.',
@@ -2261,7 +2263,8 @@ export const en = {
     tabSpec: 'Spec',
     limits: 'Limits',
     limitsTag: 'enforced',
-    limitsHint: 'The office denies a matching edit or command before anyone sees it.',
+    limitsHint:
+      'The office denies a matching edit or command before anyone sees it. Limits stop a command that is written out in the request. They catch mistakes and keep an honest agent on track. They are not a sandbox: an agent can put the same command in a script and run the script.',
     checks: 'Checks',
     checksTag: 'gate a step',
     checksHint: 'A command that must pass before a task goes to review.',
