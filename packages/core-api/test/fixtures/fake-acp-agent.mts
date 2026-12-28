@@ -38,7 +38,7 @@
  * are recognised by how the office begins them. Environment variables (FAKE_ACP_*) shape the agent itself.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 
@@ -248,6 +248,14 @@ async function callOfficeTool(
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * With FAKE_ACP_HOLD_FILE, an echoed turn says its reply and ends only once that file is there, for a test to act while
+ * the turn still runs.
+ */
+async function held() {
+  while (env.FAKE_ACP_HOLD_FILE && !existsSync(env.FAKE_ACP_HOLD_FILE)) await sleep(10);
+}
 
 /** With FAKE_ACP_STREAM=<chunks>,<tools>,<usage>, every answered prompt streams that many updates first, mixed. */
 const [streamChunks = 0, streamTools = 0, streamUsage = 0] = (env.FAKE_ACP_STREAM ?? '')
@@ -768,6 +776,7 @@ acp
     };
     const stopReason: acp.StopReason = command?.name === 'refuse' ? 'refusal' : 'end_turn';
     const response = { stopReason, usage };
+    await held();
     return response;
   })
   .connect(acp.ndJsonStream(Writable.toWeb(process.stdout), stdin));

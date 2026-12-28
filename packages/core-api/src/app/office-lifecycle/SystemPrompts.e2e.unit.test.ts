@@ -1,3 +1,6 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { z } from 'zod';
 import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
 
@@ -96,7 +99,15 @@ describe('System prompts (end to end with a real ACP agent process)', () => {
     it('resumes a running task’s session with the new system prompt after its agent type was edited', async () => {
       // Arrange
       await office.start();
-      const harness = valueIn(await office.run('harnesses.create', fakeHarness('Fake')), created);
+      // The first turn says its reply and runs on until the test ends it, so the message below is sent while it runs.
+      const endOfTurn = join(office.project, 'end-of-turn');
+      const harness = valueIn(
+        await office.run(
+          'harnesses.create',
+          fakeHarness('Fake', { FAKE_ACP_HOLD_FILE: endOfTurn }),
+        ),
+        created,
+      );
       await office.run('settings.update', { officeHarnessId: harness.id });
       const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
       const { departments } = valueIn(
@@ -139,6 +150,7 @@ describe('System prompts (end to end with a real ACP agent process)', () => {
         defaultRunMode: 'manual',
       });
       await office.run('tasks.send', { taskId, text: 'and now?', attachments: [] });
+      await writeFile(endOfTurn, '');
       await vi.waitFor(async () => expect(await replies()).toHaveLength(2), {
         timeout: 4_500,
         interval: 10,

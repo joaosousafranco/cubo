@@ -395,7 +395,8 @@ export class TaskRunner {
     // After a rewind the new session starts from a recap of the conversation up to there; it is said once.
     // It stays on the task until a prompt goes out; a kept prompt that already holds it does not get it twice.
     const recap = resumedContext || this.unsent.get(taskId)?.recap ? '' : (starting.recap ?? '');
-    await this.runTurn(taskId, opening, opening, {
+    const steered = intent.kind === 'message' && intent.steered && resumedContext;
+    await this.runTurn(taskId, opening, steered ? `${STEER_PREFIX} ${opening}` : opening, {
       said: intent.kind === 'message' ? intent.text : '',
       recap,
       described: intent.kind === 'first' && this.describedByPerson(starting),
@@ -619,7 +620,7 @@ export class TaskRunner {
     });
   }
 
-  private async recycleIfAsked(taskId: string, session: AgentSession): Promise<void> {
+  private async recycleIfAsked(taskId: string, session: AgentSession | undefined): Promise<void> {
     if (this.recycling.has(taskId)) await this.closeSession(taskId, session);
   }
 
@@ -693,7 +694,7 @@ export class TaskRunner {
   }
 
   /**
-   * Opens the task's session, or keeps the one it has: none when it cannot open, or when the task was stopped while it
+   * Opens the task's session, or keeps the one it has unless that one is due to be recycled: none when it cannot open, or when the task was stopped while it
    * opened, whose session then closes.
    */
   private async open(
@@ -702,6 +703,7 @@ export class TaskRunner {
     const taskId = starting.id;
     this.journal.save(starting);
     await this.journal.transcript(taskId);
+    await this.recycleIfAsked(taskId, this.sessions.get(taskId));
     const live = this.sessions.get(taskId);
     const [session, connectionFailure] = live ? Ok(live) : await this.connect(starting);
     // Stopped while it waited on a question about its folder, or the person chose to stop it there.
@@ -1080,7 +1082,7 @@ export class TaskRunner {
       });
       await this.checkpoint(taskId, entryId);
       if (interrupted.steer !== undefined && this.stillIdleIn(taskId, session)) {
-        await this.runTurn(taskId, interrupted.steer, `${STEER_PREFIX} ${interrupted.steer}`);
+        await this.followOn(taskId, interrupted.steer, true);
         return false;
       }
       // Interrupted with nothing to say next: no packet comes of it, and only the user's next message moves it on.
@@ -1408,8 +1410,17 @@ export class TaskRunner {
       return false;
     }
     this.journal.save({ ...task, queuedMessages: [] });
-    await this.runTurn(taskId, task.queuedMessages.join('\n\n'));
+    await this.followOn(taskId, task.queuedMessages.join('\n\n'), false);
     return true;
+  }
+
+  /**
+   * The turn that follows one just ended: in the same session, or, when that one is due to be recycled, in a new one, so
+   * the message reaches its person as they are now.
+   */
+  private async followOn(taskId: string, text: string, steered: boolean): Promise<void> {
+    if (this.recycling.has(taskId)) await this.start(taskId, { kind: 'message', text, steered });
+    else await this.runTurn(taskId, text, steered ? `${STEER_PREFIX} ${text}` : text);
   }
 
   private async applyRunMode(

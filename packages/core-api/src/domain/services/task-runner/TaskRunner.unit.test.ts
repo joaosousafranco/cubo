@@ -3567,6 +3567,77 @@ describe('TaskRunner', () => {
         expect([runner.hasSession('task-1'), runtime.lastSession.closed]).toEqual([false, true]);
       });
 
+      it.each([
+        [
+          'queued',
+          async (journal: TaskJournal, runtime: FakeAgentRuntime) => {
+            journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+            runtime.lastSession.finishTurn();
+          },
+          'Also the docs',
+        ],
+        [
+          'sent at once, cutting the turn short',
+          async (_: TaskJournal, __: FakeAgentRuntime, runner: TaskRunner) => {
+            await runner.interrupt('task-1', 'Use the other file');
+          },
+          '[Added while you worked] Use the other file',
+        ],
+      ])(
+        'sends a message %s in a new session when the one under way is to be recycled',
+        async (_, send, words) => {
+          // Arrange
+          const { runtime, runner, journal, staffer } = await started();
+          const first = runtime.lastSession;
+          await runner.recycle('staff-1');
+
+          // Act
+          await send(journal, runtime, runner);
+          await flush();
+          const second = runtime.lastSession;
+          const sent = {
+            old: first.prompts,
+            oldClosed: first.closed,
+            resumed: runtime.requests.at(-1)!.resumeSessionId,
+            new: second.prompts,
+            status: journal.get('task-1')!.status,
+          };
+          second.finishTurn();
+          await flush();
+
+          // Assert
+          expect({ sent, ended: staffer.ended }).toEqual({
+            sent: {
+              old: ['Fix the bug'],
+              oldClosed: true,
+              resumed: 'session-1',
+              new: [expect.stringContaining(words)],
+              status: 'working',
+            },
+            ended: ['task-1'],
+          });
+        },
+      );
+
+      it('does not say a message was sent mid-turn to a new session that did not keep the conversation', async () => {
+        // Arrange
+        const { runtime, runner } = await started();
+        runtime.supportsResume = false;
+        await runner.recycle('staff-1');
+
+        // Act
+        await runner.interrupt('task-1', 'Use the other file');
+        await flush();
+
+        // Assert
+        const [prompt] = runtime.lastSession.prompts;
+        expect({
+          brief: prompt?.includes('Fix the bug'),
+          message: prompt?.includes('Use the other file'),
+          saidMidTurn: prompt?.includes(STEER_PREFIX),
+        }).toEqual({ brief: true, message: true, saidMidTurn: false });
+      });
+
       it('closes the session of a stopped task at once', async () => {
         // Arrange
         const { runtime, runner } = await started();
