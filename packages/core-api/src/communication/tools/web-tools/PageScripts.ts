@@ -212,12 +212,16 @@ export class PageScripts {
           : null;
       const form = owner ?? around(control, 'form');
       if (!(form instanceof HTMLFormElement)) return undefined;
-      // Enter in a field presses the form's first submit button, which may send it elsewhere.
+      // Enter in a field presses the form's first submit button, which may send it elsewhere; it is looked for where the
+      // form is, a shadow root included.
+      const tree = Node.prototype.getRootNode.call(form);
+      const buttons =
+        tree instanceof Document || tree instanceof ShadowRoot
+          ? Array.from(tree.querySelectorAll('button, input'))
+          : [];
       const field = control instanceof HTMLInputElement && !isSubmitter(control);
       const presses = field
-        ? Array.from(document.querySelectorAll('button, input'))
-            .filter(isSubmitter)
-            .find((each) => each.form === form)
+        ? buttons.filter(isSubmitter).find((each) => each.form === form)
         : control;
       const written =
         presses?.getAttribute('formaction') ?? Element.prototype.getAttribute.call(form, 'action');
@@ -229,18 +233,30 @@ export class PageScripts {
      * What an element shows and where it leads, apart from its label, which the page words as it likes: each is the
      * page's own data, under a name of its own.
      */
-    const seen = (element: Element) => {
+    const seen = (element: Element, acted: Element = element) => {
       const text = visibleText(element);
-      const anchor = around(element, 'a, area');
+      const anchor = around(acted, 'a, area');
       const link =
         anchor?.getAttribute('href') ??
         anchor?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-      const form = sentTo(element);
+      const form = sentTo(acted);
       return {
         ...(text ? { text } : {}),
         ...(typeof link === 'string' ? { link: addressOf(link) } : {}),
         ...(form === undefined ? {} : { form }),
       };
+    };
+
+    /** The deepest element a click at a point lands on, into the open shadow roots there. */
+    const landsOn = (x: number, y: number, tree: Document | ShadowRoot): Element | null => {
+      const found = tree.elementFromPoint?.(x, y) ?? null;
+      const inner = found?.shadowRoot ? landsOn(x, y, found.shadowRoot) : null;
+      return inner ?? found;
+    };
+    const isWithin = (inner: Node, outer: Element): boolean => {
+      if (outer.contains(inner)) return true;
+      const top = inner.getRootNode();
+      return top instanceof ShadowRoot && isWithin(top.host, outer);
     };
 
     /** Whether an element holds what cannot be read: another document, or a shadow that may be closed. */
@@ -353,13 +369,19 @@ export class PageScripts {
         element.scrollIntoView?.({ block: 'center', inline: 'center' });
         const box = element.getBoundingClientRect();
         const role = roleOf(element) ?? element.tagName.toLowerCase();
+        const x = Math.round(box.left + box.width / 2);
+        const y = Math.round(box.top + box.height / 2);
+        // A click goes to what is at that point: a link inside the element, or something lying over it.
+        const hit = landsOn(x, y, document);
+        const covered = hit !== null && !isWithin(hit, element);
+        const acted = hit !== null && !covered ? hit : element;
         return {
           found: true,
           label: described(element, role, command.ref),
-          ...seen(element),
-          ...(opaque(element) ? { unread: true } : {}),
-          x: Math.round(box.left + box.width / 2),
-          y: Math.round(box.top + box.height / 2),
+          ...seen(element, acted),
+          ...(covered || opaque(acted) ? { unread: true } : {}),
+          x,
+          y,
           visible: box.width > 0 && box.height > 0 && !hidden(element),
         };
       }

@@ -875,3 +875,71 @@ describe('onPage, what cannot be read inside', () => {
     expect(answer).toMatchObject({ unread: true });
   });
 });
+
+describe('onPage, what a click on an element really hits', () => {
+  /** Points at the first element, with the browser saying a click at its middle lands on `hit`. */
+  const clickOn = (html: string, hit: string) => {
+    show(html);
+    document.body.firstElementChild!.setAttribute('data-xpo-ref', '1');
+    const landed = document.querySelector(hit);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => landed,
+    });
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+    return answer;
+  };
+
+  it('says the link inside it that the click lands on', () => {
+    // Act
+    const answer = clickOn('<div>Card <a href="/all">more</a></div>', 'a');
+
+    // Assert
+    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/all', undefined]);
+  });
+
+  it.each<[string, string, string]>([
+    ['something else lies over it', '<button>Go</button><p>over</p>', 'p'],
+    ['it lands on a frame inside it', '<div><iframe></iframe></div>', 'iframe'],
+  ])('says not all was read when %s', (_case, html, hit) => {
+    // Act
+    const answer = clickOn(html, hit);
+
+    // Assert
+    expect(answer.unread).toBe(true);
+  });
+
+  it('follows the click into the open shadow it lands in', () => {
+    // Arrange
+    show('<pay-box data-xpo-ref="1"></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<a href="/in">In</a>';
+    Object.defineProperty(shadow, 'elementFromPoint', { value: () => shadow.querySelector('a') });
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => host });
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert
+    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/in', undefined]);
+  });
+});
+
+describe('onPage, a form inside a shadow root', () => {
+  it('says where Enter in its field sends it', () => {
+    // Arrange
+    show('<div></div>');
+    const shadow = document.querySelector('div')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<form action="/a"><input><button formaction="/b">Go</button></form>';
+    shadow.querySelector('input')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect(answer.form).toBe('http://localhost:3000/b');
+  });
+});
