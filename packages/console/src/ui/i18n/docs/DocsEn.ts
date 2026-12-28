@@ -417,12 +417,12 @@ export const docsEn = {
         },
         officeQuestions: {
           q: 'Can the office’s own questions use tools?',
-          a: 'Besides your tasks, the office asks a model short questions of its own, such as who should take a task or what to call it. With Claude Code they get no tools, none of your MCP servers and none of your hooks: the Claude Code hooks you set up do not run for them.',
+          a: 'Besides your tasks, the office asks a model short questions of its own, such as who should take a task or what to call it. With Claude Code they get no tools, none of your MCP servers and none of your hooks: the Claude Code hooks you set up do not run for them. These questions use only your own Claude Code settings, not the project’s, so they fail when you sign in only through the project’s settings.',
           s1: 'Open {nav.settings}.',
           s2: 'Under {settings.officeHarness}, choose the agent that answers them.',
           t1: 'With OpenCode and Goose, the office’s own questions follow the agent’s own permission settings, so its tools may run without asking. To avoid that, choose another agent for the office, or a stricter mode in that agent’s own settings.',
           t2: 'With other agents, the office chooses the mode that asks before using tools or, for Codex, its read-only mode, where there is one, and declines what is asked. Reading files, and what your own settings already allow, can still happen.',
-          t3: 'If your organisation’s managed settings refuse a session without tools, Claude Code is asked the same way as other agents, with your MCP servers and hooks.',
+          t3: 'If your organisation’s managed settings refuse a session without tools, Claude Code is asked the same way as other agents, with your own MCP servers and hooks, never the project’s.',
         },
         usage: {
           q: 'How do I see what my agents use?',

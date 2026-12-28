@@ -112,7 +112,7 @@ describe('the office’s questions, on a computer whose managed settings refuse 
   });
 
   describe('happy path', () => {
-    it('answers an ordinary question all the same', async () => {
+    it('answers an ordinary question all the same, still without the folder’s settings', async () => {
       // Arrange
       const oracle = wired({ FAKE_ACP_MANAGED_MCP: '1' });
 
@@ -120,7 +120,9 @@ describe('the office’s questions, on a computer whose managed settings refuse 
       const [answer] = await oracle.ask({ kind: 'triage', instruction: 'fake: session-meta' });
 
       // Assert
-      expect(answer).toBe('null');
+      expect(JSON.parse(answer!)).toEqual({
+        claudeCode: { options: { settingSources: ['user'] } },
+      });
     });
   });
 

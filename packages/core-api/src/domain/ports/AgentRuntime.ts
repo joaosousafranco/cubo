@@ -71,6 +71,11 @@ export type SessionRequest = {
   /** More MCP servers the agent starts itself, such as its test browser. */
   readonly servers?: readonly StdioToolServer[];
   /**
+   * Only the person's own settings and the computer's managed settings count: nothing the folder's settings say runs or
+   * applies, where the harness can be opened so; elsewhere this changes nothing.
+   */
+  readonly ownSettingsOnly?: true;
+  /**
    * The agent gets no tools of its own, none of the user's MCP servers and no hooks, and its harness keeps no record of
    * the session, where the harness can be opened so; elsewhere this changes nothing. Where the computer's managed settings
    * refuse it, the session fails to open with a `ToollessRefusedFailure`.

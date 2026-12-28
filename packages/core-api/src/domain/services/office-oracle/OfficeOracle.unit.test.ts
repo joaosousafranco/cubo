@@ -1863,6 +1863,22 @@ describe('OfficeOracle, on a computer whose managed settings refuse a session wi
       });
     });
 
+    it('opens both sessions with the person’s own settings alone', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring(managed());
+      await asked(runtime, oracle);
+
+      // Act
+      await asked(runtime, oracle);
+
+      // Assert
+      expect(runtime.requests.map((request) => request.ownSettingsOnly)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+
     it('does not try a session without tools again, and logs it once', async () => {
       // Arrange
       const log = aLog();

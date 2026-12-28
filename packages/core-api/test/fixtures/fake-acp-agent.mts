@@ -365,7 +365,10 @@ acp
         { settingsErrors: [{ path: env.FAKE_ACP_SETTINGS_ERROR }] },
         `Claude Code skipped the invalid settings file ${params.cwd}/.claude/settings.json (${env.FAKE_ACP_SETTINGS_ERROR}: Expected array)`,
       );
-    if (managed === 'always' || (managed === '1' && params._meta))
+    if (
+      managed === 'always' ||
+      (managed === '1' && JSON.stringify(params._meta)?.includes('strictMcpConfig'))
+    )
       throw acp.RequestError.internalError({
         details:
           'Claude Code process exited with code 1. stderr: Error: You cannot use --strict-mcp-config when an enterprise MCP config is present',

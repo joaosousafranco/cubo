@@ -427,13 +427,15 @@ export class OfficeOracle {
   }
 
   /**
-   * A session without tools, where the harness can be opened so. Where the computer's managed settings refuse it, a rule
-   * check fails, and any other question gets a session with tools, which `turn` sets to ask first.
+   * A session without tools that leaves the folder's settings unread, where the harness can be opened so. Where the
+   * computer's managed settings refuse one without tools, a rule check fails, and any other question gets a session with
+   * tools, still without the folder's settings, which `turn` sets to ask first.
    */
   private async open(
     question: OracleQuestion,
-    request: SessionRequest,
+    asked: SessionRequest,
   ): Promise<Result<AgentSession, ConnectionFailure>> {
+    const request: SessionRequest = { ...asked, ownSettingsOnly: true };
     if (!question.askingMode && this.toollessRefused) return this.runtime.openSession(request);
     const opened = await this.runtime.openSession({ ...request, toolless: true });
     const [, failure] = opened;

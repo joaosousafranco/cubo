@@ -1131,30 +1131,46 @@ describe('ACPAgentRuntime', () => {
       resolve: () => ({ command: process.execPath, args: [FIXTURE], env: {} }),
     });
 
-    it.each<[string, Harness, boolean | undefined, object | null]>([
+    const own = { settingSources: ['user'] };
+
+    it.each<[string, Harness, Pick<SessionRequest, 'toolless' | 'ownSettingsOnly'>, object | null]>(
       [
-        'turns off the bundled adapter’s built-in tools, other MCP servers and hooks',
-        bundled,
-        true,
-        {
-          claudeCode: {
-            options: {
-              tools: [],
-              strictMcpConfig: true,
-              settings: { disableAllHooks: true },
-              persistSession: false,
+        [
+          'turns off the bundled adapter’s built-in tools, other MCP servers and hooks, and reads no project settings',
+          bundled,
+          { toolless: true },
+          {
+            claudeCode: {
+              options: {
+                ...own,
+                tools: [],
+                strictMcpConfig: true,
+                settings: { disableAllHooks: true },
+                persistSession: false,
+              },
             },
           },
-        },
+        ],
+        [
+          'asks it for the person’s own settings alone, with tools, when only that is asked',
+          bundled,
+          { ownSettingsOnly: true },
+          { claudeCode: { options: own } },
+        ],
+        ['sends the bundled adapter nothing for any other session', bundled, {}, null],
+        [
+          'sends another harness nothing, as it knows no such options',
+          fakeHarness(),
+          { toolless: true, ownSettingsOnly: true },
+          null,
+        ],
       ],
-      ['sends the bundled adapter nothing for a session with tools', bundled, undefined, null],
-      ['sends another harness nothing, as it knows no such options', fakeHarness(), true, null],
-    ])('%s', async (_case, harness, toolless, meta) => {
+    )('%s', async (_case, harness, asked, meta) => {
       // Arrange
       const { session, recorder } = await opened(
         newRuntime(undefined, ACPAgentRuntime, launches),
         harness,
-        toolless ? { toolless: true } : {},
+        asked,
       );
 
       // Act
@@ -1186,6 +1202,20 @@ describe('ACPAgentRuntime', () => {
 
       // Assert
       expect(failure).toEqual(new ToollessRefusedFailure('harness-1'));
+    });
+
+    it('opens a session with tools and the person’s own settings alone there', async () => {
+      // Arrange
+      const runtime = newRuntime(undefined, ACPAgentRuntime, launches);
+
+      // Act
+      const [session] = await runtime.openSession({
+        ...request(harness).sessionRequest,
+        ownSettingsOnly: true,
+      });
+
+      // Assert
+      expect(session).toBeDefined();
     });
 
     it('opens a session with tools there', async () => {
