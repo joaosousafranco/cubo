@@ -453,3 +453,36 @@ describe('ReviewRedaction, a secret behind escaped or unmatched quotes', () => {
     },
   );
 });
+
+describe('ReviewRedaction, a command inside another’s text, or over lines', () => {
+  it.each<[string, string]>([
+    ['a password in escaped quotes', `sh -c "mysql -p\\"${S}\\" db"`],
+    ['one for a wrapper', `sh -c "sshpass -p \\"${S}\\" ssh h"`],
+    ['one for a store’s client', `sh -c "redis-cli -a \\'${S}\\' ping"`],
+    ...[';', '&', '|'].map((mark): [string, string] => [
+      `a piped one holding ${mark}`,
+      `sh -c "echo \\"${S}${mark}x\\" | runner login --password-stdin"`,
+    ]),
+    ['a flag on the next line', `mysql -u app \\\n  -p${S} db`],
+    ['a value on the next line', `redis-cli -a \\\r\n  ${S} ping`],
+    ['a pipe on the next line', `echo ${S} \\\n  | runner login --password-stdin`],
+    ['a wrapper’s value on the next line', `sshpass -p \\\n ${S} ssh h`],
+  ])('hides %s', (_case, command) => {
+    // Act
+    const { text, hidden } = sent({ command });
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it.each(['mysql \\\n', 'mysql -p\\"', 'echo \\\n', 'sshpass -p \\\n', 'echo \\"a;'])(
+    'reads a long run of %j',
+    (part) => {
+      // Act
+      const { text } = sent({ command: part.repeat(Math.ceil(60_000 / part.length)) });
+
+      // Assert
+      expect(text.length).toBeGreaterThan(0);
+    },
+  );
+});
