@@ -2321,6 +2321,11 @@ export const en = {
     couldNotDecide: 'The rule reviewer could not decide:',
     mayApply: 'May fall under your rule:',
     unchecked: 'These Block rules were not fully checked for this request:',
+    confirm: {
+      question: 'Allow although these rules were not fully checked?',
+      cancel: 'Cancel',
+      allow: 'Allow anyway',
+    },
     uncheckedCard:
       'These Block rules were not fully checked for this request, and could have refused it:',
     cause: {

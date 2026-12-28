@@ -51,6 +51,7 @@ import { LazyEventProposalCard } from '../repeat/LazyEventProposalCard';
 import { OUTCOME_LABELS } from '../rules/outcomeLabels';
 import { Quoted } from '../rules/Quoted';
 import { UncheckedBlocks } from '../rules/UncheckedBlocks';
+import { useAllowConfirmation } from '../rules/useAllowConfirmation';
 
 type Answer = 'allow' | 'deny';
 
@@ -224,6 +225,13 @@ function PermissionRow({
   );
   // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
   const careful = unchecked.length > 0;
+  const { confirmFirst, confirmation } = useAllowConfirmation(
+    decision.asks.map((ask) => ask.request.id).join(' '),
+  );
+  const guarded = (allows: boolean, act: () => void, button: HTMLElement) => {
+    if (careful && allows) confirmFirst(act, button);
+    else act();
+  };
 
   const answer = async (asks: readonly Ask[], reply: Answer) => {
     const words = note.trim();
@@ -333,14 +341,18 @@ function PermissionRow({
                     key={option.id}
                     size="sm"
                     variant={option.kind.startsWith('allow') && !careful ? 'default' : 'outline'}
-                    {...singlePress(
-                      () =>
-                        void run('tasks.answer', {
-                          taskId: ask.task.id,
-                          cardId: ask.request.id,
-                          optionId: option.id,
-                          ...(note.trim() ? { note: note.trim() } : {}),
-                        }),
+                    {...singlePress((button) =>
+                      guarded(
+                        option.kind.startsWith('allow'),
+                        () =>
+                          void run('tasks.answer', {
+                            taskId: ask.task.id,
+                            cardId: ask.request.id,
+                            optionId: option.id,
+                            ...(note.trim() ? { note: note.trim() } : {}),
+                          }),
+                        button,
+                      ),
                     )}
                   >
                     {/* A one-time answer reads "Allow" or "Deny" as on a single card, whatever the agent calls it. */}
@@ -363,7 +375,9 @@ function PermissionRow({
               size="sm"
               variant={careful ? 'outline' : 'default'}
               data-action="allow"
-              {...singlePress(() => void answer(decision.asks, 'allow'))}
+              {...singlePress((button) =>
+                guarded(true, () => void answer(decision.asks, 'allow'), button),
+              )}
             >
               {single ? t('attention.allow') : t('attention.allowAll')}
             </Button>
@@ -393,6 +407,7 @@ function PermissionRow({
           </Button>
         )}
       </div>
+      {confirmation}
     </Row>
   );
 }

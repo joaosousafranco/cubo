@@ -6,6 +6,7 @@ import {
 } from '@cubo/contract/kernel/RuleReview';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { act, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 
 import { aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
@@ -57,6 +58,19 @@ const renderEntry = (entry: TranscriptEntry, snapshot: OfficeSnapshot = ON) =>
   renderWithOffice(<TranscriptEntryView entry={entry} />, { snapshot });
 
 const card = () => screen.getByRole('region', { name: /Ada/ });
+
+/** A card whose request is replaced by the next one, as when the first is answered elsewhere. */
+function Replaced({ request }: { request: PermissionRequestView }) {
+  const [id, setId] = useState(request.id);
+  return (
+    <>
+      <button type="button" onClick={() => setId('next')}>
+        Next request
+      </button>
+      <RequestCard request={{ ...request, id }} personName="Ada" onAnswer={() => undefined} />
+    </>
+  );
+}
 
 describe('what the rule reviewer said', () => {
   describe('on a card', () => {
@@ -216,6 +230,122 @@ describe('what the rule reviewer said', () => {
       // Assert
       expect(within(card()).getByRole('button', { name: 'Allow' })).toHaveClass('bg-primary');
       expect(within(card()).getByText('rm -r /tmp/other')).toHaveClass('max-h-48');
+    });
+
+    const QUESTION = 'Allow although these rules were not fully checked?';
+    const answering = (request = notChecked()) => {
+      const onAnswer = vi.fn();
+      const rendered = renderWithOffice(
+        <RequestCard request={request} personName="Ada" onAnswer={onAnswer} />,
+        { snapshot: ON },
+      );
+      return { ...rendered, onAnswer };
+    };
+    const allow = () => within(card()).getByRole('button', { name: 'Allow' });
+    const confirmation = () => screen.queryByRole('alertdialog', { name: QUESTION });
+
+    it('asks a second time before it allows, with Cancel focused', async () => {
+      // Arrange
+      const { user, onAnswer } = answering();
+
+      // Act
+      await user.click(allow());
+
+      // Assert
+      expect(confirmation()).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      expect(onAnswer).not.toHaveBeenCalled();
+    });
+
+    it('allows on the second confirmation', async () => {
+      // Arrange
+      const { user, onAnswer } = answering();
+      await user.click(allow());
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Allow anyway' }));
+
+      // Assert
+      expect(onAnswer.mock.calls).toEqual([['ok']]);
+    });
+
+    it('goes back to Allow on Cancel, by keyboard', async () => {
+      // Arrange
+      const { user, onAnswer } = answering();
+      allow().focus();
+      await user.keyboard('{Enter}');
+
+      // Act
+      await user.keyboard('{Enter}');
+
+      // Assert
+      expect(confirmation()).not.toBeInTheDocument();
+      expect(allow()).toHaveFocus();
+      expect(onAnswer).not.toHaveBeenCalled();
+    });
+
+    it('allows nothing for a key held on Allow', async () => {
+      // Arrange
+      const { user, onAnswer } = answering();
+      allow().focus();
+
+      // Act
+      await user.keyboard('{Enter>3/}');
+
+      // Assert
+      expect(confirmation()).toBeInTheDocument();
+      expect(onAnswer).not.toHaveBeenCalled();
+    });
+
+    it('denies at once', async () => {
+      // Arrange
+      const { user, onAnswer } = answering();
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Deny' }));
+
+      // Assert
+      expect(onAnswer.mock.calls).toEqual([['no']]);
+    });
+
+    it('drops the confirmation when another request takes the card', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<Replaced request={notChecked()} />, { snapshot: ON });
+      await user.click(allow());
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Next request' }));
+
+      // Assert
+      expect(confirmation()).not.toBeInTheDocument();
+    });
+
+    it('allows at once where every block rule was checked', async () => {
+      // Arrange
+      const { user, onAnswer } = answering(notChecked({ review: aFailure('error') }));
+
+      // Act
+      await user.click(allow());
+
+      // Assert
+      expect(onAnswer.mock.calls).toEqual([['ok']]);
+    });
+
+    it('asks a second time in Portuguese', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+      const { user } = answering();
+
+      // Act
+      // The answers, with the one that denies first.
+      await user.click(within(card()).getAllByRole('button')[1]!);
+
+      // Assert
+      expect(
+        screen.getByRole('alertdialog', {
+          name: 'Permitir apesar de estas regras não terem sido verificadas por completo?',
+        }),
+      ).toHaveTextContent('CancelarPermitir mesmo assim');
     });
 
     it('says which block rules were not fully checked in Portuguese', async () => {

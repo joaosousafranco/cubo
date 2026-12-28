@@ -12,6 +12,7 @@ import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 import { RuleReviewNote } from '../rules/RuleReviewNote';
 import { UncheckedBlocks } from '../rules/UncheckedBlocks';
+import { useAllowConfirmation } from '../rules/useAllowConfirmation';
 import { IntendedChange } from '../spec/IntendedChange';
 import { answerLabel } from './answerLabel';
 import { cutText, titleLines } from './cutText';
@@ -100,6 +101,11 @@ export function RequestCard({
   const unchecked = useOfficeView((snapshot) => rules.uncheckedBlocks(snapshot, [request]));
   // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
   const careful = unchecked.length > 0;
+  const { confirmFirst, confirmation } = useAllowConfirmation(request.id);
+  const answered = (option: PermissionRequestView['options'][number], button: HTMLElement) => {
+    if (careful && option.kind.startsWith('allow')) confirmFirst(() => onAnswer(option.id), button);
+    else onAnswer(option.id);
+  };
   const review = inForce && request.review && (
     <div className="rounded-md border-l-4 border-warning bg-background p-2 text-sm">
       <p className="text-xs font-semibold text-muted-foreground">{t('ruleReview.name')}</p>
@@ -185,7 +191,7 @@ export function RequestCard({
               size="sm"
               variant={variant(option.kind)}
               aria-describedby={describedBy || undefined}
-              {...singlePress(() => onAnswer(option.id))}
+              {...singlePress((button) => answered(option, button))}
               className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
             >
               {/* One run of text, so a long label wraps inside the card with the star beside its first word. */}
@@ -208,6 +214,7 @@ export function RequestCard({
           );
         })}
       </div>
+      {confirmation}
       {request.options.some((option) => option.recommended) && (
         <p id={note} className="text-xs text-muted-foreground">
           <span aria-hidden="true">★</span> {t('drawer.recommends', { name: personName })}

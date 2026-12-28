@@ -2365,6 +2365,11 @@ export const pt: Dictionary = {
     couldNotDecide: 'O revisor de regras não conseguiu decidir:',
     mayApply: 'Pode enquadrar-se na sua regra:',
     unchecked: 'Estas regras de bloqueio não foram verificadas por completo para este pedido:',
+    confirm: {
+      question: 'Permitir apesar de estas regras não terem sido verificadas por completo?',
+      cancel: 'Cancelar',
+      allow: 'Permitir mesmo assim',
+    },
     uncheckedCard:
       'Estas regras de bloqueio não foram verificadas por completo para este pedido e podiam tê-lo recusado:',
     cause: {

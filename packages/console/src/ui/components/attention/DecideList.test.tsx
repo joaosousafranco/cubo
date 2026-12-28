@@ -1527,6 +1527,62 @@ describe('DecideList · block rules not fully checked', () => {
     ).toEqual([]);
   });
 
+  const answered = (client: { commands: readonly { input: unknown }[] }) =>
+    client.commands.map((command) => command.input);
+
+  it('asks a second time before it allows, and sends nothing until then', async () => {
+    // Arrange
+    const { user, client } = render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Allow' }));
+    const before = answered(client);
+    await user.click(screen.getByRole('button', { name: 'Allow anyway' }));
+
+    // Assert
+    expect({ before, after: answered(client) }).toEqual({
+      before: [],
+      after: [{ taskId: 'task-1', cardId: 'card-task-1', optionId: 'yes' }],
+    });
+  });
+
+  it('sends nothing on Cancel, and goes back to Allow', async () => {
+    // Arrange
+    const { user, client } = render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+    await user.click(screen.getByRole('button', { name: 'Allow' }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Assert
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toHaveFocus();
+    expect(answered(client)).toEqual([]);
+  });
+
+  it('asks a second time on a row answered one by one', async () => {
+    // Arrange
+    const { user, client } = render({
+      sentenceRules: true,
+      tasks: [notChecked('task-1'), notChecked('task-2')],
+    });
+    await user.click(screen.getByRole('button', { pressed: false }));
+
+    // Act
+    const row = screen
+      .getAllByRole('listitem')
+      .find((each) => /task-2/.test(each.textContent!) && !/task-1/.test(each.textContent!))!;
+    await user.click(within(row).getByRole('button', { name: 'Allow' }));
+    const before = answered(client);
+    await user.click(screen.getByRole('button', { name: 'Allow anyway' }));
+
+    // Assert
+    expect({ before, after: answered(client) }).toEqual({
+      before: [],
+      after: [{ taskId: 'task-2', cardId: 'card-task-2', optionId: 'yes' }],
+    });
+  });
+
   it('says nothing of it while the switch is off', () => {
     // Act
     render({ tasks: [notChecked('task-1')] });
