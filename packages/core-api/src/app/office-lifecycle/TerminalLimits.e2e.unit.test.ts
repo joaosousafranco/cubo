@@ -189,7 +189,8 @@ describe('Command limits on a harness terminal (end to end with a real ACP agent
       await office.run('tasks.answer', { taskId, cardId: card.id, optionId: 'allow' });
       const again = await vi.waitFor(async () => {
         const next = (await taskOf(taskId)).pendingPermission;
-        expect(next?.id).not.toBe(card.id);
+        expect(next).toBeDefined();
+        expect(next!.id).not.toBe(card.id);
         return next!;
       }, WAIT);
       await office.run('tasks.stop', { taskId });

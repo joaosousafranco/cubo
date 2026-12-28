@@ -2523,6 +2523,33 @@ describe('PermissionDesk', () => {
     }
 
     it.each([
+      ['a rule you typed for its title asks again', { kind: 'allow', byTitle: true }, true],
+      ['an “Always” rule for that very request does not', { kind: 'exact' }, false],
+    ] as const)('lets the command of an allowed request start: %s', async (_, how, asks) => {
+      // Arrange
+      const request = { ...REQUEST, starts: { command: 'npm', args: ['test'] } };
+      const digest = models.exactRequests.ofRequest(REQUEST, INPUT);
+      const rule: Rule = {
+        id: 'rule-1',
+        title: 'Run tests',
+        text: 'Run tests',
+        ...how,
+        ...(how.kind === 'exact' ? { digest } : {}),
+        builtIn: false,
+        createdAt: TEST_NOW,
+      };
+      const { permissions, pending } = await ruled([rule]);
+      await permissions.ask('task-1', request, INPUT);
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect(pending() !== undefined).toBe(asks);
+    });
+
+    it.each([
       ['cut on its card', `npm run ${'a'.repeat(CARD_TITLE_MAX)}`],
       ['written out on its card', 'npm run a\u200Bb'],
     ])('allows the very request for good, its title %s', async (_, title) => {

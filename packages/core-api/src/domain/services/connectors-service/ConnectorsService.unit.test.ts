@@ -585,7 +585,14 @@ describe('ConnectorsService', () => {
       expect(reviewInputs).toEqual([
         {
           title: 'Tracker: create_issue',
-          input: { connection: 'Tracker', operation: 'create_issue', arguments: input },
+          input: {
+            connection: 'Tracker',
+            connectionId: 'c-1',
+            kind: API.kind,
+            address: API.address,
+            operation: 'create_issue',
+            arguments: input,
+          },
         },
       ]);
       expect(requests.map((request) => request.detail?.length)).toEqual([2_000]);

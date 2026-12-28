@@ -254,7 +254,18 @@ export class ConnectorsService {
         detail: JSON.stringify(input).slice(0, 2000),
         options: ASK_OPTIONS,
       },
-      { title, input: { connection: connector.name, operation, arguments: input } },
+      // Where the write goes is part of what “Always” covers: the same name can be pointed somewhere else.
+      {
+        title,
+        input: {
+          connection: connector.name,
+          connectionId: connector.id,
+          kind: connector.kind,
+          address: connector.address,
+          operation,
+          arguments: input,
+        },
+      },
     );
     if (decision.outcome === 'selected' && decision.optionId === 'allow') return undefined;
     return decision.unasked ?? `The user did not allow "${operation}" on "${connector.name}".`;

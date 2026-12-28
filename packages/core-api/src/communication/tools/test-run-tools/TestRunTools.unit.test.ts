@@ -91,4 +91,21 @@ describe('TestRunTools', () => {
       { text: 'This project does not have Playwright installed.', isError: true },
     ]);
   });
+
+  it('asks under a title that shows where one argument ends and the next begins', async () => {
+    // Arrange
+    const { asked, tool } = setup();
+
+    // Act
+    await tool.call(CALLER, { args: ['-g', 'pays refunds'] });
+    await tool.call(CALLER, { args: ['-g', 'pays', 'refunds'] });
+    await tool.call(CALLER, { args: ['-g', '"pays', 'refunds"', ''] });
+
+    // Assert
+    expect(asked).toEqual([
+      'Run the Playwright tests: playwright test -g "pays refunds"',
+      'Run the Playwright tests: playwright test -g pays refunds',
+      'Run the Playwright tests: playwright test -g "\\"pays" "refunds\\"" ""',
+    ]);
+  });
 });

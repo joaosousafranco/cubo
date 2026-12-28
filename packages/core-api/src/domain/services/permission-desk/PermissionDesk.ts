@@ -1,4 +1,5 @@
 import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
+import type { RuleKind } from '@cubo/contract/kernel/Rules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
@@ -132,7 +133,7 @@ export type LimitKeeper = {
     task: Task,
     request: PermissionRequest,
     digest?: string,
-  ): Promise<{ readonly title: string } | undefined>;
+  ): Promise<{ readonly title: string; readonly kind?: RuleKind } | undefined>;
 };
 
 /** Hears what went ahead, to tell you and to log what was done as you. */
@@ -256,8 +257,11 @@ export class PermissionDesk {
       });
       this.tellGoneAhead(ruled.task, dial.kind, dial.level, full);
       this.noteListed(taskId, dial.kind, dial.level, full, starts);
-      // Your rule allowed this very command, so its start in a terminal is not asked about again.
-      if (standing && full.toolKind === 'execute' && starts) this.givePass(taskId, starts);
+      // An “Always” rule allowed this very request, so the start of its command is not asked about again. A rule typed
+      // for a title says nothing of the command: its start is read on its own.
+      if (standing?.kind === 'exact' && full.toolKind === 'execute' && starts) {
+        this.givePass(taskId, starts);
+      }
       // A standing rule reads every request on an open dial: whether it approves a plan is the task's own dial's call.
       if (this.isPlan(task, full)) await this.approvePlan(task);
       return dial.decision;
@@ -494,7 +498,7 @@ export class PermissionDesk {
     );
   }
 
-  /** A command the person allowed, or a rule of theirs, may start once without asking. */
+  /** A command the person allowed, or an “Always” rule of theirs, may start once without asking. */
   private givePass(taskId: string, starts: AskedCommand): void {
     this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), starts]);
   }
