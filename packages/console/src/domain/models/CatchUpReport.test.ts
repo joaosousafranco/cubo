@@ -39,7 +39,13 @@ const PLAYBOOK: TaskPlaybook = {
   touches: 0,
 };
 
-const REQUEST = { id: 'p', title: 'Run npm test', options: [], requestedAt: AFTER };
+const REQUEST = {
+  id: 'p',
+  digest: JSON.stringify(['Run npm test', 0, '']),
+  title: 'Run npm test',
+  options: [],
+  requestedAt: AFTER,
+};
 const REPEAT = { instruction: 'Look', everySeconds: 600, paused: false, runs: 3 };
 
 describe('CatchUpReport', () => {

@@ -205,6 +205,7 @@ function setup(
     new SequentialIds(),
     mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
     new WrittenOutTexts(),
+    models.exactRequests,
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
   const staffer = new FakeStaffer(journal);
@@ -1192,6 +1193,7 @@ describe('TaskRunner', () => {
           });
           expect(journal.get('task-1')?.pendingPermission).toEqual({
             id: 'permission-1',
+            digest: expect.any(String),
             title: 'Cubo may not read 21 paths in /work/orders-api',
             detail: [...listed, 'and 1 more'].join('\n'),
             options: [

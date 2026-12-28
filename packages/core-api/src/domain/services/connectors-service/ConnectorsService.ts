@@ -23,7 +23,12 @@ import { PermissionDesk } from '../permission-desk/PermissionDesk';
 import { TaskJournal } from '../task-journal/TaskJournal';
 
 /** A connection's sign-in, kept apart from it and never shown: the token, key or password itself. */
-export type ConnectorSecret = { readonly id: string; readonly value: string };
+export type ConnectorSecret = {
+  readonly id: string;
+  readonly value: string;
+  /** Made anew each time a sign-in is kept, and no part of it: what was allowed as one account is asked again as another. */
+  readonly marker?: string;
+};
 
 /** A connection as the office shows it: whether it holds a sign-in, never the sign-in. */
 export type ConnectorWithSignIn = Connector & { readonly signedIn: boolean };
@@ -32,6 +37,9 @@ type Changed = Result<
   Connector,
   InvalidConnectorFailure | ConnectorNotFoundFailure | StorageFailure
 >;
+
+/** The most of a call's input a card shows. */
+const MAX_CARD_INPUT = 2000;
 
 /** The longest answer an agent gets from one call. */
 export const MAX_ANSWER_CHARS = 20_000;
@@ -95,7 +103,11 @@ export class ConnectorsService {
     const [, storeFailure] = await this.connectors.save(connector);
     if (storeFailure) return Fail(storeFailure);
     if (secret?.trim()) {
-      const [, secretFailure] = await this.secrets.save({ id: connector.id, value: secret.trim() });
+      const [, secretFailure] = await this.secrets.save({
+        id: connector.id,
+        value: secret.trim(),
+        marker: this.ids.newId('conn'),
+      });
       if (secretFailure) {
         await this.connectors.remove(connector.id);
         return Fail(secretFailure);
@@ -144,7 +156,7 @@ export class ConnectorsService {
     if (failure) return Fail(failure);
     const value = secret?.trim();
     const kept = value
-      ? this.secrets.save({ id: connectorId, value })
+      ? this.secrets.save({ id: connectorId, value, marker: this.ids.newId('conn') })
       : this.secrets.remove(connectorId);
     const [, secretFailure] = await kept;
     if (secretFailure) return Fail(secretFailure);
@@ -244,6 +256,10 @@ export class ConnectorsService {
     input: Readonly<Record<string, unknown>>,
   ): Promise<string | undefined> {
     const title = `${connector.name}: ${operation}`;
+    const written = JSON.stringify(input);
+    const detailCut = written.length - MAX_CARD_INPUT;
+    const [secret, failure] = await this.secrets.get(connector.id);
+    if (failure) return `The office could not read the sign-in of "${connector.name}".`;
     const decision = await this.permissions.ask(
       taskId,
       {
@@ -251,10 +267,24 @@ export class ConnectorsService {
         title,
         toolKind: 'fetch',
         actionKind: 'outside',
-        detail: JSON.stringify(input).slice(0, 2000),
+        detail: written.slice(0, MAX_CARD_INPUT),
+        ...(detailCut > 0 ? { detailCut } : {}),
         options: ASK_OPTIONS,
       },
-      { title, input: { connection: connector.name, operation, arguments: input } },
+      // Where the write goes is part of what “Always” covers: the same name can be pointed somewhere else.
+      {
+        title,
+        input: {
+          connection: connector.name,
+          connectionId: connector.id,
+          kind: connector.kind,
+          address: connector.address,
+          signIn: connector.signIn,
+          ...(secret?.marker ? { signInMarker: secret.marker } : {}),
+          operation,
+          arguments: input,
+        },
+      },
     );
     if (decision.outcome === 'selected' && decision.optionId === 'allow') return undefined;
     return decision.unasked ?? `The user did not allow "${operation}" on "${connector.name}".`;

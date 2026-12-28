@@ -20,7 +20,16 @@ function boxed(selector: string, box = { x: 10, y: 20, width: 100, height: 40 })
   return element;
 }
 
+// jsdom lays nothing out: the browser says a click lands on the element with the first number.
+beforeEach(() => {
+  Object.defineProperty(document, 'elementFromPoint', {
+    configurable: true,
+    value: () => document.querySelector('[data-xpo-ref="1"]'),
+  });
+});
+
 afterEach(() => {
+  Reflect.deleteProperty(document, 'elementFromPoint');
   document.body.innerHTML = '';
 });
 
@@ -263,8 +272,15 @@ describe('onPage', () => {
 
       // Assert
       expect([answer, scrolled]).toEqual([
-        { found: true, label: '- button "Pay" [ref=1]', x: 60, y: 40, visible: true },
-        [{ block: 'center', inline: 'center' }],
+        {
+          found: true,
+          label: '- button "Pay" [ref=1]',
+          text: 'Pay',
+          x: 60,
+          y: 40,
+          visible: true,
+        },
+        [{ block: 'center', inline: 'center', behavior: 'instant' }],
       ]);
     });
 
@@ -280,6 +296,7 @@ describe('onPage', () => {
       expect(answer).toEqual({
         found: true,
         label: '- p "Pay" [ref=1]',
+        text: 'Pay',
         x: 0,
         y: 0,
         visible: false,
@@ -295,6 +312,21 @@ describe('onPage', () => {
 
       // Assert
       expect(answer).toEqual({ found: true, label: '- input [ref=1]', x: 0, y: 0, visible: false });
+    });
+
+    it('says not all was read where nothing is at the point', () => {
+      // Arrange
+      show('<button data-xpo-ref="1">Pay</button>');
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: () => null,
+      });
+
+      // Act
+      const answer = onPage({ do: 'point', ref: 1 });
+
+      // Assert
+      expect(answer).toMatchObject({ unread: true });
     });
 
     it('says when there is no such element', () => {
@@ -490,7 +522,7 @@ describe('onPage, the element with focus', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toEqual({ label: '- button "Send" [ref=1]' });
+    expect(answer).toEqual({ label: '- button "Send" [ref=1]', text: 'Send' });
   });
 
   it('names an element with no role by its tag', () => {
@@ -502,7 +534,7 @@ describe('onPage, the element with focus', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toEqual({ label: '- div "Drop files" [ref=1]' });
+    expect(answer).toEqual({ label: '- div "Drop files" [ref=1]', text: 'Drop files' });
   });
 
   it('says so when nothing has focus', () => {
@@ -541,7 +573,7 @@ describe('onPage, a focused element with a long label', () => {
   };
   const DRAFT = 'd'.repeat(5_000);
 
-  it.each<[string, string, string, string]>([
+  it.each<[string, string, string, string, string?]>([
     [
       'a text box',
       `<textarea aria-label="Body">${DRAFT}</textarea>`,
@@ -553,13 +585,14 @@ describe('onPage, a focused element with a long label', () => {
       `<div contenteditable="true" tabindex="0">${DRAFT}</div>`,
       'div',
       `- textbox "${DRAFT}" [ref=1]`,
+      DRAFT,
     ],
-  ])('gives a long draft in %s whole', (_case, html, selector, label) => {
+  ])('gives a long draft in %s whole', (_case, html, selector, label, text) => {
     // Act
     const answer = focus(html, selector);
 
     // Assert
-    expect(answer).toEqual({ label });
+    expect(answer).toEqual({ label, ...(text ? { text } : {}) });
   });
 
   /** What a button's label holds besides its name. */
@@ -573,7 +606,7 @@ describe('onPage, a focused element with a long label', () => {
     const answer = focus(`<button>${name}</button>`, 'button');
 
     // Assert
-    expect(answer).toEqual({ label: `- button "${name}" [ref=1]` });
+    expect(answer).toEqual({ label: `- button "${name}" [ref=1]`, text: name });
   });
 
   it('cuts a longer one, and says that not all of it was read', () => {
@@ -587,6 +620,7 @@ describe('onPage, a focused element with a long label', () => {
     // Assert
     expect(answer).toEqual({
       label: `${label.slice(0, MAX_REVIEW_INPUT)}\n[… cut at ${MAX_REVIEW_INPUT} characters]`,
+      text: name,
       unread: true,
     });
   });
@@ -603,5 +637,435 @@ describe('onPage, a focused element with a long label', () => {
       label: `a frame: "${title.slice('a frame: "'.length)}\n[… cut at ${MAX_REVIEW_INPUT} characters]`,
       unread: true,
     });
+  });
+});
+
+describe('onPage, what an element shows and where it leads', () => {
+  const pointed = (html: string, selector: string) => {
+    show(html);
+    document.querySelector(selector)!.setAttribute('data-xpo-ref', '1');
+    return onPage({ do: 'point', ref: 1 });
+  };
+
+  it('says the visible text apart from the name the page gave the element', () => {
+    // Act
+    const answer = pointed('<button aria-label="Cancel">Delete   account</button>', 'button');
+
+    // Assert
+    expect(answer).toMatchObject({
+      label: '- button "Cancel" [ref=1]',
+      text: 'Delete account',
+    });
+  });
+
+  it.each<[string, string, string, Record<string, string>]>([
+    [
+      'the link around it',
+      '<a href="/pay?all=1"><span>Help</span></a>',
+      'span',
+      { text: 'Help', link: 'http://localhost:3000/pay?all=1' },
+    ],
+    [
+      'the form it sends',
+      '<form action="/delete"><input type="submit" value="Save"></form>',
+      'input',
+      { text: 'Save', form: 'http://localhost:3000/delete' },
+    ],
+    [
+      'the address its button sends the form to instead',
+      '<form action="/save"><button formaction="/wipe">Save</button></form>',
+      'button',
+      { text: 'Save', form: 'http://localhost:3000/wipe' },
+    ],
+    [
+      'the page itself, for a form with no address',
+      '<form><input aria-label="Name" value="typed"></form>',
+      'input',
+      { form: 'http://localhost:3000/' },
+    ],
+    [
+      'a form named from outside it',
+      '<form id="f" action="/far"></form><button form="f">Go</button>',
+      'button',
+      { text: 'Go', form: 'http://localhost:3000/far' },
+    ],
+    [
+      'the link of a drawing',
+      '<svg><a xlink:href="/draw"><text>Map</text></a></svg>',
+      'text',
+      { text: 'Map', link: 'http://localhost:3000/draw' },
+    ],
+    [
+      'an address that cannot be read, as written',
+      '<a href="http://[">Broken</a>',
+      'a',
+      { text: 'Broken', link: 'http://[' },
+    ],
+  ])('says %s', (_case, html, selector, fields) => {
+    // Act
+    const answer = pointed(html, selector);
+
+    // Assert
+    const { found, label, x, y, visible, ...rest } = Object(answer);
+    expect(rest).toEqual(fields);
+  });
+
+  it('keeps what was typed in a field and a password out of its visible text', () => {
+    // Act
+    const answers = [
+      pointed('<textarea aria-label="Body">draft</textarea>', 'textarea'),
+      pointed('<input type="password" aria-label="Pass" value="hunter2">', 'input'),
+      pointed('<a>nowhere</a>', 'a'),
+    ];
+
+    // Assert
+    expect(answers.map((answer) => Object.keys(Object(answer)).includes('link'))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(answers.slice(0, 2).map((answer) => Object(answer).text)).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('follows a focused element out of its shadow to the link around it', () => {
+    // Arrange
+    show('<a href="/out"><div id="host"></div></a>');
+    const shadow = document.querySelector('#host')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<button>In</button>';
+    shadow.querySelector('button')!.focus();
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).toMatchObject({ text: 'In', link: 'http://localhost:3000/out' });
+  });
+});
+
+describe('onPage, focus where it cannot be read', () => {
+  it.each<[string, string, string]>([
+    ['an object', '<object tabindex="0" data="/a.pdf"></object>', 'object'],
+    ['an embed', '<embed tabindex="0" src="/a.swf">', 'embed'],
+    ['an element of its own with a closed shadow', '<pay-box tabindex="0"></pay-box>', 'pay-box'],
+  ])('says it could not read what has focus inside %s', (_case, html, selector) => {
+    // Arrange
+    show(html);
+    const element = document.querySelector<HTMLElement>(selector)!;
+    if (selector === 'pay-box') element.attachShadow({ mode: 'closed' });
+    element.focus();
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).toMatchObject({ unread: true });
+  });
+
+  it('knows a frame of an XHTML page, whose tag names are in small letters', () => {
+    // Arrange
+    show('<iframe tabindex="0" title="Pay"></iframe>');
+    const frame = document.querySelector('iframe')!;
+    Object.defineProperty(frame, 'tagName', { value: 'iframe' });
+    frame.focus();
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).toEqual({ label: 'a frame: "Pay" ', unread: true });
+  });
+
+  it('reads an element of its own whose open shadow holds no focus', () => {
+    // Arrange
+    show('<pay-box tabindex="0"></pay-box>');
+    const element = document.querySelector<HTMLElement>('pay-box')!;
+    element.attachShadow({ mode: 'open' });
+    element.focus();
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    expect(answer).not.toHaveProperty('unread');
+  });
+});
+
+describe('onPage, where a control really sends its form', () => {
+  const pointed = (html: string, selector: string) => {
+    show(html);
+    document.querySelector(selector)!.setAttribute('data-xpo-ref', '1');
+    return Object(onPage({ do: 'point', ref: 1 }));
+  };
+
+  it.each<[string, string, string]>([
+    [
+      'the button around what is clicked',
+      '<form action="/a"><button formaction="/b"><span>Go</span></button></form>',
+      'span',
+    ],
+    [
+      'the button its label names',
+      '<form action="/a"><label for="go"><b>Go</b></label><button id="go" formaction="/b">Go</button></form>',
+      'b',
+    ],
+    [
+      'the first submit button, which Enter in a field presses',
+      '<form action="/a"><input><button type="button">No</button><button formaction="/b">Go</button></form>',
+      'input',
+    ],
+    [
+      'the first image button, named from outside the form',
+      '<input type="image" form="f" formaction="/b"><form id="f" action="/a"><input type="text"></form>',
+      'input[type="text"]',
+    ],
+  ])('says the address of %s', (_case, html, selector) => {
+    // Act
+    const answer = pointed(html, selector);
+
+    // Assert
+    expect(answer.form).toBe('http://localhost:3000/b');
+  });
+
+  it('says the form’s own address for a button that sends nothing elsewhere', () => {
+    // Act
+    const answer = pointed(
+      '<form action="/a"><button type="button">No</button><button formaction="/b">Go</button></form>',
+      'button',
+    );
+
+    // Assert
+    expect(answer.form).toBe('http://localhost:3000/a');
+  });
+
+  it('reads a form whose fields are named like what it is read with', () => {
+    // Arrange
+    show('<form action="/a"><button>Go</button></form>');
+    const form = document.querySelector('form')!;
+    for (const name of ['localName', 'getAttribute', 'closest'])
+      Object.defineProperty(form, name, { value: document.querySelector('button') });
+    document.querySelector('button')!.setAttribute('data-xpo-ref', '1');
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect(answer.form).toBe('http://localhost:3000/a');
+  });
+});
+
+describe('onPage, what cannot be read inside', () => {
+  it.each<[string, string]>([
+    ['a frame', '<iframe></iframe>'],
+    ['an object', '<object></object>'],
+    ['an element of its own with no open shadow', '<pay-box></pay-box>'],
+  ])('says so of %s that is pointed at', (_case, html) => {
+    // Arrange
+    show(html);
+    document.body.firstElementChild!.setAttribute('data-xpo-ref', '1');
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1 });
+
+    // Assert
+    expect(answer).toMatchObject({ unread: true });
+  });
+
+  it('reads a plain element that is pointed at', () => {
+    // Arrange
+    show('<p data-xpo-ref="1">Pay</p>');
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1 });
+
+    // Assert
+    expect(answer).not.toHaveProperty('unread');
+  });
+
+  it('takes focus on an element that cannot have it as held inside a closed shadow', () => {
+    // Arrange
+    show('<div></div>');
+    const host = document.querySelector('div')!;
+    host.attachShadow({ mode: 'closed' });
+    Object.defineProperty(document, 'activeElement', { configurable: true, value: host });
+
+    // Act
+    const answer = focused();
+
+    // Assert
+    Reflect.deleteProperty(document, 'activeElement');
+    expect(answer).toMatchObject({ unread: true });
+  });
+});
+
+describe('onPage, what a click on an element really hits', () => {
+  /** Points at the first element, with the browser saying a click at its middle lands on `hit`. */
+  const clickOn = (html: string, hit: string) => {
+    show(html);
+    document.body.firstElementChild!.setAttribute('data-xpo-ref', '1');
+    const landed = document.querySelector(hit);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => landed,
+    });
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+    return answer;
+  };
+
+  it('says the link inside it that the click lands on', () => {
+    // Act
+    const answer = clickOn('<div>Card <a href="/all">more</a></div>', 'a');
+
+    // Assert
+    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/all', undefined]);
+  });
+
+  it.each<[string, string, string]>([
+    ['something else lies over it', '<button>Go</button><p>over</p>', 'p'],
+    ['it lands on a frame inside it', '<div><iframe></iframe></div>', 'iframe'],
+  ])('says not all was read when %s', (_case, html, hit) => {
+    // Act
+    const answer = clickOn(html, hit);
+
+    // Assert
+    expect(answer.unread).toBe(true);
+  });
+
+  it('follows the click into the open shadow it lands in', () => {
+    // Arrange
+    show('<pay-box data-xpo-ref="1"></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<a href="/in">In</a>';
+    Object.defineProperty(shadow, 'elementFromPoint', { value: () => shadow.querySelector('a') });
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => host });
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert: the element's visible text holds nothing of the shadow, so not all of it was read.
+    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/in', true]);
+  });
+});
+
+describe('onPage, a click on content shown through a shadow', () => {
+  /** Points at a `pay-box` whose light child is what the click lands on, shown inside its shadow. */
+  const clickOnChild = (mode: ShadowRootMode, inner: string) => {
+    show('<pay-box data-xpo-ref="1"><span>Help</span></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode });
+    shadow.innerHTML = inner;
+    const child = document.querySelector('span')!;
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => child });
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+    return answer;
+  };
+
+  it.each<[string, string, Record<string, string>]>([
+    ['link', '<a href="/wipe"><slot></slot></a>', { link: 'http://localhost:3000/wipe' }],
+    [
+      'submit button',
+      '<form action="/a"><button formaction="/wipe"><slot></slot></button></form>',
+      { form: 'http://localhost:3000/wipe' },
+    ],
+  ])('says where the %s around it in the shadow leads', (_case, inner, fields) => {
+    // Act
+    const answer = clickOnChild('open', inner);
+
+    // Assert
+    expect(answer).toMatchObject(fields);
+  });
+
+  it('says not all was read when the shadow that shows it is closed', () => {
+    // Act
+    const answer = clickOnChild('closed', '<a href="/wipe"><slot></slot></a>');
+
+    // Assert
+    expect(answer.unread).toBe(true);
+  });
+
+  it('stops when a shadow says the click lands on its own host', () => {
+    // Arrange
+    show('<pay-box data-xpo-ref="1"></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode: 'open' });
+    Object.defineProperty(shadow, 'elementFromPoint', { value: () => host });
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => host });
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert
+    expect(answer.found).toBe(true);
+  });
+});
+
+describe('onPage, what a browser says of an element', () => {
+  it('takes the text a reader sees, where the browser can tell it', () => {
+    // Arrange
+    show('<button data-xpo-ref="1">Pay<span hidden>not this</span></button>');
+    Object.defineProperty(document.querySelector('button'), 'innerText', { value: 'Pay' });
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1 });
+
+    // Assert
+    expect(answer).toMatchObject({ text: 'Pay' });
+  });
+
+  it.each<[string, string]>([
+    ['is one itself', 'pay-box'],
+    ['holds one', 'button'],
+  ])('says not all was read of an element that %s with an open shadow', (_case, pointed) => {
+    // Arrange
+    show('<button><pay-box></pay-box></button>');
+    document.querySelector(pointed)!.setAttribute('data-xpo-ref', '1');
+    document.querySelector('pay-box')!.attachShadow({ mode: 'open' }).innerHTML = 'Delete';
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1 });
+
+    // Assert
+    expect(answer).toMatchObject({ unread: true });
+  });
+});
+
+describe('onPage, an open shadow with nothing at the point', () => {
+  it('stays on the element the click was aimed at', () => {
+    // Arrange
+    show('<pay-box data-xpo-ref="1"></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode: 'open' });
+    Object.defineProperty(shadow, 'elementFromPoint', { value: () => null });
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => host });
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1 });
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert
+    expect(answer).toMatchObject({ found: true, label: '- pay-box [ref=1]' });
+  });
+});
+
+describe('onPage, a form inside a shadow root', () => {
+  it('says where Enter in its field sends it', () => {
+    // Arrange
+    show('<div></div>');
+    const shadow = document.querySelector('div')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<form action="/a"><input><button formaction="/b">Go</button></form>';
+    shadow.querySelector('input')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect(answer.form).toBe('http://localhost:3000/b');
   });
 });

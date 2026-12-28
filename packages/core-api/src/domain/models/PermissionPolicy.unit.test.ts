@@ -844,6 +844,21 @@ describe('PermissionPolicy', () => {
       expect(dial).toEqual({ kind: 'plan', level: 'ask' });
     });
 
+    it('picks none of two one-time allows: you are asked which', () => {
+      // Arrange
+      const autopilot = models.permissionPolicy.autonomyOf({ runMode: 'yolo' });
+      const two = [
+        { id: 'file', name: 'Allow this file', kind: 'allow_once' as const },
+        { id: 'folder', name: 'Allow the folder', kind: 'allow_once' as const },
+      ];
+
+      // Act
+      const dial = models.permissionPolicy.dialDecision(autopilot, request('edit', two));
+
+      // Assert
+      expect(dial).toEqual({ kind: 'edit', level: 'ask' });
+    });
+
     it('never answers always: with only an always option on offer, or none, it asks', () => {
       // Arrange
       const autopilot = models.permissionPolicy.autonomyOf({ runMode: 'yolo' });
@@ -939,5 +954,112 @@ describe('PermissionPolicy', () => {
         none: { outcome: 'cancelled' },
       });
     });
+  });
+});
+
+describe('PermissionPolicy, a request its call’s earlier reports filled in', () => {
+  const policy = models.permissionPolicy;
+  const once = [{ id: 'once', name: 'Allow', kind: 'allow_once' as const }];
+  const open = { levels: PRESET_LEVELS.autopilot, planFirst: false };
+  /** Every row goes but the one named, which asks. */
+  const asksOn = (row: ActionKind) => ({
+    levels: {
+      ...open.levels,
+      run: 'go' as const,
+      shape: 'go' as const,
+      schedule: 'go' as const,
+      commit: 'go' as const,
+      [row]: 'ask' as const,
+    },
+    planFirst: false,
+  });
+
+  it.each([
+    ['a bare rules_add', { title: 'Save it', asAsked: { title: 'rules_add' } }, 'shape'],
+    [
+      'a bare schedule_repeat',
+      { title: 'Run later', asAsked: { title: 'schedule_repeat' } },
+      'schedule',
+    ],
+    [
+      'a reported “git commit” title with other input',
+      {
+        title: 'git commit -m x',
+        reportedKind: 'execute' as const,
+        asAsked: { title: 'Permission requested' },
+        commandParts: [['ls']],
+      },
+      'commit',
+    ],
+    [
+      'a reported read of what asked for no kind',
+      { title: 'Look', reportedKind: 'read' as const },
+      'run',
+    ],
+  ] as const)('takes the stricter reading of %s', (_, filled, row) => {
+    // Arrange
+    const asked = { ...request(undefined, once), ...filled };
+
+    // Act
+    const dial = policy.dialDecision(asksOn(row), asked);
+
+    // Assert
+    expect(dial).toEqual({ kind: row, level: 'ask' });
+  });
+
+  it('names the row that acts as you where both readings go ahead', () => {
+    // Arrange
+    const asked = {
+      ...request('execute', once),
+      title: 'Publish',
+      asAsked: { title: 'git push' },
+    };
+
+    // Act
+    const dial = policy.dialDecision(open, asked);
+
+    // Assert
+    expect(dial.kind).toBe('commit');
+  });
+
+  it('takes the plan where one reading asks to leave plan mode and both ask', () => {
+    // Arrange
+    const asked = {
+      ...request(undefined, once),
+      reportedKind: 'switch_mode' as const,
+      asAsked: { title: 'Permission requested' },
+    };
+
+    // Act
+    const dial = policy.dialDecision({ levels: PRESET_LEVELS.careful, planFirst: true }, asked);
+
+    // Assert
+    expect(dial).toEqual({ kind: 'plan', level: 'ask' });
+  });
+
+  it('asks about a request part of which was not read, whatever the dial', () => {
+    // Arrange
+    const asked = { ...request('read', once), partlyUnread: true as const };
+
+    // Act
+    const dial = policy.dialDecision(open, asked);
+
+    // Assert
+    expect(dial).toEqual({ kind: 'read', level: 'ask' });
+  });
+
+  it('lets a standing rule cover a careful task only where both readings read', () => {
+    // Arrange
+    const asked = {
+      ...request(undefined, once),
+      reportedKind: 'read' as const,
+      asAsked: { title: 'Permission requested' },
+    };
+
+    // Act
+    const covers = policy.standingCovers('careful', asked);
+
+    // Assert
+    expect(covers).toBe(false);
   });
 });

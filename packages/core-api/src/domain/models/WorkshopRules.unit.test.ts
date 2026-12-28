@@ -174,6 +174,20 @@ describe('WorkshopRules', () => {
     ).toEqual(['yes', 'yes', 'no', 'no', 'yes', 'no']);
   });
 
+  it('refuses a request with two ways to allow it once, as nobody is there to choose', () => {
+    // Arrange
+    const options = [
+      ...OPTIONS,
+      { id: 'all', name: 'Allow everything', kind: 'allow_once' as const },
+    ];
+
+    // Act
+    const answer = models.workshopRules.workshopDecision({ toolKind: 'read', options }, '/w/1');
+
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
+  });
+
   it('reads a RULE.md', () => {
     // Act
     const [instruction] = models.workshopRules.parseRuleDraft(

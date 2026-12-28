@@ -161,7 +161,8 @@ export class RuleReviewer {
     const version = this.rulesService.version;
     const reviews = this.reviewsOf(task.id, version);
     if (input?.tooLong) return settled(this.failed('too-long', 0));
-    if (!input || !this.reviewing.saysWhatRuns(input)) return settled(this.failed('missing', 0));
+    if (!input || !this.reviewing.saysWhatRuns(input, request.toolKind))
+      return settled(this.failed('missing', 0));
     const action = this.reviewing.read(input);
     if (!action) return settled(this.failed('too-long', 0));
     const harnessId = this.settings.current().officeHarnessId;

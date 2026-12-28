@@ -51,6 +51,12 @@ const ref = z
 const pageShape = z.object({ title: z.string(), url: z.string() });
 const textShape = pageShape.extend({ text: z.string() });
 const foundShape = pageShape.extend({ lines: z.array(z.string()) });
+/** What an element shows and where it leads, apart from the label the page gave it. */
+const seenShape = {
+  text: z.string().optional(),
+  link: z.string().optional(),
+  form: z.string().optional(),
+};
 const pointShape = z.union([
   z.object({ found: z.literal(false) }),
   z.object({
@@ -59,17 +65,30 @@ const pointShape = z.union([
     x: z.number(),
     y: z.number(),
     visible: z.boolean(),
+    unread: z.boolean().optional(),
+    ...seenShape,
   }),
 ]);
 const focusShape = z.object({ found: z.boolean(), editable: z.boolean() });
-const focusedShape = z.object({ label: z.string(), unread: z.boolean().optional() });
+const focusedShape = z.object({
+  label: z.string(),
+  unread: z.boolean().optional(),
+  ...seenShape,
+});
 const selectShape = z.object({
   found: z.boolean(),
   chosen: z.array(z.string()),
   missing: z.array(z.string()),
 });
 
-type Point = { readonly label: string; readonly x: number; readonly y: number };
+type Seen = { readonly [Field in keyof typeof seenShape]?: string | undefined };
+
+type Point = Seen & {
+  readonly label: string;
+  readonly x: number;
+  readonly y: number;
+  readonly unread?: boolean | undefined;
+};
 
 /**
  * The floor browser for agents, Playwright-like: the same tabs the user watches live in the dock. Reading a page,
@@ -260,7 +279,13 @@ export class WebTools extends ToolFamily {
             point.label,
             {
               tool: 'web_click',
-              input: { address: open.url, label: point.label, double: double === true },
+              input: {
+                address: open.url,
+                label: point.label,
+                ...this.seenFields(point),
+                double: double === true,
+              },
+              ...this.unreadOf(point),
             },
           );
           if (denied) return Fail(denied);
@@ -310,10 +335,12 @@ export class WebTools extends ToolFamily {
               input: {
                 address: open.url,
                 label: point.label,
+                ...this.seenFields(point),
                 text,
                 append: append === true,
                 submit: submit === true,
               },
+              ...this.unreadOf(point),
             },
           );
           if (denied) return Fail(denied);
@@ -367,7 +394,7 @@ export class WebTools extends ToolFamily {
               input: {
                 address: open.url,
                 key,
-                ...(focused ? { focus: focused.label } : {}),
+                ...(focused ? { focus: focused.label, ...this.seenFields(focused) } : {}),
               },
               ...(unknown || focused.unread ? { unread: true } : {}),
             },
@@ -395,7 +422,16 @@ export class WebTools extends ToolFamily {
             taskId,
             `Choose in browser tab ${open.number}`,
             `${point.label}: ${values.join(', ')}`,
-            { tool: 'web_select', input: { address: open.url, label: point.label, values } },
+            {
+              tool: 'web_select',
+              input: {
+                address: open.url,
+                label: point.label,
+                ...this.seenFields(point),
+                values,
+              },
+              ...this.unreadOf(point),
+            },
           );
           if (denied) return Fail(denied);
           const [chosen, failure] = await this.ask(
@@ -599,6 +635,20 @@ export class WebTools extends ToolFamily {
     }
     this.current.set(taskId, open.id);
     return Ok(open);
+  }
+
+  /** The page's own words and addresses, each in a field of its own, so that none can pass for another. */
+  private seenFields({ text, link, form }: Seen): Readonly<Record<string, string>> {
+    return {
+      ...(text === undefined ? {} : { elementText: text }),
+      ...(link === undefined ? {} : { linkAddress: link }),
+      ...(form === undefined ? {} : { formAddress: form }),
+    };
+  }
+
+  /** Part of what an action on the element would reach could not be read. */
+  private unreadOf({ unread }: Point): { readonly unread?: true } {
+    return unread ? { unread: true } : {};
   }
 
   private async allowed(

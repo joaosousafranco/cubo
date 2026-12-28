@@ -6,6 +6,7 @@ import { SkillPrompts } from '../../communication/tools/skill-prompts/SkillPromp
 import { TaskToolbox } from '../../communication/tools/task-toolbox/TaskToolbox';
 import { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
+import { ProposalKey } from '../../domain/ports/ProposalKey';
 import { Clock, IdGenerator } from '../../domain/ports/System';
 import { ToolAccess } from '../../domain/ports/ToolAccess';
 import { AppsService } from '../../domain/services/apps-service/AppsService';
@@ -55,6 +56,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   PermissionDesk,
   ReviewDesk,
   RulesService,
+  ProposalKey,
   SidePaneTestBrowsers,
   SkillLibrary,
   SpecChangeService,

@@ -38,6 +38,7 @@ const FIXED_SHAPES: readonly Shape[] = [
   // Keys written in hex after their prefixes: no name of a thing holds so long a run of it.
   /\bsk-(?:[a-z0-9]{1,16}-){0,4}[a-f0-9]{32,}\b/g,
   /\bgh[pousr]_[A-Za-z0-9]{36,}/g,
+  new MixedRunShape(/\bgithub_pat_([A-Za-z0-9_]{36,})/g, [/\d/, /[A-Z]/]),
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   new MixedRunShape(/\bxox[abprs]-([A-Za-z0-9-]{20,})/g, [/\d/]),
   // The office's own event secrets and signing keys: 32 random bytes.

@@ -11,6 +11,7 @@ import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
 import { FileOpener } from '../../domain/ports/FileOpener';
 import { GitChanges } from '../../domain/ports/GitChanges';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
+import { ProposalKey } from '../../domain/ports/ProposalKey';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { SkillSourceReader } from '../../domain/ports/SkillSourceReader';
 import { SpeechModel } from '../../domain/ports/Speech';
@@ -86,6 +87,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   HarnessesService,
   PseudoTerminals,
   RulesService,
+  ProposalKey,
   SettingsService,
   SkillSourceReader,
   SkillSourcesRepository,

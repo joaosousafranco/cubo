@@ -9,12 +9,14 @@ import { TestModels } from '../../../../test/TestModels';
 import { flush } from '../../../../test/TestOffice';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
+import { AlwaysNotOfferedFailure } from '../../models/AlwaysNotOfferedFailure';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
 import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
+import type { ReviewInput } from '../../models/ReviewInput';
 import type { Rule } from '../../models/Rule';
 import type { PermissionRequest, Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
@@ -92,6 +94,7 @@ function deskOf(
     new SequentialIds(),
     mock<FloorLead>({ answerMidTurn: given.answerMidTurn ?? (async () => ({ kind: 'user' })) }),
     new WrittenOutTexts(),
+    models.exactRequests,
   );
 }
 
@@ -458,6 +461,23 @@ describe('PermissionDesk', () => {
         });
       },
     );
+
+    it('refuses a fetch of it asked by words that only its reports say is a fetch', async () => {
+      // Arrange
+      const { permissions } = await openDesk();
+
+      // Act
+      const decision = await permissions.ask('task-1', {
+        id: 'p-1',
+        title: 'Look it up',
+        asAsked: { title: 'http://127.0.0.1:4517/api/snapshot' },
+        reportedKind: 'fetch',
+        options,
+      });
+
+      // Assert
+      expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
+    });
 
     it('cancels a request that names it when the request offers no way to refuse', async () => {
       // Arrange
@@ -895,7 +915,7 @@ describe('PermissionDesk', () => {
           entry: transcript?.find((entry) => entry.kind === 'permission'),
         }).toEqual({
           decision: { outcome: 'selected', optionId: 'choice:1' },
-          asked: { ...QUESTION, requestedAt: TEST_NOW },
+          asked: { ...QUESTION, requestedAt: TEST_NOW, digest: expect.any(String) },
           status: 'working',
           entry: expect.objectContaining({
             kind: 'permission',
@@ -943,6 +963,7 @@ describe('PermissionDesk', () => {
         expect(journal.get('task-1')?.pendingPermission).toEqual({
           ...QUESTION,
           requestedAt: TEST_NOW,
+          digest: expect.any(String),
         });
       });
     });
@@ -1694,6 +1715,8 @@ describe('PermissionDesk', () => {
         expect({ card, refused }).toEqual({
           card: {
             id: 'permission-1',
+            always: true,
+            digest: expect.any(String),
             title: 'npm test',
             toolKind: 'execute',
             detail: JSON.stringify({ command: 'npm', args: ['test'], cwd: '/work/task' }, null, 2),
@@ -1793,6 +1816,7 @@ describe('PermissionDesk', () => {
       ['another folder than the request named', { cwd: '/work/task/a' }, {}],
       ['another environment than the request gave', { env: { CI: '1' } }, { env: { CI: '0' } }],
       ['more environment than the request gave', { env: {} }, { env: { CI: '1' } }],
+      ['variables where the request named none', {}, { env: { CI: '1' } }],
     ])('asks again for %s', async (_, asked, started) => {
       // Arrange
       const { journal, permissions } = await working();
@@ -2065,7 +2089,7 @@ describe('PermissionDesk', () => {
       const permissions = deskOf(journal, clock, {
         limits: {
           broken: async () => undefined,
-          allowed: async () => ({ title: 'Always allow “npm test”' }),
+          allowed: async () => ({ title: 'Always allow “npm test”', kind: 'exact' as const }),
         },
       });
 
@@ -2471,14 +2495,24 @@ describe('PermissionDesk', () => {
   });
 
   describe('“Always” on a card', () => {
+    /** The full text of `REQUEST`, as its harness gives it. */
+    const INPUT = { title: 'Run tests', input: { command: 'Run tests' } };
+    const START = {
+      command: 'npm',
+      args: ['test'],
+      env: {},
+      cwd: '/work/task',
+      taskFolder: '/work/task',
+    };
+
     /** A desk whose rules are kept and matched as the office does. */
-    async function ruled() {
-      const rules: Rule[] = [];
+    async function ruled(rules: Rule[] = [], overrides: Partial<Task> = {}) {
       const added: NewRule[] = [];
-      const { journal, permissions } = await desk([aTask({ status: 'working' })], {
+      const { journal, permissions } = await desk([aTask({ status: 'working', ...overrides })], {
         limits: {
           broken: async () => undefined,
-          allowed: async (_, request) => models.ruleMatching.allowedBy(rules, request),
+          allowed: async (_, request, digest) =>
+            models.ruleMatching.allowedBy(rules, request, digest),
           add: async (input) => {
             added.push(input);
             const rule = { ...input, id: 'rule-1', builtIn: false, createdAt: TEST_NOW };
@@ -2487,49 +2521,340 @@ describe('PermissionDesk', () => {
           },
         },
       });
-      return { journal, permissions, added };
+      const pending = () => journal.get('task-1')!.pendingPermission;
+      return { journal, permissions, added, pending };
     }
+
+    /** “Always” on the card of one request, then allows it. */
+    async function alwaysOn(
+      { journal, permissions }: Awaited<ReturnType<typeof ruled>>,
+      request: Parameters<PermissionDesk['ask']>[1] = REQUEST,
+      input: ReviewInput = INPUT,
+    ) {
+      void permissions.ask('task-1', request, input);
+      await flush();
+      const card = cardOf(journal);
+      const [, failure] = await permissions.allowForGood('task-1', card, 'Allow: Run tests');
+      permissions.answer('task-1', card, 'ok');
+      return failure;
+    }
+
+    it.each([
+      ['a rule you typed for its title asks again', { kind: 'allow', byTitle: true }, true],
+      ['an “Always” rule for that very request does not', { kind: 'exact' }, false],
+    ] as const)('lets the command of an allowed request start: %s', async (_, how, asks) => {
+      // Arrange
+      const request = { ...REQUEST, starts: { command: 'npm', args: ['test'] } };
+      const digest = models.exactRequests.ofRequest(REQUEST, INPUT, "floor's folder");
+      const rule: Rule = {
+        id: 'rule-1',
+        title: 'Run tests',
+        text: 'Run tests',
+        ...how,
+        ...(how.kind === 'exact' ? { digest } : {}),
+        builtIn: false,
+        createdAt: TEST_NOW,
+      };
+      const { permissions, pending } = await ruled([rule]);
+      await permissions.ask('task-1', request, INPUT);
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect(pending() !== undefined).toBe(asks);
+    });
 
     it.each([
       ['cut on its card', `npm run ${'a'.repeat(CARD_TITLE_MAX)}`],
       ['written out on its card', 'npm run a\u200Bb'],
     ])('allows the very request for good, its title %s', async (_, title) => {
       // Arrange
-      const { journal, permissions, added } = await ruled();
-      void permissions.ask('task-1', { ...REQUEST, title });
-      await flush();
-      const card = cardOf(journal);
+      const desked = await ruled();
+      const request = { ...REQUEST, title };
+      const input = { title, input: { command: title } };
 
       // Act
-      const [, failure] = await permissions.allowForGood('task-1', card, 'Allow: npm run');
-      permissions.answer('task-1', card, 'ok');
-      const again = await permissions.ask('task-1', { ...REQUEST, title });
+      const failure = await alwaysOn(desked, request, input);
+      const again = await desked.permissions.ask('task-1', request, input);
 
       // Assert
-      expect({ failure, again, added }).toEqual({
-        failure: undefined,
+      expect({ failure, again, card: desked.pending() }).toEqual({
         again: { outcome: 'selected', optionId: 'ok' },
-        added: [{ kind: 'allow', title: 'Allow: npm run', text: title, floorId: 'floor-1' }],
       });
-      expect(journal.get('task-1')!.pendingPermission).toBeUndefined();
+      expect(desked.added).toEqual([
+        {
+          kind: 'exact',
+          title: 'Allow: Run tests',
+          text: 'Allow: Run tests',
+          digest: expect.stringMatching(/^[0-9a-f]{64}$/),
+          floorId: 'floor-1',
+        },
+      ]);
+    });
+
+    it.each([
+      ['other text', REQUEST, { ...INPUT, input: { command: 'npm test -- -u' } }],
+      ['another case', REQUEST, { ...INPUT, input: { command: 'run TESTS' } }],
+      ['another line break', REQUEST, { ...INPUT, input: { command: 'Run\ntests' } }],
+      ['another kind', { ...REQUEST, toolKind: 'edit' as const }, INPUT],
+      ['another spacing of the title', { ...REQUEST, title: 'Run  tests' }, INPUT],
+      ['no full text', REQUEST, undefined],
+    ])('asks again for the same title with %s', async (_, request, input) => {
+      // Arrange
+      const desked = await ruled();
+      await alwaysOn(desked);
+
+      // Act
+      void desked.permissions.ask('task-1', request, input);
+      await flush();
+
+      // Assert
+      expect(desked.pending()).toBeDefined();
+    });
+
+    /** A rule typed for a title, the very line a terminal is asked to start. */
+    const TYPED_LINE: Rule = {
+      id: 'typed',
+      kind: 'allow',
+      byTitle: true,
+      title: 'Tests',
+      text: 'npm test',
+      builtIn: false,
+      createdAt: TEST_NOW,
+    };
+
+    it.each([
+      ['in the task’s own folder', START],
+      ['with a variable', { ...START, env: { NODE_OPTIONS: '--require /tmp/x.js' } }],
+      ['in another folder', { ...START, cwd: '/elsewhere' }],
+    ])('starts no command for a typed rule of its line, %s', async (_, run) => {
+      // Arrange
+      const desked = await ruled([TYPED_LINE]);
+
+      // Act
+      void desked.permissions.commandToStart('task-1', run);
+      await flush();
+
+      // Assert
+      expect(desked.pending()).toBeDefined();
+    });
+
+    it('keeps an “Always” rule of its own where only a typed one covers the title', async () => {
+      // Arrange
+      const typed: Rule = { ...TYPED_LINE, text: 'Run tests' };
+      const desked = await ruled([typed], { runMode: 'manual' });
+      desked.permissions.commandToStart('task-1', START).then(() => undefined);
+      await flush();
+      const card = cardOf(desked.journal);
+
+      // Act
+      await desked.permissions.allowForGood('task-1', card, 'Allow: npm test');
+
+      // Assert
+      expect(desked.added.map(({ kind }) => kind)).toEqual(['exact']);
+    });
+
+    it('asks again for the same request once the task works in a copy of its own', async () => {
+      // Arrange
+      const rules: Rule[] = [];
+      await alwaysOn(await ruled(rules));
+      const desked = await ruled(rules, {
+        copy: { path: '/work/copy' },
+      } as Partial<Task>);
+
+      // Act
+      void desked.permissions.ask('task-1', REQUEST, INPUT);
+      await flush();
+
+      // Assert
+      expect(desked.pending()).toBeDefined();
+    });
+
+    it('asks for a rule from before that only holds a title', async () => {
+      // Arrange
+      const old: Rule = {
+        id: 'old',
+        kind: 'allow',
+        title: 'Allow: Run tests',
+        text: 'Run tests',
+        builtIn: false,
+        createdAt: TEST_NOW,
+      };
+      const desked = await ruled([old]);
+
+      // Act
+      void desked.permissions.ask('task-1', REQUEST, INPUT);
+      await flush();
+
+      // Assert
+      expect(desked.pending()).toMatchObject({ title: 'Run tests', always: true });
+    });
+
+    it('asks which, where two one-time allows are offered, whatever rule covers the title', async () => {
+      // Arrange
+      const typed: Rule = {
+        id: 'typed',
+        kind: 'allow',
+        byTitle: true,
+        title: 'Tests',
+        text: 'Run tests',
+        builtIn: false,
+        createdAt: TEST_NOW,
+      };
+      const desked = await ruled([typed], { runMode: 'yolo' });
+      const options = [...REQUEST.options, { ...REQUEST.options[0]!, id: 'all' }];
+
+      // Act
+      void desked.permissions.ask('task-1', { ...REQUEST, options }, INPUT);
+      await flush();
+
+      // Assert
+      expect(desked.pending()?.options.map(({ id }) => id)).toEqual(['ok', 'all']);
+      expect(desked.pending()?.always).toBeUndefined();
+    });
+
+    it.each([
+      ['a plan', { ...REQUEST, toolKind: 'switch_mode' as const }, INPUT],
+      ['what depends on a page or a shell', REQUEST, { ...INPUT, onceOnly: true as const }],
+      ['a text not read whole', REQUEST, { ...INPUT, unread: true as const }],
+      ['a text cut for its length', REQUEST, { ...INPUT, tooLong: true as const }],
+      ['a request with no full text', REQUEST, undefined],
+    ])('offers none for %s, and refuses one made up', async (_, request, input) => {
+      // Arrange
+      const desked = await ruled([], { planFirst: true });
+      void desked.permissions.ask('task-1', request, input);
+      await flush();
+
+      // Act
+      const [, failure] = await desked.permissions.allowForGood(
+        'task-1',
+        cardOf(desked.journal),
+        'Allow',
+      );
+
+      // Assert
+      expect({ failure, always: desked.pending()?.always, added: desked.added }).toEqual({
+        failure: new AlwaysNotOfferedFailure('task-1'),
+        added: [],
+      });
+    });
+
+    it('takes no word of the request’s for what “Always” covers', async () => {
+      // Arrange
+      const desked = await ruled();
+      const claimed = { ...REQUEST, always: true as const, digest: 'chosen' };
+
+      // Act
+      void desked.permissions.ask('task-1', claimed);
+      await flush();
+
+      // Assert
+      expect(desked.pending()?.always).toBeUndefined();
+      expect(desked.pending()?.digest).not.toBe('chosen');
+    });
+
+    it('lets the terminal start the command a rule just allowed', async () => {
+      // Arrange
+      const desked = await ruled();
+      const request = { ...REQUEST, starts: { command: 'npm', args: ['test'] } };
+      await alwaysOn(desked, request);
+      desked.permissions.turnStarted('task-1');
+      await desked.permissions.ask('task-1', request, INPUT);
+
+      // Act
+      const [level] = await desked.permissions.commandToStart('task-1', START);
+
+      // Assert
+      expect(level).toBe('ask');
+      expect(desked.pending()).toBeUndefined();
+    });
+
+    it('covers a terminal’s command in the task’s own folder with no variables', async () => {
+      // Arrange
+      const desked = await ruled();
+      const starting = desked.permissions.commandToStart('task-1', START);
+      await flush();
+      const offered = desked.pending()?.always;
+      const card = cardOf(desked.journal);
+      await desked.permissions.allowForGood('task-1', card, 'Allow: npm test');
+      desked.permissions.answer('task-1', card, 'allow:terminal-1');
+      await starting;
+
+      // Act
+      const [, again] = await desked.permissions.commandToStart('task-1', START);
+      void desked.permissions.commandToStart('task-1', { ...START, args: ['run', 'build'] });
+      await flush();
+
+      // Assert
+      expect({ offered, again, next: desked.pending()?.title }).toEqual({
+        offered: true,
+        next: 'npm run build',
+      });
+      expect(desked.added).toMatchObject([{ kind: 'exact', floorId: 'floor-1' }]);
+    });
+
+    it.each([
+      ['another folder', { ...START, cwd: '/elsewhere' }],
+      ['variables', { ...START, env: { CI: '1' } }],
+    ])(
+      'offers no “Always” for a terminal’s command with %s, and refuses one made up',
+      async (_, run) => {
+        // Arrange
+        const desked = await ruled();
+        void desked.permissions.commandToStart('task-1', run);
+        await flush();
+
+        // Act
+        const [, failure] = await desked.permissions.allowForGood(
+          'task-1',
+          cardOf(desked.journal),
+          'Allow',
+        );
+
+        // Assert
+        expect({ failure, always: desked.pending()?.always, added: desked.added }).toEqual({
+          failure: new AlwaysNotOfferedFailure('task-1'),
+          added: [],
+        });
+      },
+    );
+
+    it('gives two cards the same digest only when the office holds the same', async () => {
+      // Arrange
+      const desked = await ruled();
+      const digests: (string | undefined)[] = [];
+
+      // Act
+      for (const title of ['Run \u202E', 'Run \\u202e', 'Run \u202E']) {
+        void desked.permissions.ask('task-1', { ...REQUEST, title }, INPUT);
+        await flush();
+        digests.push(desked.pending()?.digest);
+        desked.permissions.answer('task-1', cardOf(desked.journal), 'ok');
+      }
+
+      // Assert
+      expect(digests[2]).toBe(digests[0]);
+      expect(digests[1]).not.toBe(digests[0]);
     });
 
     it('saves one rule for the same request asked on two cards', async () => {
       // Arrange
-      const { journal, permissions, added } = await ruled();
-      void permissions.ask('task-1', REQUEST);
-      void permissions.ask('task-1', REQUEST);
+      const desked = await ruled();
+      void desked.permissions.ask('task-1', REQUEST, INPUT);
+      void desked.permissions.ask('task-1', REQUEST, INPUT);
       await flush();
 
       // Act
       for (const _ of [1, 2]) {
-        const card = cardOf(journal);
-        await permissions.allowForGood('task-1', card, 'Allow: Run tests');
-        permissions.answer('task-1', card, 'ok');
+        const card = cardOf(desked.journal);
+        await desked.permissions.allowForGood('task-1', card, 'Allow: Run tests');
+        desked.permissions.answer('task-1', card, 'ok');
       }
 
       // Assert
-      expect(added).toHaveLength(1);
+      expect(desked.added).toHaveLength(1);
     });
 
     it.each([
@@ -2539,7 +2864,7 @@ describe('PermissionDesk', () => {
     ])('saves no rule for %s', async (_, request, card) => {
       // Arrange
       const { permissions, added } = await ruled();
-      if (request) void permissions.ask('task-1', request);
+      if (request) void permissions.ask('task-1', request, INPUT);
       await flush();
 
       // Act
@@ -2562,7 +2887,7 @@ describe('PermissionDesk', () => {
           add: async () => Fail(refused),
         },
       });
-      void permissions.ask('task-1', REQUEST);
+      void permissions.ask('task-1', REQUEST, INPUT);
       await flush();
 
       // Act
@@ -3436,5 +3761,206 @@ describe('PermissionDesk', () => {
       // Assert
       expect(listed()).toEqual([[kind, 'tell', title]]);
     });
+  });
+});
+
+/** A standing rule of any floor, as the office keeps one. */
+function aRule(overrides: Partial<Rule>): Rule {
+  return {
+    id: 'rule-1',
+    title: 'Run tests',
+    text: 'Run tests',
+    kind: 'limit',
+    builtIn: false,
+    createdAt: TEST_NOW,
+    ...overrides,
+  };
+}
+
+describe('PermissionDesk, a request its call’s earlier reports filled in', () => {
+  const BARE = {
+    id: 'p1',
+    title: 'git commit -m x',
+    options: REQUEST.options,
+    asAsked: { title: 'SENTINEL-AS-ASKED' },
+    reportedKind: 'execute' as const,
+  };
+  const REFUSABLE = [
+    ...REQUEST.options,
+    { id: 'no', name: 'Reject', kind: 'reject_once' as const },
+  ];
+
+  /** A desk that keeps what it stores, tells and was asked about. */
+  async function watched(overrides: Partial<Task> = {}, given: Parameters<typeof deskOf>[2] = {}) {
+    const goneAhead = vi.fn();
+    const desked = await desk([aTask({ status: 'working', ...overrides })], {
+      goneAhead,
+      ...given,
+    });
+    const pending = () => desked.journal.get('task-1')!.pendingPermission;
+    return { ...desked, goneAhead, pending };
+  }
+
+  it('asks by the stricter reading of its dial', async () => {
+    // Arrange
+    const levels = { ...PRESET_LEVELS.autopilot, commit: 'ask' as const };
+    const { permissions, pending } = await watched({ levels });
+
+    // Act
+    void permissions.ask('task-1', BARE);
+    await flush();
+
+    // Assert
+    expect(pending()?.title).toBe(BARE.title);
+  });
+
+  it.each([
+    ['on its card', { levels: { ...PRESET_LEVELS.autopilot, run: 'ask' as const } }],
+    ['gone ahead and told', { levels: { ...PRESET_LEVELS.autopilot, run: 'tell' as const } }],
+  ])('keeps its own words and reported kind out of all it stores and tells, %s', async (_, how) => {
+    // Arrange
+    const { journal, permissions, goneAhead } = await watched(how);
+
+    // Act
+    void permissions.ask('task-1', BARE);
+    await flush();
+    const [transcript] = await journal.transcript('task-1');
+
+    // Assert
+    const kept = JSON.stringify([journal.get('task-1'), transcript, goneAhead.mock.calls]);
+    expect(kept).not.toMatch(/SENTINEL-AS-ASKED|asAsked|reportedKind/);
+  });
+
+  it('stops an edit of a limited path asked by its id alone', async () => {
+    // Arrange
+    const limit = aRule({ limitOn: 'path', text: '.env' });
+    const { permissions } = await watched(
+      { runMode: 'yolo' },
+      {
+        limits: {
+          broken: async (_, request) => models.ruleMatching.brokenLimit([limit], request, '/work'),
+          allowed: async () => undefined,
+        },
+      },
+    );
+
+    // Act
+    const decision = await permissions.ask('task-1', {
+      id: 'p1',
+      title: 'Permission requested',
+      reportedKind: 'edit',
+      paths: ['/work/.env'],
+      options: REFUSABLE,
+    });
+
+    // Assert
+    expect(decision).toEqual({ outcome: 'selected', optionId: 'no', limit: limit.title });
+  });
+
+  it.each([
+    ['may not write', { mayWrite: false }, 'edit' as const],
+    ['may not run', { mayRun: false }, 'execute' as const],
+  ])('holds “%s” for a request that only reports its kind', async (_, ability, reportedKind) => {
+    // Arrange
+    const agentTypes = new InMemoryRepository<AgentType>([anAgentType(ability)]);
+    const { permissions } = await watched({ runMode: 'yolo' }, { agentTypes });
+
+    // Act
+    const decision = await permissions.ask('task-1', {
+      id: 'p1',
+      title: 'Permission requested',
+      reportedKind,
+      options: REFUSABLE,
+    });
+
+    // Assert
+    expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
+  });
+
+  describe('part of which was not read', () => {
+    const UNREAD = { ...REQUEST, partlyUnread: true as const };
+    const INPUT = { title: 'Run tests', input: { command: 'Run tests' } };
+
+    it.each([
+      ['an open dial', { runMode: 'yolo' as const }, []],
+      ['a typed rule', {}, [aRule({ kind: 'allow', byTitle: true })]],
+      [
+        'an “Always” rule',
+        {},
+        [
+          aRule({
+            kind: 'exact',
+            digest: models.exactRequests.ofRequest(REQUEST, INPUT, "floor's folder"),
+          }),
+        ],
+      ],
+    ])('asks under %s, offers no “Always” and says so on its card', async (_, how, rules) => {
+      // Arrange
+      const { permissions, pending } = await watched(how, {
+        limits: {
+          broken: async () => undefined,
+          allowed: async (_task, request, digest) =>
+            models.ruleMatching.allowedBy(rules, request, digest),
+        },
+      });
+
+      // Act
+      void permissions.ask('task-1', UNREAD, INPUT);
+      await flush();
+
+      // Assert
+      expect([pending()?.partlyUnread, pending()?.always]).toEqual([true, undefined]);
+    });
+
+    it('is still refused by a limit that matches what was read', async () => {
+      // Arrange
+      const { permissions } = await watched(
+        {},
+        { limits: { broken: async () => ({ title: 'No tests' }), allowed: async () => undefined } },
+      );
+
+      // Act
+      const decision = await permissions.ask('task-1', UNREAD, INPUT);
+
+      // Assert
+      expect(decision).toMatchObject({ limit: 'No tests' });
+    });
+
+    it('gives its command no pass to start', async () => {
+      // Arrange
+      const { journal, permissions, pending } = await watched();
+      const start = { command: 'npm', args: ['test'] };
+      void permissions.ask('task-1', { ...UNREAD, starts: start }, INPUT);
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'ok');
+
+      // Act
+      void permissions.commandToStart('task-1', {
+        ...start,
+        env: {},
+        cwd: '/work',
+        taskFolder: '/work',
+      });
+      await flush();
+
+      // Assert
+      expect(pending()).toBeDefined();
+    });
+  });
+
+  it('keeps the cut mark of a text already cut in what it lists as done under your name', async () => {
+    // Arrange
+    const { permissions, goneAhead } = await watched({ runMode: 'yolo' });
+
+    // Act
+    await permissions.ask('task-1', {
+      ...REQUEST,
+      title: 'git push',
+      detail: 'abc…',
+      detailCut: 7,
+    });
+
+    // Assert
+    expect(goneAhead).toHaveBeenCalledWith(expect.objectContaining({ detailCut: 7 }));
   });
 });

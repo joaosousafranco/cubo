@@ -154,6 +154,19 @@ describe('OfficeWorkshopLibrary', () => {
     });
   });
 
+  it('marks an allow rule you save as one you wrote', async () => {
+    // Arrange
+    const { office, library } = setup();
+
+    // Act
+    await library.save('rule', '---\nkind: allow\ntitle: Tests\nlimit-on: command\n---\nnpm test');
+
+    // Assert
+    expect(office.rules.list().filter((one) => !one.builtIn)).toMatchObject([
+      { kind: 'allow', byTitle: true },
+    ]);
+  });
+
   it('refuses a draft that does not read', async () => {
     // Arrange
     const { library } = setup();
@@ -362,7 +375,7 @@ describe('OfficeWorkshopLibrary', () => {
           typed: office.connectorClients.described.at(-1),
           names: all?.map((one) => [one.name, one.signedIn]),
         }).toEqual({
-          kept: [{ id, value: 'tok-old' }],
+          kept: [{ id, value: 'tok-old', marker: expect.any(String) }],
           typed: { connector: 'Bugs', secret: 'tok-new' },
           names: [['Bugs', true]],
         });
@@ -446,7 +459,7 @@ describe('OfficeWorkshopLibrary', () => {
             .slice(1)
             .some((one) => one.secret === 'tok-old'),
         }).toEqual({
-          secrets: [{ id, value: 'tok-new' }],
+          secrets: [{ id, value: 'tok-new', marker: expect.any(String) }],
           last: { connector: 'Issues', secret: 'tok-new' },
           oldTokenUsedAgain: false,
         });
@@ -629,7 +642,7 @@ describe('OfficeWorkshopLibrary', () => {
         }).toEqual({
           taken: new InvalidConnectorFailure('A connection is already called "Tickets".'),
           storage: new StorageFailure('disk'),
-          secrets: [{ id, value: 'tok-old' }],
+          secrets: [{ id, value: 'tok-old', marker: expect.any(String) }],
           address: 'https://api.example.com/openapi.json',
         });
       });
@@ -671,7 +684,7 @@ describe('OfficeWorkshopLibrary', () => {
         const [secrets] = await office.connectorSecrets.list();
         expect({ failure, secrets }).toEqual({
           failure: new InvalidConnectorFailure('A connection is already called "Tickets".'),
-          secrets: [{ id, value: 'tok-old' }],
+          secrets: [{ id, value: 'tok-old', marker: expect.any(String) }],
         });
       });
 

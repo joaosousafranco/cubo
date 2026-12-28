@@ -1,4 +1,5 @@
 import type { Provider } from '@nestjs/common';
+import { ExactRequests } from '../../domain/models/ExactRequests';
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import { ActingLog } from '../../domain/services/acting-log/ActingLog';
 import { AgentTypeMoves } from '../../domain/services/agent-type-moves/AgentTypeMoves';
@@ -52,6 +53,8 @@ export const tasksProviders: Provider[] = [
   RuleReviewer,
   OfficeQueries,
   PermissionDesk,
+  // With the desk that uses it: it needs the office’s key, so it is no model built from models alone.
+  ExactRequests,
   ReviewDesk,
   ChatContexts,
   WorkshopContexts,
