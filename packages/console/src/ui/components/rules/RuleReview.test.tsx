@@ -145,6 +145,20 @@ describe('what the rule reviewer said', () => {
       expect(card()).toHaveTextContent('could not decide: the check failed.');
     });
 
+    it.each([
+      ['en', 'it may hold a password, so no model was asked.'],
+      ['pt-PT', 'pode conter uma palavra-passe, por isso nenhum modelo foi consultado.'],
+    ])('says why no model read what may hold a password, in %s', async (language, reason) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(aRequest({ review: aFailure('password') }));
+
+      // Assert
+      expect(screen.getByRole('region', { name: /Ada/ })).toHaveTextContent(reason);
+    });
+
     it('says, once the checks are used up, that every request now asks', () => {
       // Act
       renderCard(aRequest({ review: aFailure('budget') }));

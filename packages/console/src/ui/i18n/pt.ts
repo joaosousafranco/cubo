@@ -2393,8 +2393,7 @@ export const pt: Dictionary = {
       changed: 'aquilo a que o pedido se refere continuou a mudar durante a verificação.',
       unclear: 'não conseguiu perceber o que a ação faz.',
       invisible: 'o pedido contém caracteres que não se veem ou que reordenam o texto.',
-      password:
-        'as teclas escritas num pedido de palavra-passe são secretas, por isso nenhum modelo as lê.',
+      password: 'pode conter uma palavra-passe, por isso nenhum modelo foi consultado.',
     },
     noModel: 'nenhum modelo foi consultado',
     defaultModel: 'modelo predefinido',

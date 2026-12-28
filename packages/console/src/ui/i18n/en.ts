@@ -2349,7 +2349,7 @@ export const en = {
       changed: 'what the request is about kept changing while it was checked.',
       unclear: 'it could not tell what the action does.',
       invisible: 'the request holds characters that show nothing or reorder text.',
-      password: 'keys typed at a password prompt are secret, so no model reads them.',
+      password: 'it may hold a password, so no model was asked.',
     },
     noModel: 'no model was asked',
     defaultModel: 'default model',
