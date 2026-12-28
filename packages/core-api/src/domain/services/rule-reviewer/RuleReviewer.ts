@@ -161,7 +161,9 @@ export class RuleReviewer {
     if (!first.stale || !this.holdsOnlyForItsRules(first.verdict)) return first.verdict;
     const second = await this.underCurrentRules(asked);
     if (!second.stale) return second.verdict;
-    return this.gaveUp('error', second.verdict.kind === 'off' ? undefined : second.verdict.review);
+    // Read as any verdict that may carry a check: an asking that leaves rules behind it always has one.
+    const last: { readonly kind: string; readonly review?: PermissionReview } = second.verdict;
+    return this.gaveUp('error', last.review);
   }
 
   /** A block stands whatever the rules become; "no rule applies", hidden or not, and "ask" do not. */
