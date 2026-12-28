@@ -291,6 +291,11 @@ describe('ReviewRedaction, a secret written in another shape', () => {
     ['a code host’s token', `glpat-${'A1b2'.repeat(5)}`],
     ['a cloud key', `AIza${'A1b2'.repeat(8)}A1b`],
     ['a payment key', `sk_live_${'A1b2'.repeat(6)}`],
+    ['a model hub’s token', `hf_${'AbCd'.repeat(9)}`],
+    ['a mail service’s key', `SG.${'A1b2'.repeat(5)}Cd.${'A1b2'.repeat(10)}Ef3`],
+    ['a chat app’s token', `xapp-1-A0123456789-1234567890123-${'a1b2'.repeat(16)}`],
+    ['a container registry’s token', `dckr_pat_${'A1b2'.repeat(6)}Cd3`],
+    ['a package index’s token', `pypi-${'AgEI'.repeat(20)}`],
   ])('hides %s standing alone', (_case, token) => {
     // Act
     const { text, hidden } = sent({ command: `use ${token} now` });
@@ -311,7 +316,22 @@ describe('ReviewRedaction, a secret written in another shape', () => {
     expect([text.includes('QUJDREVG'), hidden]).toEqual([false, true]);
   });
 
+  it('hides the secret part of a chat webhook’s address, and shows where it posts', () => {
+    // Arrange
+    const secret = `T0123ABCD/B0123ABCD/${'A1b2'.repeat(6)}`;
+
+    // Act
+    const { text, hidden } = sent({ command: `post https://hooks.slack.com/services/${secret}` });
+
+    // Assert
+    expect([JSON.parse(text).input.command, hidden]).toEqual([
+      'post https://hooks.slack.com/services/[hidden]',
+      true,
+    ]);
+  });
+
   it.each<[string, unknown]>([
+    ['names that only start like a token', { command: 'pip install pypi-server; hf_hub_download' }],
     ['a comparison', { content: 'if (password == other) return;' }],
     ['a port given to a database client', { command: 'mysql -P 3306 -p app' }],
     ['a port given to a shell', { command: 'ssh -p 22 me@h' }],

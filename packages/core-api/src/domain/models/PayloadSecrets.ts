@@ -62,6 +62,13 @@ const FIXED_SHAPES: readonly Shape[] = [
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   new MixedRunShape(/\bxox[abprs]-([A-Za-z0-9-]{20,})/g, [/\d/]),
   ...PREFIXED_TOKENS,
+  /\bhf_[A-Za-z0-9]{34,}/g,
+  /\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{40,}/g,
+  /\bxapp-\d-[A-Z0-9]{8,}-\d{8,}-[A-Za-z0-9]{32,}/g,
+  /\bdckr_pat_[A-Za-z0-9_-]{27,}/g,
+  /\bpypi-[A-Za-z0-9_-]{50,}/g,
+  // A chat webhook's address is its own secret: only its path is hidden, so where it posts is still read.
+  /(?<=\bhooks\.slack\.com\/(?:services|workflows|triggers)\/)[A-Za-z0-9_/-]{20,}/g,
   // The office's own event secrets and signing keys: 32 random bytes.
   /\bev[sk]_[A-Za-z0-9_-]{43,}/g,
 ];
