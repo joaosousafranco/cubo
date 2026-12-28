@@ -1451,6 +1451,14 @@ describe('RuleReviewer, a request whose full text is missing', () => {
       'a diff and a location with no path',
       { title: 'Edit', content: [aDiffOf('/work/a.ts')], locations: ['/work/a.ts'] },
     ],
+    [
+      'a diff that names no file beside a location',
+      {
+        title: 'Edit',
+        content: [{ type: 'diff', oldText: 'x', newText: 'y' }],
+        locations: [{ path: '/work/a.ts' }],
+      },
+    ],
     ['a part that could not be read', { title: 'Run', input: { command: 'ls' }, unread: true }],
   ])('asks no model and keeps nothing for a request with %s', async (_case, input) => {
     // Arrange
