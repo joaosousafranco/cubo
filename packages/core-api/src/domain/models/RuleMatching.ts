@@ -7,6 +7,8 @@ import { CommandPattern } from './CommandPattern';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CommandReadings } from './CommandReadings';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RequestKinds } from './RequestKinds';
 import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
 import type { CommandWords, PermissionRequest, Reported } from './Task';
 
@@ -41,6 +43,7 @@ export class RuleMatching {
   constructor(
     private readonly commandLine: CommandLine,
     private readonly commandReadings: CommandReadings,
+    private readonly requestKinds: RequestKinds,
   ) {}
 
   isBuiltInRule(ruleId: string): boolean {
@@ -185,8 +188,8 @@ export class RuleMatching {
     request: Pick<PermissionRequest, 'title' | 'toolKind' | 'partlyUnread'> & Reported,
     digest?: string,
   ): Rule | undefined {
-    const { title, toolKind, reportedKind, asAsked, partlyUnread } = request;
-    if (partlyUnread || (toolKind ?? reportedKind) === 'switch_mode') return undefined;
+    const { title, asAsked, partlyUnread } = request;
+    if (partlyUnread || this.requestKinds.of(request) === 'switch_mode') return undefined;
     const asked = asAsked?.title ?? title;
     const exact = rules.find(
       (rule) => rule.kind === 'exact' && digest !== undefined && rule.digest === digest,

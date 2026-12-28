@@ -5,6 +5,8 @@ import { Injectable } from '@nestjs/common';
 import { ProposalKey } from '../ports/ProposalKey';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PayloadSecrets } from './PayloadSecrets';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RequestKinds } from './RequestKinds';
 import type { ReviewInput } from './ReviewInput';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleReviewing } from './RuleReviewing';
@@ -53,6 +55,7 @@ export class ExactRequests {
     private readonly ruleReviewing: RuleReviewing,
     private readonly secrets: PayloadSecrets,
     private readonly key: ProposalKey,
+    private readonly requestKinds: RequestKinds,
   ) {}
 
   /**
@@ -65,7 +68,7 @@ export class ExactRequests {
     folder: TaskFolderKind,
   ): string | undefined {
     const [once, ...others] = request.options.filter((option) => option.kind === 'allow_once');
-    const plan = this.kindOf(request) === 'switch_mode';
+    const plan = this.requestKinds.of(request) === 'switch_mode';
     if (request.question || request.partlyUnread || plan || !once || others.length > 0) {
       return undefined;
     }
@@ -120,11 +123,7 @@ export class ExactRequests {
   }
 
   private says(request: Held, input: ReviewInput): boolean {
-    return this.ruleReviewing.saysWhatRuns(input, this.kindOf(request));
-  }
-
-  private kindOf({ toolKind, reportedKind }: Held) {
-    return toolKind ?? reportedKind;
+    return this.ruleReviewing.saysWhatRuns(input, this.requestKinds.of(request));
   }
 
   /**

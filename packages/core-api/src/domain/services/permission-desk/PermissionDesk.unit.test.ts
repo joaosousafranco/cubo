@@ -95,6 +95,7 @@ function deskOf(
     mock<FloorLead>({ answerMidTurn: given.answerMidTurn ?? (async () => ({ kind: 'user' })) }),
     new WrittenOutTexts(),
     models.exactRequests,
+    models.requestKinds,
   );
 }
 

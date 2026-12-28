@@ -10,6 +10,8 @@ import { AlwaysNotOfferedFailure } from '../../models/AlwaysNotOfferedFailure';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ExactRequests, type TaskFolderKind } from '../../models/ExactRequests';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RequestKinds } from '../../models/RequestKinds';
 import type { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import type { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
@@ -177,6 +179,7 @@ export class PermissionDesk {
     private readonly written: WrittenOutTexts,
     /** When a request is the very one you allowed for good, or the very one another card holds. */
     private readonly exactRequests: ExactRequests,
+    private readonly requestKinds: RequestKinds,
   ) {}
 
   /**
@@ -226,7 +229,7 @@ export class PermissionDesk {
     const digest = this.exactRequests.sameAs(held.id, { ...held, ...reported }, reviewInput);
     const full = { ...held, digest };
     // What a limit, an ability or the office's address reads: the kind the reports gave where the request names none.
-    const kind = full.toolKind ?? reportedKind;
+    const kind = this.requestKinds.of({ ...full, reportedKind });
     const kinded = kind ? { ...full, toolKind: kind } : full;
     // Where nobody could answer it, or one id would name two answers, it is refused.
     const unanswerable = this.unanswerable(request.options, full.options);

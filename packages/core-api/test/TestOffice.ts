@@ -287,6 +287,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     }),
     new WrittenOutTexts(),
     models.exactRequests,
+    models.requestKinds,
   );
   const usageStore = new InMemoryUsageStore();
   const usage = new UsageLedger(usageStore, clock, events, models.usageEntries, models.usageReport);

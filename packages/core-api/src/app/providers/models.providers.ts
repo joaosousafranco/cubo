@@ -72,6 +72,7 @@ import { PlaybookRules } from '../../domain/models/PlaybookRules';
 import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
 import { RegistryPage } from '../../domain/models/RegistryPage';
 import { Repeat } from '../../domain/models/Repeat';
+import { RequestKinds } from '../../domain/models/RequestKinds';
 import { RepositorySkills } from '../../domain/models/RepositorySkills';
 import { Review } from '../../domain/models/Review';
 import { Rewind } from '../../domain/models/Rewind';
@@ -201,6 +202,7 @@ export const modelsProviders: Provider[] = [
   OutsideText,
   PayloadSecrets,
   PermissionPolicy,
+  RequestKinds,
   PlaybookRules,
   RegistryPage,
   Repeat,

@@ -14,6 +14,8 @@ import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventPin, type EventPinState } from './EventPin';
 
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RequestKinds } from './RequestKinds';
 import type { CommandWords, PermissionOption, PermissionRequest, Reported, Task } from './Task';
 
 export type PermissionDecision = (
@@ -99,6 +101,7 @@ export class PermissionPolicy {
   constructor(
     private readonly autonomy: Autonomy,
     private readonly eventPin: EventPin,
+    private readonly requestKinds: RequestKinds,
   ) {}
 
   /** Whether the task is held to careful mode by an event trigger, of its own or of the automation it came from. */
@@ -133,7 +136,7 @@ export class PermissionPolicy {
   readingsOf<T extends Read>(request: T): readonly T[] {
     const { asAsked, reportedKind } = request;
     if (!asAsked && !reportedKind) return [request];
-    const kind = request.toolKind ?? reportedKind;
+    const kind = this.requestKinds.of(request);
     const asked = asAsked ? { ...request, title: asAsked.title, detail: asAsked.detail } : request;
     return [{ ...request, ...(kind ? { toolKind: kind } : {}) }, asked];
   }
