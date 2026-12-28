@@ -22,8 +22,11 @@ export function answerLabel(
   question: boolean | undefined,
   option: AnswerOption,
 ): AnswerLabel {
-  if (option.id === QUESTION_DECLINE) return { label: t('drawer.decline') };
-  if (question) return { label: texts.writtenOut(option.name) };
+  // The office's Decline is only on a question: a permission's ids are the harness's, and its words go by their kind.
+  if (question) {
+    const declines = option.id === QUESTION_DECLINE && option.kind === 'reject_once';
+    return { label: declines ? t('drawer.decline') : texts.writtenOut(option.name) };
+  }
   const answer = option.kind.startsWith('allow') ? 'allow' : 'deny';
   const label = t(`attention.${answer}`);
   const same = [label, ...PLAIN_NAMES[answer]].some(

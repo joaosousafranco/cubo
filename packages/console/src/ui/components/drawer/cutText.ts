@@ -5,7 +5,29 @@ export function cutText(t: TFunction, text: string, more?: number): string {
   return more ? `${text}${t('drawer.cut', { count: more })}` : text;
 }
 
+/** The most lines a title is drawn on; what follows stays on the last, its breaks marked. */
+const TITLE_LINES_MAX = 6;
+
+/** The lines of a text that hold something to read. */
+const linesOf = (text: string) =>
+  text
+    .split(/[\r\n]+/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line !== '');
+
 /** The same text for a place with one line: a line break is marked, so two lines never read as one. */
 export function oneLine(text: string): string {
-  return text.trim().replace(/\s*[\r\n]+\s*/g, ' ⏎ ');
+  return linesOf(text)
+    .map((line) => line.trimStart())
+    .join(' ⏎ ');
+}
+
+/**
+ * A title as a card draws it, all of it in sight: line breaks as they are, without empty lines that push what follows
+ * away, and no more lines than a card holds, so it needs no box that scrolls part of it out of view.
+ */
+export function titleLines(text: string): string {
+  const lines = linesOf(text);
+  const last = oneLine(lines.slice(TITLE_LINES_MAX - 1).join('\n'));
+  return [...lines.slice(0, TITLE_LINES_MAX - 1), ...(last ? [last] : [])].join('\n');
 }

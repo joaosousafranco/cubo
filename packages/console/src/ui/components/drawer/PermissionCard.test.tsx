@@ -383,6 +383,19 @@ describe('RequestCard answers', () => {
       await act(() => i18n.changeLanguage('en'));
     });
 
+    it('says what an answer does though the agent gave it the id of the office’s Decline', () => {
+      // Arrange
+      const request = aPermission({
+        options: [{ id: 'office:decline', name: 'Decline', kind: 'allow_once' }],
+      });
+
+      // Act
+      renderCard(request);
+
+      // Assert
+      answersAre([['Allow', 'The agent calls it: Decline']]);
+    });
+
     it('keeps a question’s own answers as its buttons, with what would not show written out', () => {
       // Act
       renderCard(aQuestion(['Reject', 'A\u200BB']));
@@ -395,16 +408,16 @@ describe('RequestCard answers', () => {
       ]);
     });
 
-    it('shows the line breaks of a title, in a box that stops growing and scrolls', () => {
+    it('shows every line of a title, the later ones marked in one, with nothing scrolled away', () => {
       // Act
-      renderCard(aPermission({ title: 'cd app\nnpm test' }));
+      renderCard(aPermission({ title: 'one\n\n\n\n\n\n\n\ntwo\n3\n4\n5\n6\n  7' }));
 
       // Assert
-      expect(screen.getByText(/npm test/)).toHaveClass(
-        'whitespace-pre-wrap',
-        'max-h-32',
-        'overflow-y-auto',
-      );
+      const title = screen.getByText(/two/);
+      expect({ text: title.textContent, classes: title.className }).toEqual({
+        text: 'one\ntwo\n3\n4\n5\n6 ⏎ 7',
+        classes: 'text-sm font-medium break-words whitespace-pre-wrap',
+      });
     });
   });
 });

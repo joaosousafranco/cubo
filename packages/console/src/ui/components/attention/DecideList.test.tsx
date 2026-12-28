@@ -1287,22 +1287,25 @@ describe('DecideList · a double press or a held key', () => {
   });
 });
 describe('DecideList text', () => {
-  it('shows the line breaks of a title, in a box that stops growing and scrolls', () => {
+  it('shows the line breaks of a title, with no box that scrolls it away', () => {
     // Act
     render({
       tasks: [
         asking('task-1', 'staff-1', {
-          pendingPermission: aRequest({ title: 'cd app\nnpm test' }),
+          pendingPermission: aRequest({ title: 'cd app\n\n\n\nnpm test' }),
         }),
       ],
     });
 
     // Assert
+    const title = screen.getByText(/npm test/, { selector: 'p.font-medium' });
     expect({
-      title: screen.getByText(/npm test/, { selector: 'p.font-medium' }).className,
+      text: title.textContent,
+      classes: title.className,
       state: screen.getByText(/npm test/, { selector: '[data-state-tag]' }).className,
     }).toEqual({
-      title: expect.stringMatching(/max-h-32 min-w-0 overflow-y-auto.*whitespace-pre-wrap/),
+      text: 'cd app\nnpm test',
+      classes: 'min-w-0 font-medium break-words whitespace-pre-wrap',
       state: expect.stringContaining('line-clamp-2'),
     });
   });

@@ -33,7 +33,7 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
-import { cutText, oneLine } from '../drawer/cutText';
+import { cutText, oneLine, titleLines } from '../drawer/cutText';
 import { DecidedNote, type DecidedSay, type Said } from '../drawer/DecidedNote';
 import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
@@ -222,8 +222,8 @@ function PermissionRow({
         {t('state.needsYou')} · {t('need.approve', { title: oneLine(shownTitle) })}
       </StateTag>
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <p className="max-h-32 min-w-0 overflow-y-auto font-medium break-words whitespace-pre-wrap">
-          {shownTitle}
+        <p className="min-w-0 font-medium break-words whitespace-pre-wrap">
+          {cutText(t, titleLines(decision.title), decision.titleCut)}
         </p>
         <p className="text-xs text-muted-foreground">
           {single

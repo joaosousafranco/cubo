@@ -11,7 +11,7 @@ import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 import { IntendedChange } from '../spec/IntendedChange';
 import { answerLabel } from './answerLabel';
-import { cutText } from './cutText';
+import { cutText, titleLines } from './cutText';
 import { FolderAccessCard } from './FolderAccessCard';
 import { singlePress } from './singlePress';
 
@@ -123,8 +123,8 @@ export function RequestCard({
           {heading}
         </h3>
       )}
-      <p className="max-h-32 overflow-y-auto text-sm font-medium break-words whitespace-pre-wrap">
-        {cutText(t, request.title, request.titleCut)}
+      <p className="text-sm font-medium break-words whitespace-pre-wrap">
+        {cutText(t, titleLines(request.title), request.titleCut)}
       </p>
       {request.detail && (
         <pre className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
