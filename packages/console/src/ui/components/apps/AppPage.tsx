@@ -145,6 +145,8 @@ export function AppPage({
             title: texts.quotable(command.title),
             max: MAX_APP_INPUT,
           }),
+          // One notice for each app: the latest replaces the one there.
+          { id: `app-input:${app.id}` },
         );
         return;
       }

@@ -360,8 +360,11 @@ describe('AppScreenDialog', () => {
       },
     ]);
     expect(vi.mocked(toast.error).mock.calls).toEqual([
-      ['“Refresh” did not run: the page gave it more than 200 characters.'],
-      ['“Refresh” did not run: the page gave it control characters.'],
+      [
+        '“Refresh” did not run: the page gave it more than 200 characters.',
+        { id: 'app-input:app-1' },
+      ],
+      ['“Refresh” did not run: the page gave it control characters.', { id: 'app-input:app-1' }],
     ]);
   });
 
