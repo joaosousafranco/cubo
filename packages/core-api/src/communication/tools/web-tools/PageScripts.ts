@@ -594,6 +594,9 @@ export class PageScripts {
       const bare = (text: string) => text.toLowerCase().replace(/\s+/g, '');
       const asked = bare(wanted);
       if (!asked) return !/[\p{L}\p{N}]/u.test(held);
+      // Brackets around the whole of a figure may say it is negative, so unasked ones are a difference.
+      const inBrackets = /^\P{N}*\([^()\p{N}]*\p{N}[^()]*\)\P{N}*$/u;
+      if (!asked.includes('(') && inBrackets.test(bare(held))) return false;
       return figures(bare(held), asked) === asked;
     };
 

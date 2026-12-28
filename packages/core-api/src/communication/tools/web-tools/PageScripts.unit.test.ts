@@ -670,6 +670,9 @@ describe('onPage', () => {
       ['letters added before', 'text', 'ana@x.pt', 'joana@x.pt', { outcome: 'done', held: false }],
       ['words added after', 'text', 'yes', 'yes, delete', { outcome: 'done', held: false }],
       ['words in capitals', 'text', 'ana silva', 'Ana  Silva', { outcome: 'done' }],
+      ['brackets around a figure', 'text', '5', '(5)', { outcome: 'done', held: false }],
+      ['brackets around a sum', 'text', '5', '($5.00)', { outcome: 'done', held: false }],
+      ['brackets around thousands', 'text', '1234', '(1,234.00)', { outcome: 'done', held: false }],
       [
         'a point after four digits',
         'text',
