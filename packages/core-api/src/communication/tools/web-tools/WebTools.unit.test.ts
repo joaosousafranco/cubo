@@ -993,17 +993,39 @@ describe('WebTools', () => {
     it.each<[string, object]>([
       ['web_type', { ref: 3, text: 'a' }],
       ['web_select', { ref: 3, values: ['a'] }],
-    ])('asks nothing for %s when the tab cannot be given the focus', async (name, input) => {
+    ])('gives a tab no focus for %s that the user refuses', async (name, input) => {
       // Arrange
-      const { call, asked, userTab } = setup();
+      const { call, userTab } = setup({ approve: () => false });
       const { page } = await userTab({ point: BUTTON });
-      page.failing = 'Target closed';
+
+      // Act
+      await call(name, input);
+
+      // Assert
+      expect(page.calls).not.toContain('holdFocus');
+    });
+
+    it.each<[string, object]>([
+      ['web_type', { ref: 3, text: 'a' }],
+      ['web_select', { ref: 3, values: ['a'] }],
+    ])('does nothing for %s when the tab cannot be given the focus', async (name, input) => {
+      // Arrange
+      const { call, userTab } = setup();
+      let reads = 0;
+      const { page } = await userTab({
+        point: () => {
+          // The tab is lost once the element has been read, before it is given the focus.
+          reads += 1;
+          page.failing = 'Target closed';
+          return BUTTON;
+        },
+      });
 
       // Act
       const reply = await call(name, input);
 
       // Assert
-      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
+      expect([reply, reads]).toEqual([refused('The browser could not do it: Target closed'), 1]);
     });
   });
 

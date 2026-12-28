@@ -438,8 +438,6 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { ref: at, text, append, submit, tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
-          const [, unheld] = await this.focusHeld(open);
-          if (unheld) return Fail(unheld);
           const [point, missing] = await this.pointed(open, at, { act: true });
           if (missing) return Fail(missing);
           const card = (on: Point, title: string) =>
@@ -457,6 +455,8 @@ export class WebTools extends ToolFamily {
             });
           const [, denied] = await card(point, `Type in browser tab ${open.number}`);
           if (denied) return Fail(denied);
+          const [, unheld] = await this.focusHeld(open);
+          if (unheld) return Fail(unheld);
           const [typing, unready] = await this.landed<Typing>(
             { read: point, how: 'approved' },
             ({ read }) =>
@@ -548,8 +548,6 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { ref: at, values, tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
-          const [, unheld] = await this.focusHeld(open);
-          if (unheld) return Fail(unheld);
           const [point, missing] = await this.pointed(open, at, { act: true });
           if (missing) return Fail(missing);
           const card = (on: Point, again: string) =>
@@ -570,6 +568,8 @@ export class WebTools extends ToolFamily {
             );
           const [, denied] = await card(point, '');
           if (denied) return Fail(denied);
+          const [, unheld] = await this.focusHeld(open);
+          if (unheld) return Fail(unheld);
           const [choice, moved] = await this.landed<Choice, Chosen>(
             { read: point },
             ({ read }) => this.choose(open, at, read, values),
