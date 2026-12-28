@@ -13,6 +13,7 @@ import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeAddresses } from '../../models/OfficeAddresses';
 import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
+import { OfficeRuleLimitFailure } from '../../models/OfficeRuleLimitFailure';
 import {
   BUILT_IN_RULES,
   MAX_RULES,
@@ -24,7 +25,6 @@ import {
 } from '../../models/Rule';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleMatching } from '../../models/RuleMatching';
-import { OfficeRuleLimitFailure } from '../../models/OfficeRuleLimitFailure';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
 import { SentenceMarksFailure } from '../../models/SentenceMarksFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
