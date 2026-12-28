@@ -377,6 +377,11 @@ describe('ReviewRedaction, what is no secret and is shown', () => {
     ['one after a type on the same line', { content: `password: string; token: ${S}` }],
     ['one after a member on the same line', { content: `{ token: this.token, password: ${S} }` }],
     ['a password shaped like a version', { content: '"password": "9.0.0"' }],
+    [
+      'a mode given as more than a word',
+      { env: { NODE_ENV: ['production'], PORT: { from: 'x' } } },
+    ],
+    ['one given as an object', { env: { NODE_ENV: { from: 'vault' } } }],
   ])('still hides %s', (_case, input) => {
     // Act
     const { hidden } = sent(input);
@@ -410,6 +415,34 @@ describe('ReviewRedaction, a secret behind quotes and lists', () => {
   });
 
   it.each(['mysql "', "mysql '", "echo '", 'echo "a" ', 'redis-cli "a" '])(
+    'reads a long run of %j',
+    (part) => {
+      // Act
+      const { text } = sent({ command: part.repeat(Math.ceil(60_000 / part.length)) });
+
+      // Assert
+      expect(text.length).toBeGreaterThan(0);
+    },
+  );
+});
+
+describe('ReviewRedaction, a secret behind escaped or unmatched quotes', () => {
+  it.each<[string, string]>([
+    ['one piped inside a shell’s text', `sh -c "echo \\"${S}\\" | runner login --password-stdin"`],
+    ['one with an escaped quote, piped', `echo ${S}\\'x | runner login --password-stdin`],
+    ['one piped after a quote never closed', `say it's; echo ${S} | runner login --password-stdin`],
+    ['one after escaped quotes', `sh -c "mysql -e \\"select 1;\\" -p${S} db"`],
+    ['one after an escaped bar', `redis-cli -n a\\|b -a ${S} ping`],
+    ['one after a quote never closed', `mysql -e "select -p${S} db`],
+  ])('hides %s', (_case, command) => {
+    // Act
+    const { text, hidden } = sent({ command });
+
+    // Assert
+    expect([text.includes(S), hidden]).toEqual([false, true]);
+  });
+
+  it.each(['mysql \\"', 'echo \\', 'echo a\\\\ ', 'redis-cli \\" '])(
     'reads a long run of %j',
     (part) => {
       // Act

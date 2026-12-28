@@ -75,19 +75,32 @@ const SHELL_VARIABLE =
 /** One argument as it is typed. */
 const ARGUMENT = String.raw`("[^"\n]*"|'[^'\n]*'|[^\s;|&"']+)`;
 /** One word as a shell reads it: quoted parts, which may hold anything, and bare characters, run together. */
-const SHELL_WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\\n]){0,1000}"|'[^'\n]{0,1000}'|[^\s|;&"']){1,200}`;
+const SHELL_WORD = String.raw`(?:\\[^\n]|"(?:\\[\s\S]|[^"\\\n]){0,1000}"|'[^'\n]{0,1000}'|[^\s|;&"'\\]){1,200}`;
 /** What may stand between a program and its flag: all of one command, its quoted parts whole. */
-const SAME_COMMAND = String.raw`(?:"(?:\\[\s\S]|[^"\\\n]){0,200}"|'[^'\n]{0,200}'|[^\n;|&"']){0,200}?`;
+const SAME_COMMAND = String.raw`(?:\\[^\n]|"(?:\\[\s\S]|[^"\\\n]){0,200}"|'[^'\n]{0,200}'|[^\n;|&"'\\]){0,200}?`;
+/** The same without reading quotes: what an unmatched one would leave unread. */
+const ANY_OF_THE_COMMAND = String.raw`[^\n;|&]{0,200}?`;
+/** The same for quotes written escaped, inside another text. Its two kinds start differently, so it never backtracks far. */
+const ESCAPED_QUOTES = String.raw`(?:\\{1,16}"[^"\\\n]{0,200}\\{1,16}"|[^\n;|&"\\]){0,200}?`;
 /** Clients that take a password on their command line. */
-const PASSWORD_ARGUMENTS: readonly RegExp[] = [
-  String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b${SAME_COMMAND}[ \t]-p)`,
-  String.raw`(\bsshpass[ \t]{1,8}-p[ \t]{0,8})`,
-  String.raw`(\bredis-cli\b${SAME_COMMAND}[ \t]-a[ \t]{1,8})`,
-].map((before) => new RegExp(`${before}${ARGUMENT}`, 'g'));
+const PASSWORD_ARGUMENTS: readonly RegExp[] = [SAME_COMMAND, ESCAPED_QUOTES, ANY_OF_THE_COMMAND]
+  .flatMap((between) => [
+    String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b${between}[ \t]-p)`,
+    String.raw`(\bredis-cli\b${between}[ \t]-a[ \t]{1,8})`,
+  ])
+  .concat(String.raw`(\bsshpass[ \t]{1,8}-p[ \t]{0,8})`)
+  .map((before) => new RegExp(`${before}${ARGUMENT}`, 'g'));
 /** What is written out for a command that reads a secret from what is piped to it. */
-const PIPED = new RegExp(
-  String.raw`(\b(?:echo|printf)(?:[ \t]{1,8}(?:-[neE]{1,3}|'%s(?:\\n)?'|"%s(?:\\n)?"))*[ \t]{1,8})(${SHELL_WORD}(?:[ \t]{1,8}${SHELL_WORD}){0,20})(?=[ \t]{0,8}\|[^|\n;&]{0,200}?(?:--password-stdin|--token-stdin|--with-token|\bsudo[ \t]+-S\b|\bchpasswd\b))`,
-  'g',
+const PIPED: readonly RegExp[] = [
+  String.raw`${SHELL_WORD}(?:[ \t]{1,8}${SHELL_WORD}){0,20}`,
+  // Whatever the quotes, all that stands before the pipe.
+  String.raw`[^|;&\n]{0,1000}?[^\s|;&]`,
+].map(
+  (value) =>
+    new RegExp(
+      String.raw`(\b(?:echo|printf)(?:[ \t]{1,8}(?:-[neE]{1,3}|'%s(?:\\n)?'|"%s(?:\\n)?"))*[ \t]{1,8})(${value})(?=[ \t]{0,8}\|[^|\n;&]{0,200}?(?:--password-stdin|--token-stdin|--with-token|\bsudo[ \t]+-S\b|\bchpasswd\b))`,
+      'g',
+    ),
 );
 
 /**
@@ -218,7 +231,7 @@ export class ReviewRedaction {
       found.hidden = true;
       return `${before}${HIDDEN}`;
     };
-    const argued = [PIPED, ...PASSWORD_ARGUMENTS].reduce(
+    const argued = [...PIPED, ...PASSWORD_ARGUMENTS].reduce(
       (result, shape) => result.replace(shape, hide),
       text,
     );
