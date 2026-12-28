@@ -12,6 +12,7 @@ import {
   OFFICE_ADDRESS_REFUSAL,
   OfficeAddresses,
 } from '../../../domain/models/OfficeAddresses';
+import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -352,7 +353,11 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const strokes = this.keys.keyStrokes(key);
           if (!strokes) return Fail(new ToolRefusal(`"${key}" is not a key web_press knows.`));
-          const [focused, unknown] = await this.ask(open, { do: 'focused' }, focusedShape);
+          const [focused, unknown] = await this.ask(
+            open,
+            { do: 'focused', limit: MAX_REVIEW_INPUT },
+            focusedShape,
+          );
           const [, denied] = await this.allowed(
             taskId,
             `Press a key in browser tab ${open.number}`,

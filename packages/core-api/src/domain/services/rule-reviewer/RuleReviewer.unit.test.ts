@@ -898,6 +898,31 @@ describe('RuleReviewer', () => {
       });
     });
 
+    it('says a focused label just under the limit is too long with the rest of the request', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      const press: ReviewInput = {
+        title: 'Press a key in browser tab 1',
+        tool: 'web_press',
+        input: {
+          address: 'http://localhost:3000/orders',
+          key: 'Enter',
+          focus: 'x'.repeat(MAX_REVIEW_INPUT - 1),
+        },
+        onceOnly: true,
+      };
+
+      // Act
+      const verdict = await check(aRequest(), undefined, press);
+
+      // Assert
+      expect({ verdict, calls: askMeasured.mock.calls.length }).toEqual({
+        verdict: { kind: 'failed', review: { verdict: 'failed', cause: 'too-long', ms: 0 } },
+        calls: 0,
+      });
+    });
+
     it('asks twice for two requests that differ only in their raw input', async () => {
       // Arrange
       const { addRule, check, askMeasured } = await setup();

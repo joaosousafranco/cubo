@@ -10,7 +10,7 @@ export type PageCommand =
   | { readonly do: 'focus'; readonly ref: number; readonly clear: boolean }
   | { readonly do: 'select'; readonly ref: number; readonly values: readonly string[] }
   | { readonly do: 'contains'; readonly text: string }
-  | { readonly do: 'focused' }
+  | { readonly do: 'focused'; readonly limit: number }
   | { readonly do: 'ready' };
 
 /** The scripts the web tools send the floor browser's pages. */
@@ -287,11 +287,10 @@ export class PageScripts {
         while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
         if (!element || element === root || element === document.documentElement)
           return { label: 'the page itself: nothing has focus' };
-        // A label is cut far past what a button, link or field has; a cut one was not read whole.
-        const LABEL_LIMIT = 4000;
+        // A focused editor's label holds all its text; one cut at the limit was not read whole.
         const labelled = (label: string) => ({
-          label: clip(label, LABEL_LIMIT),
-          ...(label.length > LABEL_LIMIT ? { unread: true } : {}),
+          label: clip(label, command.limit),
+          ...(label.length > command.limit ? { unread: true } : {}),
         });
         // What has focus inside a frame is not read, so the keys may go anywhere in it.
         if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') {

@@ -20,6 +20,7 @@ import {
   OFFICE_ADDRESS_REFUSAL,
 } from '../../../domain/models/OfficeAddresses';
 import { RuleReviewing } from '../../../domain/models/RuleReviewing';
+import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 import type { StaffMember } from '../../../domain/models/StaffMember';
 import type { OfficeSecrets } from '../../../domain/ports/OfficeSecrets';
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
@@ -971,6 +972,24 @@ describe('WebTools', () => {
         },
       ]);
     });
+  });
+
+  it('reads the element a key goes to as far as the reviewer is sent', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const limits: unknown[] = [];
+    await userTab({
+      focused: (command: { limit?: unknown }) => {
+        limits.push(command.limit);
+        return { label: '- textbox "Body" [ref=2]' };
+      },
+    });
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(limits).toEqual([MAX_REVIEW_INPUT]);
   });
 
   describe('select', () => {

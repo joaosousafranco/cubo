@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 import { PageScripts } from './PageScripts';
 
 const scripts = new PageScripts();
 const { onPage } = scripts;
+const focused = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
 
 function show(html: string) {
   document.title = 'Orders';
@@ -471,7 +473,7 @@ describe('onPage, the element with focus', () => {
     document.querySelector('input')?.focus();
 
     // Act
-    const answer = onPage({ do: 'focused' });
+    const answer = focused();
 
     // Assert
     expect(answer).toEqual({ label: '- textbox "Password" [ref=1] value="••••"' });
@@ -485,7 +487,7 @@ describe('onPage, the element with focus', () => {
     root.querySelector('button')!.focus();
 
     // Act
-    const answer = onPage({ do: 'focused' });
+    const answer = focused();
 
     // Assert
     expect(answer).toEqual({ label: '- button "Send" [ref=1]' });
@@ -497,7 +499,7 @@ describe('onPage, the element with focus', () => {
     document.querySelector('div')!.focus();
 
     // Act
-    const answer = onPage({ do: 'focused' });
+    const answer = focused();
 
     // Assert
     expect(answer).toEqual({ label: '- div "Drop files" [ref=1]' });
@@ -508,7 +510,7 @@ describe('onPage, the element with focus', () => {
     show('<button>Pay</button>');
 
     // Act
-    const answer = onPage({ do: 'focused' });
+    const answer = focused();
 
     // Assert
     expect(answer).toEqual({ label: 'the page itself: nothing has focus' });
@@ -524,7 +526,7 @@ describe('onPage, the element with focus', () => {
     document.querySelector('iframe')!.focus();
 
     // Act
-    const answer = onPage({ do: 'focused' });
+    const answer = focused();
 
     // Assert
     expect(answer).toEqual({ label, unread: true });
@@ -532,20 +534,43 @@ describe('onPage, the element with focus', () => {
 });
 
 describe('onPage, a focused element with a long label', () => {
-  const focusedButton = (name: string) => {
-    show(`<button>${name}</button>`);
-    document.querySelector('button')!.focus();
-    return onPage({ do: 'focused' });
+  const focus = (html: string, selector: string) => {
+    show(html);
+    document.querySelector<HTMLElement>(selector)!.focus();
+    return focused();
   };
+  const DRAFT = 'd'.repeat(5_000);
+
+  it.each<[string, string, string, string]>([
+    [
+      'a text box',
+      `<textarea aria-label="Body">${DRAFT}</textarea>`,
+      'textarea',
+      `- textbox "Body" [ref=1] value="${DRAFT}"`,
+    ],
+    [
+      'an editor',
+      `<div contenteditable="true" tabindex="0">${DRAFT}</div>`,
+      'div',
+      `- textbox "${DRAFT}" [ref=1]`,
+    ],
+  ])('gives a long draft in %s whole', (_case, html, selector, label) => {
+    // Act
+    const answer = focus(html, selector);
+
+    // Assert
+    expect(answer).toEqual({ label });
+  });
+
   /** What a button's label holds besides its name. */
   const AROUND = '- button "" [ref=1]'.length;
 
-  it('gives a label of up to 4000 characters whole', () => {
+  it('gives a label as long as the limit whole', () => {
     // Arrange
-    const name = 'n'.repeat(4_000 - AROUND);
+    const name = 'n'.repeat(MAX_REVIEW_INPUT - AROUND);
 
     // Act
-    const answer = focusedButton(name);
+    const answer = focus(`<button>${name}</button>`, 'button');
 
     // Assert
     expect(answer).toEqual({ label: `- button "${name}" [ref=1]` });
@@ -553,30 +578,29 @@ describe('onPage, a focused element with a long label', () => {
 
   it('cuts a longer one, and says that not all of it was read', () => {
     // Arrange
-    const name = 'n'.repeat(4_001 - AROUND);
+    const name = 'n'.repeat(MAX_REVIEW_INPUT + 1 - AROUND);
     const label = `- button "${name}" [ref=1]`;
 
     // Act
-    const answer = focusedButton(name);
+    const answer = focus(`<button>${name}</button>`, 'button');
 
     // Assert
     expect(answer).toEqual({
-      label: `${label.slice(0, 4_000)}\n[… cut at 4000 characters]`,
+      label: `${label.slice(0, MAX_REVIEW_INPUT)}\n[… cut at ${MAX_REVIEW_INPUT} characters]`,
       unread: true,
     });
   });
 
   it('cuts the label of a frame just as short', () => {
     // Arrange
-    show(`<iframe tabindex="0" title="${'t'.repeat(5_000)}"></iframe>`);
-    document.querySelector('iframe')!.focus();
+    const title = 't'.repeat(MAX_REVIEW_INPUT);
 
     // Act
-    const answer = onPage({ do: 'focused' });
+    const answer = focus(`<iframe tabindex="0" title="${title}"></iframe>`, 'iframe');
 
     // Assert
     expect(answer).toEqual({
-      label: `a frame: "${'t'.repeat(4_000 - 'a frame: "'.length)}\n[… cut at 4000 characters]`,
+      label: `a frame: "${title.slice('a frame: "'.length)}\n[… cut at ${MAX_REVIEW_INPUT} characters]`,
       unread: true,
     });
   });
