@@ -2469,6 +2469,34 @@ Who: software-engineer
       },
     );
 
+    it.each(REWRITES)(
+      'shows no card for what the old session asks while the task is %s',
+      async (way) => {
+        // Arrange
+        const { office, taskId, turn } = await rested();
+        const old = office.runtime.lastSession;
+        old.holdClose = true;
+        const rewriting = rewrite(office, way, taskId, turn);
+        await flush();
+
+        // Act
+        const decision = await old.requestPermission({
+          id: 'late',
+          title: 'Run the tests',
+          toolKind: 'execute',
+          options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+        });
+        old.finishClose();
+        await rewriting;
+
+        // Assert
+        expect({ decision, card: office.journal.get(taskId)!.pendingPermission }).toEqual({
+          decision: { outcome: 'cancelled' },
+          card: undefined,
+        });
+      },
+    );
+
     it.each(REWRITES)('is refused when the task is closed before it is %s', async (way) => {
       // Arrange
       const { office, taskId, turn } = await stoppedWhileOpening();
@@ -2600,6 +2628,129 @@ Who: software-engineer
     );
   });
 
+  describe('a card and a conversation that goes', () => {
+    const ASKED = {
+      id: 'request-1',
+      title: 'Run the tests',
+      toolKind: 'execute',
+      options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+    } as const;
+
+    it('leaves no card when the task is stopped while the agent asks before its turn', async () => {
+      // Arrange
+      const office = await loaded();
+      office.runtime.controls = { ...office.runtime.controls, currentModeId: 'plan' };
+      office.runtime.holdMode = true;
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+      const taskId = start!.task.id;
+      const session = office.runtime.lastSession;
+      const decision = session.requestPermission(ASKED);
+      await flush();
+      const card = office.journal.get(taskId)!.pendingPermission!.id;
+
+      // Act
+      await office.tasksService.stop(taskId);
+      session.finishMode();
+      await flush();
+      const [, late] = office.tasksService.answer(taskId, card, 'ok');
+
+      // Assert
+      expect({
+        decision: await decision,
+        status: office.journal.get(taskId)!.status,
+        card: office.journal.get(taskId)!.pendingPermission,
+        late: late?.constructor.name,
+        closed: session.closed,
+        prompts: session.prompts,
+      }).toEqual({
+        decision: { outcome: 'cancelled' },
+        status: 'stopped',
+        card: undefined,
+        late: 'NoPendingPermissionFailure',
+        closed: true,
+        prompts: [],
+      });
+    });
+
+    it('refuses to interrupt a task that asks before its turn, leaving its card to be answered', async () => {
+      // Arrange
+      const office = await loaded();
+      office.runtime.controls = { ...office.runtime.controls, currentModeId: 'plan' };
+      office.runtime.holdMode = true;
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+      const taskId = start!.task.id;
+      const session = office.runtime.lastSession;
+      const decision = session.requestPermission(ASKED);
+      await flush();
+      const card = office.journal.get(taskId)!.pendingPermission!.id;
+
+      // Act
+      const [, refused] = await office.tasksService.interrupt(taskId);
+      office.tasksService.answer(taskId, card, 'ok');
+      session.finishMode();
+      await flush();
+
+      // Assert
+      expect({
+        refused: refused?.constructor.name,
+        decision: await decision,
+        status: office.journal.get(taskId)!.status,
+        prompts: session.prompts.length,
+      }).toEqual({
+        refused: 'InvalidTaskTransitionFailure',
+        decision: { outcome: 'selected', optionId: 'ok' },
+        status: 'working',
+        prompts: 1,
+      });
+    });
+
+    it.each(['rewound', 'started fresh'] as const)(
+      'leaves no card, shown or in line, once a stopped task is %s',
+      async (way) => {
+        // Arrange
+        const office = await loaded();
+        const [start] = await office.tasksService.create(FOR_RITA);
+        await flush();
+        const taskId = start!.task.id;
+        office.runtime.lastSession.finishTurn();
+        await flush();
+        await office.tasksService.send(taskId, 'Second');
+        await flush();
+        const session = office.runtime.lastSession;
+        const shown = session.requestPermission(ASKED);
+        const inLine = session.requestPermission({ ...ASKED, id: 'request-2' });
+        await flush();
+        const card = office.journal.get(taskId)!.pendingPermission!.id;
+        await office.tasksService.stop(taskId);
+        await flush();
+
+        // Act
+        const [, failure] =
+          way === 'rewound'
+            ? await office.rewind.rewind(taskId, office.checkpoints.taken[0]!.label)
+            : await office.fresh.startFresh(taskId);
+        const [, late] = office.tasksService.answer(taskId, card, 'ok');
+
+        // Assert
+        expect({
+          failure,
+          decisions: await Promise.all([shown, inLine]),
+          card: office.journal.get(taskId)!.pendingPermission,
+          late: late?.constructor.name,
+          closed: session.closed,
+        }).toEqual({
+          failure: undefined,
+          decisions: [{ outcome: 'cancelled' }, { outcome: 'cancelled' }],
+          card: undefined,
+          late: 'NoPendingPermissionFailure',
+          closed: true,
+        });
+      },
+    );
+  });
+
   describe('a sub-task dismissed as its turn is about to start', () => {
     it('starts no turn and leaves nothing marked as busy', async () => {
       // Arrange
@@ -2610,12 +2761,10 @@ Who: software-engineer
         ],
       });
       // The prompt is put together after the start's last check: a dismissal here falls in the gap before the turn.
-      const promptFor = vi
-        .spyOn(TaskPrompts.prototype, 'promptFor')
-        .mockImplementationOnce(() => {
-          void office.runner.dismiss('sub-1');
-          return 'Carry on';
-        });
+      const promptFor = vi.spyOn(TaskPrompts.prototype, 'promptFor').mockImplementationOnce(() => {
+        void office.runner.dismiss('sub-1');
+        return 'Carry on';
+      });
 
       // Act
       const [, failure] = await office.runner.start('sub-1', { kind: 'message', text: 'Carry on' });

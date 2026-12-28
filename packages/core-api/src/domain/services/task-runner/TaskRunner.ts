@@ -505,7 +505,9 @@ export class TaskRunner {
   ): Promise<Result<void, InvalidTaskTransitionFailure>> {
     const task = this.journal.get(taskId)!;
     const session = this.sessions.get(taskId);
-    if ((task.status !== 'working' && task.status !== 'waiting') || !session) {
+    const inTurn = task.status === 'working' || task.status === 'waiting';
+    // A card shown before the turn belongs to the start, which only a stop ends.
+    if (!inTurn || !session || task.pendingPermission?.beforeSession) {
       return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'interrupt'));
     }
     // A second interrupt before the turn ended adds to the first one's steer, which has not gone out either.
@@ -545,7 +547,9 @@ export class TaskRunner {
 
   async stop(taskId: string): Promise<Result<void, InvalidTaskTransitionFailure>> {
     const task = this.journal.get(taskId)!;
-    if (task.status === 'working' || task.status === 'waiting') {
+    // Waiting on a card before its turn, the task is still starting: no turn's end would mark it stopped.
+    const asking = task.pendingPermission?.beforeSession;
+    if (task.status === 'working' || (task.status === 'waiting' && !asking)) {
       this.stopRequests.add(taskId);
       this.permissions.cancel(taskId);
       await this.sessions.get(taskId)?.cancel();
@@ -555,10 +559,11 @@ export class TaskRunner {
     if (failure) {
       return Fail(failure);
     }
-    if (task.status === 'starting') {
+    if (task.status === 'starting' || asking) {
       this.stopRequests.add(taskId);
     }
     this.journal.save(stopped);
+    if (asking) this.permissions.cancel(taskId);
     this.pump();
     return Ok(undefined);
   }
