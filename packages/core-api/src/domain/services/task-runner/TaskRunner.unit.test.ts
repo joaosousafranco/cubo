@@ -1,5 +1,6 @@
 import type { AgentActivity } from '@cubo/contract/kernel/AgentActivity';
 import { ACCESS_OPTIONS } from '@cubo/contract/kernel/FolderAccess';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../../../../test/builders';
 import { CountingToolGrants } from '../../../../test/CountingToolGrants';
@@ -199,6 +200,7 @@ function setup(
     listeningOffice(),
     new SequentialIds(),
     mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
+    new WrittenOutTexts(),
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
   const staffer = new FakeStaffer(journal);

@@ -15,6 +15,7 @@ import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import { ToolVersionTexts } from '@cubo/contract/kernel/ToolsForScripts';
 import { Transcript } from '@cubo/contract/kernel/Transcript';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import type { Provider } from '@nestjs/common';
 
 import { AccessRefusalCheck } from '../../domain/models/AccessRefusalCheck';
@@ -133,6 +134,7 @@ export const modelsProviders: Provider[] = [
   ModelTiers,
   OfficeClock,
   PlainTexts,
+  WrittenOutTexts,
   OfficeTools,
   PageDocument,
   Tokens,

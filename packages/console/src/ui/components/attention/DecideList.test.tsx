@@ -1286,3 +1286,35 @@ describe('DecideList · a double press or a held key', () => {
     expect(client.commands).toEqual([]);
   });
 });
+describe('DecideList text', () => {
+  it('shows the line breaks of a title, in a box that stops growing and scrolls', () => {
+    // Act
+    render({
+      tasks: [
+        asking('task-1', 'staff-1', {
+          pendingPermission: aRequest({ title: 'cd app\nnpm test' }),
+        }),
+      ],
+    });
+
+    // Assert
+    expect({
+      title: screen.getByText(/npm test/, { selector: 'p.font-medium' }).className,
+      state: screen.getByText(/npm test/, { selector: '[data-state-tag]' }).className,
+    }).toEqual({
+      title: expect.stringMatching(/max-h-32 min-w-0 overflow-y-auto.*whitespace-pre-wrap/),
+      state: expect.stringContaining('line-clamp-2'),
+    });
+  });
+
+  it('writes out what would not show in a proposed rule', () => {
+    // Act
+    render({ rules: [aRule({ title: 'Te\u200Bsts', text: 'First\u202E.' })] });
+
+    // Assert
+    expect([
+      screen.getByText(/Te/, { selector: 'p.font-medium' }).textContent,
+      screen.getByText(/First/).textContent,
+    ]).toEqual(['Te\\u200bsts', 'First\\u202e.']);
+  });
+});

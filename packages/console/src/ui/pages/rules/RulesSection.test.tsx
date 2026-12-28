@@ -608,4 +608,53 @@ describe('RulesSection', () => {
       });
     });
   });
+
+  describe('characters that would not show', () => {
+    it('writes them out in the list, and edits the rule as it was saved', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const rule = aRule({
+        id: 'x',
+        kind: 'limit',
+        limitOn: 'command',
+        title: 'No\u200Bpush',
+        text: 'git\u00A0push \u202E*',
+        floorId: 'floor-1',
+      });
+      const proposed = aRule({
+        id: 'p',
+        title: 'Do\u200Bcs',
+        text: 'Write\u2066 them.',
+        suggested: true,
+      });
+      const { user } = renderSection({ rules: [rule, proposed] }, undefined, client);
+      const listed = {
+        title: screen.getByRole('heading', { name: 'No\\u200bpush' }).textContent,
+        text: screen.getByText(/git/).textContent,
+        proposed: screen.getByRole('button', { name: 'Accept Do\\u200bcs' }).ariaLabel,
+        proposedText: screen.getByText(/them\./).textContent,
+      };
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Edit No\\u200bpush' }));
+      const form = screen.getByRole('form', { name: 'Edit No\\u200bpush' });
+      await user.click(within(form).getByRole('button', { name: 'Save rule' }));
+
+      // Assert
+      expect({ listed, sent: sent(client) }).toEqual({
+        listed: {
+          title: 'No\\u200bpush',
+          text: 'git\u00A0push \\u202e*',
+          proposed: 'Accept Do\\u200bcs',
+          proposedText: 'Write\\u2066 them.',
+        },
+        sent: [
+          [
+            'rules.update',
+            expect.objectContaining({ title: 'No\u200Bpush', text: 'git\u00A0push \u202E*' }),
+          ],
+        ],
+      });
+    });
+  });
 });

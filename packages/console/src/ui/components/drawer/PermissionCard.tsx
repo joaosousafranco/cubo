@@ -1,4 +1,5 @@
 import type { PermissionRequestView } from '@cubo/contract/contract/OfficeSnapshot';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
@@ -81,6 +82,7 @@ export function RequestCard({
   onAnswer: (optionId: string) => void;
 }) {
   const { t } = useTranslation();
+  const texts = useInjection(WrittenOutTexts);
   const note = useId();
   if (request.access) {
     return (
@@ -121,7 +123,9 @@ export function RequestCard({
           {heading}
         </h3>
       )}
-      <p className="text-sm font-medium">{cutText(t, request.title, request.titleCut)}</p>
+      <p className="max-h-32 overflow-y-auto text-sm font-medium break-words whitespace-pre-wrap">
+        {cutText(t, request.title, request.titleCut)}
+      </p>
       {request.detail && (
         <pre className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
           {request.detail}
@@ -129,26 +133,38 @@ export function RequestCard({
       )}
       {aside}
       <div className="flex flex-wrap gap-2">
-        {request.options.map((option) => (
-          <Button
-            key={option.id}
-            size="sm"
-            variant={variant(option.kind)}
-            aria-describedby={option.recommended ? note : undefined}
-            {...singlePress(() => onAnswer(option.id))}
-            className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
-          >
-            {/* One run of text, so a long label wraps inside the card with the star beside its first word. */}
-            <span>
-              {option.recommended && (
-                <span aria-hidden="true" className="mr-1.5">
-                  ★
-                </span>
-              )}
-              {answerLabel(t, option)}
-            </span>
-          </Button>
-        ))}
+        {request.options.map((option) => {
+          const answer = answerLabel(t, texts, request.question, option);
+          const called = answer.called === undefined ? undefined : `${note}-${option.id}`;
+          const describedBy = [called, option.recommended && note].filter(Boolean).join(' ');
+          return (
+            <Button
+              key={option.id}
+              size="sm"
+              variant={variant(option.kind)}
+              aria-describedby={describedBy || undefined}
+              {...singlePress(() => onAnswer(option.id))}
+              className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
+            >
+              {/* One run of text, so a long label wraps inside the card with the star beside its first word. */}
+              <span>
+                {option.recommended && (
+                  <span aria-hidden="true" className="mr-1.5">
+                    ★
+                  </span>
+                )}
+                {answer.label}
+                {/* Out of the button's name, and read after it as its description. */}
+                {called && (
+                  <span id={called} aria-hidden="true" className="block text-[11px] font-normal">
+                    <span className="sr-only">{t('drawer.calledByAgent')}</span>{' '}
+                    <bdi>{answer.called}</bdi>
+                  </span>
+                )}
+              </span>
+            </Button>
+          );
+        })}
       </div>
       {request.options.some((option) => option.recommended) && (
         <p id={note} className="text-xs text-muted-foreground">

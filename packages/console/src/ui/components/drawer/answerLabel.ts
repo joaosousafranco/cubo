@@ -1,13 +1,33 @@
 import type { PermissionRequestView } from '@cubo/contract/contract/OfficeSnapshot';
 import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
+import type { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import type { TFunction } from 'i18next';
 
 type AnswerOption = PermissionRequestView['options'][number];
 
+/** What a harness calls a permission's answers when it says no more than the office does. */
+const PLAIN_NAMES = { allow: ['allow'], deny: ['deny', 'reject'] } as const;
+
+/** An answer as its button shows it: what it does, and the harness's own words where they say something else. */
+export type AnswerLabel = { readonly label: string; readonly called?: string };
+
 /**
- * An answer's label: the agent's own choices as it named them; the office's own Decline, which the office adds without
- * knowing the reader's language, in that language.
+ * A question's answers are the agent's own words, which are the answer; the office's own Decline, which the office adds
+ * without knowing the reader's language, is in that language. A permission's answers say what they do in the office's
+ * words, whatever the harness calls them, and the harness's name comes second when it says something else.
  */
-export function answerLabel(t: TFunction, option: AnswerOption): string {
-  return option.id === QUESTION_DECLINE ? t('drawer.decline') : option.name;
+export function answerLabel(
+  t: TFunction,
+  texts: WrittenOutTexts,
+  question: boolean | undefined,
+  option: AnswerOption,
+): AnswerLabel {
+  if (option.id === QUESTION_DECLINE) return { label: t('drawer.decline') };
+  if (question) return { label: texts.writtenOut(option.name) };
+  const answer = option.kind.startsWith('allow') ? 'allow' : 'deny';
+  const label = t(`attention.${answer}`);
+  const same = [label, ...PLAIN_NAMES[answer]].some(
+    (plain) => plain.toLowerCase() === option.name.trim().toLowerCase(),
+  );
+  return same ? { label } : { label, called: texts.writtenOut(option.name) };
 }

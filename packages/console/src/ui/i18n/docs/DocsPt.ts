@@ -249,6 +249,7 @@ export const docsPt: typeof docsEn = {
           s2: 'Escolha uma das respostas rápidas, ou {needs.other} para escrever a sua.',
           s3: 'Envie as respostas: seguem numa só mensagem.',
           t1: 'As permissões que um agente pede também esperam aí, tal como um comando que o seu harness queira iniciar num terminal; o seletor de autonomia decide quais chegam até si. Um comando que acabou de permitir arranca sem uma segunda pergunta, uma vez. Só conta exatamente o mesmo comando. Cada tarefa mostra um cartão de cada vez; o seguinte aparece depois de responder. Só uma consola emparelhada lhes pode responder.',
+          t2: 'Num cartão de autorização, as respostas são {attention.allow} e {attention.deny}. Quando o agente dá outro nome a uma resposta, as palavras dele aparecem por baixo do nome do botão.',
         },
         palette: {
           q: 'Há uma forma mais rápida de encontrar as coisas?',

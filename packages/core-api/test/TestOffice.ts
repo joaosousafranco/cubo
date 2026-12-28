@@ -1,5 +1,6 @@
 import type { LeadEntry } from '@cubo/contract/kernel/Lead';
 import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { GitChangesReader } from '../src/adapters/git-changes-reader/GitChangesReader';
 import { GitCommand } from '../src/adapters/git-command/GitCommand';
@@ -284,6 +285,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     mock<FloorLead>({
       answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
     }),
+    new WrittenOutTexts(),
   );
   const usageStore = new InMemoryUsageStore();
   const usage = new UsageLedger(usageStore, clock, events, models.usageEntries, models.usageReport);

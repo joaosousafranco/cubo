@@ -1,5 +1,6 @@
 import type { PermissionRequestView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { TaskNeed } from '@cubo/contract/kernel/TaskStates';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import {
   AlertTriangle,
@@ -136,12 +137,22 @@ function Row({
 }
 
 /** Where the row's task stands, in the words every view uses: needs you (and what for), or failed. */
-function StateTag({ children, tone }: { children: ReactNode; tone: 'warning' | 'error' }) {
+function StateTag({
+  children,
+  tone,
+  brief,
+}: {
+  children: ReactNode;
+  tone: 'warning' | 'error';
+  /** Two lines at most, where the row says the whole of it below. */
+  brief?: boolean;
+}) {
   return (
     <p
       data-state-tag
       className={cn(
         'text-xs font-semibold',
+        brief && 'line-clamp-2 break-words',
         tone === 'warning' ? 'text-foreground' : 'text-destructive',
       )}
     >
@@ -207,11 +218,13 @@ function PermissionRow({
 
   return (
     <Row icon={<ShieldQuestion />} tone="warning" task={first.task}>
-      <StateTag tone="warning">
+      <StateTag tone="warning" brief>
         {t('state.needsYou')} · {t('need.approve', { title: shownTitle })}
       </StateTag>
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <p className="font-medium break-words">{shownTitle}</p>
+        <p className="max-h-32 min-w-0 overflow-y-auto font-medium break-words whitespace-pre-wrap">
+          {shownTitle}
+        </p>
         <p className="text-xs text-muted-foreground">
           {single
             ? t('attention.asks', { name: nameOf(first), task: first.task.title })
@@ -448,6 +461,7 @@ function DecisionRow({
   const { run } = useInjection(OfficeStore);
   const selectors = useInjection(OfficeSelectors);
   const held = useNameOf('task' in decision ? decision.task.staffId : undefined);
+  const texts = useInjection(WrittenOutTexts);
   const name = held ?? t('toast.someone');
   switch (decision.kind) {
     case 'tool':
@@ -530,8 +544,8 @@ function DecisionRow({
           <p className="text-xs text-muted-foreground">
             {t('attention.rule', { name: decision.rule.proposedBy?.name ?? t('rules.colleague') })}
           </p>
-          <p className="font-medium">{decision.rule.title}</p>
-          <p className="text-sm whitespace-pre-wrap">{decision.rule.text}</p>
+          <p className="font-medium">{texts.writtenOut(decision.rule.title)}</p>
+          <p className="text-sm whitespace-pre-wrap">{texts.writtenOut(decision.rule.text)}</p>
           <div className="flex gap-2">
             <Button
               size="sm"

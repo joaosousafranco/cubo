@@ -690,7 +690,7 @@ describe('TaskPanel', () => {
       );
 
       // Act
-      await user.click(screen.getByRole('button', { name: 'Reject' }));
+      await user.click(screen.getByRole('button', { name: 'Deny' }));
 
       // Assert
       expect({

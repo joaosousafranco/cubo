@@ -511,3 +511,45 @@ describe('NeedsQuestions', () => {
     });
   });
 });
+describe('NeedsQuestions with characters that would not show', () => {
+  it('writes them out on its answers, and sends the answer as it was written', async () => {
+    // Arrange
+    const task = aTask({
+      status: 'idle',
+      needsReply: [{ text: 'Which?', options: ['A\u200BB', 'C'], recommended: 'A\u200BB' }],
+    });
+    const { user, client } = render(task);
+    const note = screen.getByText(/recommends this one/);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /Send/ }));
+    await settle();
+
+    // Assert
+    expect({
+      shown: screen.getByRole('button', { pressed: true }).textContent,
+      note: note.textContent,
+      sent: client.commands.map((command) => command.input),
+    }).toEqual({
+      shown: '★A\\u200bB',
+      note: expect.stringContaining('Ada recommends this one.'),
+      sent: [{ taskId: task.id, text: expect.stringContaining('A\u200BB') }],
+    });
+  });
+
+  it('writes them out in what was recommended, once another answer is picked', async () => {
+    // Arrange
+    const { user } = render(
+      aTask({
+        status: 'idle',
+        needsReply: [{ text: 'Which?', options: ['A\u200BB', 'C'], recommended: 'A\u200BB' }],
+      }),
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'C' }));
+
+    // Assert
+    expect(screen.getByText(/Ada recommended/)).toHaveTextContent('“A\\u200bB”');
+  });
+});

@@ -259,6 +259,7 @@ export const en = {
     tooLargeTogether: 'A message’s attachments can be at most {{maxMb}} MB together.',
   },
   drawer: {
+    calledByAgent: 'The agent calls it:',
     decline: 'Decline',
     cut_one: '… (cut: {{count}} more character)',
     cut_other: '… (cut: {{count}} more characters)',
