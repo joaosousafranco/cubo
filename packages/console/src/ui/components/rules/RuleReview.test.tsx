@@ -382,6 +382,30 @@ describe('what the rule reviewer said', () => {
       );
     });
 
+    it.each([
+      ['en', 'Deny', 'The command is too long to show in full, so it cannot be allowed from here.'],
+      [
+        'pt-PT',
+        'Recusar',
+        'O comando é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado a partir daqui.',
+      ],
+    ])('offers only %s-language Deny on a cut card, and says why', async (language, deny, why) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(notChecked({ detail: 'startend', detailCut: 9, detailCutAt: 5 }));
+
+      // Assert
+      const region = screen.getByRole('region', { name: /Ada/ });
+      expect(
+        within(region)
+          .getAllByRole('button')
+          .map((each) => each.textContent),
+      ).toEqual([deny]);
+      expect(region).toHaveTextContent(why);
+    });
+
     it('speaks Portuguese', async () => {
       // Arrange
       await act(() => i18n.changeLanguage('pt-PT'));

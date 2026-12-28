@@ -267,6 +267,7 @@ export const en = {
     decline: 'Decline',
     cut_one: '… (cut: {{count}} more character)',
     cut_other: '… (cut: {{count}} more characters)',
+    cutDenyOnly: 'The command is too long to show in full, so it cannot be allowed from here.',
     middleLeftOut_one:
       'Too long to show whole: {{count}} character is left out of the middle of the text.',
     middleLeftOut_other:
@@ -3136,6 +3137,11 @@ export const en = {
     waiting: 'waiting {{minutes}} min',
     waitingNow: 'just now',
     allowAll: 'Allow all',
+    allowOthers: 'Allow the others',
+    cutSome_one:
+      '{{count}} of these has a command too long to show in full, so it cannot be allowed from here.',
+    cutSome_other:
+      '{{count}} of these have commands too long to show in full, so they cannot be allowed from here.',
     allow: 'Allow',
     partlyUnread:
       'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',

@@ -17,6 +17,7 @@ import type { Rule } from '../../models/Rule';
 import type { RuleReviewVerdict } from '../../models/RuleReviewVerdict';
 import type { Task } from '../../models/Task';
 import { UncheckedRequests } from '../../models/UncheckedRequests';
+import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { FloorLead } from '../floor-lead/FloorLead';
@@ -26,6 +27,7 @@ import type { SpecChangeService } from '../spec-change-service/SpecChangeService
 import { TaskJournal } from '../task-journal/TaskJournal';
 import {
   type CommandToStart,
+  CUT_UNANSWERABLE,
   MAX_QUEUED_CARDS,
   PermissionDesk,
   QUEUE_FULL_REFUSAL,
@@ -1195,6 +1197,51 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
         detailCut: 14,
         detailCutAt: HALF - 1,
       });
+    });
+
+    const cutCard = async (options = OPTIONS) => {
+      const desked = await office({ verdict: notFullyChecked });
+      const request = { ...asked(long(WHOLE_DETAIL_MAX + 1)), options };
+      const asking = desked.permissions.ask('task-1', request, INPUT);
+      const decided = await desked.outcome(asking);
+      return { desked, decided };
+    };
+
+    it('offers only to deny a request whose text the card cannot hold', async () => {
+      // Act
+      const { desked } = await cutCard();
+
+      // Assert
+      expect(desked.card()?.options.map((option) => option.id)).toEqual(['no']);
+    });
+
+    it('takes no answer that allows a cut card, however it is sent, and still takes a refusal', async () => {
+      // Arrange
+      const { desked } = await cutCard();
+      const { id } = desked.card()!;
+
+      // Act
+      const allowed = desked.permissions.answer('task-1', id, 'ok');
+      const waiting = desked.card()?.id;
+      const denied = desked.permissions.answer('task-1', id, 'no');
+
+      // Assert
+      expect([allowed, waiting, denied]).toEqual([
+        Fail(new UnknownPermissionOptionFailure('ok')),
+        id,
+        Ok(undefined),
+      ]);
+    });
+
+    it('refuses a request too long to show that offers no way to deny it, and says why', async () => {
+      // Act
+      const { desked, decided } = await cutCard(OPTIONS.slice(0, 1));
+
+      // Assert
+      expect([decided, desked.card()]).toEqual([{ outcome: 'cancelled' }, undefined]);
+      expect(await desked.entries()).toEqual([
+        expect.objectContaining({ outcome: 'auto-denied', rule: CUT_UNANSWERABLE }),
+      ]);
     });
 
     it('leaves the card cut where no block rule went unchecked', async () => {

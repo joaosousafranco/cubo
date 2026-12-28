@@ -101,6 +101,11 @@ export function RequestCard({
   const unchecked = useOfficeView((snapshot) => rules.uncheckedBlocks(snapshot, [request]));
   // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
   const careful = unchecked.length > 0;
+  // With the middle of its text left out, it cannot be read in full: the office takes no Allow for it.
+  const cut = request.detailCutAt !== undefined;
+  const answers = cut
+    ? request.options.filter((option) => !option.kind.startsWith('allow'))
+    : request.options;
   const { confirmFirst, confirmation } = useAllowConfirmation(request.id);
   const answered = (option: PermissionRequestView['options'][number], button: HTMLElement) => {
     if (careful && option.kind.startsWith('allow')) confirmFirst(() => onAnswer(option.id), button);
@@ -185,8 +190,9 @@ export function RequestCard({
           <UncheckedBlocks heading={t('ruleReview.uncheckedCard')} rules={unchecked} />
         </div>
       )}
+      {cut && <p className="text-sm font-medium">{t('drawer.cutDenyOnly')}</p>}
       <div className="flex flex-wrap gap-2">
-        {answersInOrder(request.options, careful).map((option, index) => {
+        {answersInOrder(answers, careful).map((option, index) => {
           const answer = answerLabel(t, texts, request.question, option);
           const called = answer.called === undefined ? undefined : `${note}-${index}`;
           const describedBy = [called, option.recommended && note].filter(Boolean).join(' ');

@@ -270,6 +270,8 @@ export const pt: Dictionary = {
     decline: 'Recusar',
     cut_one: '… (cortado: mais {{count}} carácter)',
     cut_other: '… (cortado: mais {{count}} caracteres)',
+    cutDenyOnly:
+      'O comando é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado a partir daqui.',
     middleLeftOut_one:
       'Demasiado longo para mostrar por inteiro: falta {{count}} carácter do meio do texto.',
     middleLeftOut_other:
@@ -3201,6 +3203,11 @@ export const pt: Dictionary = {
     waiting: 'à espera há {{minutes}} min',
     waitingNow: 'agora mesmo',
     allowAll: 'Autorizar todos',
+    allowOthers: 'Autorizar os restantes',
+    cutSome_one:
+      '{{count}} destes pedidos tem um comando demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado a partir daqui.',
+    cutSome_other:
+      '{{count}} destes pedidos têm comandos demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados a partir daqui.',
     allow: 'Autorizar',
     partlyUnread:
       'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',

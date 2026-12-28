@@ -83,17 +83,24 @@ function isOnce(option: PermissionRequestView['options'][number]): boolean {
   return option.kind === 'allow_once' || option.kind === 'reject_once';
 }
 
+/** Whether the middle of its text is left out: it cannot be read in full, so it cannot be allowed. */
+function isCut(request: PermissionRequestView): boolean {
+  return request.detailCutAt !== undefined;
+}
+
 /** Whether a request can be allowed once in more than one way: a row never picks one of them for the user. */
 function needsChoice(request: PermissionRequestView): boolean {
   return request.options.filter((each) => each.kind === OPTION_KIND.allow).length > 1;
 }
 
-/** The once-answers a row offers for a request: no allow where the user has to choose which, on its card. */
+/** The once-answers a row offers for a request: no allow where it is cut, or the user has to choose which, on its card. */
 function offered(
   request: PermissionRequestView,
   option: PermissionRequestView['options'][number],
 ): boolean {
-  return isOnce(option) && !(option.kind === 'allow_once' && needsChoice(request));
+  return (
+    isOnce(option) && !(option.kind === 'allow_once' && (isCut(request) || needsChoice(request)))
+  );
 }
 
 /** What picking a row does, where the list offers it: the floor's rail shows the row's person and opens its task. */
@@ -224,6 +231,8 @@ function PermissionRow({
   const [picked, setPicked] = useState<boolean>();
   const { people, tasks } = attention.askers(decision.asks);
   const single = decision.asks.length === 1;
+  const allowable = decision.asks.filter((ask) => !isCut(ask.request));
+  const cut = decision.asks.length - allowable.length;
   const mustChoose = decision.asks.some((ask) => needsChoice(ask.request));
   // Such a group starts one by one: that is where the card to choose on is opened.
   const oneByOne = !single && (picked ?? mustChoose);
@@ -342,6 +351,13 @@ function PermissionRow({
           <UncheckedBlocks heading={t('ruleReview.uncheckedCard')} rules={unchecked} />
         </div>
       )}
+      {cut > 0 && (
+        <p className="text-sm font-medium">
+          {allowable.length === 0
+            ? t('drawer.cutDenyOnly')
+            : t('attention.cutSome', { count: cut })}
+        </p>
+      )}
       {oneByOne ? (
         <ul className="flex flex-col gap-2">
           {decision.asks.map((ask) => (
@@ -388,17 +404,19 @@ function PermissionRow({
         className="flex flex-wrap gap-2"
       >
         {careful && denial}
-        {!mustChoose ? (
+        {allowable.length === 0 ? null : !mustChoose ? (
           <>
             <Button
               size="sm"
               variant={careful ? 'outline' : 'default'}
               data-action="allow"
               {...singlePress((button) =>
-                guarded(true, () => void answer(decision.asks, 'allow'), button),
+                guarded(true, () => void answer(allowable, 'allow'), button),
               )}
             >
-              {single ? t('attention.allow') : t('attention.allowAll')}
+              {single
+                ? t('attention.allow')
+                : t(cut > 0 ? 'attention.allowOthers' : 'attention.allowAll')}
             </Button>
             {decision.asks.every((ask) => ask.request.always) && (
               <Button

@@ -1585,6 +1585,81 @@ describe('DecideList · block rules not fully checked', () => {
     });
   });
 
+  const WHY = 'The command is too long to show in full, so it cannot be allowed from here.';
+  const cut = (id: string) => {
+    const task = notChecked(id);
+    const request = { ...task.pendingPermission!, detailCut: 9, detailCutAt: 5 };
+    return { ...task, pendingPermission: request };
+  };
+  /** The same request, checked: the card holds it as the harness's own cut, and it can be allowed. */
+  const checked = (id: string) =>
+    asking(id, 'staff-1', {
+      pendingPermission: aRequest({ id: `card-${id}`, always: undefined }),
+    });
+  const buttons = () => screen.queryAllByRole('button').map((each) => each.textContent);
+
+  it('offers only Deny for a cut command, says why, and lets no key allow it', () => {
+    // Arrange
+    const { client } = render({ sentenceRules: true, tasks: [cut('task-1')] });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    fireEvent.keyDown(row, { key: 'a' });
+
+    // Assert
+    expect(buttons()).toEqual(['Deny']);
+    expect(screen.getByText(WHY)).toBeInTheDocument();
+    expect(answered(client)).toEqual([]);
+  });
+
+  it('allows the others of a group that holds a cut command, and leaves that one waiting', async () => {
+    // Arrange
+    const tasks = [cut('task-1'), checked('task-2')];
+    const { user, client } = render({ sentenceRules: true, tasks });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Allow the others' }));
+    await user.click(screen.getByRole('button', { name: 'Allow anyway' }));
+
+    // Assert
+    expect(screen.queryByRole('button', { name: 'Allow all' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '1 of these has a command too long to show in full, so it cannot be allowed from here.',
+      ),
+    ).toBeInTheDocument();
+    expect(answered(client)).toEqual([
+      { taskId: 'task-2', cardId: 'card-task-2', optionId: 'yes' },
+    ]);
+  });
+
+  it('offers no Allow on the row of a cut command answered one by one', async () => {
+    // Arrange
+    const { user } = render({ sentenceRules: true, tasks: [cut('task-1'), checked('task-2')] });
+
+    // Act
+    await user.click(screen.getByRole('button', { pressed: false }));
+
+    // Assert
+    const row = screen
+      .getAllByRole('listitem')
+      .find((each) => /task-1/.test(each.textContent!) && !/task-2/.test(each.textContent!))!;
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .map((each) => each.textContent),
+    ).toEqual(['Deny']);
+  });
+
+  it('says how many cut commands a group holds, and offers Deny all alone', () => {
+    // Act
+    render({ sentenceRules: true, tasks: [cut('task-1'), cut('task-2')] });
+
+    // Assert
+    expect(buttons()).toEqual(['Deny all', 'One by one']);
+    expect(screen.getByText(WHY)).toBeInTheDocument();
+  });
+
   it('says nothing of it while the switch is off', () => {
     // Act
     render({ tasks: [notChecked('task-1')] });

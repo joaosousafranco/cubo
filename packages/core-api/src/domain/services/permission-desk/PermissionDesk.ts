@@ -99,6 +99,8 @@ export const CARD_TITLE_MAX = 300;
 export const ACTED_DETAIL_MAX = 4000;
 /** The most of a text shown whole that a card holds: half from its start and half from its end. */
 export const WHOLE_DETAIL_MAX = 200_000;
+export const CUT_UNANSWERABLE =
+  'It is too long to show in full, and the agent offered no way to deny it.';
 /** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
 const UNFIT_NAME = /[=\p{Cc}]/u;
 
@@ -411,6 +413,14 @@ export class PermissionDesk {
       command,
       wholeDetail,
     );
+    // A cut card offers only to deny: with no refusal on offer, there is nothing the person could answer.
+    if (
+      card.options.length > 0 &&
+      this.onCard({ request: card, ...passing }).options.length === 0
+    ) {
+      this.noteRefused(taskId, full.title, CUT_UNANSWERABLE, undefined, card);
+      return CANCELLED;
+    }
     return (
       this.wait(ruled.task, card, dial.kind, passing) ?? {
         ...this.refusalOf(full),
@@ -1133,9 +1143,13 @@ export class PermissionDesk {
   /**
    * A request as its card shows it: the characters that cannot be read written out, and a long title cut, with how much
    * was left out for the card to say, and the whole of it in the card's text. A question is read whole. What the desk
-   * keeps is the request as asked.
+   * keeps is the request as asked. A card that leaves out the middle of its text offers no answer that allows.
    */
-  private onCard({ request, ofTerminal, command }: Waiting): PermissionRequest {
+  private onCard({
+    request,
+    ofTerminal,
+    command,
+  }: Pick<Waiting, 'request' | 'ofTerminal' | 'command'>): PermissionRequest {
     const { title, detail, question } = request;
     const { shown, more } = question ? { shown: title, more: 0 } : this.cut(title, CARD_TITLE_MAX);
     // A terminal's card already holds the whole command in its text.
@@ -1143,13 +1157,18 @@ export class PermissionDesk {
       more && !ofTerminal
         ? [title, detail].filter((part) => part !== undefined).join('\n\n')
         : detail;
+    const onCard =
+      text === undefined
+        ? undefined
+        : this.textOnCard(request, this.written.writtenOut(text), command);
     return {
       ...request,
       title: this.written.writtenOut(shown),
       ...(more ? { titleCut: more } : {}),
-      ...(text === undefined
+      ...onCard,
+      ...(onCard?.detailCutAt === undefined
         ? {}
-        : this.textOnCard(request, this.written.writtenOut(text), command)),
+        : { options: request.options.filter((option) => !option.kind.startsWith('allow')) }),
     };
   }
 
@@ -1322,7 +1341,8 @@ export class PermissionDesk {
     if (pending?.request.id !== cardId) {
       return Fail(new NoPendingPermissionFailure(taskId));
     }
-    const option = pending.request.options.find((o) => o.id === optionId);
+    // Only what the card offers settles it, however the answer was sent.
+    const option = this.onCard(pending).options.find((o) => o.id === optionId);
     if (!option) {
       return Fail(new UnknownPermissionOptionFailure(optionId));
     }
