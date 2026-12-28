@@ -10,9 +10,14 @@ export type MachineNames = {
 
 /**
  * Writes a recording of a real office as JSON without this machine's user name, host and folders: what is recorded is
- * committed to a public repository.
+ * committed to a public repository. A terminal can split a name over two chunks or colour part of it, so it throws rather
+ * than write one whose output still shows a name.
  */
 export class RecordingScrub {
+  /** A terminal's control sequences: they end in a letter, which must not hide the name that follows. */
+  private static readonly ESCAPE =
+    '\\u001b(?:\\][^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)|\\[[0-9;?<>=]*[ -/]*[@-~]|[()][a-z0-9]|.)';
+
   private readonly replacements: ReadonlyArray<readonly [RegExp, string]>;
 
   constructor(machine: MachineNames = RecordingScrub.thisMachine()) {
@@ -25,6 +30,7 @@ export class RecordingScrub {
       [machine.host.split('.')[0] ?? '', 'host'],
       [machine.user, 'user'],
     ];
+    const start = '(?:(?<![a-z0-9])|(?<=\\u001b\\[[0-9;?<>=]*[a-z])|(?<=\\u001b[()][a-z0-9]))';
     this.replacements = [
       // Longest first: one folder may hold another.
       ...folders
@@ -35,16 +41,47 @@ export class RecordingScrub {
         .filter(([name]) => name.length > 0)
         .map(
           ([name, neutral]) =>
-            [new RegExp(`(?<![a-z0-9])${this.literal(name)}(?![a-z0-9])`, 'gi'), neutral] as const,
+            [new RegExp(`${start}${this.literal(name)}(?![a-z0-9])`, 'gi'), neutral] as const,
         ),
     ];
   }
 
   json(recording: unknown): string {
-    return JSON.stringify(
+    const output = new Map<unknown, string>();
+    const written = JSON.stringify(
       recording,
-      (_key, value: unknown) => (typeof value === 'string' ? this.text(value) : value),
+      (_key, value: unknown) => {
+        if (typeof value === 'string') return this.text(value);
+        if (this.isOutput(value)) {
+          output.set(value.tabId, `${output.get(value.tabId) ?? ''}${value.data}`);
+        }
+        return value;
+      },
       2,
+    );
+    if ([...output.values()].some((shown) => this.names(shown))) {
+      throw new Error('The recording still names this machine');
+    }
+    return written;
+  }
+
+  /** Whether a terminal's output shows a name once its control sequences are gone. */
+  private names(output: string): boolean {
+    const escapes = new RegExp(RecordingScrub.ESCAPE, 'gi');
+    // Gone or blank: a sequence may sit inside a name, or stand between it and the word before.
+    return ['', ' '].some((gap) => {
+      const shown = output.replace(escapes, gap);
+      return this.text(shown) !== shown;
+    });
+  }
+
+  private isOutput(value: unknown): value is { readonly tabId: unknown; readonly data: string } {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      'tabId' in value &&
+      'data' in value &&
+      typeof value.data === 'string'
     );
   }
 

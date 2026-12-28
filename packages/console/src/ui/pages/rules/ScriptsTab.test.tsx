@@ -256,6 +256,22 @@ describe('ScriptsTab', () => {
     expect(screen.queryByText('No script is waiting for you.')).toBeNull();
   });
 
+  it('does not count a failed install that was replaced, and keeps its card to clear', async () => {
+    // Arrange
+    const install = { approvedAt: '2025-01-01T00:00:00.000Z', approvedVersion: '1.7.1' };
+    const { user } = renderScripts({
+      scripts: [],
+      toolProposals: [aToolProposal({ state: 'failed', replaced: true, install })],
+    });
+
+    // Act
+    await user.click(screen.getByRole('radio', { name: 'Proposals' }));
+    await user.click(screen.getByRole('button', { name: 'Remove from the list' }));
+
+    // Assert
+    expect(screen.getByText('jq: removed from the list.')).toBeInTheDocument();
+  });
+
   it('counts the tools waiting on this floor on the Scripts & tools tab', () => {
     // Arrange & Act
     renderScripts({

@@ -218,6 +218,18 @@ describe('Attention', () => {
     ]);
   });
 
+  it('does not wait on a failed install that a newer proposal replaced', () => {
+    // Arrange
+    const replaced = aToolProposal({ id: 'a', state: 'failed', replaced: true });
+
+    // Act
+    const decisions = attention.decisions(aSnapshot({ toolProposals: [replaced] }));
+
+    // Assert
+    expect(decisions).toEqual([]);
+    expect(attention.waitingTool(replaced)).toBe(false);
+  });
+
   it('waits on a tool proposal that is pending or cannot be installed, and on no other', () => {
     // Arrange
     const waiting = aToolProposal({ id: 'a', createdAt: '2026-12-12T10:00:00.000Z' });

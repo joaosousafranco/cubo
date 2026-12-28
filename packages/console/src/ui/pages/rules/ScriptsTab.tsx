@@ -1,9 +1,10 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
 import { MAX_LISTED_SCRIPTS } from '@cubo/contract/kernel/KeptScripts';
+import { useInjection } from '@jsfsi-core/ts-react';
 import { FileCode } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { WAITING_TOOL_STATES } from '../../../domain/models/Attention';
+import { Attention } from '../../../domain/models/Attention';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { DecidedNote, type DecidedSay } from '../../components/drawer/DecidedNote';
 import { ToolProposalCard } from '../../components/drawer/ToolProposalCard';
@@ -26,17 +27,18 @@ const isView = (value: string): value is View => VIEWS.some((view) => view === v
 export function ScriptsTab({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
+  const attention = useInjection(Attention);
   const proposals = snapshot.scripts.filter(
     (script) => !script.kept && script.floorId === floor.id,
   );
   const toolsWaiting = snapshot.toolProposals.filter(
-    (proposal) => proposal.floorId === floor.id && WAITING_TOOL_STATES.includes(proposal.state),
+    (proposal) => proposal.floorId === floor.id && attention.waitingTool(proposal),
   );
   // Those that wait for you, and those whose install was approved, so it can be followed and tried again here.
   const toolCards = snapshot.toolProposals.filter(
     (proposal) =>
       proposal.floorId === floor.id &&
-      (WAITING_TOOL_STATES.includes(proposal.state) ||
+      (attention.waitingTool(proposal) ||
         (proposal.install !== undefined && !['skipped', 'declined'].includes(proposal.state))),
   );
   const underWay = toolCards.some(({ state }) => ['approved', 'installing'].includes(state));
@@ -95,6 +97,7 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
               key={proposal.id}
               proposal={proposal}
               onDecided={(state) => decided.current?.say(proposal.tool, state)}
+              onCleared={() => decided.current?.say(proposal.tool, 'cleared')}
             />
           ))}
           {declinedTools.length > 0 && <DeclinedTools declined={declinedTools} />}

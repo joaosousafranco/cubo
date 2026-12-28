@@ -334,6 +334,27 @@ describe('CatchUpDialog', () => {
     }).toEqual({ location: '/floors/floor-1/tasks/task-1', gone: null });
   });
 
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  it.each([
+    ['en', 'The install of jq did not finish'],
+    ['pt-PT', 'A instalação de jq não foi concluída'],
+  ])('says a failed install failed (%s)', async (language, text) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+    const snapshot = aSnapshot({
+      tasks: [aTask({ id: 'task-1' })],
+      toolProposals: [aToolProposal({ tool: 'jq', state: 'failed' })],
+    });
+
+    // Act
+    renderCatchUp('day', snapshot);
+    await settle();
+
+    // Assert
+    expect(screen.getByRole('button', { name: text })).toBeInTheDocument();
+  });
+
   it('closes with Escape', async () => {
     // Arrange
     const { user } = renderCatchUp();

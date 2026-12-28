@@ -118,10 +118,10 @@ describe('WindowsInstaller install', () => {
   ])('when winget says %s', (_case, code) => {
     it.each([
       ['the approved version is recorded', record('1.7.1'), undefined],
-      ['another version is recorded', record('1.6'), 'other-version'],
+      ['an older version is there, which was left as it is', record('1.6'), undefined],
       ['nothing is recorded', { code: 0x8a150014 }, 'other-version'],
       ['the record cannot be read', { code: 1 }, 'unchecked'],
-    ] as const)('reports success only if %s', async (_name, answer, why) => {
+    ] as const)('ends well only if a version is recorded: %s', async (_name, answer, why) => {
       // Arrange
       const { installer: subject } = installer({
         [SHOW_APPROVED]: { stdout: shown() },
@@ -143,7 +143,7 @@ describe('WindowsInstaller install', () => {
     const { installer: subject } = installer({
       [SHOW_APPROVED]: { stdout: shown() },
       [INSTALL]: { laterEnds: { code: 0x8a15002b } },
-      [LIST]: record('1.6'),
+      [LIST]: { code: 0x8a150014 },
     });
     const [, failure] = await subject.install(approved({ elevation: 'os-prompt' }));
 
@@ -194,6 +194,13 @@ describe('WindowsInstaller install', () => {
   it.each([
     ['another package id', { argv: PLAN!.argv.map((a) => (a === 'jqlang.jq' ? 'evil.jq' : a)) }],
     ['an argument more', { argv: [...PLAN!.argv, '--override'] }],
+    [
+      'the command from before `--no-upgrade`, which the card showed then',
+      {
+        argv: PLAN!.argv.filter((a) => a !== '--no-upgrade'),
+        display: PLAN!.display.replace(' --no-upgrade', ''),
+      },
+    ],
     ['another program', { program: 'cmd' }],
   ])('runs nothing when the stored plan has %s', async (_case, changes) => {
     // Arrange
@@ -344,6 +351,7 @@ describe('WindowsInstaller', () => {
       'user',
       '--version',
       '1.7.1',
+      '--no-upgrade',
       '--accept-package-agreements',
       '--accept-source-agreements',
       '--disable-interactivity',
@@ -390,7 +398,7 @@ describe('WindowsInstaller', () => {
     expect(resolved?.plan.argv).not.toContain('--scope');
     expect(resolved?.plan.argv).not.toContain('user');
     expect(resolved?.plan.display).toBe(
-      'winget install --id jqlang.jq --exact --source winget --version 1.7.1 --accept-package-agreements --accept-source-agreements --disable-interactivity',
+      'winget install --id jqlang.jq --exact --source winget --version 1.7.1 --no-upgrade --accept-package-agreements --accept-source-agreements --disable-interactivity',
     );
   });
 

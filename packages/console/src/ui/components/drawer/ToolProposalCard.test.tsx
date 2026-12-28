@@ -722,7 +722,12 @@ describe('ToolProposalCard: after an approval', () => {
     [
       'another version',
       { installedVersion: '1.8.0' },
-      'Installed. Approved 1.7.1, installed 1.8.0.',
+      'Installed. Approved 1.7.1; this computer has 1.8.0.',
+    ],
+    [
+      'an older version that was already there',
+      { installedVersion: '1.6' },
+      'Installed. Approved 1.7.1; this computer has 1.6.',
     ],
     ['no version read', {}, 'Installed, version unknown.'],
     [
@@ -957,7 +962,7 @@ describe('ToolProposalCard: what changes while a card is open', () => {
     [{ installedVersion: '1.7.1' }, 'Instalada a versão 1.7.1.'],
     [
       { installedVersion: '1.8.0' },
-      'Instalada. Aprovada a versão 1.7.1, instalada a versão 1.8.0.',
+      'Instalada. Aprovada a versão 1.7.1; este computador tem a versão 1.8.0.',
     ],
   ])('says the version in Portuguese: %s', async (install, text) => {
     // Arrange
@@ -1005,26 +1010,117 @@ describe('ToolProposalCard: how it looks once answered', () => {
   });
 });
 
+describe('a declined card whose approved install never began', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  const declined = (why: 'declined' | 'exited') =>
+    aToolProposal({
+      state: 'declined',
+      install: { approvedAt: '2025-01-01T00:00:00.000Z', approvedVersion: '1.7.1', why },
+    });
+
+  it.each([
+    ['en', 'The package was declined before the install began.'],
+    ['pt-PT', 'O pacote foi recusado antes de a instalação começar.'],
+  ])('says why (%s)', async (language, why) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    render(declined('declined'));
+
+    // Assert
+    expect(screen.getByRole('status')).toHaveTextContent(why);
+  });
+
+  it('says nothing of it for one declined after an install that ran', () => {
+    // Act
+    render(declined('exited'));
+
+    // Assert
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Declined on this floor: agents do not propose it again.',
+    );
+    expect(screen.getByRole('status')).not.toHaveTextContent('before the install began');
+  });
+});
+
+describe('a failed install that a newer proposal replaced', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  const replaced = () =>
+    aToolProposal({
+      state: 'failed',
+      replaced: true,
+      install: { approvedAt: '2025-01-01T00:00:00.000Z', approvedVersion: '1.7.1' },
+    });
+
+  it.each([
+    ['en', 'Remove from the list', 'A newer proposal of this tool replaced this one.'],
+    ['pt-PT', 'Retirar da lista', 'Uma proposta mais recente desta ferramenta substituiu esta.'],
+  ])('offers only to clear it, saying why (%s)', async (language, clear, why) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    render(replaced());
+
+    // Assert
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([clear]);
+  });
+
+  it('clears it, telling the list it was removed and not decided', async () => {
+    // Arrange
+    const onCleared = vi.fn();
+    const onDecided = vi.fn();
+    const client = new FakeOfficeClient();
+    const proposal = replaced();
+    const { user } = renderWithOffice(
+      <ToolProposalCard proposal={proposal} onDecided={onDecided} onCleared={onCleared} />,
+      { client, snapshot: aSnapshot({ toolProposals: [proposal] }) },
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Remove from the list' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      { name: 'toolProposals.skip', input: { proposalId: proposal.id } },
+    ]);
+    expect(onCleared).toHaveBeenCalledTimes(1);
+    expect(onDecided).not.toHaveBeenCalled();
+  });
+});
+
 describe('ToolProposalCard: answers once', () => {
-  const answers = [
-    ['Approve install', 'toolProposals.approve'],
-    ['Use what’s installed', 'toolProposals.skip'],
-    ['Decline', 'toolProposals.decline'],
-  ] as const;
+  type Answer = readonly [
+    button: string,
+    command: 'toolProposals.approve' | 'toolProposals.skip' | 'toolProposals.decline',
+    shown: Partial<ToolProposalView>,
+  ];
+  const open: Partial<ToolProposalView> = { approveOffered: true };
+  const answers: readonly Answer[] = [
+    ['Approve install', 'toolProposals.approve', open],
+    ['Use what’s installed', 'toolProposals.skip', open],
+    ['Decline', 'toolProposals.decline', open],
+    ['Remove from the list', 'toolProposals.skip', { state: 'failed', replaced: true }],
+  ];
 
   // A refusal keeps the button on screen and focused, where a second press would send again.
-  function refusing(command: (typeof answers)[number][1]) {
+  function refusing([, command, shown]: Answer) {
     const client = new FakeOfficeClient();
     client.commandResults[command] = Fail(
       new OfficeFailure({ name: 'ProposalRefusal', why: 'digest', message: 'x' }),
     );
-    return render(aToolProposal({ approveOffered: true }), client);
+    return render(aToolProposal(shown), client);
   }
 
   // Each press is its own event, so the office's refusal lands between the two, as it can in a browser.
-  it.each(answers)('sends %s once for a double-click', async (name, command) => {
+  it.each(answers)('sends %s once for a double-click', async (...answer) => {
+    const [name, command] = answer;
     // Arrange
-    const { client } = refusing(command);
+    const { client } = refusing(answer);
     const button = screen.getByRole('button', { name });
 
     // Act
@@ -1035,9 +1131,10 @@ describe('ToolProposalCard: answers once', () => {
     expect(client.commands.map((sentOne) => sentOne.name)).toEqual([command]);
   });
 
-  it.each(answers)('lets a held key press %s only once', (name, command) => {
+  it.each(answers)('lets a held key press %s only once', (...answer) => {
+    const [name] = answer;
     // Arrange
-    refusing(command);
+    refusing(answer);
     const button = screen.getByRole('button', { name });
 
     // Act

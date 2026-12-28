@@ -1229,6 +1229,7 @@ export const pt: Dictionary = {
     publisherUnchecked: 'Indicado pelo gestor de pacotes, não verificado',
     notInstalling: 'O escritório não corre esta instalação aqui: é você que corre o comando.',
     decided: {
+      cleared: '{{tool}}: retirada da lista.',
       approved: '{{tool}}: aprovada. A tarefa mostra como corre a instalação.',
       skipped: '{{tool}}: o agente procura-a e, se não estiver lá, segue sem ela.',
       declined: '{{tool}} recusada neste piso.',
@@ -1253,6 +1254,7 @@ export const pt: Dictionary = {
     youRunIt:
       'Corra este comando no seu próprio terminal, não num separador de terminal do escritório. Antes de carregar em Enter, confirme que a linha que colou é a que aparece aqui.',
     skip: 'Usar o que está instalado',
+    clear: 'Retirar da lista',
     ranCommand:
       'Já correu o comando? Escolha Usar o que está instalado e o agente procura a ferramenta.',
     decline: 'Recusar',
@@ -1275,7 +1277,8 @@ export const pt: Dictionary = {
       'Ainda a instalar, para lá do tempo limite: as outras instalações esperam que termine. Se houver uma janela de permissão aberta, responda-lhe ou feche-a.',
     unconfirmed:
       'A instalação terminou sem erro, mas o escritório não a conseguiu confirmar. Verifique que a ferramenta funciona antes de contar com ela.',
-    installedOther: 'Instalada. Aprovada a versão {{approved}}, instalada a versão {{installed}}.',
+    installedOther:
+      'Instalada. Aprovada a versão {{approved}}; este computador tem a versão {{installed}}.',
     installedVersion: 'Instalada a versão {{installed}}.',
     installedUnknown: 'Instalada, versão desconhecida.',
     restartPending:
@@ -1316,6 +1319,8 @@ export const pt: Dictionary = {
       'task-closed': 'Todas as tarefas que a pediram fecharam antes de a instalação começar.',
       'office-error':
         'O escritório falhou ao correr a instalação. Verifique se a ferramenta existe antes de aprovar de novo.',
+      'not-recorded':
+        'O Cubo não conseguiu registar que a instalação ia começar, por isso nada foi executado.',
     },
     cannotInstall: 'O escritório não consegue instalar isto aqui: {{message}}',
     cannotInstallIds: 'Ids de pacote que pode instalar à sua maneira: {{ids}}',

@@ -1204,6 +1204,7 @@ export const en = {
     publisherUnchecked: 'Reported by the package manager, not checked',
     notInstalling: 'The office does not run this install here: you run the command yourself.',
     decided: {
+      cleared: '{{tool}}: removed from the list.',
       approved: '{{tool}}: approved. Its task shows how the install goes.',
       skipped: '{{tool}}: the agent checks for it, and goes on without it if it isn’t there.',
       declined: 'Declined {{tool}} on this floor.',
@@ -1228,6 +1229,7 @@ export const en = {
     youRunIt:
       'Run this command in your own terminal, not in an office terminal tab. Before you press Enter, check that the line you pasted is the one shown here.',
     skip: 'Use what’s installed',
+    clear: 'Remove from the list',
     ranCommand: 'Ran the command? Choose Use what’s installed and the agent checks for it.',
     decline: 'Decline',
     copy: 'Copy command',
@@ -1248,7 +1250,7 @@ export const en = {
       'Still installing, past its time limit: other installs wait until it ends. If a permission window is open, answer or close it.',
     unconfirmed:
       'The install ended without an error, but the office could not confirm it. Check that the tool runs before you rely on it.',
-    installedOther: 'Installed. Approved {{approved}}, installed {{installed}}.',
+    installedOther: 'Installed. Approved {{approved}}; this computer has {{installed}}.',
     installedVersion: 'Installed {{installed}}.',
     installedUnknown: 'Installed, version unknown.',
     restartPending: 'Restart this computer to finish: the tool may not work until then.',
@@ -1287,6 +1289,7 @@ export const en = {
       'task-closed': 'Every task that asked for it closed before the install began.',
       'office-error':
         'The office failed while running the install. Check whether the tool is there before you approve again.',
+      'not-recorded': 'Cubo could not record that the install was starting, so nothing ran.',
     },
     cannotInstall: 'The office cannot install this here: {{message}}',
     cannotInstallIds: 'Package ids you can install in your own way: {{ids}}',

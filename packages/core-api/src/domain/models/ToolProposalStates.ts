@@ -3,7 +3,7 @@ import type { ToolProposalState } from './ToolProposal';
 
 const MOVES: Readonly<Record<ToolProposalState, readonly ToolProposalState[]>> = {
   pending: ['approved', 'skipped', 'declined', 'cannot-install'],
-  approved: ['installing', 'expired', 'failed'],
+  approved: ['installing', 'expired', 'failed', 'declined'],
   installing: ['installed', 'failed', 'cancelled'],
   installed: [],
   failed: ['approved', 'skipped', 'declined'],
