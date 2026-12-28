@@ -2366,9 +2366,9 @@ export const pt: Dictionary = {
     mayApply: 'Pode enquadrar-se na sua regra:',
     unchecked: 'Estas regras de bloqueio não foram verificadas por completo para este pedido:',
     confirm: {
-      question: 'Permitir apesar de estas regras não terem sido verificadas por completo?',
+      question: 'Autorizar apesar de estas regras não terem sido verificadas por completo?',
       cancel: 'Cancelar',
-      allow: 'Permitir mesmo assim',
+      allow: 'Autorizar mesmo assim',
     },
     uncheckedCard:
       'Estas regras de bloqueio não foram verificadas por completo para este pedido e podiam tê-lo recusado:',

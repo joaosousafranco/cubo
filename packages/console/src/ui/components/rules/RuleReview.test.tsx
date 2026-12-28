@@ -349,9 +349,9 @@ describe('what the rule reviewer said', () => {
       // Assert
       expect(
         screen.getByRole('alertdialog', {
-          name: 'Permitir apesar de estas regras não terem sido verificadas por completo?',
+          name: 'Autorizar apesar de estas regras não terem sido verificadas por completo?',
         }),
-      ).toHaveTextContent('CancelarPermitir mesmo assim');
+      ).toHaveTextContent('CancelarAutorizar mesmo assim');
     });
 
     it('says which block rules were not fully checked in Portuguese', async () => {
