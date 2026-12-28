@@ -109,7 +109,7 @@ export function AppPage({
     const measure = () => {
       const handle = own.querySelector<HTMLElement>('[role="separator"]')!;
       const gap = Number.parseFloat(getComputedStyle(screen).rowGap) || 0;
-      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
       const free = screen.clientHeight - gap - handle.offsetHeight;
       // Nothing measured (not laid out yet) leaves the window as the limit.
       setRoom(screen.clientHeight > 0 ? { free, rem } : undefined);
