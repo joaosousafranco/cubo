@@ -351,6 +351,9 @@ describe('RuleMatching', () => {
       '/work/app/src//..//package-lock.json',
       '/elsewhere/../work/app/package-lock.json',
       '../app/../app/./config/.env',
+      '../app/package-lock.json',
+      '/../work/app/package-lock.json',
+      '../../work/app/package-lock.json',
     ])('reads the path %s for what it names', (path) => {
       // Act
       const broken = models.ruleMatching.brokenLimit(
@@ -361,6 +364,21 @@ describe('RuleMatching', () => {
 
       // Assert
       expect(broken).toBeDefined();
+    });
+
+    it.each([
+      ['C:\\work\\app', 'C:\\..\\work\\app\\package-lock.json'],
+      ['C:\\work\\app', '..\\app\\package-lock.json'],
+    ])('reads under %s the path %s for what it names', (root, path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: [path] },
+        root,
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
     });
 
     it('finds a command limit a command breaks, whatever its spacing and case', () => {

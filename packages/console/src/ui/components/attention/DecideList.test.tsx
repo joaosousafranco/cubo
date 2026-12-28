@@ -558,6 +558,17 @@ describe('DecideList', () => {
     expect(screen.getByText(/^Part of this request was not read/)).toBeInTheDocument();
   });
 
+  it('says on its row that the agent asked under another title than a rule has', () => {
+    // Arrange
+    const request = aRequest({ otherTitle: true });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText(/^One of your rules has this title/)).toBeInTheDocument();
+  });
+
   it('says where a request’s detail was cut, and by how much', () => {
     // Arrange
     const request = aRequest({ detail: 'abc', detailCut: 5 });

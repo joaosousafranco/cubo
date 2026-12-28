@@ -10,8 +10,6 @@ import { AlwaysNotOfferedFailure } from '../../models/AlwaysNotOfferedFailure';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ExactRequests, type TaskFolderKind } from '../../models/ExactRequests';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { RequestKinds } from '../../models/RequestKinds';
 import type { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import type { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
@@ -25,6 +23,8 @@ import {
   PermissionPolicy,
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RequestKinds } from '../../models/RequestKinds';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type { RulePlace } from '../../models/Rule';
 import type { StorageFailure } from '../../models/StorageFailure';
@@ -36,6 +36,7 @@ import type {
   PermissionRequest,
   Reported,
   Task,
+  Unlocated,
 } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
@@ -121,6 +122,8 @@ export type GoneAhead = {
   readonly detail?: string;
   /** How many characters the text leaves out. */
   readonly detailCut?: number;
+  /** Part of the request was not read, so the text is not all it did. */
+  readonly partlyUnread?: true;
 };
 
 /** Knows the limits a task may not break: the one a request breaks, if any. */
@@ -190,7 +193,8 @@ export class PermissionDesk {
     taskId: string,
     request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
       CommandWords &
-      Reported & { readonly starts?: AskedCommand },
+      Reported &
+      Unlocated & { readonly starts?: AskedCommand },
     reviewInput?: ReviewInput,
   ): Promise<DeskDecision> {
     const task = this.journal.get(taskId);
@@ -210,6 +214,8 @@ export class PermissionDesk {
       // What the reports filled in is for deciding here: the card shows the request as filled in.
       asAsked,
       reportedKind,
+      // For a workshop alone.
+      unlocated: _unlocated,
       // What “Always” covers is the office's to say.
       always: _always,
       digest: _digest,
@@ -259,6 +265,7 @@ export class PermissionDesk {
     }
     const read = { ...full, ...reported };
     const exact = this.exactRequests.ofRequest(read, reviewInput, this.folderKind(task));
+    const otherTitle = await this.coveredButForItsTitle(taskId, read, { commandParts, caretless });
     const ruled = await this.ruled(taskId, read, { commandParts, caretless }, exact);
     // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
     if (!ruled || this.ended(ruled.task)) return CANCELLED;
@@ -289,8 +296,9 @@ export class PermissionDesk {
       ...(full.toolKind === 'execute' && starts && !full.partlyUnread ? { starts } : {}),
       ...(exact ? { exact } : {}),
     };
+    const card = otherTitle ? { ...full, otherTitle } : full;
     return (
-      this.wait(ruled.task, full, dial.kind, passing) ?? {
+      this.wait(ruled.task, card, dial.kind, passing) ?? {
         ...this.refusalOf(full),
         unasked: QUEUE_FULL_TOLD,
       }
@@ -304,6 +312,22 @@ export class PermissionDesk {
   ): string | undefined {
     if (new Set(offered.map(({ id }) => id)).size < offered.length) return SHARED_ANSWER_ID;
     return offered.length > 0 && once.length === 0 ? NO_ONCE_ANSWER : undefined;
+  }
+
+  /**
+   * Whether a rule typed for the title on the card would have let the request go ahead, had the agent asked under that
+   * title: the card says so, as it otherwise shows a title a rule names and asks all the same.
+   */
+  private async coveredButForItsTitle(
+    taskId: string,
+    request: PermissionRequest & Reported,
+    words: Pick<CommandWords, 'commandParts' | 'caretless'>,
+  ): Promise<true | undefined> {
+    const { title, asAsked } = request;
+    if (!asAsked || asAsked.title === title) return undefined;
+    const asShown = { ...request, asAsked: { ...asAsked, title } };
+    const ruled = await this.ruled(taskId, asShown, words, undefined, ['allow']);
+    return ruled?.standing && ruled.dial.decision?.outcome === 'selected' ? true : undefined;
   }
 
   /**
@@ -925,6 +949,7 @@ export class PermissionDesk {
       ...(title.more ? { titleCut: title.more } : {}),
       ...(whole ? { detail: this.written.writtenOut(text.shown) } : {}),
       ...(left ? { detailCut: left } : {}),
+      ...(request.partlyUnread ? { partlyUnread: true as const } : {}),
     });
   }
 

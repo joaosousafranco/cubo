@@ -129,6 +129,23 @@ describe('ActingLog', () => {
     });
   });
 
+  it('keeps on the act that part of the request was not read', () => {
+    // Arrange
+    const { log } = setup();
+
+    // Act
+    log.goneAhead({
+      task: aTask(),
+      kind: 'commit',
+      level: 'ask',
+      title: 'git push',
+      partlyUnread: true,
+    });
+
+    // Assert
+    expect(log.list()[0]?.partlyUnread).toBe(true);
+  });
+
   it('tells about other actions without logging them, and keeps quiet about an approved plan', () => {
     // Arrange
     const { log, events } = setup();

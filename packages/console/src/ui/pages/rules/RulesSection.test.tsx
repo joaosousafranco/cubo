@@ -352,6 +352,35 @@ describe('RulesSection', () => {
       });
     });
 
+    it.each([
+      ['en', /^Made .*26.*/],
+      ['pt-PT', /^Criada em .*26.*/],
+    ])(
+      'says in %s when each “Always” rule was made, as two may share a title',
+      async (language, made) => {
+        // Arrange
+        await reactAct(() => i18n.changeLanguage(language));
+
+        // Act
+        renderSection({
+          rules: [
+            { ...EXACT, createdAt: '2026-12-26T10:00:00.000Z' },
+            { ...EXACT, id: 'later', createdAt: '2026-12-27T10:00:00.000Z' },
+            { ...OLD, createdAt: '2026-12-28T10:00:00.000Z' },
+          ],
+        });
+
+        // Assert
+        const dates = screen.getAllByText(/^(Made|Criada em) /).map((date) => date.textContent);
+        expect({ count: dates.length, different: new Set(dates).size }).toEqual({
+          count: 2,
+          different: 2,
+        });
+        expect(dates[0]).toMatch(made);
+        await reactAct(() => i18n.changeLanguage('en'));
+      },
+    );
+
     it('marks a rule from before as needing confirming again, says how, and lets it be removed', async () => {
       // Arrange
       const client = new FakeOfficeClient();
@@ -680,6 +709,25 @@ describe('RulesSection', () => {
         tab: 'Acting as you3',
         location: '/library?tab=rules&rules=acting&person=staff-1&task=task-1',
       });
+    });
+
+    it('says on an act that part of its request was not read, and on no other', () => {
+      // Act
+      renderSection(
+        {
+          acting: [
+            { ...act, partlyUnread: true },
+            { ...act, id: 'a2' },
+          ],
+        },
+        '/library?tab=rules&rules=acting',
+      );
+
+      // Assert
+      const rows = screen.getAllByRole('listitem');
+      expect(
+        rows.map((row) => Boolean(within(row).queryByText(/^Part of this request was not read/))),
+      ).toEqual([true, false]);
     });
 
     it.each([

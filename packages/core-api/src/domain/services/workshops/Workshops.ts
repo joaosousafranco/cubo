@@ -343,6 +343,7 @@ export class Workshops {
       commandParts: _parts,
       asAsked: _asAsked,
       reportedKind: _reportedKind,
+      unlocated: _unlocated,
       ...asked
     } = request;
     // For reading only, as on a task's card: the answer goes back by the option's id.

@@ -70,9 +70,9 @@ import { PermissionPolicy } from '../src/domain/models/PermissionPolicy';
 import { PlaybookRules } from '../src/domain/models/PlaybookRules';
 import { ProposedPlans } from '../src/domain/models/ProposedPlans';
 import { RegistryPage } from '../src/domain/models/RegistryPage';
-import { RequestKinds } from '../src/domain/models/RequestKinds';
 import { Repeat } from '../src/domain/models/Repeat';
 import { RepositorySkills } from '../src/domain/models/RepositorySkills';
+import { RequestKinds } from '../src/domain/models/RequestKinds';
 import { Review } from '../src/domain/models/Review';
 import { Rewind } from '../src/domain/models/Rewind';
 import { RuleMatching } from '../src/domain/models/RuleMatching';
@@ -205,11 +205,7 @@ export class TestModels {
   readonly eventPayload = new EventPayload();
   readonly eventLogs = new EventLogs();
   readonly requestKinds = new RequestKinds();
-  readonly permissionPolicy = new PermissionPolicy(
-    this.autonomy,
-    this.eventPin,
-    this.requestKinds,
-  );
+  readonly permissionPolicy = new PermissionPolicy(this.autonomy, this.eventPin, this.requestKinds);
   readonly playbookRules = new PlaybookRules(this.skillFiles);
   readonly registryPage = new RegistryPage();
   readonly taskRepeatRounds = new TaskRepeatRounds();

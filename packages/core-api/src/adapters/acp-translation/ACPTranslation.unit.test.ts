@@ -512,6 +512,22 @@ describe('ACPTranslation', () => {
       expect(request.paths).toEqual(paths);
     });
 
+    it.each([
+      ['no location', {}, true],
+      ['an empty list of locations', { locations: [] }, true],
+      ['a location', { locations: [{ path: '/w/a' }] }, undefined],
+    ])('marks a request that names a file with %s', (_case, located, unlocated) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', rawInput: { path: '/w/a' }, ...located },
+        options: [],
+      });
+
+      // Assert
+      expect(request.unlocated).toBe(unlocated);
+    });
+
     it('takes no path from an input key that names none', () => {
       // Act
       const request = translation.permissionRequestFrom({

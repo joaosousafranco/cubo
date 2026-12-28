@@ -48,12 +48,7 @@ const deep = () => {
 
 function withoutKey() {
   const key: ProposalKey = { key: () => Fail(new StorageFailure(new Error('no key'))) };
-  return new ExactRequests(
-    models.ruleReviewing,
-    models.payloadSecrets,
-    key,
-    models.requestKinds,
-  );
+  return new ExactRequests(models.ruleReviewing, models.payloadSecrets, key, models.requestKinds);
 }
 
 describe('ExactRequests', () => {
@@ -218,11 +213,11 @@ describe('ExactRequests', () => {
       // Arrange
       const key: ProposalKey = { key: () => Ok('another office’s key') };
       const elsewhere = new ExactRequests(
-    models.ruleReviewing,
-    models.payloadSecrets,
-    key,
-    models.requestKinds,
-  );
+        models.ruleReviewing,
+        models.payloadSecrets,
+        key,
+        models.requestKinds,
+      );
 
       // Act
       const digests = [exactRequests, elsewhere].map((each) =>

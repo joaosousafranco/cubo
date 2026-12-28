@@ -190,6 +190,22 @@ describe('WorkshopRules', () => {
     expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
   });
 
+  it('refuses a write that reports no location, whatever its change or input names', () => {
+    // Arrange
+    const request = {
+      toolKind: 'edit' as const,
+      paths: ['/w/1/AGENT.md'],
+      unlocated: true as const,
+      options: OPTIONS,
+    };
+
+    // Act
+    const answer = models.workshopRules.workshopDecision(request, '/w/1');
+
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
+  });
+
   it.each([
     ['AGENT.md', 'yes'],
     ['./AGENT.md', 'yes'],
@@ -199,6 +215,11 @@ describe('WorkshopRules', () => {
     ['~/AGENT.md', 'no'],
     ['\\\\host\\share', 'no'],
     ['C:AGENT.md', 'no'],
+    ['file:///etc/passwd', 'no'],
+    ['$HOME/AGENT.md', 'no'],
+    ['%USERPROFILE%\\AGENT.md', 'no'],
+    [' /etc/passwd', 'no'],
+    ['a\n/etc/passwd', 'no'],
   ])('reads the path %s from the workshop’s own folder', (path, expected) => {
     // Act
     const answer = models.workshopRules.workshopDecision(

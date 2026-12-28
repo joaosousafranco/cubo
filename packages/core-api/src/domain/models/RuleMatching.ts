@@ -125,7 +125,7 @@ export class RuleMatching {
       // As written, and as what it names: `.` and `..` never hide a file from its limit.
       const paths = (request.paths ?? []).flatMap((path) => [
         this.relativeTo(root, path),
-        this.relativeTo(root, this.resolved(path)),
+        this.relativeTo(root, this.resolved(root, path)),
       ]);
       const edited = limits.find(
         (rule) =>
@@ -231,16 +231,20 @@ export class RuleMatching {
     return slashed.startsWith(`${base}/`) ? slashed.slice(base.length + 1) : slashed;
   }
 
-  /** A path with its empty, `.` and `..` parts worked out; a `..` with nothing before it stays. */
-  private resolved(path: string): string {
-    const slashed = path.replace(/\\/g, '/');
+  /**
+   * The whole path a path names, a relative one read from `root`, with its empty, `.` and `..` parts worked out. A `..`
+   * never goes above where the path starts.
+   */
+  private resolved(root: string, path: string): string {
+    const given = path.replace(/\\/g, '/');
+    const whole = /^(?:\/|[A-Za-z]:)/.test(given) ? given : `${root.replace(/\\/g, '/')}/${given}`;
+    const kept = /^[A-Za-z]:/.test(whole) ? 1 : 0;
     const parts: string[] = [];
-    for (const part of slashed.split('/')) {
-      if (part === '' || part === '.') continue;
-      if (part === '..' && parts.length > 0 && parts.at(-1) !== '..') parts.pop();
-      else parts.push(part);
+    for (const part of whole.split('/')) {
+      if (part === '..') parts.splice(Math.max(kept, parts.length - 1), 1);
+      else if (part !== '' && part !== '.') parts.push(part);
     }
-    return `${slashed.startsWith('/') ? '/' : ''}${parts.join('/')}`;
+    return `${whole.startsWith('/') ? '/' : ''}${parts.join('/')}`;
   }
 
   private escapeRegExp(text: string): string {

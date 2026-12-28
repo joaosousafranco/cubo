@@ -3878,6 +3878,74 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
     expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
   });
 
+  it('keeps on what went ahead as you that part of it was not read', async () => {
+    // Arrange
+    const { journal, permissions, goneAhead } = await watched({ runMode: 'yolo' });
+    void permissions.ask('task-1', {
+      ...REQUEST,
+      title: 'git push',
+      toolKind: 'execute',
+      partlyUnread: true,
+    });
+    await flush();
+
+    // Act
+    permissions.answer('task-1', cardOf(journal), 'ok');
+
+    // Assert
+    expect(goneAhead.mock.calls.map(([action]) => action.partlyUnread)).toEqual([true]);
+  });
+
+  describe('that a typed rule of its title does not cover', () => {
+    const TYPED = aRule({ kind: 'allow', byTitle: true, title: 'Publish', text: 'Publish' });
+    const ASKED_OTHERWISE = {
+      ...REQUEST,
+      title: 'Publish',
+      asAsked: { title: 'Permission requested' },
+    };
+    const typed = {
+      broken: async () => undefined,
+      allowed: async (...[_task, request, digest]: Parameters<LimitKeeper['allowed']>) =>
+        models.ruleMatching.allowedBy([TYPED], request, digest),
+    };
+
+    it('says on its card that the agent asked under another title', async () => {
+      // Arrange
+      const { permissions, pending } = await watched({}, { limits: typed });
+
+      // Act
+      void permissions.ask('task-1', ASKED_OTHERWISE);
+      await flush();
+
+      // Assert
+      expect(pending()?.otherTitle).toBe(true);
+    });
+
+    it.each([
+      ['no rule has the title on the card', {}, { ...ASKED_OTHERWISE, title: 'Deploy' }],
+      ['the title it asked with is the one shown', {}, { ...REQUEST, title: 'Deploy' }],
+      ['part of it was not read', {}, { ...ASKED_OTHERWISE, partlyUnread: true as const }],
+      [
+        'a rule would not answer it, with two ways to allow it once',
+        {},
+        {
+          ...ASKED_OTHERWISE,
+          options: [...REQUEST.options, { id: 'ok2', name: 'Always', kind: 'allow_once' as const }],
+        },
+      ],
+    ])('says nothing of it where %s', async (_, how, request) => {
+      // Arrange
+      const { permissions, pending } = await watched(how, { limits: typed });
+
+      // Act
+      void permissions.ask('task-1', request);
+      await flush();
+
+      // Assert
+      expect([pending()?.title, pending()?.otherTitle]).toEqual([request.title, undefined]);
+    });
+  });
+
   describe('part of which was not read', () => {
     const UNREAD = { ...REQUEST, partlyUnread: true as const };
     const INPUT = { title: 'Run tests', input: { command: 'Run tests' } };

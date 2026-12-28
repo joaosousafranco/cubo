@@ -2286,6 +2286,7 @@ export const en = {
     request: 'Request',
     requestPlaceholder: 'Run npm test',
     goesAhead: 'Any request with exactly this title goes ahead without asking:',
+    madeOn: 'Made {{at}}',
     goesAheadExact: 'This exact request goes ahead without asking.',
     oldRequest: 'Request:',
     byTitleHint:
@@ -3032,7 +3033,9 @@ export const en = {
     allowAll: 'Allow all',
     allow: 'Allow',
     partlyUnread:
-      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do.',
+      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always”.',
+    otherTitle:
+      'One of your rules has this title, but the agent asked under another one, so the rule does not cover this request.',
     always: 'Always on this floor',
     alwaysHint:
       'Allows this very request from now on: the same title, text, kind, tool input and files. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',

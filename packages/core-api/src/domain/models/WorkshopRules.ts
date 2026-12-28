@@ -28,8 +28,11 @@ import {
 } from './Playbook';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
-import type { PermissionRequest } from './Task';
+import type { PermissionRequest, Unlocated } from './Task';
 import { DRAFT_FILES, type RuleDraft } from './Workshop';
+
+/** Names with no leading dot or space, one under another, and `./` before them or not. */
+const PLAIN_RELATIVE_PATH = /^(?:\.[/\\])*[\w-][\w .-]*(?:[/\\][\w-][\w .-]*)*$/;
 
 /** The words of a list as prose: `a, b or c`. */
 /** The kinds a workshop drafts: a rule written as a sentence is not drafted as a RULE.md. */
@@ -193,10 +196,10 @@ export class WorkshopRules {
 
   /** As `isInside`, for a path a request names: a relative one is read from the workshop's own folder. */
   private writesInside(path: string, folder: string): boolean {
-    // Rooted, on a drive of its own, or under a home folder: not relative.
-    if (/^(?:[/\\~]|[A-Za-z]:)/.test(path)) return this.isInside(path, folder);
-    const within = path.replace(/^(?:\.[/\\])+/, '');
-    return this.isInside(`${folder}/${within}`, folder);
+    // Rooted or on a drive: not relative.
+    if (/^(?:[/\\]|[A-Za-z]:[/\\])/.test(path)) return this.isInside(path, folder);
+    // Only plain names: nothing a tool could read as another place, such as a scheme, a variable or a home folder.
+    return PLAIN_RELATIVE_PATH.test(path);
   }
 
   /**
@@ -205,7 +208,7 @@ export class WorkshopRules {
    * work.
    */
   workshopDecision(
-    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths' | 'partlyUnread'>,
+    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths' | 'partlyUnread'> & Unlocated,
     folder: string,
   ): PermissionDecision {
     // Nobody is there to choose between two ways of allowing once.
@@ -216,7 +219,7 @@ export class WorkshopRules {
       request.toolKind === 'edit' || request.toolKind === 'delete' || request.toolKind === 'move';
     const paths = request.paths ?? [];
     const inside = paths.length > 0 && paths.every((path) => this.writesInside(path, folder));
-    if (!writes || request.partlyUnread || !inside) {
+    if (!writes || request.partlyUnread || request.unlocated || !inside) {
       return this.permissionPolicy.readOnlyDecision(request);
     }
     return this.permissionPolicy.readOnlyDecision({ ...request, toolKind: 'read' });

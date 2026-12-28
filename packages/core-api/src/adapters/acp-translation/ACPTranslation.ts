@@ -316,6 +316,7 @@ export class ACPTranslation {
       ...(detail ? { detail } : {}),
       ...(detailCut === undefined ? {} : { detailCut }),
       ...(paths.length > 0 ? { paths } : {}),
+      ...(paths.length > 0 && !toolCall.locations?.length ? { unlocated: true as const } : {}),
       ...this.withLineRead(this.commandWordsOf(toolCall), toolCall, detailCut),
       ...this.commandPartsOf(toolCall),
       ...this.startsOf(toolCall, detail),

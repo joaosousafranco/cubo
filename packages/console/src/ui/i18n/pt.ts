@@ -2329,6 +2329,7 @@ export const pt: Dictionary = {
     request: 'Pedido',
     requestPlaceholder: 'Run npm test',
     goesAhead: 'Qualquer pedido com exatamente este título avança sem perguntar:',
+    madeOn: 'Criada em {{at}}',
     goesAheadExact: 'Este pedido, tal e qual, avança sem perguntar.',
     oldRequest: 'Pedido:',
     byTitleHint:
@@ -3095,7 +3096,9 @@ export const pt: Dictionary = {
     allowAll: 'Autorizar todos',
     allow: 'Autorizar',
     partlyUnread:
-      'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria.',
+      'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
+    otherTitle:
+      'Uma das suas regras tem este título, mas o agente fez o pedido com outro, por isso a regra não abrange este pedido.',
     always: 'Sempre neste piso',
     alwaysHint:
       'Autoriza este mesmo pedido daqui em diante: o mesmo título, texto, tipo, dados da ferramenta e ficheiros. Para abranger pedidos pelo título, escreva uma regra em Regras. O escritório continua a verificar os seus limites em cada pedido.',
