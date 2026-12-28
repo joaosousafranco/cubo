@@ -1748,6 +1748,21 @@ describe('ACPTranslation, how a tool’s input is written on the card', () => {
     );
   });
 
+  it('gives the limits the line of a long input that names no title and no value', () => {
+    // Arrange
+    const rawInput = Object.fromEntries(Array.from({ length: 300 }, (_, at) => [`k${at}`, '']));
+
+    // Act
+    const request = translation.permissionRequestFrom({
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1', rawInput },
+      options: [],
+    });
+
+    // Assert
+    expect(request.commandContext).toEqual([expect.stringMatching(/^\n\{ "k0": ""/)]);
+  });
+
   it.each<[string, Partial<acp.ToolCallUpdate>]>([
     ['there is no input', {}],
     [
