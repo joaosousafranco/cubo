@@ -208,7 +208,7 @@ export const docsEn = {
           t3: 'Agents type only into terminal tabs they opened themselves. They cannot type into, read or close a tab you opened.',
           t4: 'Agents cannot open Cubo’s own console in the browser. To test another Cubo, run it on another port and data folder.',
           t5: 'After you answer, Cubo checks what an agent’s click, typing, choice or key press would act on again, just before it does it and, for a click, while the button is pressed down. If that, or the page address, has changed, you are asked again or the action is not done. When Cubo finds a frame or embedded content over the element, it does not click. A menu or layer that the press itself opens over the button does not make Cubo cancel the press: the agent is told that something came over it.',
-          t6: 'The card shows the page and the address Cubo read for a link or a form, never a username or password written in a web address, and says when part of it was not read. What a page’s own code does with a click or a key can’t be known. Scripts an agent runs itself are not checked this way.',
+          t6: 'The card shows the page and the address Cubo read for a link or a form, never a username or password written in a web address, and says when part of it was not read. What a page’s own code does with a click or a key can’t be known. A countdown on a button, such as 00:59 or 59s, that only ran down by the time that passed does not make Cubo ask again. Scripts an agent runs itself are not checked this way.',
         },
       },
     },

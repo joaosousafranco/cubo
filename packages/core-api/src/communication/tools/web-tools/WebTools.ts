@@ -25,6 +25,8 @@ import { LimitRefusal } from '../office-tool/LimitRefusal';
 import { type OfficeTool, ToolRefusal } from '../office-tool/OfficeTool';
 import { ToolFamily } from '../tool-family/ToolFamily';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Countdowns } from './Countdowns';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type PageCommand, PageScripts } from './PageScripts';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WebKeys } from './WebKeys';
@@ -128,6 +130,8 @@ type Read = Seen & {
   readonly url?: string | undefined;
   readonly label?: string | undefined;
   readonly unread?: readonly string[] | undefined;
+  /** When it was read, in the office's own milliseconds. */
+  readonly readAt?: number | undefined;
 };
 
 type Point = Read & {
@@ -145,7 +149,7 @@ type Point = Read & {
  */
 type Clicked = 'clicked' | 'came-over' | 'covered';
 
-type Focused = z.output<typeof focusedShape>;
+type Focused = z.output<typeof focusedShape> & { readonly readAt: number };
 
 /**
  * The floor browser for agents, Playwright-like: the same tabs the user watches live in the dock. Reading a page,
@@ -164,6 +168,7 @@ export class WebTools extends ToolFamily {
     private readonly keys: WebKeys,
     private readonly office: OfficeAddresses,
     private readonly browser: Browser,
+    private readonly countdowns: Countdowns,
   ) {
     super();
   }
@@ -818,10 +823,20 @@ export class WebTools extends ToolFamily {
     }
   }
 
-  /** Whether two reads show the same element doing the same thing on the same page, wherever it now is on screen. */
+  /**
+   * Whether two reads show the same element doing the same thing on the same page, wherever it now is on screen. Its
+   * words may differ only where a countdown in them ran down with the time between the two.
+   */
   private sameRead(approved: Read, now: Read): boolean {
-    const words = ({ label, text }: Read) => JSON.stringify([label, text]);
-    return words(approved) === words(now) && this.sameRoute(approved, now);
+    const passed = (now.readAt ?? 0) - (approved.readAt ?? 0);
+    const same = (was: string | undefined, is: string | undefined) =>
+      was === is ||
+      (was !== undefined && is !== undefined && this.countdowns.ranDown(was, is, passed));
+    return (
+      same(approved.label, now.label) &&
+      same(approved.text, now.text) &&
+      this.sameRoute(approved, now)
+    );
   }
 
   /** Whether two reads would send the same things to the same places. */
@@ -924,7 +939,8 @@ export class WebTools extends ToolFamily {
       this.scripts.script({ do: 'focused', limit: MAX_REVIEW_INPUT }),
     );
     if (failure) return Fail(this.refused(failure));
-    return Ok({ focused: focusedShape.safeParse(answer).data });
+    const focused = focusedShape.safeParse(answer).data;
+    return Ok({ focused: focused && { ...focused, readAt: performance.now() } });
   }
 
   private async seated(taskId: string): Promise<Result<TerminalSeat, ToolRefusal>> {
@@ -1039,7 +1055,7 @@ export class WebTools extends ToolFamily {
     }
     if (!point.visible)
       return Fail(new ToolRefusal(`${point.label} is not visible, so it cannot be used.`));
-    return Ok(point);
+    return Ok({ ...point, readAt: performance.now() });
   }
 
   private async inputs(
