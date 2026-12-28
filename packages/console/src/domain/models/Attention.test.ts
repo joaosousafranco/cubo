@@ -189,6 +189,23 @@ describe('Attention', () => {
     expect(standing).toEqual([true, true, false, true]);
   });
 
+  it('keeps a failed install waiting since it was approved, until it is answered', () => {
+    // Arrange
+    const install = { approvedVersion: '1.7.1', approvedAt: '2026-12-12T11:00:00.000Z' };
+    const failed = aToolProposal({ id: 'a', state: 'failed', install });
+    const others = (['cancelled', 'expired', 'approved', 'installing', 'installed'] as const).map(
+      (state) => aToolProposal({ id: state, state, install }),
+    );
+
+    // Act
+    const decisions = attention.decisions(aSnapshot({ toolProposals: [failed, ...others] }));
+
+    // Assert
+    expect(decisions).toEqual([
+      { kind: 'tool', key: 'tool:a', proposal: failed, since: install.approvedAt },
+    ]);
+  });
+
   it('waits on a tool proposal that is pending or cannot be installed, and on no other', () => {
     // Arrange
     const waiting = aToolProposal({ id: 'a', createdAt: '2026-12-12T10:00:00.000Z' });

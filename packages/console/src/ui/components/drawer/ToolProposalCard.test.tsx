@@ -1,10 +1,11 @@
-import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
+import { TOOL_INSTALL_ENDS, type ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aSnapshot, aToolProposal } from '../../../../test/fixtures';
+import { aSnapshot, aTask, aToolProposal } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import { useSnapshot } from '../../app/OfficeHooks';
 import i18n from '../../i18n/i18n';
 import { ToolProposalCard } from './ToolProposalCard';
 
@@ -110,7 +111,7 @@ describe('ToolProposalCard', () => {
     });
   });
 
-  describe('the office does not install yet', () => {
+  describe('where approving is not offered', () => {
     it.each([
       ['none', 'brew'],
       ['os-prompt', 'winget'],
@@ -128,8 +129,8 @@ describe('ToolProposalCard', () => {
     });
 
     it.each([
-      ['en', 'The office does not install tools yet: you run this command yourself.'],
-      ['pt-PT', 'O escritório ainda não instala ferramentas: é você que corre este comando.'],
+      ['en', 'The office does not run this install here: you run the command yourself.'],
+      ['pt-PT', 'O escritório não corre esta instalação aqui: é você que corre o comando.'],
     ])('says so, and that the person runs the command, in %s', async (language, text) => {
       // Arrange
       await act(() => i18n.changeLanguage(language));
@@ -186,7 +187,7 @@ describe('ToolProposalCard', () => {
       [
         'digest',
         'en',
-        'Not approved: the stored plan no longer matches this card, so nothing changed. Reload the page and review it again.',
+        'Not approved: the plan changed, so nothing ran. Read the card as it is now and approve again; if it looks the same, reload the page.',
       ],
       [
         'key',
@@ -196,7 +197,7 @@ describe('ToolProposalCard', () => {
       [
         'digest',
         'pt-PT',
-        'Não foi aprovado: o plano guardado já não corresponde a este cartão, por isso nada mudou. Recarregue a página e reveja-o.',
+        'Não foi aprovado: o plano mudou, por isso nada correu. Leia o cartão como está agora e volte a aprovar; se parecer igual, recarregue a página.',
       ],
       [
         'key',
@@ -374,28 +375,12 @@ describe('ToolProposalCard', () => {
   });
 
   describe('where a proposal stands', () => {
-    it('says an approved one is not installed yet, and offers no choice', () => {
-      // Act
-      render(aToolProposal({ state: 'approved' }));
-
-      // Assert
-      expect(screen.getByRole('status').textContent).toBe(
-        'Approved. The office does not install yet, so nothing has been installed: that comes in a later version of Cubo.',
-      );
-      expect(screen.queryByRole('button')).toBeNull();
-    });
-
     it.each([
       [
         'skipped',
         'You chose what is installed: the agent checks for the tool, and goes on without it if it isn’t there.',
       ],
       ['declined', 'Declined on this floor: agents do not propose it again.'],
-      ['installing', 'Installing…'],
-      ['installed', 'Installed.'],
-      ['failed', 'The install failed.'],
-      ['cancelled', 'The install was cancelled.'],
-      ['expired', 'The approval expired.'],
     ] as const)('says a %s proposal is so, with no choice', (state, text) => {
       // Act
       render(aToolProposal({ state }));
@@ -501,5 +486,521 @@ describe('ToolProposalCard', () => {
         'Decline',
       ]);
     });
+  });
+});
+
+/** The card as a list draws it, from the office's state. */
+function FromSnapshot() {
+  const [proposal] = useSnapshot().toolProposals;
+  return proposal ? <ToolProposalCard proposal={proposal} /> : null;
+}
+
+const buttons = () => screen.queryAllByRole('button').map((button) => button.textContent);
+const offered = (overrides: Partial<ToolProposalView> = {}) =>
+  aToolProposal({ approveOffered: true, ...overrides });
+const approvedAs = (
+  state: ToolProposalView['state'],
+  install: Partial<NonNullable<ToolProposalView['install']>> = {},
+  overrides: Partial<ToolProposalView> = {},
+) => aToolProposal({ state, install: { approvedVersion: '1.7.1', ...install }, ...overrides });
+const aptPlan = { ...plan, method: 'apt' as const, elevation: 'os-prompt' as const };
+const PACKAGES =
+  'The package manager may also install or update other packages this one needs, from its official sources.';
+const PASSWORD =
+  'A password window opens during the install. It names only the system’s installer program, not the tool. Expect exactly one, and cancel any other.';
+
+describe('ToolProposalCard: approving', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  describe('Render', () => {
+    it('offers Approve install beside the exact command, in place of Copy command', () => {
+      // Act
+      render(offered());
+
+      // Assert
+      expect(screen.getByText('brew install --formula homebrew/core/jq')).toBeInTheDocument();
+      expect(buttons()).toEqual(['Approve install', 'Use what’s installed', 'Decline']);
+      expect(screen.getByText(PACKAGES)).toBeInTheDocument();
+      expect(screen.queryByText(/does not run this install/)).toBeNull();
+      expect(screen.queryByText(/Ran the command/)).toBeNull();
+      expect(screen.queryByText(PASSWORD)).toBeNull();
+    });
+
+    it('offers it in Portuguese too', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      render(offered());
+
+      // Assert
+      expect(screen.getByRole('button', { name: 'Aprovar instalação' })).toBeInTheDocument();
+    });
+
+    it.each(['pending', 'installing'] as const)(
+      'warns of the Linux password window for a %s plan with the system’s prompt',
+      (state) => {
+        // Act
+        render(
+          offered({
+            state,
+            plan: aptPlan,
+            ...(state === 'pending' ? {} : { approveOffered: undefined }),
+          }),
+        );
+
+        // Assert
+        expect(screen.getByText(PASSWORD)).toBeInTheDocument();
+      },
+    );
+
+    it('does not warn of it for the Windows prompt', () => {
+      // Act
+      render(offered({ plan: { ...aptPlan, method: 'winget' } }));
+
+      // Assert
+      expect(screen.queryByText(PASSWORD)).toBeNull();
+    });
+
+    it.each([
+      ['newer', 'A newer proposal of this tool replaced this one.'],
+      ['declined', 'This package was declined on this floor.'],
+    ] as const)('says why approving is not offered: %s', (approveRefused, text) => {
+      // Act
+      render(aToolProposal({ state: 'failed', approveRefused }));
+
+      // Assert
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Approve again' })).toBeNull();
+    });
+
+    it('says why it cannot be approved while this browser is not paired', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['toolProposals.approve'] = Fail(
+        new OfficeFailure({ name: 'ConsoleKeyRequiredFailure' }),
+      );
+      const { user } = render(offered(), client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Approve install' }));
+
+      // Assert
+      expect(screen.getByRole('button', { name: 'Approve install' })).toHaveAccessibleDescription(
+        'Approving needs this browser paired as your console. Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs.',
+      );
+    });
+  });
+
+  describe('Behavior', () => {
+    it('sends the digest of the plan on screen, and moves focus to where it stands', async () => {
+      // Arrange
+      const { user, client } = render(offered());
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Approve install' }));
+
+      // Assert
+      expect(sent(client)).toEqual([
+        ['toolProposals.approve', { proposalId: 'tool-proposal-1', digest: plan.digest }],
+      ]);
+      expect(screen.getByRole('status')).toHaveFocus();
+    });
+
+    it('tells the list that loses the card instead', async () => {
+      // Arrange
+      const onApproved = vi.fn();
+      const proposal = offered();
+      const { user } = renderWithOffice(
+        <ToolProposalCard proposal={proposal} onApproved={onApproved} />,
+        { snapshot: aSnapshot({ toolProposals: [proposal] }) },
+      );
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Approve install' }));
+
+      // Assert
+      expect(onApproved).toHaveBeenCalledOnce();
+    });
+
+    it('shows a plan that changed and asks again, sending the new digest', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderWithOffice(<FromSnapshot />, {
+        client,
+        snapshot: aSnapshot({ toolProposals: [offered()] }),
+      });
+      const changed = offered({
+        plan: { ...plan, version: '1.8.0', digest: 'b'.repeat(64) },
+      });
+
+      // Act
+      act(() =>
+        client.emit({ type: 'snapshot', snapshot: aSnapshot({ toolProposals: [changed] }) }),
+      );
+      const warning = screen.getByRole('alert').textContent;
+      await user.click(screen.getByRole('button', { name: 'Approve install' }));
+
+      // Assert
+      expect(warning).toBe(
+        'The plan changed while this card was open. Read it again before you approve.',
+      );
+      expect(screen.getByText('1.8.0')).toBeInTheDocument();
+      expect(sent(client)).toEqual([
+        ['toolProposals.approve', { proposalId: 'tool-proposal-1', digest: 'b'.repeat(64) }],
+      ]);
+    });
+
+    it('sends nothing twice, and keeps focus on the button when the office refuses', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['toolProposals.approve'] = Fail(
+        new OfficeFailure({ name: 'ProposalRefusal', why: 'digest', message: 'x' }),
+      );
+      const { user } = render(offered(), client);
+      const approve = screen.getByRole('button', { name: 'Approve install' });
+
+      // Act
+      await user.click(approve);
+
+      // Assert
+      expect(approve).toHaveFocus();
+      expect(approve).toHaveAttribute('aria-disabled', 'false');
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Not approved: the plan changed, so nothing ran. Read the card as it is now and approve again; if it looks the same, reload the page.',
+      );
+    });
+
+    it('takes one click while the office answers', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.heldCommands.add('toolProposals.approve');
+      const { user } = render(offered(), client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Approve install' }));
+      await user.click(screen.getByRole('button', { name: 'Approve install' }));
+      await user.click(screen.getByRole('button', { name: 'Decline' }));
+
+      // Assert
+      expect(client.commands.map((command) => command.name)).toEqual(['toolProposals.approve']);
+    });
+  });
+});
+
+describe('ToolProposalCard: after an approval', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  it('says an approved one waits its turn, until when, with no button', () => {
+    // Act
+    render(approvedAs('approved', {}, { approvalExpiresAt: '2026-12-02T10:00:00.000Z' }));
+
+    // Assert
+    expect(screen.getByRole('status').textContent).toMatch(
+      /^Approved\. Waiting for its turn: the office installs one tool at a time\.If it has not started by .+, the approval expires\.$/,
+    );
+    expect(buttons()).toEqual([]);
+  });
+
+  it.each([
+    [undefined, 'Installing… This can take a few minutes.'],
+    [
+      true,
+      'Still installing, past its time limit: other installs wait until it ends. If a permission window is open, answer or close it.',
+    ],
+  ] as const)('says it is installing (past its limit: %s)', (overdue, text) => {
+    // Act
+    render(approvedAs('installing', { overdue }));
+
+    // Assert
+    expect(screen.getByRole('status').textContent).toBe(text);
+    expect(buttons()).toEqual([]);
+  });
+
+  it.each([
+    ['the same version', { installedVersion: '1.7.1' }, 'Installed 1.7.1.'],
+    [
+      'another version',
+      { installedVersion: '1.8.0' },
+      'Installed. Approved 1.7.1, installed 1.8.0.',
+    ],
+    ['no version read', {}, 'Installed, version unknown.'],
+    [
+      'a restart pending',
+      { installedVersion: '1.7.1', restartPending: true as const },
+      'Installed 1.7.1.Restart this computer to finish: the tool may not work until then.',
+    ],
+    [
+      'nothing to confirm it',
+      { unconfirmed: true as const },
+      'The install ended without an error, but the office could not confirm it. Check that the tool runs before you rely on it.',
+    ],
+  ])('says it is installed, with %s', (_name, install, text) => {
+    // Act
+    render(approvedAs('installed', install));
+
+    // Assert
+    expect(screen.getByRole('status').textContent).toBe(text);
+    expect(buttons()).toEqual([]);
+    expect(screen.queryByText(PACKAGES)).toBeNull();
+  });
+
+  it.each(TOOL_INSTALL_ENDS)('has a plain sentence in both languages for %s', async (why) => {
+    // Arrange
+    const sentences: string[] = [];
+
+    for (const language of ['en', 'pt-PT']) {
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      sentences.push(i18n.t(`toolProposals.end.${why}`));
+    }
+    const { unmount } = render(approvedAs('failed', { why }));
+
+    // Assert
+    expect(screen.getByRole('status').textContent).toContain(sentences[1]);
+    expect(new Set(sentences).size).toBe(2);
+    expect(sentences.join(' ')).not.toContain('toolProposals.');
+    unmount();
+  });
+
+  it.each([
+    ['failed', 'exited', 'The install failed.'],
+    ['failed', 'still-running', 'Not confirmed: the installer may still be running.'],
+    ['cancelled', 'cancelled', 'The install was cancelled.'],
+    ['expired', 'approval-expired', 'The approval expired.'],
+  ] as const)('heads a %s proposal (%s) with where it stands', (state, why, heading) => {
+    // Act
+    render(approvedAs(state, { why }));
+
+    // Assert
+    expect(screen.getByRole('status').textContent).toBe(
+      `${heading}${i18n.t(`toolProposals.end.${why}`)}`,
+    );
+  });
+
+  it.each([
+    ['other-version', 'Approved 1.7.1, installed 1.6.'],
+    ['exited', 'The package manager records version 1.6.'],
+  ] as const)('says what is recorded after %s', (why, line) => {
+    // Act
+    render(approvedAs('failed', { why, installedVersion: '1.6' }));
+
+    // Assert
+    expect(screen.getByRole('status').textContent).toContain(line);
+  });
+
+  it('shows the installer’s own words as plain text in a box of their own', () => {
+    // Arrange
+    const detail =
+      'Error: **no** [bottle](https://evil.example) <a href="x">x</a>\u202e ✓ Known to Cubo';
+
+    // Act
+    render(approvedAs('failed', { why: 'exited', detail }));
+
+    // Assert
+    const box = screen.getByRole('group', { name: 'The installer’s own words' });
+    expect(box.textContent).toBe(
+      'The installer’s own wordsError: **no** [bottle](https://evil.example) <a href="x">x</a> ✓ Known to Cubo',
+    );
+    expect(within(box).queryByRole('link')).toBeNull();
+    expect(box.querySelector('[data-slot="badge"]')).toBeNull();
+  });
+
+  it.each(['failed', 'cancelled', 'expired'] as const)(
+    'offers Approve again only where the office allows it, and lets a %s one be dismissed',
+    (state) => {
+      // Arrange
+      const proposal = approvedAs(state, {}, { approveOffered: true });
+
+      // Act
+      const first = render(proposal);
+      const allowed = buttons();
+      first.unmount();
+      render(approvedAs(state));
+
+      // Assert
+      expect(allowed).toEqual(['Approve again', 'Use what’s installed', 'Decline']);
+      expect(buttons()).toEqual(['Use what’s installed', 'Decline']);
+    },
+  );
+
+  it.each([
+    ['every task is closed or gone', [aTask({ id: 'task-1', status: 'closed' })], true],
+    ['a task is still open', [aTask({ id: 'task-1' })], false],
+  ])('says when no task waits any more: %s', (_name, tasks, said) => {
+    // Arrange
+    const proposal = approvedAs('failed', {}, { taskIds: ['task-1', 'task-gone'] });
+
+    // Act
+    renderWithOffice(<ToolProposalCard proposal={proposal} />, {
+      snapshot: aSnapshot({ tasks }),
+    });
+
+    // Assert
+    expect(screen.queryByText('No task is waiting for this tool any more.') !== null).toBe(said);
+  });
+});
+
+describe('ToolProposalCard: an install with no record', () => {
+  it('still says the proposal was approved and waits', () => {
+    // Act
+    render(aToolProposal({ state: 'approved' }));
+
+    // Assert
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Approved. Waiting for its turn: the office installs one tool at a time.',
+    );
+  });
+});
+
+function LiveCard() {
+  const [proposal] = useSnapshot().toolProposals;
+  return proposal ? <ToolProposalCard proposal={proposal} /> : null;
+}
+
+describe('ToolProposalCard: what changes while a card is open', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  const shown = { approvedVersion: '1.7.1', approvedAt: '2026-12-01T10:00:00.000Z' };
+  const snapshotOf = (proposal: ToolProposalView) =>
+    aSnapshot({ tasks: [aTask({ id: 'task-1' })], toolProposals: [proposal] });
+
+  function live(proposal: ToolProposalView, client = new FakeOfficeClient()) {
+    const rendered = renderWithOffice(<LiveCard />, { client, snapshot: snapshotOf(proposal) });
+    const change = (next: ToolProposalView) =>
+      act(() => client.emit({ type: 'snapshot', snapshot: snapshotOf(next) }));
+    return { ...rendered, change };
+  }
+
+  it('names the approval it shows when the person approves again', async () => {
+    // Arrange
+    const proposal = aToolProposal({ state: 'failed', approveOffered: true, install: shown });
+    const { user, client } = renderWithOffice(<ToolProposalCard proposal={proposal} />, {
+      snapshot: snapshotOf(proposal),
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Approve again' }));
+
+    // Assert
+    expect(sent(client)).toEqual([
+      [
+        'toolProposals.approve',
+        { proposalId: proposal.id, digest: plan.digest, approvedAt: shown.approvedAt },
+      ],
+    ]);
+  });
+
+  it('says the plan changed on an ended card that offers to approve again', () => {
+    // Arrange
+    const ended = { state: 'failed', approveOffered: true, install: shown } as const;
+    const { change } = live(aToolProposal(ended));
+
+    // Act
+    change(aToolProposal({ ...ended, plan: { ...plan, digest: 'b'.repeat(64) } }));
+
+    // Assert
+    expect(screen.getByRole('alert')).toHaveTextContent('The plan changed');
+  });
+
+  it.each(['approved', 'installing'] as const)(
+    'says no task waits any more for an %s install',
+    (state) => {
+      // Act
+      renderWithOffice(<ToolProposalCard proposal={aToolProposal({ state, install: shown })} />, {
+        snapshot: aSnapshot({ tasks: [] }),
+      });
+
+      // Assert
+      expect(screen.getByText('No task is waiting for this tool any more.')).toBeInTheDocument();
+    },
+  );
+
+  it('clears the last refusal when the person tries again', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['toolProposals.approve'] = Fail(
+      new OfficeFailure({ name: 'ProposalRefusal', why: 'key', message: 'x' }),
+    );
+    const { user } = live(aToolProposal({ approveOffered: true }), client);
+    await user.click(screen.getByRole('button', { name: 'Approve install' }));
+    const refused = screen.queryByRole('alert') !== null;
+    delete client.commandResults['toolProposals.approve'];
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Approve install' }));
+
+    // Assert
+    expect(refused).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['failed', 'declined', 'The package was declined before the install began.'],
+    ['expired', 'not-started', 'Cubo stopped before the install started, so nothing ran.'],
+  ] as const)('says only why nothing ran for a %s one (%s)', (state, why, sentence) => {
+    // Act
+    const approveRefused = why === 'declined' ? ('declined' as const) : undefined;
+    renderWithOffice(
+      <ToolProposalCard
+        proposal={aToolProposal({ state, approveRefused, install: { ...shown, why } })}
+      />,
+    );
+
+    // Assert
+    expect(screen.getByRole('status').textContent).toBe(sentence);
+    expect(screen.queryByText('This package was declined on this floor.')).toBeNull();
+  });
+
+  it.each([
+    [{ installedVersion: '1.7.1' }, 'Instalada a versão 1.7.1.'],
+    [
+      { installedVersion: '1.8.0' },
+      'Instalada. Aprovada a versão 1.7.1, instalada a versão 1.8.0.',
+    ],
+  ])('says the version in Portuguese: %s', async (install, text) => {
+    // Arrange
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Act
+    renderWithOffice(
+      <ToolProposalCard
+        proposal={aToolProposal({ state: 'installed', install: { ...shown, ...install } })}
+      />,
+    );
+
+    // Assert
+    expect(screen.getByRole('status').textContent).toBe(text);
+  });
+});
+
+describe('ToolProposalCard: how it looks once answered', () => {
+  const install = { approvedVersion: '1.7.1' };
+
+  it.each([
+    ['pending', true],
+    ['approved', false],
+    ['installing', false],
+    ['installed', false],
+    ['failed', false],
+  ] as const)('says the tool wants installing only while you decide: %s', (state, said) => {
+    // Act
+    renderWithOffice(<ToolProposalCard proposal={aToolProposal({ state, install })} />);
+
+    // Assert
+    expect(screen.queryByText('Wants to install') !== null).toBe(said);
+  });
+
+  it.each([
+    ['installed', 'Installed, version unknown.', 'text-foreground'],
+    ['failed', 'The install failed.', 'text-destructive'],
+    ['cancelled', 'The install was cancelled.', 'text-destructive'],
+  ] as const)('makes where a %s one stands easy to see', (state, heading, tone) => {
+    // Act
+    renderWithOffice(<ToolProposalCard proposal={aToolProposal({ state, install })} />);
+
+    // Assert
+    expect(screen.getByText(heading)).toHaveClass('font-medium', tone);
   });
 });

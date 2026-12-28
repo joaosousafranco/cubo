@@ -6,6 +6,7 @@ import type {
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { ScenarioMark, SpecChangeView, SpecRequirement } from '@cubo/contract/kernel/Spec';
+import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -20,6 +21,7 @@ import {
   aSnapshot,
   aSpecChange,
   aTask,
+  aToolProposal,
   NOW,
 } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
@@ -54,6 +56,7 @@ function renderReview(
     agentTypeProposals?: AgentTypeProposalView[];
     skillProposals?: SkillProposalView[];
     specChanges?: SpecChangeView[];
+    toolProposals?: ToolProposalView[];
   } = {},
 ) {
   const snapshot = aSnapshot({
@@ -63,6 +66,7 @@ function renderReview(
     skillProposals: options.skillProposals ?? [],
     spec: [aCapability()],
     specChanges: options.specChanges ?? [],
+    toolProposals: options.toolProposals ?? [],
     floors: [aFloor(options.git === false ? {} : { git: { baseBranch: 'main' } })],
     staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })],
     tasks,
@@ -729,6 +733,24 @@ describe('ReviewPacket scripts', () => {
       scripts: ['vat-check'],
       sent: [['scripts.keep', { scriptId: 'mine' }]],
     });
+  });
+});
+
+describe('ReviewPacket tool proposals', () => {
+  it('shows the card of each tool the task asked for, as its conversation does', async () => {
+    // Arrange
+    const toolProposals = [
+      aToolProposal({ approveOffered: true }),
+      aToolProposal({ id: 'other', tool: 'rg', taskIds: ['task-9'] }),
+    ];
+
+    // Act
+    renderReview([aPacket()], { toolProposals });
+
+    // Assert
+    expect(await screen.findByRole('region', { name: 'Tool proposal: jq' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve install' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Tool proposal: rg' })).toBeNull();
   });
 });
 
