@@ -30,6 +30,7 @@ import {
   PermissionDesk,
   QUEUE_FULL_REFUSAL,
   RULE_REFUSAL_TOLD,
+  WHOLE_DETAIL_MAX,
 } from './PermissionDesk';
 
 const models = new TestModels();
@@ -1056,6 +1057,117 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
 
       // Assert
       expect(desked.card()?.detail).toBe(detail);
+    });
+
+    const HALF = WHOLE_DETAIL_MAX / 2;
+    const long = (length: number) => `START${'x'.repeat(length - 8)}END`;
+    const asked = (detail: string) => ({
+      ...CUT,
+      command: undefined,
+      wholeDetail: detail,
+    });
+
+    it('shows both ends of a text longer than a card holds, and says how much of its middle is left out', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+      const whole = long(WHOLE_DETAIL_MAX + 12_345);
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', asked(whole), INPUT));
+
+      // Assert
+      const card = desked.card()!;
+      expect(card.detail).toBe(`${whole.slice(0, HALF)}${whole.slice(-HALF)}`);
+      expect(card).toMatchObject({ detailCut: 12_345, detailCutAt: HALF });
+    });
+
+    it('keeps a text of just the length a card holds whole', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', asked(long(WHOLE_DETAIL_MAX)), INPUT));
+
+      // Assert
+      expect(desked.card()?.detail).toBe(long(WHOLE_DETAIL_MAX));
+      expect(desked.card()).not.toHaveProperty('detailCut');
+      expect(desked.card()).not.toHaveProperty('detailCutAt');
+    });
+
+    it('counts the title it puts in the text, and what is written out, within the length a card holds', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+      const title = 'T'.repeat(WHOLE_DETAIL_MAX);
+
+      // Act
+      await desked.outcome(
+        desked.permissions.ask('task-1', { ...asked('\u202E the end'), title }, INPUT),
+      );
+
+      // Assert
+      const card = desked.card()!;
+      expect(card.detail).toHaveLength(WHOLE_DETAIL_MAX);
+      expect(card.detail!.endsWith('\\u202e the end')).toBe(true);
+      expect(card.detailCut).toBe(`${title}\n\n\\u202e the end`.length - WHOLE_DETAIL_MAX);
+    });
+
+    it('puts the command first where the middle of a text that says it is left out', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+      const filler = 'x'.repeat(HALF);
+      const whole = `${filler}rm the-lot${filler}`;
+
+      // Act
+      await desked.outcome(
+        desked.permissions.ask('task-1', { ...asked(whole), command: 'rm the-lot' }, INPUT),
+      );
+
+      // Assert
+      expect(desked.card()?.detail?.startsWith('rm the-lot\n\nxxx')).toBe(true);
+    });
+
+    it.each<[string, string, string]>([
+      ['the title put in the text', 'T'.repeat(HALF), ''],
+      ['the title, longer than half a card holds', 'T'.repeat(HALF + 10), ''],
+      ['what is written out', 'Run it', '\u202E'.repeat(100)],
+    ])(
+      'puts the command first where %s takes a text past the length',
+      async (_case, title, tail) => {
+        // Arrange
+        const desked = await office({ verdict: notFullyChecked });
+        const command = 'rm the-lot';
+        const side = 'x'.repeat((WHOLE_DETAIL_MAX - command.length - 200) / 2);
+
+        // Act
+        await desked.outcome(
+          desked.permissions.ask(
+            'task-1',
+            { ...asked(`${side}${command}${side}${tail}`), command, title },
+            INPUT,
+          ),
+        );
+
+        // Assert
+        expect(desked.card()?.detailCutAt).toBeDefined();
+        expect(desked.card()?.detail?.startsWith(`${command}\n\n`)).toBe(true);
+      },
+    );
+
+    it('never cuts a character in half', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+      const side = 'a'.repeat(HALF - 1);
+      const whole = `${side}\u{1F600}${'b'.repeat(10)}\u{1F600}${side}`;
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', asked(whole), INPUT));
+
+      // Assert
+      expect(desked.card()).toMatchObject({
+        detail: `${side}${side}`,
+        detailCut: 14,
+        detailCutAt: HALF - 1,
+      });
     });
 
     it('leaves the card cut where no block rule went unchecked', async () => {

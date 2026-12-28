@@ -28,6 +28,7 @@ export type Decision =
       readonly title: string;
       readonly detail?: string;
       readonly detailCut?: number;
+      readonly detailCutAt?: number;
       readonly partlyUnread?: true;
       readonly linkAddress?: string;
       readonly formAddress?: string;
@@ -144,7 +145,7 @@ export class Attention {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
       // A request rules were not fully checked for holds all of its text: the row is allowed with it, so it shows it.
       const { request } = asks.find((ask) => ask.request.review?.unchecked) ?? asks[0]!;
-      const { title, titleCut, detail, detailCut, partlyUnread, otherTitle } = request;
+      const { title, titleCut, detail, detailCut, detailCutAt, partlyUnread, otherTitle } = request;
       const { linkAddress, formAddress, pageAddress, pageUnread } = request;
       return {
         kind: 'permission',
@@ -153,6 +154,7 @@ export class Attention {
         ...(titleCut ? { titleCut } : {}),
         ...(detail ? { detail } : {}),
         ...(detailCut ? { detailCut } : {}),
+        ...(detailCutAt === undefined ? {} : { detailCutAt }),
         ...(partlyUnread ? { partlyUnread } : {}),
         ...(linkAddress ? { linkAddress } : {}),
         ...(formAddress ? { formAddress } : {}),

@@ -332,6 +332,8 @@ export type PermissionRequestView = {
   readonly pageUnread?: true;
   /** How many more characters the whole text has than the one here. */
   readonly detailCut?: number;
+  /** Where in `detail` the left-out characters were, when they are not its end. */
+  readonly detailCutAt?: number;
   /** Part of what it would do could not be read, so it is not all here. */
   readonly partlyUnread?: true;
   /** A typed rule has the card's title, and does not cover it: the agent asked under another one. */

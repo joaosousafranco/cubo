@@ -267,6 +267,12 @@ export const en = {
     decline: 'Decline',
     cut_one: '… (cut: {{count}} more character)',
     cut_other: '… (cut: {{count}} more characters)',
+    middleLeftOut_one:
+      'Too long to show whole: {{count}} character is left out of the middle of the text.',
+    middleLeftOut_other:
+      'Too long to show whole: {{count}} characters are left out of the middle of the text.',
+    cutMiddle_one: '… (cut here: {{count}} character left out of the middle) …',
+    cutMiddle_other: '… (cut here: {{count}} characters left out of the middle) …',
     compaction: {
       sized: 'Cubo compacted the context: {{before}} → {{after}}',
       done: 'Cubo compacted the context',

@@ -306,6 +306,11 @@ function PermissionRow({
         <p className="text-xs font-medium">{t('attention.partlyUnread')}</p>
       )}
       {decision.otherTitle && <p className="text-xs font-medium">{t('attention.otherTitle')}</p>}
+      {decision.detailCutAt !== undefined && (
+        <p className="text-xs font-medium">
+          {t('drawer.middleLeftOut', { count: decision.detailCut })}
+        </p>
+      )}
       {decision.detail && (
         <pre
           className={cn(
@@ -313,7 +318,7 @@ function PermissionRow({
             !careful && 'max-h-32',
           )}
         >
-          {cutText(t, decision.detail, decision.detailCut)}
+          {cutText(t, decision.detail, decision.detailCut, decision.detailCutAt)}
         </pre>
       )}
       <PageAddresses

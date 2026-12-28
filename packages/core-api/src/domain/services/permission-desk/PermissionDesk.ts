@@ -97,6 +97,8 @@ export type DeskDecision = PermissionDecision & { readonly unasked?: string };
 /** The longest title a card, the journal and what was done as you show whole, and the longest text the last keeps. */
 export const CARD_TITLE_MAX = 300;
 export const ACTED_DETAIL_MAX = 4000;
+/** The most of a text shown whole that a card holds: half from its start and half from its end. */
+export const WHOLE_DETAIL_MAX = 200_000;
 /** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
 const UNFIT_NAME = /[=\p{Cc}]/u;
 
@@ -109,6 +111,8 @@ type Waiting = {
   readonly resolve: (decision: PermissionDecision) => void;
   /** What allowing it lets the harness start in a terminal without asking again. */
   readonly starts?: AskedCommand;
+  /** The command it asks to run, put first on a card whose text is too long to show whole. */
+  readonly command?: string;
   /** Set on the card of a terminal: what it starts is listed once it has started, not when it is allowed. */
   readonly ofTerminal?: true;
   /** What “Always” would keep of it; left out where it is not offered. */
@@ -392,6 +396,7 @@ export class PermissionDesk {
       return dial.decision;
     }
     const passing = {
+      ...(command ? { command } : {}),
       // Allowing a card that could not be read whole passes no command to start without being asked.
       ...(full.toolKind === 'execute' && starts && !full.partlyUnread ? { starts } : {}),
       // No “Always” where the check asks: it would not spare the next card.
@@ -601,8 +606,8 @@ export class PermissionDesk {
   }
 
   /**
-   * A card for a request that rules which block were not fully checked against holds all of it, cut nowhere: the person
-   * is the only check left.
+   * A card for a request that rules which block were not fully checked against holds all of it, cut only past
+   * `WHOLE_DETAIL_MAX`: the person is the only check left.
    */
   private readWhole(
     card: PermissionRequest,
@@ -1075,7 +1080,7 @@ export class PermissionDesk {
     task: Task,
     asked: PermissionRequest,
     kind: ActionKind | 'plan',
-    extra: Pick<Waiting, 'starts' | 'ofTerminal' | 'exact'> = {},
+    extra: Pick<Waiting, 'starts' | 'command' | 'ofTerminal' | 'exact'> = {},
   ): Promise<PermissionDecision> | undefined {
     const inLine = this.queued.get(task.id) ?? [];
     if (inLine.length >= MAX_QUEUED_CARDS) {
@@ -1129,7 +1134,7 @@ export class PermissionDesk {
    * was left out for the card to say, and the whole of it in the card's text. A question is read whole. What the desk
    * keeps is the request as asked.
    */
-  private onCard({ request, ofTerminal }: Waiting): PermissionRequest {
+  private onCard({ request, ofTerminal, command }: Waiting): PermissionRequest {
     const { title, detail, question } = request;
     const { shown, more } = question ? { shown: title, more: 0 } : this.cut(title, CARD_TITLE_MAX);
     // A terminal's card already holds the whole command in its text.
@@ -1141,7 +1146,32 @@ export class PermissionDesk {
       ...request,
       title: this.written.writtenOut(shown),
       ...(more ? { titleCut: more } : {}),
-      ...(text === undefined ? {} : { detail: this.written.writtenOut(text) }),
+      ...(text === undefined
+        ? {}
+        : this.textOnCard(request, this.written.writtenOut(text), command)),
+    };
+  }
+
+  /**
+   * A card's text. One shown whole, for rules that were not checked, still has a limit: past it the middle is left out,
+   * so that nothing hides at the end, and the command goes first, so that it is not what is left out.
+   */
+  private textOnCard(
+    { review }: PermissionRequest,
+    text: string,
+    command: string | undefined,
+  ): Pick<PermissionRequest, 'detail' | 'detailCut' | 'detailCutAt'> {
+    if (!review?.unchecked || text.length <= WHOLE_DETAIL_MAX) return { detail: text };
+    const first = command === undefined ? '' : this.written.writtenOut(command);
+    const whole = text.startsWith(first) ? text : `${first}\n\n${text}`;
+    const half = WHOLE_DETAIL_MAX / 2;
+    // Never half of a character on either side of the cut.
+    const start = whole.slice(0, half).replace(/[\uD800-\uDBFF]$/, '');
+    const end = whole.slice(-half).replace(/^[\uDC00-\uDFFF]/, '');
+    return {
+      detail: `${start}${end}`,
+      detailCut: whole.length - start.length - end.length,
+      detailCutAt: start.length,
     };
   }
 

@@ -270,6 +270,12 @@ export const pt: Dictionary = {
     decline: 'Recusar',
     cut_one: '… (cortado: mais {{count}} carácter)',
     cut_other: '… (cortado: mais {{count}} caracteres)',
+    middleLeftOut_one:
+      'Demasiado longo para mostrar por inteiro: falta {{count}} carácter do meio do texto.',
+    middleLeftOut_other:
+      'Demasiado longo para mostrar por inteiro: faltam {{count}} caracteres do meio do texto.',
+    cutMiddle_one: '… (cortado aqui: falta {{count}} carácter do meio) …',
+    cutMiddle_other: '… (cortado aqui: faltam {{count}} caracteres do meio) …',
     compaction: {
       sized: 'O Cubo compactou o contexto: {{before}} → {{after}}',
       done: 'O Cubo compactou o contexto',

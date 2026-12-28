@@ -157,6 +157,11 @@ export function RequestCard({
       </p>
       {request.partlyUnread && <p className="text-xs font-medium">{t('attention.partlyUnread')}</p>}
       {request.otherTitle && <p className="text-xs font-medium">{t('attention.otherTitle')}</p>}
+      {request.detailCutAt !== undefined && (
+        <p className="text-xs font-medium">
+          {t('drawer.middleLeftOut', { count: request.detailCut })}
+        </p>
+      )}
       {review}
       {request.detail && (
         <pre
@@ -165,7 +170,7 @@ export function RequestCard({
             !careful && 'max-h-48',
           )}
         >
-          {cutText(t, request.detail, request.detailCut)}
+          {cutText(t, request.detail, request.detailCut, request.detailCutAt)}
         </pre>
       )}
       <PageAddresses
