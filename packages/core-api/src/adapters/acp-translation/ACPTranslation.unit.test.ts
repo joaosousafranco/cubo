@@ -1196,16 +1196,24 @@ describe('ACPTranslation', () => {
         options: [],
       }).starts;
 
-    it('reads it where the card shows the line on its own, as its title or a line of its text', () => {
+    it('reads it where the card’s title, or its whole text, is the line', () => {
       // Act
       const read = [
         shownAs('npm run test', { command: 'npm', args: ['run', 'test'] }),
         shownAs('`npm test`', { command: 'npm test' }),
-        shownAs('Run', { command: 'npm test' }, 'Runs the tests:\nnpm test'),
+        shownAs('Run', { command: 'npm test' }, 'npm test'),
       ].map((starts) => starts?.command);
 
       // Assert
       expect(read).toEqual(['npm', 'npm test', 'npm test']);
+    });
+
+    it('reads none where the line is only one of several in the card’s text', () => {
+      // Act
+      const read = shownAs('Run', { command: 'npm test' }, 'Do not run:\nnpm test');
+
+      // Assert
+      expect(read).toBeUndefined();
     });
 
     it.each([

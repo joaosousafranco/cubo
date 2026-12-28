@@ -291,14 +291,14 @@ export class ACPTranslation {
     const { command, args, cwd, env } = parsed.data;
     if (Array.isArray(command) && args) return {};
     const [first, ...rest] = Array.isArray(command) ? command : [command, ...(args ?? [])];
-    // The input written out uncut shows all of it; otherwise the card must show the line on its own, and there must be
+    // The input written out uncut shows all of it; otherwise the card's title or its whole text must be the line, with
     // nothing else to hide.
     const line = [first, ...rest].join(' ');
     const shown =
       detail === JSON.stringify(rawInput, null, 2) ||
       (cwd === undefined &&
         env === undefined &&
-        [title ?? '', ...detail.split('\n')].some((text) => this.unquoted(text) === line));
+        [title ?? '', detail].some((text) => this.unquoted(text) === line));
     if (!shown) return {};
     return {
       starts: {
@@ -310,7 +310,7 @@ export class ACPTranslation {
     };
   }
 
-  /** A line of a card without the backticks a harness may write a command in. */
+  /** A card's title or text without the backticks a harness may write a command in. */
   private unquoted(text: string): string {
     const line = text.trim();
     return line.length > 1 && line.startsWith('`') && line.endsWith('`') ? line.slice(1, -1) : line;
