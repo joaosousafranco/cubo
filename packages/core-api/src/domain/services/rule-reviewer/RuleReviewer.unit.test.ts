@@ -31,6 +31,7 @@ import {
 import { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
 import type { OfficeSecrets } from '../../ports/OfficeSecrets';
+import type { SecurityLog } from '../../ports/SecurityLog';
 import type { TextDigest } from '../../ports/System';
 import {
   OfficeOracle,
@@ -733,6 +734,7 @@ describe('RuleReviewer', () => {
         new FakeFolders([]),
         new FixedClock(START),
         models.harnessRules,
+        mock<SecurityLog>(),
       );
       const { addRule, check } = await setup({ oracle });
       await addRule(ASK_RULE);

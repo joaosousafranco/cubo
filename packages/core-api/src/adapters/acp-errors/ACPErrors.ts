@@ -1,9 +1,21 @@
+import { stripVTControlCharacters } from 'node:util';
 import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
 
 import type { ProcessExit } from '../agent-process/AgentProcess';
 
 const AUTH_REQUIRED = -32000;
 const EXIT_GRACE_MS = 500;
+
+/**
+ * The end of Claude Code's error output when a managed MCP configuration keeps it from being started without the other
+ * MCP servers, as the whole of an error's details. A project names files and settings keys, and errors repeat them, so
+ * the sentence alone, or anywhere else, is not taken for it.
+ */
+const MANAGED_MCP_REFUSAL =
+  /^Claude Code process exited with code 1\. stderr: (?:[\s\S]*\n)?(?:Error: )?You cannot use --strict-mcp-config when an enterprise MCP config is present$/;
+
+const detailed = z.object({ data: z.object({ details: z.string() }) });
 
 /** What an agent's failures mean: a sign-in it asks for, a protocol error, or how its process ended. */
 @Injectable()
@@ -22,6 +34,14 @@ export class ACPErrors {
       'code' in error &&
       typeof error.code === 'number'
     );
+  }
+
+  /** Whether the computer's managed settings are why a session without tools did not open. */
+  isToollessRefusal(error: unknown): boolean {
+    // The adapter answers "Internal error", with how Claude Code ended in the error's details.
+    const details = detailed.safeParse(error).data?.data.details;
+    // Claude Code colours its error output when its environment asks for colour, and the codes are not words.
+    return details !== undefined && MANAGED_MCP_REFUSAL.test(stripVTControlCharacters(details));
   }
 
   messageOf(error: unknown): string {

@@ -72,7 +72,8 @@ export type SessionRequest = {
   readonly servers?: readonly StdioToolServer[];
   /**
    * The agent gets no tools of its own, none of the user's MCP servers and no hooks, and its harness keeps no record of
-   * the session, where the harness can be opened so; elsewhere this changes nothing.
+   * the session, where the harness can be opened so; elsewhere this changes nothing. Where the computer's managed settings
+   * refuse it, the session fails to open with a `ToollessRefusedFailure`.
    */
   readonly toolless?: true;
   /** Where the agent's commands run when it asks the office for a terminal; without it, the office has none to give. */

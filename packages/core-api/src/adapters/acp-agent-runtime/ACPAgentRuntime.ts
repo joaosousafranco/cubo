@@ -8,6 +8,7 @@ import { Injectable } from '@nestjs/common';
 import type { Harness, HarnessProbe } from '../../domain/models/Harness';
 import { HarnessAuthenticationFailure } from '../../domain/models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailableFailure';
+import { ToollessRefusedFailure } from '../../domain/models/ToollessRefusedFailure';
 import type {
   AgentRuntime,
   AgentSession,
@@ -100,7 +101,12 @@ export class ACPAgentRuntime implements AgentRuntime {
     if (failure) {
       release();
       this.releaseIfIdle(connection);
-      return Fail(this.connectionFailure(harness, failure));
+      // Only a session asked to be without tools can be refused for that.
+      return Fail(
+        base._meta && this.errors.isToollessRefusal(failure.error)
+          ? new ToollessRefusedFailure(harness.id)
+          : this.connectionFailure(harness, failure),
+      );
     }
     connection.attach(opened.sessionId, {
       onUpdate: (update) => {

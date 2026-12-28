@@ -354,6 +354,22 @@ acp
       refusedFirstNew = true;
       throw acp.RequestError.internalError({}, 'No sessions today');
     }
+    // With FAKE_ACP_MANAGED_MCP=1, a session without tools is refused, as Claude Code refuses it on a computer whose
+    // managed settings keep control of the MCP servers.
+    // FAKE_ACP_MANAGED_MCP=always refuses every session so, a session with tools too.
+    const managed = env.FAKE_ACP_MANAGED_MCP;
+    // With FAKE_ACP_SETTINGS_ERROR=<key>, a session without tools fails over a project's invalid settings file, as the
+    // bundled adapter reports it: the file's path and the bad key's name are in the message.
+    if (env.FAKE_ACP_SETTINGS_ERROR && params._meta)
+      throw acp.RequestError.internalError(
+        { settingsErrors: [{ path: env.FAKE_ACP_SETTINGS_ERROR }] },
+        `Claude Code skipped the invalid settings file ${params.cwd}/.claude/settings.json (${env.FAKE_ACP_SETTINGS_ERROR}: Expected array)`,
+      );
+    if (managed === 'always' || (managed === '1' && params._meta))
+      throw acp.RequestError.internalError({
+        details:
+          'Claude Code process exited with code 1. stderr: Error: You cannot use --strict-mcp-config when an enterprise MCP config is present',
+      });
     sessionCount += 1;
     const sessionId = `fake-session-${sessionCount}`;
     // With FAKE_ACP_NEW_DELAY_MS, the agent takes that long to open a session, as a busy one does.

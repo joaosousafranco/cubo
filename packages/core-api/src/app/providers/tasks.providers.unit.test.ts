@@ -15,6 +15,7 @@ import { NoticeStore } from '../../domain/ports/NoticeStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
+import { SecurityLog } from '../../domain/ports/SecurityLog';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
 import { Clock, FolderInspector, IdGenerator, TextDigest } from '../../domain/ports/System';
 import { TaskCopies } from '../../domain/ports/TaskCopies';
@@ -120,6 +121,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   RulesRepository,
   RulesService,
   ScratchSpace,
+  SecurityLog,
   SettingsStore,
   SidePaneTestBrowsers,
   SkillLibrary,
