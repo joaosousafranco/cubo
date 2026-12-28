@@ -3151,6 +3151,61 @@ describe('PermissionDesk', () => {
     });
   });
 
+  describe('what one turn or one kind of request leaves behind', () => {
+    const RUN = {
+      command: 'npm',
+      args: ['test'],
+      cwd: '/work/task',
+      taskFolder: '/work/task',
+      env: {},
+    };
+
+    it('lists a start that only a request to read named, as it never stood for one', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const levels = { ...PRESET_LEVELS.careful, read: 'tell', run: 'tell' } as const;
+      const { permissions } = await desk([aTask({ status: 'working', levels })], { goneAhead });
+      await permissions.ask('task-1', { ...REQUEST, title: 'npm test', toolKind: 'read' });
+
+      // Act
+      permissions.commandStarted('task-1', RUN, 'tell');
+
+      // Assert
+      expect(goneAhead.mock.calls.map(([act]) => act.kind)).toEqual(['read', 'run']);
+    });
+
+    it('asks again in a new turn for a command allowed in the one before', async () => {
+      // Arrange
+      const { journal, permissions } = await desk([aTask({ status: 'working' })]);
+      void permissions.ask('task-1', { ...REQUEST, starts: { command: 'npm', args: ['test'] } });
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'ok');
+
+      // Act
+      permissions.turnStarted('task-1');
+      void permissions.commandToStart('task-1', RUN);
+      await flush();
+
+      // Assert
+      expect(journal.get('task-1')!.pendingPermission?.title).toBe('npm test');
+    });
+
+    it('lists a start again in a new turn, though a request stood for it in the one before', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const levels = { ...PRESET_LEVELS.careful, run: 'tell' } as const;
+      const { permissions } = await desk([aTask({ status: 'working', levels })], { goneAhead });
+      await permissions.ask('task-1', { ...REQUEST, title: 'npm test' });
+
+      // Act
+      permissions.turnStarted('task-1');
+      permissions.commandStarted('task-1', RUN, 'tell');
+
+      // Assert
+      expect(goneAhead).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('a program started in a terminal, in a task that is told', () => {
     const RUN = {
       command: 'npm',
