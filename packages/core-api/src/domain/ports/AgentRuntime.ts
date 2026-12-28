@@ -9,7 +9,7 @@ import type { Harness, HarnessProbe } from '../models/Harness';
 import type { HarnessAuthenticationFailure } from '../models/HarnessAuthenticationFailure';
 import type { HarnessUnavailableFailure } from '../models/HarnessUnavailableFailure';
 import type { PermissionDecision } from '../models/PermissionPolicy';
-import type { AgentPermissionRequest } from '../models/Task';
+import type { AgentPermissionRequest, CommandWords } from '../models/Task';
 import type { StdioToolServer, ToolEndpoint } from './ToolAccess';
 
 export type PromptContent =
@@ -84,6 +84,8 @@ export type AgentTerminalRun = {
   readonly command: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
+  /** What it would run, for the limits to read. */
+  readonly words: CommandWords;
   readonly cwd?: string;
   /** The most of the output to keep, in bytes; the newest part is kept. */
   readonly outputByteLimit?: number;

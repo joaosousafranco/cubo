@@ -1079,10 +1079,11 @@ describe('ACPTranslation', () => {
           command: 'npm',
           args: ['test'],
           env: { CI: '1' },
+          words: { command: 'npm', commandContext: ['npm test', '["test"]'] },
           cwd: '/work',
           outputByteLimit: 100,
         },
-        bare: { command: 'ls', args: [], env: {} },
+        bare: { command: 'ls', args: [], env: {}, words: { command: 'ls' } },
       });
     });
 
@@ -1100,6 +1101,68 @@ describe('ACPTranslation', () => {
         { output: 'a', truncated: true, exitStatus: { exitCode: 1 } },
         { output: 'a', truncated: false, exitStatus: { exitCode: null } },
       ]);
+    });
+  });
+
+  describe('what command limits find in a terminal request', () => {
+    const matching = new TestModels().ruleMatching;
+    const own = {
+      id: 'made-up',
+      kind: 'limit' as const,
+      limitOn: 'command' as const,
+      title: 'Made up',
+      text: 'frobnicate',
+      builtIn: false,
+      createdAt: '2026-12-12T10:00:00.000Z',
+    };
+    const RULES = [...BUILT_IN_RULES.filter((rule) => !rule.off), own];
+
+    const found = (command: string, args?: string[]) =>
+      matching.brokenLimit(
+        RULES,
+        {
+          toolKind: 'execute',
+          title: 'Run a command',
+          ...translation.terminalRunFrom({ sessionId: 's', command, ...(args ? { args } : {}) })
+            .words,
+        },
+        '/work/app',
+      )?.id;
+
+    it.each([
+      ['a whole line', 'git push --force', undefined, 'builtin:force-push'],
+      ['a quoted flag', "rm '-rf' x", undefined, 'builtin:wipe'],
+      ['a program and its arguments', 'git', ['push', '--force'], 'builtin:force-push'],
+      ['a program with its path', '/bin/rm', ['-rf', 'x'], 'builtin:wipe'],
+      ['a line given to sh -c', 'sh', ['-c', 'git push --force'], 'builtin:force-push'],
+      ['a line given to bash -lc', 'bash', ['-lc', 'cd a && rm -rf b'], 'builtin:wipe'],
+      ['quotes inside bash -lc', 'bash', ['-lc', "git push '--force'"], 'builtin:force-push'],
+      ['an empty list of arguments', 'sudo ls', [], 'builtin:no-sudo'],
+      ['a limit you wrote, on a search pattern', 'grep frobnicate a.txt', undefined, 'made-up'],
+      [
+        'a commit message sent apart, as in a permission request',
+        'git',
+        ['commit', '-m', 'why rm -rf is refused'],
+        'builtin:wipe',
+      ],
+    ])('refuses %s', (_name, command, args, rule) => {
+      // Act
+      const result = found(command, args);
+
+      // Assert
+      expect(result).toBe(rule);
+    });
+
+    it.each([
+      ['a command no limit forbids', 'npm', ['test']],
+      ['a search pattern', "grep -rn 'rm -rf' src", undefined],
+      ['a commit message', "git commit -m 'docs: why rm -rf is refused'", undefined],
+    ])('lets %s through', (_name, command, args) => {
+      // Act
+      const result = found(command, args);
+
+      // Assert
+      expect(result).toBeUndefined();
     });
   });
 

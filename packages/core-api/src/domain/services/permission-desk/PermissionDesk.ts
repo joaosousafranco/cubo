@@ -3,6 +3,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
@@ -21,6 +22,7 @@ import type {
 } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
+import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
@@ -136,16 +138,8 @@ export class PermissionDesk {
       return this.refusalOf(full);
     }
     const words = { command, commandContext, commandLabel, otherShell };
-    const limit = await this.limits.broken(task, { ...full, ...words });
-    if (limit) {
-      this.journal.addEntry(taskId, {
-        kind: 'permission',
-        title: full.title,
-        outcome: 'auto-denied',
-        rule: limit.title,
-      });
-      return { ...this.refusalOf(full), limit: limit.title };
-    }
+    const limit = await this.limitOn(task, full, words);
+    if (limit) return { ...this.refusalOf(full), limit };
     const [agentType] = await this.agentTypes.get(task.agentTypeId);
     const refusal = agentType ? this.permissionPolicy.abilityRefusal(agentType, full) : undefined;
     if (refusal) {
@@ -179,6 +173,45 @@ export class PermissionDesk {
       return dial.decision;
     }
     return this.wait(task, full, dial.kind);
+  }
+
+  /**
+   * Whether a command a harness starts without asking may start: the limits of its floor and agent type, as they are
+   * now. Nothing else is decided here, so nobody is asked.
+   */
+  async checkCommand(
+    taskId: string,
+    asked: { readonly title: string } & CommandWords,
+  ): Promise<Result<void, LimitRefusedFailure | TaskNotFoundFailure>> {
+    const task = this.journal.get(taskId);
+    if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    const { title, ...words } = asked;
+    const request: PermissionRequest = {
+      id: '',
+      title,
+      toolKind: 'execute',
+      options: [],
+      requestedAt: this.clock.now(),
+    };
+    const limit = await this.limitOn(task, request, words);
+    return limit ? Fail(new LimitRefusedFailure(limit)) : Ok(undefined);
+  }
+
+  /** The title of the limit a request breaks, if any, noted in the task as refused. */
+  private async limitOn(
+    task: Task,
+    request: PermissionRequest,
+    words: CommandWords,
+  ): Promise<string | undefined> {
+    const limit = await this.limits.broken(task, { ...request, ...words });
+    if (!limit) return undefined;
+    this.journal.addEntry(task.id, {
+      kind: 'permission',
+      title: request.title,
+      outcome: 'auto-denied',
+      rule: limit.title,
+    });
+    return limit.title;
   }
 
   /**

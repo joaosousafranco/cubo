@@ -443,7 +443,16 @@ describe('ACPAgentRuntime', () => {
           calls: [
             [
               'create',
-              { command: 'npm', args: ['run', 'build'], env: { CI: '1' }, outputByteLimit: 1000 },
+              {
+                command: 'npm',
+                args: ['run', 'build'],
+                env: { CI: '1' },
+                words: {
+                  command: 'npm',
+                  commandContext: ['npm run build', '["run","build"]'],
+                },
+                outputByteLimit: 1000,
+              },
             ],
             ['kill', 'tab-1'],
             ['wait', 'tab-1'],

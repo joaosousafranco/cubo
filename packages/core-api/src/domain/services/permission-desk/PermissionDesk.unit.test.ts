@@ -8,9 +8,11 @@ import { TestModels } from '../../../../test/TestModels';
 import { flush } from '../../../../test/TestOffice';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
 import type { PermissionRequest, Task } from '../../models/Task';
+import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
@@ -458,6 +460,43 @@ describe('PermissionDesk', () => {
         entries: [
           ['auto-denied', 'Never force-push'],
           ['auto-denied', 'Never force-push'],
+        ],
+      });
+    });
+
+    it('refuses a command about to start that breaks a limit, and lets another through', async () => {
+      // Arrange
+      const { journal, permissions, goneAhead } = await dialed(PRESET_LEVELS.autopilot);
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', {
+        title: 'git push --force',
+        command: 'git',
+      });
+      const [, passed] = await permissions.checkCommand('task-1', { title: 'ls' });
+      const [, unknown] = await permissions.checkCommand('gone', { title: 'ls' });
+
+      // Assert
+      expect({
+        refused,
+        passed,
+        unknown,
+        waiting: journal.get('task-1')!.pendingPermission,
+        goneAhead: goneAhead.mock.calls,
+        entries: (await journal.transcript('task-1'))[0],
+      }).toEqual({
+        refused: new LimitRefusedFailure('Never force-push'),
+        passed: undefined,
+        unknown: new TaskNotFoundFailure('gone'),
+        waiting: undefined,
+        goneAhead: [],
+        entries: [
+          expect.objectContaining({
+            kind: 'permission',
+            title: 'git push --force',
+            outcome: 'auto-denied',
+            rule: 'Never force-push',
+          }),
         ],
       });
     });

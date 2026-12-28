@@ -428,11 +428,19 @@ export class ACPTranslation {
     };
   }
 
-  /** A command an agent asks to run, as the office takes it. */
+  /**
+   * A command an agent asks to run, as the office takes it. The limits read it as they would read a permission request
+   * whose input names the same command and arguments.
+   */
   terminalRunFrom(params: acp.CreateTerminalRequest): AgentTerminalRun {
+    const { command, args = [] } = params;
     return {
-      command: params.command,
-      args: params.args ?? [],
+      command,
+      args,
+      words: this.commandWordsOf({
+        toolCallId: '',
+        rawInput: args.length > 0 ? { command, args } : { command },
+      }),
       env: Object.fromEntries((params.env ?? []).map(({ name, value }) => [name, value])),
       ...(params.cwd ? { cwd: params.cwd } : {}),
       ...(params.outputByteLimit ? { outputByteLimit: params.outputByteLimit } : {}),

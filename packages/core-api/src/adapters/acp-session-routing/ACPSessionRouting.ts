@@ -1,6 +1,7 @@
 import * as acp from '@agentclientprotocol/sdk';
-import type { Failure, Result } from '@jsfsi-core/ts-crossplatform';
+import { type Failure, isFailure, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import { LimitRefusedFailure } from '../../domain/models/LimitRefusedFailure';
 import type { AgentTerminals } from '../../domain/ports/AgentRuntime';
 
 export type SessionHandlers = {
@@ -50,7 +51,15 @@ export class ACPSessionRouting {
       throw acp.RequestError.methodNotFound('terminal/*');
     }
     const [value, failure] = await call(terminals);
-    if (failure) throw acp.RequestError.invalidParams({ failure: failure.name });
+    if (failure) throw this.errorFrom(failure);
     return value;
+  }
+
+  /** What the agent is told: a limit's refusal in words, any other failure by its name. */
+  private errorFrom(failure: Failure): acp.RequestError {
+    const data = { failure: failure.name };
+    if (!isFailure(LimitRefusedFailure)(failure)) return acp.RequestError.invalidParams(data);
+    const { code } = acp.RequestError.invalidParams();
+    return new acp.RequestError(code, failure.explanation, data);
   }
 }
