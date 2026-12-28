@@ -502,15 +502,19 @@ describe('onPage, the element with focus', () => {
     expect(answer).toEqual({ label: 'the page itself: nothing has focus' });
   });
 
-  it('cannot tell what has focus inside a frame', () => {
+  it.each<[string, string]>([
+    ['title="Payment" src="about:blank"', 'a frame: "Payment" about:blank'],
+    ['name="pay"', 'a frame: "pay" '],
+    ['', 'a frame: "" '],
+  ])('cannot tell what has focus inside a frame written with %s', (attributes, label) => {
     // Arrange
-    show('<iframe title="Payment" src="about:blank"></iframe>');
+    show(`<iframe tabindex="0" ${attributes}></iframe>`);
     document.querySelector('iframe')!.focus();
 
     // Act
     const answer = onPage({ do: 'focused' });
 
     // Assert
-    expect(answer).toEqual({ label: 'a frame: "Payment" about:blank', unread: true });
+    expect(answer).toEqual({ label, unread: true });
   });
 });
