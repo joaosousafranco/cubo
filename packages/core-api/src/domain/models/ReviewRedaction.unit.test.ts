@@ -347,3 +347,41 @@ describe('ReviewRedaction, a secret written in another shape', () => {
     expect(text.length).toBeGreaterThan(0);
   });
 });
+
+describe('ReviewRedaction, what is no secret and is shown', () => {
+  it.each<[string, unknown]>([
+    ['as a program’s variables', { env: { NODE_ENV: 'production', PORT: 3000 } }],
+    ['as names and values', { env: [{ name: 'NODE_ENV', value: 'test' }] }],
+    ['as assignments', { env: ['NODE_ENV=test', 'PORT=8080'] }],
+    ['before a command', { command: 'NODE_ENV=production PORT=3000 npm start' }],
+    ['set in another shell', { command: '$env:NODE_ENV="production"; npm start' }],
+    ['a type', { content: 'type A = {\n  password: string;\n  token: string | null;\n};' }],
+    ['types on one line', { content: '{ token: string, password: number }' }],
+    ['a member of the object itself', { content: 'send({ token: this.token });' }],
+    ['one held in a constant', { content: 'const token = this.auth?.token;' }],
+    ['a package’s version', { content: '  "jsonwebtoken": "9.0.0",\n  "cookie": "^1.0.2"' }],
+  ])('keeps %s', (_case, input) => {
+    // Act
+    const { text, hidden } = sent(input);
+
+    // Assert
+    expect([JSON.parse(text).input, hidden]).toEqual([input, false]);
+  });
+
+  it.each<[string, unknown]>([
+    ['options given to the runtime', { env: { NODE_OPTIONS: '--require=/tmp/x.js' } }],
+    ['a port that runs a command', { command: 'PORT=$(wipe) npm start' }],
+    ['a long value where a name of a mode goes', { env: { NODE_ENV: 'a1'.repeat(30) } }],
+    ['a value after a type', { content: `password: string = "${S}"` }],
+    ['one that only starts like a type', { content: `password: string-${S}` }],
+    ['one after a type on the same line', { content: `password: string; token: ${S}` }],
+    ['one after a member on the same line', { content: `{ token: this.token, password: ${S} }` }],
+    ['a password shaped like a version', { content: '"password": "9.0.0"' }],
+  ])('still hides %s', (_case, input) => {
+    // Act
+    const { hidden } = sent(input);
+
+    // Assert
+    expect(hidden).toBe(true);
+  });
+});

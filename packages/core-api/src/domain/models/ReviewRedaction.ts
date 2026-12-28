@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PayloadSecrets } from './PayloadSecrets';
-import { HARMLESS_VARIABLES } from './RuleReviewPolicy';
+import { HARMLESS_VARIABLES, SHOWN_VARIABLES } from './RuleReviewPolicy';
 
 const HIDDEN = '[hidden]';
 
@@ -40,9 +40,21 @@ const USER_AND_PASSWORD = /^([^\s:]+:)(\S+)$/;
 const NUMBERS = /^\d+:\d+$/;
 /** A value that only says itself: nothing in it runs, or gives another variable a value. */
 const PLAIN = /^(["']?)[\w.,:@/+-]*\1$/;
+/** A short word or number: all that is shown of a variable that may be. */
+const SHOWN_VALUE = /^(["']?)[\w.-]{0,40}\1$/;
+const TYPE = String.raw`(?:string|number|boolean|bigint|symbol|unknown|any|never|object|null|undefined)(?:\[\])?`;
+/** A member of the object the code is in: `this.token`. */
+const OWN_MEMBER = String.raw`this(?:\??\.[A-Za-z_]\w{0,64}){1,8}`;
+/** Code that only names a secret: a type, or a member of its own object, with nothing after it that could be a value. */
+const NAMES_ONLY = String.raw`[ \t]{0,16}(?:${TYPE}(?:[ \t]{0,4}\|[ \t]{0,4}${TYPE}){0,8}|${OWN_MEMBER})(?=[ \t]{0,16}(?:[;,)}\]\r\n]|$))`;
+const MEMBER_ALONE = new RegExp(`^${OWN_MEMBER}[,)}\\]]{0,4}$`);
+/** A release of a package, as a manifest names one beside it. */
+const VERSION = /^"(?:[\^~]|[<>]=?)?\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?"$/;
+const PASSWORD_NAME = /pass(?:word|wd|phrase|code)|pwd/i;
+
 /** A header, or a line of a screen or a file: `Name: value`. */
 const LABELLED = new RegExp(
-  String.raw`((?:^|[\n"'{,;]|\s-H)[ \t]*[\w-]{0,64}?${SECRET}[\w-]{0,64}["']?[ \t]*:[ \t]*)(?!//)("(?:\\.|[^"\\\n])*"|'[^'\n]*'|[^\n"']+)`,
+  String.raw`((?:^|[\n"'{,;]|\s-H)[ \t]*[\w-]{0,64}?${SECRET}[\w-]{0,64}["']?[ \t]*:(?!${NAMES_ONLY})[ \t]*)(?!//)("(?:\\.|[^"\\\n])*"|'[^'\n]*'|[^\n"']+)`,
   'gi',
 );
 /** With spaces around it, an `=` that only compares, or makes an arrow, is left alone. */
@@ -102,7 +114,8 @@ export type SentAction = {
 type Found = { hidden: boolean; invisible: boolean };
 
 /**
- * What the rule reviewer is sent of a request: the names of a program's variables and none of their values, nothing that
+ * What the rule reviewer is sent of a request: the names of a program's variables and no value but the few that only say
+ * how it runs, nothing that
  * follows a name like a secret's, no sign-in of an address, and every character that does not show written out.
  */
 @Injectable()
@@ -173,7 +186,7 @@ export class ReviewRedaction {
       const follows = end >= 0 && at - end <= 16 && text.slice(end, at).trim() === '';
       if (!CAPITALS.test(name) && !follows && !BEFORE_ASSIGNMENT.test(before)) return all;
       end = at + all.length;
-      if (REFERENCE.test(value) || value === HIDDEN) return all;
+      if (REFERENCE.test(value) || value === HIDDEN || this.shownAsIs(name, value)) return all;
       found.hidden ||= !this.harmless(name, value);
       return `${name}=${HIDDEN}`;
     });
@@ -184,8 +197,9 @@ export class ReviewRedaction {
     return text.replace(
       SHELL_VARIABLE,
       (all, before: string, plain: string | undefined, braced: string, value: string) => {
-        if (REFERENCE.test(value) || value === HIDDEN) return all;
-        found.hidden ||= !this.harmless(plain ?? braced, value);
+        const name = plain ?? braced;
+        if (REFERENCE.test(value) || value === HIDDEN || this.shownAsIs(name, value)) return all;
+        found.hidden ||= !this.harmless(name, value);
         return `${before}${HIDDEN}`;
       },
     );
@@ -194,7 +208,7 @@ export class ReviewRedaction {
   /** What follows a name like a secret’s: a flag, a header, a line or a parameter. */
   private named(text: string, found: Found): string {
     const hide = (all: string, before: string, value: string) => {
-      if (REFERENCE.test(value) || value.startsWith(HIDDEN)) return all;
+      if (REFERENCE.test(value) || value.startsWith(HIDDEN) || MEMBER_ALONE.test(value)) return all;
       found.hidden = true;
       return `${before}${HIDDEN}`;
     };
@@ -210,7 +224,11 @@ export class ReviewRedaction {
       .replace(USER_FLAG, (all, before: string, value: string) =>
         NUMBERS.test(`${before.split(/[\s=]+/).at(-1)}${value}`) ? all : hide(all, before, value),
       )
-      .replace(LABELLED, hide)
+      .replace(LABELLED, (all, before: string, value: string) =>
+        VERSION.test(value) && before.includes('"') && !PASSWORD_NAME.test(before)
+          ? all
+          : hide(all, before, value),
+      )
       .replace(ASSIGNED, hide);
   }
 
@@ -278,6 +296,11 @@ export class ReviewRedaction {
     return unfit ? entries : Object.fromEntries(entries);
   }
 
+  private shownAsIs(name: string, held: unknown): boolean {
+    if (typeof held !== 'string' && typeof held !== 'number') return false;
+    return SHOWN_VARIABLES.includes(name) && SHOWN_VALUE.test(String(held));
+  }
+
   /** Whether keeping this value from the model takes nothing from what it judges. */
   private harmless(name: string, held: unknown): boolean {
     return HARMLESS_VARIABLES.includes(name) && PLAIN.test(String(held));
@@ -321,6 +344,7 @@ export class ReviewRedaction {
     if (held === null || typeof held === 'boolean') return held;
     if (typeof held === 'string' && (held === HIDDEN || held === '' || REFERENCE.test(held)))
       return held;
+    if (this.shownAsIs(name, held)) return held;
     found.hidden ||= !this.harmless(name, held);
     return HIDDEN;
   }

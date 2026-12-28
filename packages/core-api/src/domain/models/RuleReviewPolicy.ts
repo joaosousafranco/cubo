@@ -114,6 +114,11 @@ export const HARMLESS_VARIABLES: readonly string[] = [
   'TERM',
   'TZ',
 ];
+/**
+ * Variables whose plain value is sent as it is: it says how a program runs, which a rule may well be about, and is no
+ * secret.
+ */
+export const SHOWN_VARIABLES: readonly string[] = ['NODE_ENV', 'PORT'];
 /** The same request of a task, under the same rules, is decided as it was. */
 export const REUSE_DECISIONS = true;
 /**
