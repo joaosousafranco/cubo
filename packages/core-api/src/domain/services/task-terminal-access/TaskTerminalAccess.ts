@@ -63,13 +63,13 @@ export class TaskTerminalAccess {
     return (await this.decide(taskId, title, detail)).allowed;
   }
 
-  /** As approve, and names the limit when the office refused without asking the user. */
+  /** As approve, and says which limit, or what else, refused without asking the user. */
   async decide(
     taskId: string,
     title: string,
     detail: string,
     live?: LiveAction,
-  ): Promise<{ readonly allowed: boolean; readonly limit?: string }> {
+  ): Promise<{ readonly allowed: boolean; readonly limit?: string; readonly unasked?: string }> {
     const decision = await this.permissions.ask(
       taskId,
       {
@@ -88,6 +88,7 @@ export class TaskTerminalAccess {
     return {
       allowed: decision.outcome === 'selected' && decision.optionId === 'allow',
       ...(decision.limit ? { limit: decision.limit } : {}),
+      ...(decision.unasked ? { unasked: decision.unasked } : {}),
     };
   }
 }

@@ -59,6 +59,12 @@ const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
 /** How many of a task's requests may wait behind the one on its card. */
 export const MAX_QUEUED_CARDS = 20;
 export const QUEUE_FULL_REFUSAL = 'Too many requests of this task already wait for an answer.';
+/** What the office's own tools tell an agent when the line is full, so it does not read as your refusal. */
+export const QUEUE_FULL_TOLD =
+  'Too many requests of this task already wait for the user. Wait for their answers before asking again.';
+
+/** The desk's answer, with why nobody was asked where that is not for the answer to say. No harness is told. */
+export type DeskDecision = PermissionDecision & { readonly unasked?: string };
 /** The longest title a card, the journal and what was done as you show whole, and the longest text the last keeps. */
 export const CARD_TITLE_MAX = 300;
 export const ACTED_DETAIL_MAX = 4000;
@@ -187,7 +193,7 @@ export class PermissionDesk {
     request: Omit<PermissionRequest, 'requestedAt'> &
       CommandWords & { readonly starts?: AskedCommand },
     _reviewInput?: ReviewInput,
-  ): Promise<PermissionDecision> {
+  ): Promise<DeskDecision> {
     const task = this.journal.get(taskId);
     // After a stop no card appears. A restarted task asks about its folder before its turn starts.
     if (!task || (this.halted.has(taskId) && !request.access)) {
@@ -249,7 +255,12 @@ export class PermissionDesk {
       return dial.decision;
     }
     const passing = full.toolKind === 'execute' && starts ? { starts } : {};
-    return this.wait(ruled.task, full, dial.kind, passing) ?? this.refusalOf(full);
+    return (
+      this.wait(ruled.task, full, dial.kind, passing) ?? {
+        ...this.refusalOf(full),
+        unasked: QUEUE_FULL_TOLD,
+      }
+    );
   }
 
   /** Why no answer to a request could be told from another, or none could be given at all. */

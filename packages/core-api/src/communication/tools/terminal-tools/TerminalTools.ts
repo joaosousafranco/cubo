@@ -234,11 +234,11 @@ export class TerminalTools extends ToolFamily {
     detail: string,
     live: LiveAction,
   ): Promise<Result<void, ToolRefusal>> {
-    const { allowed, limit } = await this.access.decide(taskId, title, detail, live);
+    const { allowed, limit, unasked } = await this.access.decide(taskId, title, detail, live);
     if (allowed) return Ok(undefined);
     return Fail(
       limit === undefined
-        ? new ToolRefusal('The user did not allow it. Do not try again unless they ask.')
+        ? new ToolRefusal(unasked ?? 'The user did not allow it. Do not try again unless they ask.')
         : new LimitRefusal(limit),
     );
   }

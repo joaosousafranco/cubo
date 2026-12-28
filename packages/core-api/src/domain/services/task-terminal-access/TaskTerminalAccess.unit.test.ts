@@ -140,6 +140,21 @@ describe('TaskTerminalAccess', () => {
     expect(decided).toEqual({ allowed: false, limit: 'Never force-push (short flag)' });
   });
 
+  it('passes on why nobody was asked, for the tool to say', async () => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'manual' })]);
+    vi.spyOn(office.permissions, 'ask').mockResolvedValue({
+      outcome: 'cancelled',
+      unasked: 'Too many already wait.',
+    });
+
+    // Act
+    const decided = await access.decide('task-1', 'Run in terminal tab 1', 'npm test');
+
+    // Assert
+    expect(decided).toEqual({ allowed: false, unasked: 'Too many already wait.' });
+  });
+
   it('gives the reviewer what a live tool would do, each part apart, as a one-off', async () => {
     // Arrange
     const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);

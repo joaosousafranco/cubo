@@ -37,6 +37,7 @@ import {
   MAX_QUEUED_CARDS,
   PermissionDesk,
   QUEUE_FULL_REFUSAL,
+  QUEUE_FULL_TOLD,
 } from './PermissionDesk';
 
 /** The id of the card on show. */
@@ -2768,7 +2769,7 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect({ decision, started, transcript }).toEqual({
-        decision: { outcome: 'selected', optionId: 'no' },
+        decision: { outcome: 'selected', optionId: 'no', unasked: QUEUE_FULL_TOLD },
         started: new CommandNotAllowedFailure('crowded'),
         transcript: [
           expect.objectContaining({

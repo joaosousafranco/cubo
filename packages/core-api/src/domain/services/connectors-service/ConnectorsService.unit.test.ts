@@ -8,12 +8,11 @@ import type { Connector, ConnectorInput } from '../../models/Connector';
 import { ConnectorCallFailure } from '../../models/ConnectorCallFailure';
 import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
 import { InvalidConnectorFailure } from '../../models/InvalidConnectorFailure';
-import type { PermissionDecision } from '../../models/PermissionPolicy';
 import type { ReviewInput } from '../../models/ReviewInput';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest } from '../../models/Task';
 import type { ConnectorCall } from '../../ports/ConnectorClients';
-import type { PermissionDesk } from '../permission-desk/PermissionDesk';
+import type { DeskDecision, PermissionDesk } from '../permission-desk/PermissionDesk';
 import type { TaskJournal } from '../task-journal/TaskJournal';
 import { type ConnectorSecret, ConnectorsService, MAX_ANSWER_CHARS } from './ConnectorsService';
 
@@ -44,7 +43,7 @@ type Options = {
   readonly secrets?: ConnectorSecret[];
   readonly operations?: Result<readonly ConnectorOperation[], ConnectorCallFailure>;
   readonly answer?: Result<string, ConnectorCallFailure>;
-  readonly decision?: PermissionDecision;
+  readonly decision?: DeskDecision;
 };
 
 function service(options: Options = {}) {
@@ -644,6 +643,23 @@ describe('ConnectorsService', () => {
         refused: new ConnectorCallFailure('The user did not allow "create_issue" on "Tracker".'),
         gone: new ConnectorCallFailure('The user did not allow "create_issue" on "Tracker".'),
         calls: [0, 0],
+      });
+    });
+
+    it('says why nobody was asked, when that is why nothing was called', async () => {
+      // Arrange
+      const { connectorsService, calls } = service({
+        connectors: [{ ...SAVED, writes: 'ask' as const }],
+        decision: { outcome: 'cancelled', unasked: 'Too many already wait.' },
+      });
+
+      // Act
+      const [, refused] = await connectorsService.call('task-1', 'Tracker', 'create_issue', {});
+
+      // Assert
+      expect({ refused, calls }).toEqual({
+        refused: new ConnectorCallFailure('Too many already wait.'),
+        calls: [],
       });
     });
 
