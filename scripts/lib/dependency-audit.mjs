@@ -8,7 +8,7 @@
 //
 // Exit code: 0 nothing open, 1 findings, 2 the audit could not run (never a pass).
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,12 +18,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 export const ACCEPTED_FILE = join(ROOT, 'scripts/lib/accepted-advisories.json');
 
 /** Below the job's own timeout, so a registry that hangs ends with a message. */
-const AUDIT_TIMEOUT_MS = 5 * 60 * 1000;
+export const AUDIT_TIMEOUT_MS = 5 * 60 * 1000;
 
 const SEVERITIES = ['critical', 'high', 'moderate', 'low', 'info'];
 
 /** Dev dependencies in the lockfile that are in the packages all the same: the desktop app runs on Electron. */
-const SHIPPED_DEV_DEPENDENCIES = ['node_modules/electron'];
+const SHIPPED_DEV_DEPENDENCIES = ['electron'];
 
 const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
 
@@ -54,16 +54,24 @@ export function readReport({ error, signal, status, stdout, stderr = '' }) {
 
 /** Whether an installed copy is in what users get. A copy the lockfile does not know counts as shipped. */
 function shipsAt(node, lockfile) {
-  return !lockfile.packages[node]?.dev || SHIPPED_DEV_DEPENDENCIES.includes(node);
+  const name = node.split('node_modules/').at(-1);
+  return !lockfile.packages[node]?.dev || SHIPPED_DEV_DEPENDENCIES.includes(name);
 }
 
 /** One finding per package and advisory, worst first. A package that is only affected through another is not repeated. */
 export function findingsOf(report, lockfile) {
   const vulnerabilities = Object.values(report.vulnerabilities);
   const findings = new Map();
-  for (const { name, via, nodes } of vulnerabilities)
+  for (const { name, via, nodes } of vulnerabilities) {
+    const missing = via.find(
+      (each) => typeof each !== 'object' && !Object.hasOwn(report.vulnerabilities, each),
+    );
+    if (missing !== undefined)
+      throw new Error(`npm audit says ${name} is affected through ${missing}, not in the report`);
     for (const advisory of via.filter((each) => typeof each === 'object')) {
       const isLink = /^https:\/\/[^\s()<>|]+$/.test(advisory.url);
+      if (!isLink && !advisory.source)
+        throw new Error(`npm audit gives neither an address nor a number for a problem in ${name}`);
       const id = isLink ? advisory.url.split('/').at(-1) : `npm-${advisory.source}`;
       findings.set(`${name} ${id}`, {
         package: name,
@@ -74,6 +82,7 @@ export function findingsOf(report, lockfile) {
         ships: nodes.some((node) => shipsAt(node, lockfile)),
       });
     }
+  }
   if (vulnerabilities.length > 0 && findings.size === 0)
     throw new Error('npm audit reported a vulnerable package but names no advisory');
   return [...findings.values()].sort(
@@ -172,16 +181,18 @@ export function summaryOf({ open, accepted, unused }) {
 }
 
 /** On GitHub the summary goes to the run's page; the log always has it. */
-function print(summary) {
+function print(summary, summaryFile) {
   console.log(summary);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+  if (summaryFile) appendFileSync(summaryFile, summary);
 }
 
 const annotate = (message) =>
   console.log(`::error title=Dependency check::${oneLine(message).replaceAll('%', '%25')}`);
 
-function runAudit() {
-  return spawnSync('npm', ['audit', '--json', '--package-lock-only', '--include=dev'], {
+/** Offline, npm gives an empty report as if all were well, so a machine's own offline setting is overruled. */
+function runAudit(spawn) {
+  const args = ['audit', '--json', '--package-lock-only', '--include=dev', '--offline=false'];
+  return spawn('npm', args, {
     cwd: ROOT,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -190,19 +201,25 @@ function runAudit() {
   });
 }
 
-function main(savedReport) {
+/** Runs the check and gives its exit code. */
+export function main({
+  savedReport,
+  acceptedFile = ACCEPTED_FILE,
+  spawn = spawnSync,
+  summaryFile = process.env.GITHUB_STEP_SUMMARY,
+}) {
   try {
-    const accepted = readAccepted(readFileSync(ACCEPTED_FILE, 'utf8'));
+    const accepted = readAccepted(readFileSync(acceptedFile, 'utf8'));
     const lockfile = parseJson(
       readFileSync(join(ROOT, 'package-lock.json'), 'utf8'),
       'package-lock.json',
     );
     const report = readReport(
-      savedReport ? { status: 0, stdout: readFileSync(savedReport, 'utf8') } : runAudit(),
+      savedReport ? { status: 0, stdout: readFileSync(savedReport, 'utf8') } : runAudit(spawn),
     );
     const today = new Date().toISOString().slice(0, 10);
     const result = judge(findingsOf(report, lockfile), accepted, today);
-    print(summaryOf(result));
+    print(summaryOf(result), summaryFile);
     if (result.open.length === 0) return 0;
     const shipped = result.open.filter((each) => each.ships).length;
     annotate(
@@ -212,11 +229,13 @@ function main(savedReport) {
   } catch (error) {
     print(
       `## Dependency check\n\nThe audit could not run, so nothing was checked. This is not a clean result.\n\nReason: ${cell(error.message)}\n`,
+      summaryFile,
     );
     annotate(`The audit could not run, so nothing was checked: ${error.message}`);
     return 2;
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
-  process.exitCode = main(process.argv[2]);
+// Node gives this module's real path but the path as typed in argv, which may go through a link.
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1]))
+  process.exitCode = main({ savedReport: process.argv[2] });
