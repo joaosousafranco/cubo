@@ -2712,7 +2712,7 @@ describe('TaskRunner', () => {
         await flush();
 
         // Act
-        await runner.forget('task-1');
+        await runner.rewriting('task-1', (forget) => forget());
         void runner.start('task-1', { kind: 'message', text: 'Anew' });
         await flush();
 
@@ -4887,9 +4887,13 @@ describe('TaskRunner', () => {
 
     it.each([
       ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1'), ['task-1']],
-      ['it was rewound', (runner: TaskRunner) => runner.forget('task-1'), ['task-1', 'task-1']],
+      [
+        'it is rewound',
+        (runner: TaskRunner) => runner.rewriting('task-1', (forget) => forget()),
+        ['task-1', 'task-1'],
+      ],
     ])(
-      'ends the turn of a task whose session closed because %s while the turn’s checkpoint was kept, sending its queued message in a new session',
+      'sends a queued message in a new session when %s while the turn’s checkpoint was kept',
       async (_, closeIt, ended) => {
         // Arrange
         const checkpoints = new FakeCheckpoints();
@@ -4904,8 +4908,9 @@ describe('TaskRunner', () => {
         const session = runtime.lastSession;
 
         // Act
-        await closeIt(runner);
+        const changing = closeIt(runner);
         checkpoints.release();
+        await changing;
         await flush();
         const whileSent = journal.get('task-1')!.status;
         checkpoints.holding = false;

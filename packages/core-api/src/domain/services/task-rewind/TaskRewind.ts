@@ -43,6 +43,17 @@ export class TaskRewind {
   }
 
   async rewind(taskId: string, entryId: string): Promise<Result<void, Failure>> {
+    const [, refused] = this.rewindable(taskId);
+    if (refused) return Fail(refused);
+    return this.runner.rewriting(taskId, (forget) => this.rewrite(taskId, entryId, forget));
+  }
+
+  /** The rewind itself, with the task held: all of it is checked again before anything changes. */
+  private async rewrite(
+    taskId: string,
+    entryId: string,
+    forget: () => Promise<void>,
+  ): Promise<Result<void, Failure>> {
     const [previewed, previewFailure] = await this.previewed(taskId, entryId);
     if (previewFailure) return Fail(previewFailure);
     const { turn, preview } = previewed;
@@ -63,7 +74,7 @@ export class TaskRewind {
     const [entries, readFailure] = await this.journal.transcript(taskId);
     if (readFailure) return Fail(readFailure);
     const kept = this.rewindPlan.entriesUpTo(entries, entryId);
-    await this.runner.forget(taskId);
+    await forget();
     this.journal.rewrite(taskId, kept);
     this.journal.addEntry(taskId, { kind: 'notice', severity: 'info', text: 'office:rewound' });
     const {
@@ -100,14 +111,21 @@ export class TaskRewind {
     return Ok({ turn, preview: { files, ...(blockedBy ? { blockedBy } : {}) } });
   }
 
-  /** The task, the turn's checkpoint and the folder it works in, when the task can be rewound to it. */
-  private async turn(taskId: string, entryId: string): Promise<Result<Turn, Failure>> {
+  /** The task, when it is at rest and open. */
+  private rewindable(taskId: string): Result<Task, Failure> {
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
     if (this.taskLifecycle.isActive(task))
       return Fail(new InvalidRewindFailure('Stop the task before rewinding it.'));
     if (task.status === 'closed')
       return Fail(new InvalidRewindFailure('A closed task cannot be rewound.'));
+    return Ok(task);
+  }
+
+  /** The task, the turn's checkpoint and the folder it works in, when the task can be rewound to it. */
+  private async turn(taskId: string, entryId: string): Promise<Result<Turn, Failure>> {
+    const [task, refused] = this.rewindable(taskId);
+    if (refused) return Fail(refused);
     const checkpoint = task.checkpoints?.find((each) => each.entryId === entryId);
     if (!checkpoint) return Fail(new InvalidRewindFailure('That turn has no checkpoint.'));
     const own = this.taskLifecycle.ownFolder(task);

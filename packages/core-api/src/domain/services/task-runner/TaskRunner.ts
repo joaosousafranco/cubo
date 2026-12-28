@@ -213,8 +213,13 @@ export class TaskRunner {
    * two for a moment. Their queued messages are theirs to send, not the dispatcher's.
    */
   private readonly turning = new Map<string, number>();
-  /** Starts under way, up to their turn or to giving up: another start of the task waits for this one. */
+  /**
+   * Starts under way, up to their turn or to giving up, and rewrites of a conversation: another start of the task waits for
+   * these.
+   */
   private readonly starting = new Map<string, Promise<void>>();
+  /** Tasks whose conversation is being rewritten, or is about to be: the turn ending then starts no next one. */
+  private readonly rewrites = new Map<string, Promise<void>>();
   /** Messages waiting for a session to open, to go ahead of its first prompt. Lost on an office restart, as `unsent`. */
   private readonly held = new Map<string, readonly Held[]>();
   /** Turns the user interrupted, with what they added when they steered. */
@@ -291,7 +296,7 @@ export class TaskRunner {
   }
 
   /**
-   * Whether a turn or a start of the task is still under way, though its status may no longer say so: a turn taking its
+   * Whether a turn, a start or a rewrite of the task is still under way, though its status may not say so: a turn taking its
    * checkpoint leaves it idle, and a start stopped mid-way leaves it stopped. A message sent meanwhile waits in the queue.
    */
   isBusy(taskId: string): boolean {
@@ -408,10 +413,12 @@ export class TaskRunner {
     // Its files are taken now: those of a message sent while the session opens are that message's.
     const sent = intent.kind === 'message' ? this.sentBy(taskId, intent) : undefined;
     const preparing = this.prepare(starting, intent, sent);
+    // A rewrite asked meanwhile has taken the place, which is then its to give up.
     const done = () => {
-      this.starting.delete(taskId);
+      if (this.starting.get(taskId) === underWay) this.starting.delete(taskId);
     };
-    this.starting.set(taskId, preparing.then(done, done));
+    const underWay: Promise<void> = preparing.then(done, done);
+    this.starting.set(taskId, underWay);
     const turn = await preparing;
     if (turn) await turn();
     else this.pumpIfQueued(taskId);
@@ -612,15 +619,48 @@ export class TaskRunner {
   }
 
   /**
-   * Closes the task's session, if it has one: its next message starts a new one. Asked as the conversation is rewritten, so
-   * what was not sent goes too.
+   * Holds the task while its conversation is rewritten: no turn or start of it begins meanwhile, so what is sent waits in
+   * the queue and goes once the work is done, or has failed. The place is taken at once, ahead of the starts already
+   * waiting; the work runs after a start under way, an earlier rewrite and a checkpoint being taken. A turn may have begun
+   * before it could run, so the work checks the task again. `forget` closes the session, so that the next message starts a
+   * new one, and lets go of what was not sent, as that belongs to the conversation rewritten.
    */
-  async forget(taskId: string): Promise<void> {
-    // A start giving up keeps its message: waited for, so that it goes with the rest.
-    while (this.starting.has(taskId)) await this.starting.get(taskId);
+  async rewriting<T>(
+    taskId: string,
+    work: (forget: () => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    const before = this.starting.get(taskId);
+    const working = (async () => {
+      await before;
+      await this.checkpointsTaken(taskId);
+      return work(() => this.forget(taskId));
+    })();
+    const done = () => {
+      if (this.starting.get(taskId) !== held) return;
+      this.starting.delete(taskId);
+      this.rewrites.delete(taskId);
+    };
+    const held: Promise<void> = working.then(done, done);
+    this.starting.set(taskId, held);
+    this.rewrites.set(taskId, held);
+    try {
+      return await working;
+    } finally {
+      this.pumpIfQueued(taskId);
+    }
+  }
+
+  private async forget(taskId: string): Promise<void> {
     this.unsent.delete(taskId);
     this.held.delete(taskId);
     await this.closeSession(taskId, this.sessions.get(taskId));
+  }
+
+  /** Waits for the task's checkpoints being taken now. */
+  private checkpointsTaken(taskId: string): Promise<unknown> {
+    return Promise.all(
+      [...this.taking].filter(([, owner]) => owner === taskId).map(([taking]) => taking),
+    );
   }
 
   /**
@@ -638,9 +678,7 @@ export class TaskRunner {
     const place = this.taskLifecycle.placeOf(closed);
     await this.attachments.discard(place);
     // A checkpoint still being taken would write its folder back after the drop.
-    await Promise.all(
-      [...this.taking].filter(([, owner]) => owner === taskId).map(([taking]) => taking),
-    );
+    await this.checkpointsTaken(taskId);
     await this.checkpoints.drop(place);
     // The branch stays; git keeps a worktree with changes nobody committed, and so does the office.
     if (closed.worktree) await this.worktrees.remove(closed.worktree);
@@ -826,7 +864,6 @@ export class TaskRunner {
       this.fail(taskId, connectionFailure);
       return undefined;
     }
-    await this.keepHeld(taskId, session);
     if (this.stopRequests.delete(taskId)) {
       await this.keepSent(taskId, session, sent);
       await this.closeSession(taskId, session);
@@ -862,6 +899,8 @@ export class TaskRunner {
     const edits = this.edits;
     const [session, failure] = await this.openFor(task);
     if (failure) return Fail(failure);
+    // Placed before the check, as placing files takes a while: an edit made meanwhile is seen too.
+    await this.keepHeld(task.id, session);
     if (!(await this.editedSince(task, edits))) return Ok(session);
     await session.close();
     return this.connect(task);
@@ -1237,9 +1276,16 @@ export class TaskRunner {
         await this.followOn(taskId, interrupted.steer, true);
         return false;
       }
-      // Interrupted with nothing to say next: no packet comes of it, and only the user's next message moves it on.
       const after = this.journal.get(taskId)!;
-      if (after.status === 'idle') this.journal.save({ ...after, turnInterrupted: true });
+      // Interrupted with nothing to say next: no packet comes of it, and only the user's next message moves it on.
+      if (after.status === 'idle' && interrupted.steer === undefined)
+        this.journal.save({ ...after, turnInterrupted: true });
+      // A rewrite took the session: what was to go at once waits in the queue, ahead of what came after it.
+      else if (after.status === 'idle')
+        this.journal.save({
+          ...after,
+          queuedMessages: [interrupted.steer!, ...after.queuedMessages],
+        });
     } else if (end.stopReason === 'cancelled' || stopRequested) {
       // A shutdown already stopped the task, or it failed, while this turn ran: there is nothing left to stop.
       const [stopped] = this.taskLifecycle.taskStopped(task, this.clock.now());
@@ -1490,11 +1536,15 @@ export class TaskRunner {
   }
 
   /**
-   * Whether the task is still idle in the session its turn ran in once its checkpoint is kept: a task stopped, closed or shut
-   * down while the checkpoint was taken starts no next turn.
+   * Whether the task is still idle in the session its turn ran in once its checkpoint is kept: a task stopped, closed, shut
+   * down or about to be rewritten while the checkpoint was taken starts no next turn.
    */
   private stillIdleIn(taskId: string, session: AgentSession): boolean {
-    return this.journal.get(taskId)!.status === 'idle' && this.sessions.get(taskId) === session;
+    return (
+      this.journal.get(taskId)!.status === 'idle' &&
+      this.sessions.get(taskId) === session &&
+      !this.rewrites.has(taskId)
+    );
   }
 
   /**

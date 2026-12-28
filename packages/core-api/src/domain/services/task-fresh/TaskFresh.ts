@@ -1,6 +1,7 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { InvalidFreshStartFailure } from '../../models/InvalidFreshStartFailure';
+import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
@@ -28,20 +29,34 @@ export class TaskFresh {
   async startFresh(
     taskId: string,
   ): Promise<Result<void, TaskNotFoundFailure | InvalidFreshStartFailure>> {
+    const [task, refused] = this.atRest(taskId);
+    if (refused) return Fail(refused);
+    // What is queued on a task at rest goes with its conversation; what waits because the task is busy is still on its way.
+    const dropped = this.runner.isBusy(taskId) ? 0 : task.queuedMessages.length;
+    return this.runner.rewriting(taskId, (forget) => this.wipe(taskId, dropped, forget));
+  }
+
+  /** The task, when it is there, open and at rest. */
+  private atRest(taskId: string): Result<Task, TaskNotFoundFailure | InvalidFreshStartFailure> {
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
     if (task.status === 'closed')
       return Fail(new InvalidFreshStartFailure('A closed task cannot be started fresh.'));
     if (this.taskLifecycle.isActive(task))
       return Fail(new InvalidFreshStartFailure('Stop the task before starting it fresh.'));
-    await this.runner.forget(taskId);
-    // Read anew: a round (an event's, a scheduled run) may have started while the session closed, and wiping then would strip
-    // the mark from a conversation that is taking the round in.
-    const now = this.journal.get(taskId);
-    if (!now || this.taskLifecycle.isActive(now))
-      return Fail(new InvalidFreshStartFailure('Stop the task before starting it fresh.'));
-    // Nothing is awaited between that re-read and the rewrite, so no round can slip in between.
-    const place = this.taskLifecycle.placeOf(now);
+    return Ok(task);
+  }
+
+  /** The fresh start itself, with the task held: no turn or round of it begins before this is done. */
+  private async wipe(
+    taskId: string,
+    dropped: number,
+    forget: () => Promise<void>,
+  ): Promise<Result<void, TaskNotFoundFailure | InvalidFreshStartFailure>> {
+    const [task, refused] = this.atRest(taskId);
+    if (refused) return Fail(refused);
+    await forget();
+    const place = this.taskLifecycle.placeOf(task);
     this.journal.rewrite(taskId, []);
     this.journal.addEntry(taskId, {
       kind: 'notice',
@@ -50,7 +65,7 @@ export class TaskFresh {
     });
     const {
       sessionId: _session,
-      eventRound: _eventRound,
+      eventRound,
       recap: _recap,
       review: _review,
       needsReply: _reply,
@@ -60,8 +75,14 @@ export class TaskFresh {
       doing: _doing,
       ...rest
     } = this.journal.get(taskId)!;
-    this.journal.save({ ...rest, queuedMessages: [], plan: [] });
-    // Dropped last: a round that starts during this await finds the task already fresh.
+    const queuedMessages = rest.queuedMessages.slice(dropped);
+    this.journal.save({
+      ...rest,
+      queuedMessages,
+      plan: [],
+      // What still goes in may be an event round's, which keeps the task careful.
+      ...(eventRound && queuedMessages.length > 0 ? { eventRound } : {}),
+    });
     await this.checkpoints.drop(place);
     return Ok(undefined);
   }

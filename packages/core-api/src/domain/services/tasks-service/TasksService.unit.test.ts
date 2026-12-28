@@ -14,6 +14,7 @@ import { TEST_NOW } from '../../../../test/TestSystem';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
+import { InvalidRewindFailure } from '../../models/InvalidRewindFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
 import { MessageAlreadySentFailure } from '../../models/MessageAlreadySentFailure';
@@ -28,6 +29,7 @@ import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { TaskStartCancelledFailure } from '../../models/TaskStartCancelledFailure';
 import { CARRY_ON_LEAD } from '../../models/Teamwork';
 import { TriageFailure } from '../../models/TriageFailure';
+import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { CONTINUE_PROMPT } from '../task-prompts/TaskPrompts';
 import { STEER_PREFIX } from '../task-runner/TaskRunner';
 import type { NewTaskInput } from './TasksService';
@@ -2210,6 +2212,317 @@ Who: software-engineer
     });
   });
 
+  describe('a conversation rewritten while the task is held up', () => {
+    const REWRITES = ['rewound', 'started fresh'] as const;
+    type Rewrite = (typeof REWRITES)[number];
+    type Office = Awaited<ReturnType<typeof loaded>>;
+
+    /** A task at rest after one turn, which can be rewound to. */
+    async function rested() {
+      const office = await loaded();
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+      const taskId = start!.task.id;
+      office.runtime.lastSession.finishTurn();
+      await flush();
+      return { office, taskId, turn: office.checkpoints.taken[0]!.label };
+    }
+
+    /** The same with a message's session still opening, stopped by the user. */
+    async function stoppedWhileOpening() {
+      const { office, taskId, turn } = await rested();
+      await office.runner.recycle('staff-1');
+      office.runtime.holdOpen = true;
+      await office.tasksService.send(taskId, 'First');
+      await flush();
+      await office.tasksService.stop(taskId);
+      return { office, taskId, turn };
+    }
+
+    function open(office: Office) {
+      office.runtime.holdOpen = false;
+      office.runtime.finishOpen();
+    }
+
+    function rewrite(office: Office, way: Rewrite, taskId: string, turn: string) {
+      return way === 'rewound'
+        ? office.rewind.rewind(taskId, turn)
+        : office.fresh.startFresh(taskId);
+    }
+
+    async function outcome(office: Office, taskId: string, since: number) {
+      const [transcript] = await office.journal.transcript(taskId);
+      const prompts = office.runtime.sessions.slice(since).flatMap((session) => session.prompts);
+      return {
+        prompts: prompts.map((prompt) => ({
+          words: prompt.match(/First|Second|Third/g),
+          file: prompt.includes('notes.txt'),
+        })),
+        said: transcript!.flatMap((entry) =>
+          entry.kind === 'user' ? (entry.text.match(/First|Second|Third/g) ?? []) : [],
+        ),
+        status: office.journal.get(taskId)!.status,
+        queued: office.journal.get(taskId)!.queuedMessages,
+      };
+    }
+
+    const SECOND_ONCE = {
+      prompts: [{ words: ['Second'], file: true }],
+      said: ['Second'],
+      status: 'working',
+      queued: [],
+    };
+
+    it.each(REWRITES)(
+      'sends one queued before it was %s once, after it, with its file',
+      async (way) => {
+        // Arrange
+        const { office, taskId, turn } = await stoppedWhileOpening();
+        await office.tasksService.send(taskId, 'Second', [NOTES]);
+        const since = office.runtime.sessions.length;
+
+        // Act
+        const rewriting = rewrite(office, way, taskId, turn);
+        open(office);
+        const [, failure] = await rewriting;
+        await flush();
+
+        // Assert
+        expect({ failure, ...(await outcome(office, taskId, since)) }).toEqual({
+          failure: undefined,
+          ...SECOND_ONCE,
+        });
+      },
+    );
+
+    it.each(REWRITES)('sends one sent while it waits to be %s once, after it', async (way) => {
+      // Arrange
+      const { office, taskId, turn } = await stoppedWhileOpening();
+      const since = office.runtime.sessions.length;
+      const rewriting = rewrite(office, way, taskId, turn);
+      await flush();
+
+      // Act
+      await office.tasksService.send(taskId, 'Second', [NOTES]);
+      open(office);
+      const [, failure] = await rewriting;
+      await flush();
+
+      // Assert
+      expect({ failure, ...(await outcome(office, taskId, since)) }).toEqual({
+        failure: undefined,
+        ...SECOND_ONCE,
+      });
+    });
+
+    it.each([
+      ['rewound', 'before'],
+      ['started fresh', 'before'],
+      ['rewound', 'after'],
+      ['started fresh', 'after'],
+    ] as const)(
+      'runs one turn for a restart pressed to be %s, %s it was asked',
+      async (way, when) => {
+        // Arrange
+        const { office, taskId, turn } = await stoppedWhileOpening();
+        const since = office.runtime.sessions.length;
+        if (when === 'before') await office.tasksService.restart(taskId);
+        const rewriting = rewrite(office, way, taskId, turn);
+        if (when === 'after') await office.tasksService.restart(taskId);
+
+        // Act
+        open(office);
+        const [, failure] = await rewriting;
+        await flush();
+        const [entries] = await office.journal.transcript(taskId);
+
+        // Assert
+        const next = office.runtime.sessions.slice(since).flatMap((session) => session.prompts);
+        expect({
+          failure,
+          turns: next.length,
+          described: next[0]?.includes('Fix the bug'),
+          closed: office.runtime.lastSession.closed,
+          status: office.journal.get(taskId)!.status,
+          rewritten: entries!.some(
+            (entry) => entry.kind === 'notice' && /office:(rewound|started-fresh)/.test(entry.text),
+          ),
+        }).toEqual({
+          failure: undefined,
+          turns: 1,
+          described: true,
+          closed: false,
+          status: 'working',
+          rewritten: true,
+        });
+      },
+    );
+
+    it.each(REWRITES)(
+      'changes nothing when the task is active by the time it is to be %s',
+      async (way) => {
+        // Arrange
+        const { office, taskId, turn } = await stoppedWhileOpening();
+        await office.tasksService.send(taskId, 'Second');
+        const rewriting = rewrite(office, way, taskId, turn);
+        office.journal.save({ ...office.journal.get(taskId)!, status: 'working' });
+        const [before] = await office.journal.transcript(taskId);
+
+        // Act
+        open(office);
+        const [, failure] = await rewriting;
+        const [entries] = await office.journal.transcript(taskId);
+
+        // Assert
+        expect({
+          failure: failure?.constructor.name,
+          restored: office.checkpoints.restored,
+          dropped: office.checkpoints.dropped,
+          kept: entries!.slice(0, before!.length),
+          queued: office.journal.get(taskId)!.queuedMessages,
+          checkpoints: office.journal.get(taskId)!.checkpoints?.length,
+        }).toEqual({
+          failure: way === 'rewound' ? 'InvalidRewindFailure' : 'InvalidFreshStartFailure',
+          restored: [],
+          dropped: [],
+          kept: before,
+          queued: ['Second'],
+          checkpoints: 1,
+        });
+      },
+    );
+
+    it.each(REWRITES)('is refused when the task is closed before it is %s', async (way) => {
+      // Arrange
+      const { office, taskId, turn } = await stoppedWhileOpening();
+      const rewriting = rewrite(office, way, taskId, turn);
+      await office.runner.dismiss(taskId);
+
+      // Act
+      open(office);
+      const [, failure] = await rewriting;
+
+      // Assert
+      expect({
+        failure: failure?.constructor.name,
+        restored: office.checkpoints.restored,
+        status: office.journal.get(taskId)!.status,
+      }).toEqual({
+        failure: way === 'rewound' ? 'InvalidRewindFailure' : 'InvalidFreshStartFailure',
+        restored: [],
+        status: 'closed',
+      });
+    });
+
+    it('lets the task go when the files cannot be restored, and what was queued still goes', async () => {
+      // Arrange
+      const { office, taskId, turn } = await stoppedWhileOpening();
+      await office.tasksService.send(taskId, 'Second');
+      const since = office.runtime.sessions.length;
+      const failure = new WorkspaceFailure('busy');
+      vi.spyOn(office.checkpoints, 'restore').mockResolvedValueOnce(Fail(failure));
+
+      // Act
+      const rewinding = office.rewind.rewind(taskId, turn);
+      open(office);
+      const [, refused] = await rewinding;
+      await flush();
+
+      // Assert
+      const next = office.runtime.sessions.slice(since).flatMap((session) => session.prompts);
+      expect({
+        refused,
+        words: next.map((prompt) => prompt.match(/First|Second/g)),
+        queued: office.journal.get(taskId)!.queuedMessages,
+      }).toEqual({ refused: failure, words: [['First', 'Second']], queued: [] });
+    });
+
+    it.each([
+      ['rewound', 'rewound'],
+      ['rewound', 'started fresh'],
+      ['started fresh', 'rewound'],
+      ['started fresh', 'started fresh'],
+    ] as const)(
+      'takes two at once, %s then %s, one after the other, and then what was queued',
+      async (first, second) => {
+        // Arrange
+        const { office, taskId, turn } = await stoppedWhileOpening();
+        await office.tasksService.send(taskId, 'Second', [NOTES]);
+        const since = office.runtime.sessions.length;
+
+        // Act
+        const both = Promise.all([
+          rewrite(office, first, taskId, turn),
+          rewrite(office, second, taskId, turn),
+        ]);
+        open(office);
+        const [[, one], [, other]] = await both;
+        await flush();
+
+        // Assert
+        expect({ one, other, ...(await outcome(office, taskId, since)) }).toEqual({
+          one: undefined,
+          // Starting fresh leaves no turn to rewind to.
+          other:
+            first === 'started fresh' && second === 'rewound'
+              ? new InvalidRewindFailure('That turn has no checkpoint.')
+              : undefined,
+          ...SECOND_ONCE,
+        });
+      },
+    );
+
+    /** A task whose second turn has ended, or been cut short, with its checkpoint still being taken. */
+    async function ending() {
+      const { office, taskId, turn } = await rested();
+      await office.tasksService.send(taskId, 'First');
+      await flush();
+      office.checkpoints.holding = true;
+      return { office, taskId, turn, session: office.runtime.lastSession };
+    }
+
+    it.each(['queued', 'sent at once'] as const)(
+      'is rewound once the turn’s checkpoint is taken, and then gets what was %s',
+      async (way) => {
+        // Arrange
+        const { office, taskId, turn, session } = await ending();
+        if (way === 'queued') {
+          await office.tasksService.send(taskId, 'Second', [NOTES]);
+          session.finishTurn();
+        } else {
+          await office.tasksService.steer(taskId, 'Second', [NOTES]);
+        }
+        await flush();
+        const since = office.runtime.sessions.length;
+
+        // Act
+        const rewinding = office.rewind.rewind(taskId, turn);
+        await flush();
+        const early = office.checkpoints.restored.length;
+        office.checkpoints.holding = false;
+        office.checkpoints.release();
+        const [, failure] = await rewinding;
+        await flush();
+        const now = await outcome(office, taskId, since);
+
+        // Assert
+        expect({
+          early,
+          failure,
+          prompts: now.prompts,
+          queued: now.queued,
+          checkpoints: office.journal.get(taskId)!.checkpoints?.map((each) => each.entryId),
+        }).toEqual({
+          early: 0,
+          failure: undefined,
+          prompts: [{ words: ['Second'], file: true }],
+          queued: [],
+          checkpoints: [turn],
+        });
+      },
+    );
+  });
+
   describe('a message to a task with no session', () => {
     /** A task at rest whose session closed, as after an office restart. */
     async function sessionless() {
@@ -2219,7 +2532,7 @@ Who: software-engineer
       const taskId = start!.task.id;
       office.runtime.lastSession.finishTurn();
       await flush();
-      await office.runner.forget(taskId);
+      await office.runner.rewriting(taskId, (forget) => forget());
       return { office, taskId };
     }
 
@@ -2240,6 +2553,41 @@ Who: software-engineer
         order: prompt?.match(/First|Second/g),
         file: prompt?.includes('notes.txt'),
       }).toEqual({ order: ['First', 'Second'], file: true });
+    });
+
+    it('opens the session again when its person is edited while a held message’s file is placed', async () => {
+      // Arrange
+      const { office, taskId } = await sessionless();
+      office.runtime.nextFailure = new HarnessUnavailableFailure('fake', 'gone');
+      await office.tasksService.send(taskId, 'First', [NOTES]);
+      await flush();
+      const since = office.runtime.sessions.length;
+      const stage = office.attachments.stage.bind(office.attachments);
+      vi.spyOn(office.attachments, 'stage').mockImplementationOnce(async (folder, files) => {
+        const staged = await stage(folder, files);
+        const [person] = await office.staff.get('staff-1');
+        await office.staff.save({ ...person!, modelId: 'sonnet' });
+        await office.runner.recycle('staff-1');
+        return staged;
+      });
+
+      // Act
+      await office.tasksService.send(taskId, 'Second');
+      await flush();
+
+      // Assert
+      expect(
+        office.runtime.sessions.slice(since).map((session) => ({
+          closed: session.closed,
+          prompts: session.prompts.map((prompt) => [
+            prompt.match(/First|Second/g),
+            prompt.includes('notes.txt'),
+          ]),
+        })),
+      ).toEqual([
+        { closed: true, prompts: [] },
+        { closed: false, prompts: [[['First', 'Second'], true]] },
+      ]);
     });
 
     it('keeps one queued behind it when the session failed to open', async () => {
@@ -2359,7 +2707,7 @@ Who: software-engineer
       office.runtime.nextFailure = new HarnessUnavailableFailure('fake', 'gone');
       await office.tasksService.send(taskId, 'First');
       await flush();
-      await office.runner.forget(taskId);
+      await office.runner.rewriting(taskId, (forget) => forget());
 
       // Act
       await office.tasksService.send(taskId, 'Second');
@@ -2378,7 +2726,7 @@ Who: software-engineer
       await office.tasksService.send(taskId, 'First');
       await flush();
       await office.tasksService.stop(taskId);
-      const forgotten = office.runner.forget(taskId);
+      const forgotten = office.runner.rewriting(taskId, (forget) => forget());
       office.runtime.holdOpen = false;
       office.runtime.finishOpen();
       await forgotten;
