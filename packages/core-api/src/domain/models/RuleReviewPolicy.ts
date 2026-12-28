@@ -44,8 +44,13 @@ export const MAX_REVIEW_LOOKS_AGAIN = 2;
 export const REVIEW_TIER: ModelTier = 'standard';
 /** Rows never reviewed: reading changes nothing. */
 export const UNREVIEWED_ROWS: readonly ActionKind[] = ['read'];
-/** Checks a task has before every further request just asks. */
+/**
+ * Checks a task has before every further request just asks: a task that repeats has as many for each of its runs, so it
+ * has no total.
+ */
 export const TASK_REVIEW_BUDGET = 200;
+/** How many checks of one task and its sub-tasks are asked at once; the rest wait their turn. */
+export const MAX_CHECKS_AT_ONCE = 3;
 /** Keys of a tool's input that only describe the call: they do not say what it does. */
 export const DESCRIPTION_KEYS: readonly string[] = ['description', 'command_description'];
 /** Keys of a tool's input that say where it runs: they do not say what it does. */

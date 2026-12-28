@@ -9,7 +9,8 @@ import { HARMLESS_VARIABLES } from './RuleReviewPolicy';
 const HIDDEN = '[hidden]';
 
 /** A name after which a value is a secret: of an argument, a flag, a header, a parameter or a line of a screen. */
-const SECRET = String.raw`(?:pass(?:word|wd|phrase|code)?(?![a-z])|pwd|secret|token(?!s(?![a-z])|izer)|api[_-]?key|(?:access|private|secret|client|ssh|signing|master|account|subscription|encryption|auth)[_-]?key|authorization|auth(?![a-z])|cookie|credentials?|session[_-]?(?:id|token|key)|jwt|bearer|signature|(?<![a-z])pat(?![a-z]))`;
+const SECRET =
+  '(?:pass(?:word|wd|phrase|code)?(?![a-z])|pwd|secret|token(?!s(?![a-z])|izer)|api[_-]?key|(?:access|private|secret|client|ssh|signing|master|account|subscription|encryption|auth)[_-]?key|authorization|auth(?![a-z])|cookie|credentials?|session[_-]?(?:id|token|key)|jwt|bearer|signature|(?<![a-z])pat(?![a-z]))';
 const SECRET_NAME = new RegExp(SECRET, 'i');
 /** What an address may also call one. */
 const ADDRESS_NAME = new RegExp(`${SECRET}|^(?:key|sig|sid|code|pass)$`, 'i');

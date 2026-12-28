@@ -1243,4 +1243,95 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       expect(started).toEqual(Ok('ask'));
     });
   });
+
+  describe('happy path, the start of a command that was just checked and no rule applied', () => {
+    const request = { ...REQUEST, starts: { command: 'npm', args: ['publish'] } };
+
+    /** A task whose dial asks: the card is answered with a refusal, so no pass of the person’s is given. */
+    async function refused(
+      given: Given = {},
+      asked: Parameters<PermissionDesk['ask']>[1] = request,
+    ) {
+      const desked = await office({ task: taskAt('ask'), ...given });
+      const asking = desked.permissions.ask('task-1', asked, INPUT);
+      await flush();
+      desked.permissions.answer('task-1', desked.card()!.id, 'no');
+      await asking;
+      return desked;
+    }
+    const start = async (desked: Awaited<ReturnType<typeof office>>) => {
+      void desked.permissions.commandToStart('task-1', RUN);
+      await flush();
+    };
+
+    it('is not checked again, though the dial still asks', async () => {
+      // Arrange
+      const desked = await refused();
+
+      // Act
+      await start(desked);
+
+      // Assert
+      expect([desked.check.mock.calls.length, desked.card()?.title]).toEqual([1, 'npm publish']);
+    });
+
+    it('starts at once where the dial lets it', async () => {
+      // Arrange
+      const desked = await office({ task: taskAt('go') });
+      await desked.permissions.ask('task-1', request, INPUT);
+
+      // Act
+      const started = await desked.permissions.commandToStart('task-1', RUN);
+
+      // Assert
+      expect([started, desked.check.mock.calls.length]).toEqual([Ok('go'), 1]);
+    });
+
+    it('is checked again the second time', async () => {
+      // Arrange
+      const desked = await office({ task: taskAt('go') });
+      await desked.permissions.ask('task-1', request, INPUT);
+      await desked.permissions.commandToStart('task-1', RUN);
+
+      // Act
+      await start(desked);
+
+      // Assert
+      expect(desked.check).toHaveBeenCalledTimes(2);
+    });
+
+    it.each<[string, (desked: Awaited<ReturnType<typeof office>>) => void]>([
+      ['the rules changed', (desked) => desked.changeRules()],
+      ['a new turn started', (desked) => desked.permissions.turnStarted('task-1')],
+      ['the turn ended', (desked) => desked.permissions.turnEnded('task-1')],
+      [
+        'the turn was cancelled',
+        (desked) => {
+          desked.permissions.cancel('task-1');
+          desked.permissions.startBegins('task-1');
+        },
+      ],
+    ])('is checked again once %s', async (_case, change) => {
+      // Arrange
+      const desked = await refused();
+
+      // Act
+      change(desked);
+      await start(desked);
+
+      // Assert
+      expect(desked.check).toHaveBeenCalledTimes(2);
+    });
+
+    it('is checked again when the request was not read whole', async () => {
+      // Arrange
+      const desked = await refused({}, { ...request, partlyUnread: true as const });
+
+      // Act
+      await start(desked);
+
+      // Assert
+      expect(desked.check).toHaveBeenCalledTimes(2);
+    });
+  });
 });

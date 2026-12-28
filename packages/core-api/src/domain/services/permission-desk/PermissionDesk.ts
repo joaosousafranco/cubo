@@ -183,6 +183,8 @@ export class PermissionDesk {
   private readonly clearing = new Map<string, () => void>();
   /** The commands the person allowed in the turn running, each for one start. */
   private readonly allowed = new Map<string, Pass[]>();
+  /** The commands checked in the turn running that no rule applied to, each spared the check of one start. */
+  private readonly unruled = new Map<string, Pass[]>();
   /** The requests told of or listed as done as you in the turn running, each covering one start. */
   private readonly listed = new Map<string, Listed[]>();
   /** Tasks whose turn was cancelled: nothing more of it starts. */
@@ -332,6 +334,8 @@ export class PermissionDesk {
       this.noteBlocked(taskId, full.title, verdict);
       return { ...this.refusalOf(full), unasked: RULE_REFUSAL_TOLD };
     }
+    if (verdict.kind === 'none' && full.toolKind === 'execute' && starts && !full.partlyUnread)
+      this.unruled.set(taskId, [...(this.unruled.get(taskId) ?? []), { starts, rules }]);
     const exact = this.exactRequests.ofRequest(
       { ...read, locations },
       reviewInput,
@@ -649,7 +653,7 @@ export class PermissionDesk {
       requestedAt: this.clock.now(),
     };
     let verdict = UNREVIEWED;
-    if (this.reviewer.applies(task)) {
+    if (this.reviewer.applies(task) && !this.useUnruled(taskId, run)) {
       const checked = await this.checked(task, request, {
         words: this.dialWordsOf(run),
         runs: true,
@@ -835,6 +839,17 @@ export class PermissionDesk {
     );
   }
 
+  /** Spends the mark of this very command, checked under the rules as they are with none that applied. */
+  private useUnruled(taskId: string, run: CommandToStart): boolean {
+    const marks = this.unruled.get(taskId) ?? [];
+    const at = marks.findIndex(
+      ({ starts, rules }) => rules === this.limits.version && this.sameCommand(starts, run),
+    );
+    if (at < 0) return false;
+    marks.splice(at, 1);
+    return true;
+  }
+
   /** A command the person allowed, or an “Always” rule of theirs, may start once without asking. */
   private givePass(taskId: string, pass: Pass): void {
     this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), pass]);
@@ -857,6 +872,7 @@ export class PermissionDesk {
     this.countTurn(taskId);
     this.halted.delete(taskId);
     this.allowed.delete(taskId);
+    this.unruled.delete(taskId);
     this.listed.delete(taskId);
   }
 
@@ -865,6 +881,7 @@ export class PermissionDesk {
     this.countTurn(taskId);
     this.withdraw(taskId);
     this.allowed.delete(taskId);
+    this.unruled.delete(taskId);
     this.listed.delete(taskId);
   }
 
@@ -1263,6 +1280,7 @@ export class PermissionDesk {
     this.countTurn(taskId);
     this.halted.add(taskId);
     this.allowed.delete(taskId);
+    this.unruled.delete(taskId);
     this.listed.delete(taskId);
     this.withdraw(taskId);
   }
