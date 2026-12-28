@@ -75,7 +75,7 @@ export function FolderAccessCard({
             key={option.id}
             size="sm"
             variant={option.id === ACCESS_OPTIONS.retry ? 'default' : 'outline'}
-            onClick={singlePress(() => onAnswer(option.id))}
+            {...singlePress(() => onAnswer(option.id))}
           >
             {isOfficeOption(option.id) ? t(OPTION_KEYS[option.id]) : option.name}
           </Button>

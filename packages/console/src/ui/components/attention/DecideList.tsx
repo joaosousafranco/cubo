@@ -251,7 +251,7 @@ function PermissionRow({
                   key={option.id}
                   size="sm"
                   variant={option.kind.startsWith('allow') ? 'default' : 'outline'}
-                  onClick={singlePress(
+                  {...singlePress(
                     () =>
                       void run('tasks.answer', {
                         taskId: ask.task.id,
@@ -277,7 +277,7 @@ function PermissionRow({
         <Button
           size="sm"
           data-action="allow"
-          onClick={singlePress(() => void answer(decision.asks, 'allow'))}
+          {...singlePress(() => void answer(decision.asks, 'allow'))}
         >
           {single ? t('attention.allow') : t('attention.allowAll')}
         </Button>
@@ -285,7 +285,7 @@ function PermissionRow({
           size="sm"
           variant="secondary"
           title={t('attention.alwaysHint')}
-          onClick={singlePress(() => void always())}
+          {...singlePress(() => void always())}
         >
           {t('attention.always')}
         </Button>
@@ -293,7 +293,7 @@ function PermissionRow({
           size="sm"
           variant="outline"
           data-action="deny"
-          onClick={singlePress(() => void answer(decision.asks, 'deny'))}
+          {...singlePress(() => void answer(decision.asks, 'deny'))}
         >
           {single ? t('attention.deny') : t('attention.denyAll')}
         </Button>
