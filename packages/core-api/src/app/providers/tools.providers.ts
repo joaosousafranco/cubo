@@ -21,6 +21,7 @@ import { TerminalTools } from '../../communication/tools/terminal-tools/Terminal
 import { TestRunTools } from '../../communication/tools/test-run-tools/TestRunTools';
 import { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
 import { ToolProposalTools } from '../../communication/tools/tool-proposal-tools/ToolProposalTools';
+import { Countdowns } from '../../communication/tools/web-tools/Countdowns';
 import { PageScripts } from '../../communication/tools/web-tools/PageScripts';
 import { WebKeys } from '../../communication/tools/web-tools/WebKeys';
 import { WebTools } from '../../communication/tools/web-tools/WebTools';
@@ -36,6 +37,7 @@ export const toolsProviders: Provider[] = [
   SkillPrompts,
   PageScripts,
   WebKeys,
+  Countdowns,
   ColleagueTools,
   LeadTools,
   RuleTools,
