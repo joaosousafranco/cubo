@@ -1399,6 +1399,50 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       expect(sentTo(desked)).toEqual(named);
     });
 
+    it.each<[string, unknown]>([
+      ['nothing', null],
+      ['an empty text', ''],
+      ['a path from somewhere else', '.'],
+    ])('tells it the folder where the one given is %s', async (_case, cwd) => {
+      // Arrange
+      const desked = await office();
+      desked.permissions.worksIn('task-1', FOLDER);
+      const named = { ...INPUT, input: { command: 'ls', cwd } };
+
+      // Act
+      await desked.permissions.ask('task-1', REQUEST, named);
+
+      // Assert
+      expect(sentTo(desked)).toEqual({ ...named, folder: FOLDER });
+    });
+
+    it('says none of what acts on something already open, which may have moved', async () => {
+      // Arrange
+      const desked = await office();
+      desked.permissions.worksIn('task-1', FOLDER);
+      const live = { ...INPUT, onceOnly: true as const };
+
+      // Act
+      await desked.permissions.ask('task-1', REQUEST, live);
+
+      // Assert
+      expect(sentTo(desked)).toEqual(live);
+    });
+
+    it('tells it of a command about to start, whose decision is for that once', async () => {
+      // Arrange
+      const desked = await office();
+      desked.permissions.worksIn('task-1', FOLDER);
+      const once = { ...INPUT, onceOnly: true as const };
+      const starting = { ...REQUEST, starts: { command: 'ls', args: [] } };
+
+      // Act
+      await desked.permissions.ask('task-1', starting, once);
+
+      // Assert
+      expect(sentTo(desked)).toEqual({ ...once, folder: FOLDER });
+    });
+
     it('tells it again when what the request is about is read anew', async () => {
       // Arrange
       const desked = await office();

@@ -150,6 +150,9 @@ export type GoneAhead = {
   readonly partlyUnread?: true;
 };
 
+/** A path from the top of a disk, or of a share. */
+const WHOLE_PATH = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
+
 /** Knows the limits a task may not break: the one a request breaks, if any. */
 export type LimitKeeper = {
   broken(
@@ -334,7 +337,11 @@ export class PermissionDesk {
           runs,
           reviewInput,
           lookAgain,
-          folder: starts?.cwd ?? this.folders.get(taskId),
+          // What acts on something already open may be anywhere by now.
+          folder:
+            reviewInput?.onceOnly && !starts
+              ? undefined
+              : (starts?.cwd ?? this.folders.get(taskId)),
         },
       );
       if (!checked || this.outdated(taskId, started) || overtaken()) return CANCELLED;
@@ -475,7 +482,10 @@ export class PermissionDesk {
   /** The request with the folder it would run in, where what it is given names none: a rule may be about the folder. */
   private placed(input: ReviewInput | undefined, folder: string | undefined) {
     const given = input?.input;
-    const named = typeof given === 'object' && given !== null && 'cwd' in given;
+    const cwd =
+      typeof given === 'object' && given !== null && 'cwd' in given ? given.cwd : undefined;
+    // Only a whole path names a folder: anything else is read from somewhere.
+    const named = typeof cwd === 'string' && WHOLE_PATH.test(cwd);
     return !input || named || folder === undefined ? input : { ...input, folder };
   }
 
