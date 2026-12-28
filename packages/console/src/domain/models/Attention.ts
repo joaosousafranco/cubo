@@ -28,6 +28,10 @@ export type Decision =
       readonly detail?: string;
       readonly detailCut?: number;
       readonly partlyUnread?: true;
+      readonly linkAddress?: string;
+      readonly formAddress?: string;
+      readonly pageAddress?: string;
+      readonly pageUnread?: true;
       readonly otherTitle?: true;
       readonly asks: readonly Ask[];
       readonly since: string;
@@ -134,6 +138,7 @@ export class Attention {
     const permissions: Decision[] = [...groups].map(([key, asks]) => {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
       const { title, titleCut, detail, detailCut, partlyUnread, otherTitle } = asks[0]!.request;
+      const { linkAddress, formAddress, pageAddress, pageUnread } = asks[0]!.request;
       return {
         kind: 'permission',
         key,
@@ -142,6 +147,10 @@ export class Attention {
         ...(detail ? { detail } : {}),
         ...(detailCut ? { detailCut } : {}),
         ...(partlyUnread ? { partlyUnread } : {}),
+        ...(linkAddress ? { linkAddress } : {}),
+        ...(formAddress ? { formAddress } : {}),
+        ...(pageAddress ? { pageAddress } : {}),
+        ...(pageUnread ? { pageUnread } : {}),
         ...(otherTitle ? { otherTitle } : {}),
         asks,
         since,

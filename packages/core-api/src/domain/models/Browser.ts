@@ -81,6 +81,10 @@ export class Browser {
    * An address as the reader typed it, as a browser would take it: `example.com` gets https, `localhost:3000` http, and
    * words that are not an address are searched for.
    */
+  searches(typed: string): boolean {
+    return this.addressOf(typed) === this.searchFor(typed.trim());
+  }
+
   addressOf(typed: string): string {
     const text = typed.trim();
     if (!text) return BLANK_PAGE;
@@ -89,6 +93,10 @@ export class Browser {
       return `http://${text}`;
     if (!/\s/.test(text) && /^[^/]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(text))
       return `https://${text}`;
-    return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
+    return this.searchFor(text);
+  }
+
+  private searchFor(words: string): string {
+    return `https://duckduckgo.com/?q=${encodeURIComponent(words)}`;
   }
 }

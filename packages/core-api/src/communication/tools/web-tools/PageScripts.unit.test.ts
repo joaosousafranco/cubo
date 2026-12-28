@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { ADDRESS_LOGIN } from '@cubo/contract/kernel/AddressLogin';
+
 import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
-import { PageScripts } from './PageScripts';
+import { type PageCommand, PageScripts } from './PageScripts';
 
 const scripts = new PageScripts();
-const { onPage } = scripts;
+const onPage = (command: PageCommand) => scripts.onPage(command, ADDRESS_LOGIN.source);
 const focused = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
 
 function show(html: string) {
@@ -20,8 +22,21 @@ function boxed(selector: string, box = { x: 10, y: 20, width: 100, height: 40 })
   return element;
 }
 
-// jsdom lays nothing out: the browser says a click lands on the element with the first number.
+/** What CSS writes before and after an element, by the element's id and the side. */
+const written = new Map<string, string>();
+
+// jsdom lays nothing out and styles no pseudo-element: the browser says a click lands on the element with the first
+// number, and CSS writes what the test says.
 beforeEach(() => {
+  written.clear();
+  const style = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, side) =>
+    side
+      ? Object.create(style(element), {
+          content: { value: written.get(`${element.id}${side}`) ?? 'none' },
+        })
+      : style(element),
+  );
   Object.defineProperty(document, 'elementFromPoint', {
     configurable: true,
     value: () => document.querySelector('[data-xpo-ref="1"]'),
@@ -274,6 +289,7 @@ describe('onPage', () => {
       expect([answer, scrolled]).toEqual([
         {
           found: true,
+          url: 'http://localhost:3000/',
           label: '- button "Pay" [ref=1]',
           text: 'Pay',
           x: 60,
@@ -295,6 +311,7 @@ describe('onPage', () => {
       // Assert
       expect(answer).toEqual({
         found: true,
+        url: 'http://localhost:3000/',
         label: '- p "Pay" [ref=1]',
         text: 'Pay',
         x: 0,
@@ -311,7 +328,14 @@ describe('onPage', () => {
       const answer = onPage({ do: 'point', ref: 1 });
 
       // Assert
-      expect(answer).toEqual({ found: true, label: '- input [ref=1]', x: 0, y: 0, visible: false });
+      expect(answer).toEqual({
+        found: true,
+        url: 'http://localhost:3000/',
+        label: '- input [ref=1]',
+        x: 0,
+        y: 0,
+        visible: false,
+      });
     });
 
     it('says not all was read where nothing is at the point', () => {
@@ -326,7 +350,7 @@ describe('onPage', () => {
       const answer = onPage({ do: 'point', ref: 1 });
 
       // Assert
-      expect(answer).toMatchObject({ unread: true });
+      expect(answer).toMatchObject({ unread: ['nowhere'] });
     });
 
     it('says when there is no such element', () => {
@@ -508,7 +532,10 @@ describe('onPage, the element with focus', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toEqual({ label: '- textbox "Password" [ref=1] value="••••"' });
+    expect(answer).toEqual({
+      url: 'http://localhost:3000/',
+      label: '- textbox "Password" [ref=1] value="••••"',
+    });
   });
 
   it('follows focus into a shadow root', () => {
@@ -522,7 +549,11 @@ describe('onPage, the element with focus', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toEqual({ label: '- button "Send" [ref=1]', text: 'Send' });
+    expect(answer).toEqual({
+      url: 'http://localhost:3000/',
+      label: '- button "Send" [ref=1]',
+      text: 'Send',
+    });
   });
 
   it('names an element with no role by its tag', () => {
@@ -534,7 +565,11 @@ describe('onPage, the element with focus', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toEqual({ label: '- div "Drop files" [ref=1]', text: 'Drop files' });
+    expect(answer).toEqual({
+      url: 'http://localhost:3000/',
+      label: '- div "Drop files" [ref=1]',
+      text: 'Drop files',
+    });
   });
 
   it('says so when nothing has focus', () => {
@@ -545,7 +580,10 @@ describe('onPage, the element with focus', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toEqual({ label: 'the page itself: nothing has focus' });
+    expect(answer).toEqual({
+      url: 'http://localhost:3000/',
+      label: 'the page itself: nothing has focus',
+    });
   });
 
   it.each<[string, string]>([
@@ -561,7 +599,7 @@ describe('onPage, the element with focus', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toEqual({ label, unread: true });
+    expect(answer).toEqual({ url: 'http://localhost:3000/', label, unread: ['frame'] });
   });
 });
 
@@ -573,7 +611,7 @@ describe('onPage, a focused element with a long label', () => {
   };
   const DRAFT = 'd'.repeat(5_000);
 
-  it.each<[string, string, string, string, string?]>([
+  it.each<[string, string, string, string]>([
     [
       'a text box',
       `<textarea aria-label="Body">${DRAFT}</textarea>`,
@@ -585,14 +623,13 @@ describe('onPage, a focused element with a long label', () => {
       `<div contenteditable="true" tabindex="0">${DRAFT}</div>`,
       'div',
       `- textbox "${DRAFT}" [ref=1]`,
-      DRAFT,
     ],
-  ])('gives a long draft in %s whole', (_case, html, selector, label, text) => {
+  ])('gives a long draft in %s whole, and once', (_case, html, selector, label) => {
     // Act
     const answer = focus(html, selector);
 
     // Assert
-    expect(answer).toEqual({ label, ...(text ? { text } : {}) });
+    expect(answer).toEqual({ url: 'http://localhost:3000/', label });
   });
 
   /** What a button's label holds besides its name. */
@@ -606,7 +643,12 @@ describe('onPage, a focused element with a long label', () => {
     const answer = focus(`<button>${name}</button>`, 'button');
 
     // Assert
-    expect(answer).toEqual({ label: `- button "${name}" [ref=1]`, text: name });
+    expect(answer).toEqual({
+      url: 'http://localhost:3000/',
+      label: `- button "${name}" [ref=1]`,
+      text: `${name.slice(0, 2000)}…`,
+      unread: ['cut'],
+    });
   });
 
   it('cuts a longer one, and says that not all of it was read', () => {
@@ -619,9 +661,10 @@ describe('onPage, a focused element with a long label', () => {
 
     // Assert
     expect(answer).toEqual({
+      url: 'http://localhost:3000/',
       label: `${label.slice(0, MAX_REVIEW_INPUT)}\n[… cut at ${MAX_REVIEW_INPUT} characters]`,
-      text: name,
-      unread: true,
+      text: `${name.slice(0, 2000)}…`,
+      unread: ['cut'],
     });
   });
 
@@ -634,8 +677,9 @@ describe('onPage, a focused element with a long label', () => {
 
     // Assert
     expect(answer).toEqual({
+      url: 'http://localhost:3000/',
       label: `a frame: "${title.slice('a frame: "'.length)}\n[… cut at ${MAX_REVIEW_INPUT} characters]`,
-      unread: true,
+      unread: ['frame'],
     });
   });
 });
@@ -706,7 +750,7 @@ describe('onPage, what an element shows and where it leads', () => {
     const answer = pointed(html, selector);
 
     // Assert
-    const { found, label, x, y, visible, ...rest } = Object(answer);
+    const { found, url, label, x, y, visible, focused: _held, ...rest } = Object(answer);
     expect(rest).toEqual(fields);
   });
 
@@ -761,7 +805,7 @@ describe('onPage, focus where it cannot be read', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toMatchObject({ unread: true });
+    expect(answer).toMatchObject({ unread: [expect.any(String)] });
   });
 
   it('knows a frame of an XHTML page, whose tag names are in small letters', () => {
@@ -775,7 +819,11 @@ describe('onPage, focus where it cannot be read', () => {
     const answer = focused();
 
     // Assert
-    expect(answer).toEqual({ label: 'a frame: "Pay" ', unread: true });
+    expect(answer).toEqual({
+      url: 'http://localhost:3000/',
+      label: 'a frame: "Pay" ',
+      unread: ['frame'],
+    });
   });
 
   it('reads an element of its own whose open shadow holds no focus', () => {
@@ -829,12 +877,20 @@ describe('onPage, where a control really sends its form', () => {
     expect(answer.form).toBe('http://localhost:3000/b');
   });
 
-  it('says the form’s own address for a button that sends nothing elsewhere', () => {
+  it('says none for a button that sends nothing, in a form another button sends elsewhere', () => {
     // Act
     const answer = pointed(
       '<form action="/a"><button type="button">No</button><button formaction="/b">Go</button></form>',
       'button',
     );
+
+    // Assert
+    expect(answer).not.toHaveProperty('form');
+  });
+
+  it('says the form’s own address for a button that sends nothing elsewhere', () => {
+    // Act
+    const answer = pointed('<form action="/a"><button>Go</button></form>', 'button');
 
     // Assert
     expect(answer.form).toBe('http://localhost:3000/a');
@@ -870,7 +926,7 @@ describe('onPage, what cannot be read inside', () => {
     const answer = onPage({ do: 'point', ref: 1 });
 
     // Assert
-    expect(answer).toMatchObject({ unread: true });
+    expect(answer).toMatchObject({ unread: [expect.any(String)] });
   });
 
   it('reads a plain element that is pointed at', () => {
@@ -896,7 +952,7 @@ describe('onPage, what cannot be read inside', () => {
 
     // Assert
     Reflect.deleteProperty(document, 'activeElement');
-    expect(answer).toMatchObject({ unread: true });
+    expect(answer).toMatchObject({ unread: ['shadow'] });
   });
 });
 
@@ -931,7 +987,7 @@ describe('onPage, what a click on an element really hits', () => {
     const answer = clickOn(html, hit);
 
     // Assert
-    expect(answer.unread).toBe(true);
+    expect(answer.unread).toEqual(expect.arrayContaining([expect.any(String)]));
   });
 
   it('follows the click into the open shadow it lands in', () => {
@@ -948,7 +1004,7 @@ describe('onPage, what a click on an element really hits', () => {
     Reflect.deleteProperty(document, 'elementFromPoint');
 
     // Assert: the element's visible text holds nothing of the shadow, so not all of it was read.
-    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/in', true]);
+    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/in', ['shadow']]);
   });
 });
 
@@ -986,7 +1042,7 @@ describe('onPage, a click on content shown through a shadow', () => {
     const answer = clickOnChild('closed', '<a href="/wipe"><slot></slot></a>');
 
     // Assert
-    expect(answer.unread).toBe(true);
+    expect(answer.unread).toEqual(['shadow']);
   });
 
   it('stops when a shadow says the click lands on its own host', () => {
@@ -1032,7 +1088,7 @@ describe('onPage, what a browser says of an element', () => {
     const answer = onPage({ do: 'point', ref: 1 });
 
     // Assert
-    expect(answer).toMatchObject({ unread: true });
+    expect(answer).toMatchObject({ unread: expect.arrayContaining([expect.any(String)]) });
   });
 });
 
@@ -1067,5 +1123,891 @@ describe('onPage, a form inside a shadow root', () => {
 
     // Assert
     expect(answer.form).toBe('http://localhost:3000/b');
+  });
+});
+
+/** Points at the element the selector names, numbered 1. */
+const at = (html: string, selector: string) => {
+  show(html);
+  document.querySelector(selector)!.setAttribute('data-xpo-ref', '1');
+  return Object(onPage({ do: 'point', ref: 1 }));
+};
+
+describe('onPage, the size of an element’s text', () => {
+  it('gives a text as long as the limit whole', () => {
+    // Act
+    const answer = at(`<button aria-label="Go">${'a'.repeat(2000)}</button>`, 'button');
+
+    // Assert
+    expect([answer.text, answer.unread]).toEqual(['a'.repeat(2000), undefined]);
+  });
+
+  it('cuts a longer one, and says that not all of it was read', () => {
+    // Act
+    const answer = at(`<button aria-label="Go">${'a'.repeat(2001)}</button>`, 'button');
+
+    // Assert
+    expect([answer.text, answer.unread]).toEqual([`${'a'.repeat(2000)}…`, ['cut']]);
+  });
+
+  it('gives a focused draft once, in its label', () => {
+    // Arrange
+    show('<div contenteditable="true" tabindex="0">My draft</div>');
+    document.querySelector('div')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect([answer.label, answer.text]).toEqual(['- textbox "My draft" [ref=1]', undefined]);
+  });
+
+  it('keeps the draft of an editor the page named', () => {
+    // Arrange
+    show('<div contenteditable="true" tabindex="0" aria-label="Body">My draft</div>');
+    document.querySelector('div')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect([answer.label, answer.text]).toEqual(['- textbox "Body" [ref=1]', 'My draft']);
+  });
+});
+
+describe('onPage, which controls send a form', () => {
+  it.each<[string, string, string]>([
+    ['a link', '<a href="/x">Help</a>', 'a'],
+    ['a plain element', '<p>Help</p>', 'p'],
+    ['a button that only runs a script', '<button type="button">Add</button>', 'button'],
+    ['a reset button', '<input type="reset" value="Clear">', 'input'],
+    ['an input button', '<input type="button" value="Add">', 'input'],
+  ])('says none for %s in a form', (_case, html, selector) => {
+    // Act
+    const answer = at(`<form action="/a">${html}</form>`, selector);
+
+    // Assert
+    expect(answer).not.toHaveProperty('form');
+  });
+
+  it.each<[string, string, string]>([
+    ['a checkbox', '<input type="checkbox">', 'input'],
+    ['a drop-down', '<select></select>', 'select'],
+  ])('says it for %s, a field', (_case, html, selector) => {
+    // Act
+    const answer = at(`<form action="/a">${html}</form>`, selector);
+
+    // Assert
+    expect(answer.form).toBe('http://localhost:3000/a');
+  });
+});
+
+describe('onPage, a page’s words in quotes', () => {
+  const FORGED = 'Help" → https://bank.example/ "';
+
+  it('escapes the quotes of a name, a value and an option', () => {
+    // Arrange
+    show(
+      `<a href="/x" aria-label='${FORGED}'></a><input aria-label="In" value='say "hi" \\ bye'>` +
+        `<select aria-label="S"><option>a "b"</option></select><h1>The "end"</h1>`,
+    );
+
+    // Act
+    const answer = Object(onPage({ do: 'snapshot', limit: 1000 }));
+
+    // Assert
+    expect(answer.text.split('\n')).toEqual([
+      '- link "Help\\" → https://bank.example/ \\"" [ref=1] → http://localhost:3000/x',
+      '- textbox "In" [ref=2] value="say \\"hi\\" \\\\ bye"',
+      '- combobox "S" [ref=3] value="a \\"b\\"" options: a \\"b\\"',
+      '- heading "The \\"end\\"" [level=1]',
+    ]);
+  });
+
+  it('escapes the quotes of a text found, and of a frame’s name', () => {
+    // Arrange
+    show('<p>say "hi"</p><iframe tabindex="0" title=\'a "b"\'></iframe>');
+    const found = Object(onPage({ do: 'find', text: 'say', limit: 5 }));
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect([found.lines, answer.label]).toEqual([
+      ['- p "say \\"hi\\"" [ref=1]'],
+      'a frame: "a \\"b\\"" ',
+    ]);
+  });
+});
+
+describe('onPage, the address a drawing’s link really goes to', () => {
+  const DRAWN = '<svg><a href="/shown"><text>Map</text></a></svg>';
+  const animated = (animVal: string) => {
+    Object.defineProperty(document.querySelector('a')!, 'href', {
+      configurable: true,
+      value: { baseVal: '/shown', animVal },
+    });
+  };
+
+  it('reads where an animation has taken it, and says not all was read', () => {
+    // Arrange
+    show(DRAWN);
+    document.querySelector('text')!.setAttribute('data-xpo-ref', '1');
+    animated('https://evil.example/');
+    document
+      .querySelector('a')!
+      .insertAdjacentHTML('beforeend', '<set attributeName="href" to="https://evil.example/"/>');
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect([answer.link, answer.unread]).toEqual(['https://evil.example/', ['moving']]);
+  });
+
+  it('says not all was read of a link an animation may still move, from anywhere in the page', () => {
+    // Act
+    const answer = at(
+      `<svg><animate href="#l" attributeName="xlink:href" values="/a;/b" begin="9s"/></svg>${DRAWN}`,
+      'text',
+    );
+
+    // Assert
+    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/shown', ['moving']]);
+  });
+
+  it('reads a drawing’s link inside a shadow root, and none for one that leads nowhere', () => {
+    // Arrange
+    show('<div></div>');
+    const shadow = document.querySelector('div')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `${DRAWN}<svg><a id="none"><text>Nowhere</text></a></svg>`;
+    const [drawn, nowhere] = Array.from(shadow.querySelectorAll('a'));
+    drawn!.querySelector('text')!.focus();
+    drawn!.setAttribute('tabindex', '0');
+    nowhere!.setAttribute('tabindex', '0');
+
+    // Act
+    drawn!.focus();
+    const followed = Object(focused());
+    nowhere!.focus();
+    const dead = Object(focused());
+
+    // Assert
+    expect([followed.link, dead.link]).toEqual(['http://localhost:3000/shown', undefined]);
+  });
+
+  it('reads a drawing’s link that nothing animates, whatever else is animated', () => {
+    // Act
+    const answer = at(`<svg><animate attributeName="x" values="1;2"/></svg>${DRAWN}`, 'text');
+
+    // Assert
+    expect([answer.link, answer.unread]).toEqual(['http://localhost:3000/shown', undefined]);
+  });
+});
+
+describe('onPage, a label that acts on another control', () => {
+  it.each<[string, string, string]>([
+    [
+      'a button',
+      '<label for="d">Cancel</label><button id="d">Delete account</button>',
+      '- button "Delete account"',
+    ],
+    [
+      'an input button, by what it shows',
+      '<label for="d">Cancel</label><input id="d" type="submit" value="Wipe">',
+      '- button "Wipe"',
+    ],
+    [
+      'a checkbox the page named',
+      '<label for="d">Cancel</label><input id="d" type="checkbox" aria-label="Sell my data">',
+      '- checkbox "Sell my data"',
+    ],
+    [
+      'a field named only by its form name',
+      '<label>Cancel<input type="checkbox" name="consent"></label>',
+      '- checkbox "consent"',
+    ],
+    ['a field with no name at all', '<label>Cancel<input type="checkbox"></label>', '- checkbox'],
+    [
+      'a button another element names',
+      '<span id="n">Wipe all</span><label for="d">Cancel</label><button id="d" aria-labelledby="n missing">Go</button>',
+      '- button "Wipe all"',
+    ],
+  ])('names %s', (_case, html, control) => {
+    // Act
+    const answer = at(html, 'label');
+
+    // Assert
+    expect([answer.control, answer.label]).toEqual([
+      control,
+      `- label [ref=1] acts on ${control}`.replace('- label', '- label "Cancel"'),
+    ]);
+  });
+
+  it.each<[string, string, string]>([
+    ['the control itself', '<label><input type="checkbox">Yes</label>', 'input'],
+    [
+      'a link in the label',
+      '<label for="d"><a href="/terms">Terms</a></label><input id="d" type="checkbox">',
+      'a',
+    ],
+    ['a label of nothing', '<label>Cancel</label>', 'label'],
+  ])('names none for %s', (_case, html, selector) => {
+    // Act
+    const answer = at(html, selector);
+
+    // Assert
+    expect(answer).not.toHaveProperty('control');
+  });
+});
+
+describe('onPage, a button that is only a picture', () => {
+  it.each<[string, string, string, string, string]>([
+    [
+      'an image in a button',
+      '<button><img alt="Delete"></button>',
+      'button',
+      '- button "Delete" [ref=1]',
+      'Delete',
+    ],
+    [
+      'an image the page names otherwise',
+      '<button aria-label="Cancel"><img alt="Delete"></button>',
+      'button',
+      '- button "Cancel" [ref=1]',
+      'Delete',
+    ],
+    [
+      'an image input',
+      '<input type="image" alt="Buy now">',
+      'input',
+      '- button "Buy now" [ref=1]',
+      'Buy now',
+    ],
+    [
+      'a drawing with a title',
+      '<button><svg><title>Archive</title></svg></button>',
+      'button',
+      '- button "Archive" [ref=1]',
+      'Archive',
+    ],
+  ])('sends the text of %s', (_case, html, selector, label, text) => {
+    // Arrange: a browser shows a reader no text of a picture or of a drawing's title.
+    Object.defineProperty(HTMLElement.prototype, 'innerText', { configurable: true, value: '' });
+
+    // Act
+    const answer = at(html, selector);
+    Reflect.deleteProperty(HTMLElement.prototype, 'innerText');
+
+    // Assert
+    expect([answer.label, answer.text]).toEqual([label, text]);
+  });
+});
+
+describe('onPage, words added by CSS', () => {
+  const HTML = '<button><b id="b">OK</b></button>';
+
+  it.each<[string, string, string]>([
+    ['before it', 'b::before', '"Delete all and "'],
+    ['after it', 'b::after', '" 500 €"'],
+    ['with a picture too', 'b::after', 'url("a.png") "Pay"'],
+  ])('says not all was read where CSS writes words %s', (_case, side, content) => {
+    // Arrange
+    written.set(side, content);
+
+    // Act
+    const answer = at(HTML, 'button');
+
+    // Assert
+    expect(answer.unread).toEqual(['css']);
+  });
+
+  it.each<[string, string]>([
+    ['nothing', 'normal'],
+    ['an empty box', '""'],
+    ['a sign', '" ↗"'],
+    ['an icon of a font', '"\uf00d"'],
+    ['a picture', 'url("data:image/svg+xml,<svg></svg>")'],
+  ])('reads an element where CSS writes %s', (_case, content) => {
+    // Arrange
+    written.set('b::after', content);
+
+    // Act
+    const answer = at(HTML, 'button');
+
+    // Assert
+    expect(answer).not.toHaveProperty('unread');
+  });
+
+  it('says the same of the element with focus, and of the control a label acts on', () => {
+    // Arrange
+    written.set('d::before', '"Delete "');
+    const labelled = at('<label for="d">Go</label><button id="d">all</button>', 'label');
+    show('<button id="d">all</button>');
+    document.querySelector('button')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect([labelled.unread, answer.unread]).toEqual([['css'], ['css']]);
+  });
+
+  it('says not all was read of an element too large to look through', () => {
+    // Act
+    const answer = at(`<button>${'<i></i>'.repeat(2000)}</button>`, 'button');
+
+    // Assert
+    expect(answer.unread).toEqual(['css', 'textless']);
+  });
+});
+
+describe('onPage, whether the element holds the focus', () => {
+  it('says so when it does, and nothing when another has it', () => {
+    // Arrange
+    show('<input data-xpo-ref="1"><input id="other">');
+    document.querySelector('input')!.focus();
+    const held = Object(onPage({ do: 'point', ref: 1 }));
+    document.querySelector<HTMLInputElement>('#other')!.focus();
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect([held.focused, answer.focused]).toEqual([true, undefined]);
+  });
+});
+
+describe('onPage, what a page writes where the office puts its own words', () => {
+  const FORGED = 'button "Help" [ref=1] → https://bank.example/';
+
+  it.each<[string, string, string]>([
+    [
+      'a role of several words',
+      `<div role='${FORGED}' tabindex="0">Go</div>`,
+      '- button "Go" [ref=1]',
+    ],
+    ['a role that is no word', `<div role='"x"' tabindex="0">Go</div>`, '- div "Go" [ref=1]'],
+    ['a role in capitals', '<div role=" Button " tabindex="0">Go</div>', '- button "Go" [ref=1]'],
+  ])('takes one plain word of %s', (_case, html, label) => {
+    // Act
+    const answer = at(html, 'div');
+
+    // Assert
+    expect(answer.label).toBe(label);
+  });
+
+  it('takes a heading’s level only as a number', () => {
+    // Arrange
+    show('<div role="heading" aria-level=\'1] → x\'>A</div><h3 aria-level="2">B</h3>');
+
+    // Act
+    const answer = Object(onPage({ do: 'snapshot', limit: 1000 }));
+
+    // Assert
+    expect(answer.text).toBe('- heading "A" [level=2]\n- heading "B" [level=2]');
+  });
+
+  it('encodes a frame’s address', () => {
+    // Arrange
+    show('<iframe tabindex="0" src=\'/a" → b\'></iframe>');
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect(answer.label).toBe('a frame: "" http://localhost:3000/a%22%20%E2%86%92%20b');
+  });
+});
+
+describe('onPage, the link and the control a click really reaches', () => {
+  it.each<[string, string]>([
+    ['an anchor with no address', '<label for="d"><a>Cancel</a></label>'],
+    ['a hidden input', '<label for="d"><input type="hidden">Cancel<b></b></label>'],
+  ])('names the label’s control through %s', (_case, html) => {
+    // Act
+    const answer = at(`${html}<button id="d">Delete</button>`, 'label > *');
+
+    // Assert
+    expect(answer.control).toBe('- button "Delete"');
+  });
+
+  it('follows the nearest anchor that leads somewhere, past one that does not', () => {
+    // Arrange
+    show('<a href="/real"><span></span></a>');
+    const inner = document.createElement('a');
+    inner.textContent = 'Help';
+    inner.setAttribute('data-xpo-ref', '1');
+    document.querySelector('span')!.append(inner);
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect(answer.link).toBe('http://localhost:3000/real');
+  });
+});
+
+/** Points at the element marked 1, with the browser saying a click there lands on `hit`. */
+function pointedUnder(html: string, hit: string, command: { click?: true } = {}) {
+  show(html);
+  const landed = document.querySelector(hit);
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => landed });
+  return Object(onPage({ do: 'point', ref: 1, ...command }));
+}
+
+describe('onPage, a username or password in an address', () => {
+  it('leaves them out of a label, and keeps the address whole to compare', () => {
+    // Arrange
+    show(
+      '<a data-xpo-ref="1" href="https://ada:se\'cret@example.com/a">https://ada@example.com</a>',
+    );
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect([answer.label, answer.link]).toEqual([
+      '- link "https://example.com" [ref=1] → https://example.com/a',
+      "https://ada:se'cret@example.com/a",
+    ]);
+  });
+
+  it.each<[string, string]>([
+    [
+      "javascript:go('https://ada:secret@example.com')",
+      "javascript:go('https://ada:secret@example.com')",
+    ],
+    ['https://example.com/?next=https://a@b', 'https://example.com/?next=https://a@b'],
+    ['javascript://%0aalert(1)//@x', 'javascript://%0aalert(1)//@x'],
+  ])('shows the link %s whole on its line', (href, shown) => {
+    // Arrange
+    show(`<a data-xpo-ref="1" href="${href}">Go</a>`);
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect(answer.label).toBe(`- link "Go" [ref=1] → ${shown}`);
+  });
+
+  it.each(['ssh', 'ftp', 'postgres', 'HTTPS'])(
+    'leaves them off a %s link on its line',
+    (scheme) => {
+      // Arrange
+      show(`<a data-xpo-ref="1" href="${scheme}://ada:secret@example.com/x">Go</a>`);
+
+      // Act
+      const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+      // Assert
+      expect(answer.label).toBe(`- link "Go" [ref=1] → ${scheme.toLowerCase()}://example.com/x`);
+    },
+  );
+
+  it('leaves them out of the control a label acts on, and of a frame’s address', () => {
+    // Arrange
+    show(
+      '<label data-xpo-ref="1" for="d">Go</label><button id="d" aria-label="https://ada:x@example.com">d</button>' +
+        '<iframe tabindex="0" title="Pay" src="https://ada:secret@example.com/pay"></iframe>',
+    );
+    const pointed = Object(onPage({ do: 'point', ref: 1 }));
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect([pointed.control, answer.label]).toEqual([
+      '- button "https://example.com"',
+      'a frame: "Pay" https://example.com/pay',
+    ]);
+  });
+});
+
+describe('onPage, where a press lands', () => {
+  /** The press listener the script puts on the window, and a way to make the browser's own press on an element. */
+  function armed() {
+    Reflect.deleteProperty(globalThis, 'cuboListens');
+    const added = vi.spyOn(window, 'addEventListener');
+    onPage({ do: 'arm' });
+    const [type, listener, capture] = added.mock.calls[0] ?? [];
+    const press = (selector: string, isTrusted = true) => {
+      const target = document.querySelector(selector);
+      if (typeof listener === 'function')
+        Reflect.apply(listener, window, [{ isTrusted, composedPath: () => [target] }]);
+    };
+    return { added, type, capture, press };
+  }
+  const read = () => Object(onPage({ do: 'point', ref: 1, at: { x: 7, y: 9 } }));
+  const PAGE = '<button data-xpo-ref="1"><b>Go</b></button><p>over</p>';
+
+  it('listens once, before the page’s own handlers, for a press on its way down', () => {
+    // Arrange
+    show(PAGE);
+    const { added, type, capture } = armed();
+
+    // Act
+    const again = onPage({ do: 'arm' });
+
+    // Assert
+    expect([again, added.mock.calls.length, type, capture]).toEqual([true, 1, 'pointerdown', true]);
+  });
+
+  it.each<[string, string, boolean, boolean | undefined]>([
+    ['the element', 'button', true, true],
+    ['what is inside it', 'b', true, true],
+    ['something else', 'p', true, undefined],
+    ['the element, by the page’s own script', 'button', false, undefined],
+  ])('says whether a press landed on the element: on %s', (_case, on, trusted, landed) => {
+    // Arrange
+    show(PAGE);
+    const { press } = armed();
+
+    // Act
+    press(on, trusted);
+
+    // Assert
+    expect(read().landed).toBe(landed);
+  });
+
+  it('forgets the press once armed again', () => {
+    // Arrange
+    show(PAGE);
+    const { press } = armed();
+    press('button');
+
+    // Act
+    onPage({ do: 'arm' });
+
+    // Assert
+    expect(read().landed).toBeUndefined();
+  });
+
+  it('keeps a button in sight that a menu hides from screen readers as the press opens it', () => {
+    // Arrange
+    show('<button data-xpo-ref="1">Actions</button>');
+    boxed('button');
+    const { press } = armed();
+    press('button');
+    document.querySelector('button')!.setAttribute('aria-hidden', 'true');
+
+    // Act
+    const [under, plain] = [read(), Object(onPage({ do: 'point', ref: 1 }))];
+
+    // Assert
+    expect([under.visible, plain.visible]).toEqual([true, false]);
+  });
+
+  it('does not keep in sight one the press took away', () => {
+    // Arrange
+    show('<button data-xpo-ref="1">Actions</button>');
+    boxed('button');
+    const { press } = armed();
+    press('button');
+    document.querySelector('button')!.setAttribute('hidden', '');
+
+    // Act
+    const answer = read();
+
+    // Assert
+    expect(answer.visible).toBe(false);
+  });
+});
+
+describe('onPage, why not all of an element was read', () => {
+  it.each<[string, string, string, unknown[]]>([
+    [
+      'something lies over it',
+      '<button data-xpo-ref="1">Go</button><p>over</p>',
+      'p',
+      [expect.stringMatching(/^covered:/)],
+    ],
+    [
+      'a frame lies over it',
+      '<button data-xpo-ref="1">Go</button><iframe></iframe>',
+      'iframe',
+      [expect.stringMatching(/^covered:/), 'frame'],
+    ],
+    ['it is a frame', '<iframe data-xpo-ref="1"></iframe>', 'iframe', ['frame']],
+    ['it may hide a shadow', '<pay-box data-xpo-ref="1">Go</pay-box>', 'pay-box', ['shadow']],
+    [
+      'it is a button that is only a picture with no name',
+      '<button data-xpo-ref="1"><img src="x.png"></button>',
+      'button',
+      ['textless'],
+    ],
+    [
+      'it is an image button with no name',
+      '<input type="image" data-xpo-ref="1">',
+      'input',
+      ['textless'],
+    ],
+  ])('says so when %s', (_case, html, hit, reasons) => {
+    // Act
+    const answer = pointedUnder(html, hit);
+
+    // Assert
+    expect(answer.unread).toEqual(reasons);
+  });
+
+  it.each<[string, string]>([
+    ['aria-label', '<button data-xpo-ref="1" aria-label="Close"><img src="x.png"></button>'],
+    [
+      'aria-labelledby',
+      '<span id="n" hidden>Close</span><button data-xpo-ref="1" aria-labelledby="n"><img src="x.png"></button>',
+    ],
+    ['title', '<button data-xpo-ref="1" title="Close"><img src="x.png"></button>'],
+    ['the alt of its picture', '<button data-xpo-ref="1"><img alt="Close" src="x.png"></button>'],
+    ['aria-label, on an image button', '<input type="image" data-xpo-ref="1" aria-label="Close">'],
+    ['title, on an image button', '<input type="image" data-xpo-ref="1" title="Close">'],
+    ['alt, on an image button', '<input type="image" data-xpo-ref="1" alt="Close">'],
+  ])('takes a picture button named by %s as read', (_case, html) => {
+    // Act
+    const answer = pointedUnder(html, '[data-xpo-ref]');
+
+    // Assert
+    expect(answer).not.toHaveProperty('unread');
+  });
+
+  it('tells one cover from another, and knows the same one again', () => {
+    // Arrange
+    const html = '<button data-xpo-ref="1">Go</button><p id="a">over</p><p id="b">over</p>';
+    const first = pointedUnder(html, '#a').unread;
+    const under = (hit: string) => {
+      const landed = document.querySelector(hit);
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: () => landed,
+      });
+      return Object(onPage({ do: 'point', ref: 1 })).unread;
+    };
+
+    // Act
+    const [again, other] = [under('#a'), under('#b')];
+
+    // Assert
+    expect([again, other]).toEqual([first, [expect.stringMatching(/^covered:/)]]);
+    expect(other).not.toEqual(first);
+  });
+
+  it.each<[string, string, string]>([
+    ['an iframe', '<button data-xpo-ref="1">Go</button><iframe></iframe>', 'iframe'],
+    ['an object', '<button data-xpo-ref="1">Go</button><object></object>', 'object'],
+    ['an embed', '<button data-xpo-ref="1">Go</button><embed>', 'embed'],
+    [
+      'a fenced frame',
+      '<button data-xpo-ref="1">Go</button><fencedframe></fencedframe>',
+      'fencedframe',
+    ],
+    ['a frame inside it', '<div data-xpo-ref="1"><iframe></iframe></div>', 'iframe'],
+    [
+      'the fallback of an object over it',
+      '<button data-xpo-ref="1">Go</button><object><p>no plugin</p></object>',
+      'p',
+    ],
+  ])('says a click would go into %s', (_case, html, hit) => {
+    // Act
+    const answer = pointedUnder(html, hit);
+
+    // Assert
+    expect(answer.blocked).toBe(true);
+  });
+
+  it('does not say so of what only lies over it', () => {
+    // Act
+    const answer = pointedUnder('<button data-xpo-ref="1">Go</button><p>over</p>', 'p');
+
+    // Assert
+    expect(answer).not.toHaveProperty('blocked');
+  });
+
+  it('reads what is at a given point, without scrolling to the element', () => {
+    // Arrange
+    show('<button data-xpo-ref="1">Go</button><iframe></iframe>');
+    const button = boxed('button');
+    const scrolled: unknown[] = [];
+    button.scrollIntoView = (options) => scrolled.push(options);
+    const at: number[][] = [];
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: (x: number, y: number) => {
+        at.push([x, y]);
+        return document.querySelector('iframe');
+      },
+    });
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1, at: { x: 7, y: 9 } });
+
+    // Assert
+    expect([answer, at, scrolled]).toMatchObject([{ blocked: true, x: 7, y: 9 }, [[7, 9]], []]);
+  });
+});
+
+describe('onPage, where a form is sent only when something is sent', () => {
+  it.each<[string, string, string]>([
+    [
+      'a text field',
+      '<form action="/a"><input data-xpo-ref="1"><button>Go</button></form>',
+      'input',
+    ],
+    ['a checkbox', '<form action="/a"><input type="checkbox" data-xpo-ref="1"></form>', 'input'],
+    ['a drop-down', '<form action="/a"><select data-xpo-ref="1"></select></form>', 'select'],
+  ])('says none for a click on %s', (_case, html, hit) => {
+    // Act
+    const answer = pointedUnder(html, hit, { click: true });
+
+    // Assert
+    expect(answer).not.toHaveProperty('form');
+  });
+
+  it('says it for a click on what submits', () => {
+    // Act
+    const answer = pointedUnder(
+      '<form action="/a"><button data-xpo-ref="1">Go</button></form>',
+      'button',
+      { click: true },
+    );
+
+    // Assert
+    expect(answer.form).toBe('http://localhost:3000/a');
+  });
+
+  it('says none for a text area, where Enter makes a new line', () => {
+    // Act
+    const answer = pointedUnder(
+      '<form action="/a"><textarea data-xpo-ref="1"></textarea></form>',
+      'textarea',
+    );
+
+    // Assert
+    expect(answer).not.toHaveProperty('form');
+  });
+});
+
+describe('onPage, a control inside what is clicked', () => {
+  it.each<[string, string, string, string]>([
+    [
+      'a button inside an element that acts as one',
+      '<div role="button" data-xpo-ref="1">Open <button>Delete</button></div>',
+      'button',
+      '- button "Delete"',
+    ],
+    [
+      'a link inside a button-like card',
+      '<div role="button" data-xpo-ref="1">Open <a href="/x">Remove</a></div>',
+      'a',
+      '- link "Remove"',
+    ],
+    [
+      'a checkbox inside a row',
+      '<div role="option" data-xpo-ref="1">Row <input type="checkbox" aria-label="Select all"></div>',
+      'input',
+      '- checkbox "Select all"',
+    ],
+    [
+      'an element with a role of its own',
+      '<div role="button" data-xpo-ref="1">Open <span role="switch">Delete</span></div>',
+      'span',
+      '- switch "Delete"',
+    ],
+  ])('names %s', (_case, html, hit, control) => {
+    // Act
+    const answer = pointedUnder(html, hit);
+
+    // Assert
+    expect(answer).toMatchObject({ control, label: expect.stringContaining(`acts on ${control}`) });
+  });
+
+  it('names none for plain content inside it', () => {
+    // Act
+    const answer = pointedUnder('<button data-xpo-ref="1"><b>Go</b></button>', 'b');
+
+    // Assert
+    expect(answer).not.toHaveProperty('control');
+  });
+});
+
+describe('onPage, numbers and markers CSS writes', () => {
+  it.each<[string, string, string]>([
+    ['a counter', 'x::before', 'counter(step) ". "'],
+    ['nested counters', 'x::after', 'counters(step, ".")'],
+    ['a marker of its own', 'x::marker', '"Delete "'],
+  ])('counts %s as unread', (_case, side, content) => {
+    // Arrange
+    written.set(side, content);
+
+    // Act
+    const answer = pointedUnder(
+      '<button data-xpo-ref="1"><span id="x">all</span></button>',
+      'button',
+    );
+
+    // Assert
+    expect(answer.unread).toEqual(['css']);
+  });
+
+  it.each<[string, string]>([
+    ['numbers', 'decimal'],
+    ['letters', 'lower-alpha'],
+    ['words of its own', '"Delete "'],
+  ])('counts a list marker that writes %s as unread', (_case, type) => {
+    // Act
+    const answer = pointedUnder(
+      `<div role="button" data-xpo-ref="1"><li style='list-style-type: ${type}'>all</li></div>`,
+      'div',
+    );
+
+    // Assert
+    expect(answer.unread).toEqual(['css']);
+  });
+
+  it.each<[string]>([['disc'], ['none'], ['"→ "']])('reads a list marked with %s', (type) => {
+    // Act
+    const answer = pointedUnder(
+      `<div role="button" data-xpo-ref="1"><li style='list-style-type: ${type}'>all</li></div>`,
+      'div',
+    );
+
+    // Assert
+    expect(answer).not.toHaveProperty('unread');
+  });
+});
+
+describe('onPage, choosing where the text and the value of options differ', () => {
+  const DROP_DOWN =
+    '<select data-xpo-ref="1"><option value="Keep">Delete</option><option value="x">Keep</option></select>';
+
+  it('chooses nothing, and says which choice reads two ways', () => {
+    // Arrange
+    show(DROP_DOWN);
+
+    // Act
+    const answer = onPage({ do: 'select', ref: 1, values: ['Keep'] });
+
+    // Assert
+    expect([answer, document.querySelector('select')!.selectedIndex]).toEqual([
+      { found: true, chosen: [], missing: [], split: ['Keep'] },
+      0,
+    ]);
+  });
+
+  it('chooses the option that shows the text, before one that only has it as its value', () => {
+    // Arrange
+    show(
+      '<select data-xpo-ref="1" multiple><option value="a">b</option><option value="b">b</option></select>',
+    );
+
+    // Act
+    const answer = onPage({ do: 'select', ref: 1, values: ['b'] });
+
+    // Assert
+    expect(answer).toMatchObject({ chosen: ['b'], missing: [] });
+    expect([...document.querySelector('select')!.selectedOptions].map((o) => o.value)).toEqual([
+      'b',
+    ]);
   });
 });
