@@ -319,6 +319,8 @@ export type PermissionRequestView = {
   readonly titleCut?: number;
   readonly toolKind?: ToolKind;
   readonly detail?: string;
+  /** How many more characters the whole text has than the one here. */
+  readonly detailCut?: number;
   readonly options: readonly {
     readonly id: string;
     readonly name: string;

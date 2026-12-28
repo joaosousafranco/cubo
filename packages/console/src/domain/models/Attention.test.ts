@@ -654,3 +654,16 @@ describe('Attention', () => {
     expect(ready.map((task) => task.id)).toEqual(['newer', 'older']);
   });
 });
+
+describe('Attention, requests whose detail was cut', () => {
+  it('never takes two for alike, as what was left off may differ', () => {
+    // Arrange
+    const cut = { title: 'Tracker: create_issue', detail: 'abc', detailCut: 5 };
+
+    // Act
+    const keys = [attention.askKey({ ...cut, id: 'p1' }), attention.askKey({ ...cut, id: 'p2' })];
+
+    // Assert
+    expect(new Set(keys).size).toBe(2);
+  });
+});

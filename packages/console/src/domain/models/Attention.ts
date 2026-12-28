@@ -26,6 +26,7 @@ export type Decision =
       readonly key: string;
       readonly title: string;
       readonly detail?: string;
+      readonly detailCut?: number;
       readonly asks: readonly Ask[];
       readonly since: string;
     }
@@ -101,14 +102,20 @@ export class Attention {
 
   /**
    * The same request, whoever makes it: its title, how much of it was cut and its detail, exactly, as `Rm a` is not
-   * `rm a`. Written as JSON, so that no text of one part reads as the start of the next.
+   * `rm a`. Written as JSON, so that no text of one part reads as the start of the next. One whose detail was cut is
+   * alike to no other, as what was left off may differ.
    */
   askKey({
+    id,
     title,
     titleCut,
     detail,
-  }: Pick<PermissionRequestView, 'title' | 'titleCut' | 'detail'>): string {
-    return `permission:${JSON.stringify([title, titleCut ?? 0, detail ?? ''])}`;
+    detailCut,
+  }: Pick<PermissionRequestView, 'title' | 'titleCut' | 'detail' | 'detailCut'> & {
+    readonly id?: string;
+  }): string {
+    const alone = detailCut ? [detailCut, id] : [];
+    return `permission:${JSON.stringify([title, titleCut ?? 0, detail ?? '', ...alone])}`;
   }
 
   /** Whether a tool proposal waits for you: a failed install does not once a newer proposal replaced it. */
@@ -134,13 +141,14 @@ export class Attention {
     }
     const permissions: Decision[] = [...groups].map(([key, asks]) => {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
-      const { title, titleCut, detail } = asks[0]!.request;
+      const { title, titleCut, detail, detailCut } = asks[0]!.request;
       return {
         kind: 'permission',
         key,
         title,
         ...(titleCut ? { titleCut } : {}),
         ...(detail ? { detail } : {}),
+        ...(detailCut ? { detailCut } : {}),
         asks,
         since,
       };

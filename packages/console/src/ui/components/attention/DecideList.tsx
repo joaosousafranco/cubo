@@ -257,7 +257,7 @@ function PermissionRow({
       </div>
       {decision.detail && (
         <pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
-          {decision.detail}
+          {cutText(t, decision.detail, decision.detailCut)}
         </pre>
       )}
       <Input

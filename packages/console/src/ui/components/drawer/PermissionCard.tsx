@@ -128,7 +128,7 @@ export function RequestCard({
       </p>
       {request.detail && (
         <pre className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
-          {request.detail}
+          {cutText(t, request.detail, request.detailCut)}
         </pre>
       )}
       {aside}

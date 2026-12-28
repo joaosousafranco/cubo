@@ -33,6 +33,9 @@ type Changed = Result<
   InvalidConnectorFailure | ConnectorNotFoundFailure | StorageFailure
 >;
 
+/** The most of a call's input a card shows. */
+const MAX_CARD_INPUT = 2000;
+
 /** The longest answer an agent gets from one call. */
 export const MAX_ANSWER_CHARS = 20_000;
 
@@ -244,6 +247,8 @@ export class ConnectorsService {
     input: Readonly<Record<string, unknown>>,
   ): Promise<string | undefined> {
     const title = `${connector.name}: ${operation}`;
+    const written = JSON.stringify(input);
+    const detailCut = written.length - MAX_CARD_INPUT;
     const decision = await this.permissions.ask(
       taskId,
       {
@@ -251,7 +256,8 @@ export class ConnectorsService {
         title,
         toolKind: 'fetch',
         actionKind: 'outside',
-        detail: JSON.stringify(input).slice(0, 2000),
+        detail: written.slice(0, MAX_CARD_INPUT),
+        ...(detailCut > 0 ? { detailCut } : {}),
         options: ASK_OPTIONS,
       },
       { title, input: { connection: connector.name, operation, arguments: input } },

@@ -451,3 +451,29 @@ describe('RequestCard answers', () => {
     });
   });
 });
+
+describe('RequestCard, a text the office cut', () => {
+  const cut: PermissionRequestView = {
+    id: 'p1',
+    title: 'Tracker: create_issue',
+    detail: '{"text":"abc',
+    detailCut: 7,
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    ['en', '{"text":"abc… (cut: 7 more characters)'],
+    ['pt-PT', '{"text":"abc… (cortado: mais 7 caracteres)'],
+  ])('says in %s how much of it was left off', async (language, shown) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderCard(cut);
+
+    // Assert
+    expect(document.querySelector('pre')?.textContent).toBe(shown);
+    await act(() => i18n.changeLanguage('en'));
+  });
+});

@@ -42,7 +42,7 @@ export type PermissionOption = {
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
 export type AgentPermissionRequest = Omit<
   PermissionRequest,
-  'requestedAt' | 'actionKind' | 'titleCut'
+  'requestedAt' | 'actionKind' | 'titleCut' | 'detailCut'
 > &
   CommandWords & { readonly starts?: AskedCommand };
 
@@ -96,6 +96,8 @@ export type PermissionRequest = {
    */
   readonly actionKind?: 'outside';
   readonly detail?: string;
+  /** How many characters the text leaves out; set by the office where it cuts it. */
+  readonly detailCut?: number;
   /** The files it would touch, as the agent gave them. */
   readonly paths?: readonly string[];
   readonly options: readonly PermissionOption[];

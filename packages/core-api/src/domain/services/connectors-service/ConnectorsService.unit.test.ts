@@ -687,3 +687,27 @@ describe('ConnectorsService', () => {
     });
   });
 });
+
+describe('ConnectorsService, the card of a change', () => {
+  const written = (text: string) => JSON.stringify({ text });
+  const around = written('').length;
+
+  it.each<[string, number, number | undefined]>([
+    ['says nothing was left off input that fits', 2_000 - around, undefined],
+    ['says how much of longer input was left off', 2_000 - around + 7, 7],
+  ])('%s', async (_case, length, detailCut) => {
+    // Arrange
+    const { connectorsService, requests } = service({
+      connectors: [{ ...SAVED, writes: 'ask' }],
+    });
+    const text = 'x'.repeat(length);
+
+    // Act
+    await connectorsService.call('task-1', 'tracker', 'create_issue', { text });
+
+    // Assert
+    expect(requests.map((request) => [request.detail, request.detailCut])).toEqual([
+      [written(text).slice(0, 2_000), detailCut],
+    ]);
+  });
+});

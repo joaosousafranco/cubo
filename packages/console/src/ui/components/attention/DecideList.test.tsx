@@ -503,6 +503,17 @@ describe('DecideList', () => {
     expect(screen.getByText('echo… (cut: 5 more characters)').tagName).toBe('P');
   });
 
+  it('says where a request’s detail was cut, and by how much', () => {
+    // Arrange
+    const request = aRequest({ detail: 'abc', detailCut: 5 });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(document.querySelector('pre')?.textContent).toBe('abc… (cut: 5 more characters)');
+  });
+
   it('says the office keeps its limits on a request allowed for good', () => {
     // Act
     render({ tasks: [asking('task-1', 'staff-1')] });
