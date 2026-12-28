@@ -346,7 +346,8 @@ export class TaskRepeats {
     const refused = this.refusedCheck(task, command);
     if (refused) return refused;
     const [printed] = await this.checks.run(command, cwd, CHECK_TIMEOUT_MS);
-    return printed;
+    // A leading NUL marks a refusal (`CHECK_REFUSED`), which what a check prints may not pass for.
+    return printed?.replace(/^\0+/, '');
   }
 
   /**

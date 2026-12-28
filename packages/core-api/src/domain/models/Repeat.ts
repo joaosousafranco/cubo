@@ -47,7 +47,7 @@ export const MAX_MISSED_ROUNDS = 10;
 export const CHECK_PASSED = 'passed';
 /** What a failing-check trigger keeps before what its check printed. */
 export const CHECK_FAILED = 'failed\n';
-/** What a repeat keeps before why the office did not run its check: a NUL, which no check's words start with. */
+/** What a repeat keeps before why the office did not run its check: a NUL, taken off the front of what a check prints. */
 export const CHECK_REFUSED = '\0';
 
 type Repeating = Task & { readonly repeat: TaskRepeat };

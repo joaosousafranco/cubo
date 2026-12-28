@@ -370,6 +370,21 @@ describe('TaskRepeats', () => {
       }).toEqual({ commands: ['git push origin'], last: 'pushed' });
     });
 
+    it('takes a check that prints a leading NUL for what it printed, not for a refusal', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: TEST_NOW, check: 'npm run inbox' })]);
+      test.checks.prints('\0\0two new');
+
+      // Act
+      await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect(test.runtime.lastSession.prompts[0]).toContain(
+        'The check `npm run inbox` printed this, which changed since the last run:\ntwo new',
+      );
+    });
+
     it('skips a run whose check printed the same as last time, and checks again later', async () => {
       // Arrange
       const test = await office([
