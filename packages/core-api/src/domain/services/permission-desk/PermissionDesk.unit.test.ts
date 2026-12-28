@@ -2935,6 +2935,7 @@ describe('PermissionDesk', () => {
       const { permissions } = await working({ runMode: 'yolo' }, { goneAhead });
       const title = `git push \u202E${'a'.repeat(CARD_TITLE_MAX)}`;
       const detail = `\u200B${'d'.repeat(ACTED_DETAIL_MAX)}`;
+      const kept = ACTED_DETAIL_MAX - title.length - 3;
 
       // Act
       await permissions.ask('task-1', { ...REQUEST, title, detail });
@@ -2943,7 +2944,7 @@ describe('PermissionDesk', () => {
       expect(goneAhead).toHaveBeenCalledWith(
         expect.objectContaining({
           title: `git push \\u202e${'a'.repeat(CARD_TITLE_MAX - 10)}… (cut: 10 more characters)`,
-          detail: `\\u200b${'d'.repeat(ACTED_DETAIL_MAX - 1)}… (cut: 1 more characters)`,
+          detail: `git push \\u202e${'a'.repeat(CARD_TITLE_MAX)}\n\n\\u200b${'d'.repeat(kept)}… (cut: ${ACTED_DETAIL_MAX - kept} more characters)`,
         }),
       );
     });
