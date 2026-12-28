@@ -367,7 +367,7 @@ describe('NodeProgramRunner', () => {
       const { running } = await begin(runner);
 
       // Act
-      runner.child.stdout.emit('data', Buffer.from('downloading '));
+      runner.child.stdout.emit('data', Buffer.from('downloading\n'));
       runner.child.stdout.emit('data', Buffer.from('the end'));
       runner.child.stderr.emit('data', Buffer.from('warning'));
       runner.child.emit('exit', 0);
@@ -376,7 +376,7 @@ describe('NodeProgramRunner', () => {
 
       // Assert
       expect(failure).toBeUndefined();
-      expect(output).toEqual({ stdout: ' the end', stderr: 'warning', code: 0 });
+      expect(output).toEqual({ stdout: 'the end', stderr: 'warning', code: 0 });
       expect(runner.launched).toEqual([
         {
           file: '/usr/bin/pkexec',
@@ -394,6 +394,26 @@ describe('NodeProgramRunner', () => {
           cwd: toolFolderOf(root),
         },
       ]);
+    });
+
+    it.each([
+      ['starts after the first line break of what is left', ['key abcdef\nok'], 'ok'],
+      ['reads a progress line’s return as a break', ['key abcdef\rok'], 'ok'],
+      ['keeps nothing of a single line that was cut', ['key abcdefgh'], ''],
+      ['keeps a stream that fits, whole', ['abc ', 'def'], 'abc def'],
+    ])('of a cut stream %s', async (_name, chunks, kept) => {
+      // Arrange
+      const runner = new Installing();
+      const { running } = await begin(runner);
+
+      // Act
+      for (const chunk of chunks) runner.child.stdout.emit('data', Buffer.from(chunk));
+      runner.child.emit('exit', 0);
+      runner.child.emit('close', 0);
+      const [output] = await running;
+
+      // Assert
+      expect(output?.stdout).toBe(kept);
     });
 
     it.each([

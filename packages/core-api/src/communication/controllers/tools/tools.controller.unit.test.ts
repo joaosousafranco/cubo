@@ -41,9 +41,9 @@ describe('ToolsController', () => {
       ['tools.check', {}, () => tools.check, [], null],
       [
         'toolProposals.approve',
-        { proposalId: 'p1', digest },
+        { proposalId: 'p1', digest, approvedAt: '2026-12-01T10:00:00.000Z' },
         () => proposals.approve,
-        ['p1', digest],
+        ['p1', digest, '2026-12-01T10:00:00.000Z'],
         null,
       ],
       ['toolProposals.skip', { proposalId: 'p1' }, () => proposals.skip, ['p1'], null],

@@ -27,6 +27,7 @@ describe('PayloadSecrets', () => {
       ['an API key shape', 'sk-abcdefghijklmnopqrstuvwx'],
       ['a GitHub token', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
       ['an AWS key id', 'AKIAABCDEFGHIJKLMNOP'],
+      ['a fine-grained GitHub token', 'github_pat_11ABCDEFG0abcdefghij_klmnopqrstuvwxyz0123456789'],
       ['a source secret of the office', 'evs_abcdef0123456789'],
       ['a source signing key of the office', 'evk_abcdef0123456789'],
     ])('hides %s', (_name, value) => {
@@ -38,6 +39,17 @@ describe('PayloadSecrets', () => {
 
       // Assert
       expect(result).toEqual({ text: 'before [hidden] after', hidden: 1 });
+    });
+
+    it('hides everything up to the end of a private key whose BEGIN line is missing', () => {
+      // Arrange
+      const text = 'MIIEowIBAAKC\nAQEA7z\n-----END RSA PRIVATE KEY-----\ndone';
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: '[hidden]\ndone', hidden: 1 });
     });
 
     it.each([
@@ -258,6 +270,37 @@ describe('PayloadSecrets', () => {
 
       // Assert
       expect(result).toEqual({ text, hidden: 0 });
+    });
+
+    it.each([
+      ['a whole key', '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----'],
+      [
+        'two whole keys',
+        '-----BEGIN PRIVATE KEY-----\na\n-----END PRIVATE KEY----- x -----BEGIN PRIVATE KEY-----\nb\n-----END PRIVATE KEY-----',
+      ],
+    ])('hides the rest of a cut key that comes after %s', (_name, keys) => {
+      // Arrange
+      const text = `${keys}\nMIIEowIBAAKC\nAQEA7z\n-----END RSA PRIVATE KEY-----\ndone`;
+
+      // Act
+      const { text: shown } = secrets.hide(text, []);
+
+      // Assert
+      expect(shown).not.toContain('MIIE');
+      expect(shown).not.toContain('AQEA');
+      expect(shown.endsWith('\ndone')).toBe(true);
+    });
+
+    it('hides a cut key before the BEGIN of the next one, and keeps what follows that one', () => {
+      // Arrange
+      const key = '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----';
+      const text = `${key}\nMIIE\n-----END PRIVATE KEY-----\n${key} after`;
+
+      // Act
+      const hidden = secrets.hide(text, []);
+
+      // Assert
+      expect(hidden).toEqual({ text: '[hidden][hidden]\n[hidden] after', hidden: 3 });
     });
 
     it('hides two private keys one by one', () => {
