@@ -1042,14 +1042,12 @@ export class WebTools extends ToolFamily {
           `Typed, but Enter was not pressed. ${differs ? `Also, ${DIFFERS}. ` : ''}${why.message}`,
         ),
       );
+    const title = `Press Enter in browser tab ${open.number}${differs ? `: ${DIFFERS}` : ''}`;
     let approved = field;
     if (differs) {
       const [now, gone] = await this.stillHolding(open, at);
       if (gone) return notPressed(gone);
-      const [, denied] = await card(
-        now,
-        `Press Enter in browser tab ${open.number}: ${DIFFERS}`,
-      );
+      const [, denied] = await card(now, title);
       if (denied) return notPressed(denied);
       approved = now;
     }
@@ -1057,7 +1055,7 @@ export class WebTools extends ToolFamily {
       approved,
       () => this.stillHolding(open, at),
       (on, now) => on.identity === now.identity && this.sameRoute(on, now),
-      (on) => card(on, `Press Enter in browser tab ${open.number}${CHANGED}`),
+      (on) => card(on, `${title}${CHANGED}`),
     );
     return held ? notPressed(held) : Ok(undefined);
   }

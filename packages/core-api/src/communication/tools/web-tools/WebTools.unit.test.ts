@@ -2265,6 +2265,24 @@ describe('WebTools, what an action lands on', () => {
     ]);
   });
 
+  it('still says the text differs on the card asked again after the page changed', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({
+      point: looks(HELD_PLAIN, HELD_PLAIN, { ...HELD_PLAIN, identity: 'two' }),
+      fill: { outcome: 'done', held: false },
+    });
+
+    // Act
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([asked.map(({ title }) => title), keys(page)]).toEqual([
+      ['Type in browser tab 1', PARTLY, `${PARTLY}${CHANGED}`],
+      [],
+    ]);
+  });
+
   it('asks again before Enter when another element is in the field’s place', async () => {
     // Arrange
     const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
