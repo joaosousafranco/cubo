@@ -68,4 +68,46 @@ describe('RecordingScrub', () => {
     // Assert
     expect(JSON.parse(written)).toEqual(['/srv/app']);
   });
+
+  it.each([
+    ['a colour code', '\u001b[32mjdoe@jdoe-laptop\u001b[0m', '\u001b[32muser@host\u001b[0m'],
+    ['an erase code', '\u001b[Jjdoe', '\u001b[Juser'],
+    ['a charset code', '\u001b(Bjdoe', '\u001b(Buser'],
+  ])('replaces a name a terminal wrote right after %s', (_code, output, scrubbed) => {
+    // Act
+    const written = scrub.json({ data: output });
+
+    // Assert
+    expect(JSON.parse(written)).toEqual({ data: scrubbed });
+  });
+
+  it.each([
+    ['split over two chunks', ['jd', 'oe$ ']],
+    ['coloured in the middle', ['jd\u001b[1moe']],
+    ['after a code that moves the cursor', ['cd\u001b[5Gjd', 'oe']],
+    ['a home folder cut in two', ['cd /Users/j', 'doe']],
+  ])('refuses to write terminal output that still names the machine: %s', (_case, chunks) => {
+    // Arrange
+    const events = chunks.map((data) => ({ type: 'terminal', tabId: 't1', data }));
+
+    // Act
+    const write = () => scrub.json({ events });
+
+    // Assert
+    expect(write).toThrow('The recording still names this machine');
+  });
+
+  it('reads each tab’s output apart', () => {
+    // Arrange
+    const events = [
+      { type: 'terminal', tabId: 't1', data: 'jd' },
+      { type: 'terminal', tabId: 't2', data: 'oe' },
+    ];
+
+    // Act
+    const written = scrub.json({ events });
+
+    // Assert
+    expect(JSON.parse(written)).toEqual({ events });
+  });
 });

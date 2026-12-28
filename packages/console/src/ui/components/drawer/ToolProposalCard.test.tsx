@@ -1094,16 +1094,21 @@ describe('a failed install that a newer proposal replaced', () => {
 });
 
 describe('ToolProposalCard: answers once', () => {
-  const open = { approveOffered: true };
-  const answers = [
+  type Answer = readonly [
+    button: string,
+    command: 'toolProposals.approve' | 'toolProposals.skip' | 'toolProposals.decline',
+    shown: Partial<ToolProposalView>,
+  ];
+  const open: Partial<ToolProposalView> = { approveOffered: true };
+  const answers: readonly Answer[] = [
     ['Approve install', 'toolProposals.approve', open],
     ['Use what’s installed', 'toolProposals.skip', open],
     ['Decline', 'toolProposals.decline', open],
     ['Remove from the list', 'toolProposals.skip', { state: 'failed', replaced: true }],
-  ] as const;
+  ];
 
   // A refusal keeps the button on screen and focused, where a second press would send again.
-  function refusing([, command, shown]: (typeof answers)[number]) {
+  function refusing([, command, shown]: Answer) {
     const client = new FakeOfficeClient();
     client.commandResults[command] = Fail(
       new OfficeFailure({ name: 'ProposalRefusal', why: 'digest', message: 'x' }),
