@@ -319,7 +319,7 @@ export const docsPt: typeof docsEn = {
           s2: 'Em {attention.decide}, responda a aprovações e perguntas: {attention.allow} ou {attention.deny}. Quando um pedido pode ser autorizado de mais do que uma forma, a linha não tem {attention.allow}: escolha {attention.openTask} e responda no cartão.',
           s3: 'Leia {attention.updates} e {attention.health} quando tiver tempo.',
           t1: 'O sino fica vermelho para um erro e âmbar para um aviso.',
-          t2: 'Escolha {attention.allowAll} para responder ao mesmo pedido de várias pessoas de uma vez.',
+          t2: 'Escolha {attention.allowAll} para responder ao mesmo pedido de várias pessoas de uma vez. Os pedidos que não pode autorizar ficam à espera.',
           t3: 'O escritório responde a cada pedido uma só vez. A confiança “sempre” é uma regra do próprio escritório, por isso os seus limites aplicam-se em cada pedido.',
           t4: '{attention.always} abrange exatamente esse pedido: o mesmo título, o mesmo texto completo, o mesmo tipo e os mesmos dados e ficheiros dados à ferramenta, incluindo maiúsculas, minúsculas e mudanças de linha. Se algo mudar, volta a ser perguntado. Também só vale onde a tarefa trabalha da mesma forma, na sua própria cópia ou na pasta do piso, e, numa ligação, com o mesmo início de sessão. Em {library.tabRules}, cada regra criada assim mostra quando foi criada.',
           t5: '{attention.always} só é oferecido quando o cartão mostra por inteiro o que vai acontecer. Não é oferecido para um plano, para uma edição que não diz o que altera, para um pedido cujo texto foi cortado ou não pôde ser lido, para uma ação nos separadores de navegador ou de terminal do escritório, para um pedido com duas formas de autorizar uma vez, nem para um comando de terminal fora da pasta da tarefa ou com variáveis próprias. Um pedido que o escritório não conseguiu ler por inteiro, demasiado longo ou com demasiados níveis, é sempre perguntado, diga o que disser o seletor de autonomia ou uma regra, e o cartão indica-o.',
@@ -396,7 +396,7 @@ export const docsPt: typeof docsEn = {
           t1: 'As razões habituais para não conseguir decidir: o pedido é demasiado longo; algo foi escondido ao revisor, como uma palavra-passe, e nenhuma regra se aplicou ao resto; a ação é numa página web; o revisor não consegue perceber o que a ação faz; o harness não diz o suficiente do que pede; a verificação falhou ou demorou demasiado; ou as verificações esgotaram-se. Uma tarefa e as suas subtarefas partilham 200, e uma tarefa que se repete tem-nas em cada execução.',
           t2: 'Corre no harness escolhido em {nav.settings}, em {settings.officeHarness}, e não no da tarefa, por isso pode ser de um fornecedor diferente do do agente. Cada verificação demora e gasta o seu plano ou tokens.',
           t3: 'Não vê o que um agente faz sem perguntar, nem o que um comando faz depois, e não verifica planos nem a simples leitura. Onde estas regras se aplicam, só o utilizador responde aos formulários de um agente, não o diretor do piso.',
-          s6: 'Nesse cartão, se o texto passar os 200 000 caracteres, o meio é omitido e o cartão diz quanto falta.',
+          s6: 'Nesse cartão, se o texto passar os 200 000 caracteres, o meio é omitido e o cartão diz quanto falta. Nesse caso, só pode recusar o pedido. Um pedido que não foi lido por inteiro não pode ser mostrado por inteiro, por isso também só o pode recusar.',
         },
         scripts: {
           q: 'Como é que os agentes usam scripts e ferramentas?',

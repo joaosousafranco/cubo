@@ -317,7 +317,7 @@ export const docsEn = {
           s2: 'Under {attention.decide}, answer approvals and questions: {attention.allow} or {attention.deny}. When a request can be allowed in more than one way, its row has no {attention.allow}: choose {attention.openTask} and answer on the card.',
           s3: 'Read {attention.updates} and {attention.health} when you have time.',
           t1: 'The bell is red for an error and amber for a warning.',
-          t2: 'Choose {attention.allowAll} to answer the same request from several people at once.',
+          t2: 'Choose {attention.allowAll} to answer the same request from several people at once. Requests it cannot allow are left waiting.',
           t3: 'The office answers each request once. “Always” trust is the office’s own rule, so its limits still apply on every call.',
           t4: '{attention.always} covers that very request: the same title, the same full text, the same kind, and the same input and files given to the tool, upper and lower case and line breaks included. Change anything and you are asked again. It also holds only where the task works the same way, in its own copy or in the floor’s folder, and, for a connection, with the same sign-in. Under {library.tabRules}, each rule made this way shows when it was made.',
           t5: '{attention.always} is offered only when the card shows what would happen whole. It is not offered for a plan, for an edit that does not say what it changes, for a request whose text was cut or could not be read, for an action in the office’s browser or terminal tabs, for one with two ways to allow it once, or for a terminal command outside the task’s folder or with variables of its own. A request the office could not read in full, too long or nested too deeply, is always asked about, whatever the dial or a rule says, and its card says so.',
@@ -394,7 +394,7 @@ export const docsEn = {
           t1: 'The usual reasons it cannot decide: the request is too long; something was hidden from it, such as a password, and no rule applied to the rest; the action is on a web page; it cannot tell what the action does; the harness does not say enough of what it asks; the check failed or took too long; or the checks are used up. A task and its sub-tasks share 200, and a repeating task has them for each run.',
           t2: 'It runs on the harness chosen in {nav.settings} under {settings.officeHarness}, not on the task’s, so it may be another provider than the agent’s. Each check takes time and uses your plan or tokens.',
           t3: 'It cannot see what an agent does without asking, or what a command does later, and it does not check plans or plain reading. Where these rules apply, only you answer an agent’s forms, not the floor’s director.',
-          s6: 'On that card, a text longer than 200,000 characters has its middle left out, and the card says how much.',
+          s6: 'On that card, a text longer than 200,000 characters has its middle left out, and the card says how much. You can then only deny the request. A request that was not read in full cannot be shown whole, so you can only deny that one too.',
         },
         scripts: {
           q: 'How do agents use scripts and tools?',
