@@ -410,6 +410,8 @@ export class TaskRunner {
     if (failure) {
       return Fail(failure);
     }
+    // Not before: the starts waited for above may still be closing a session that was stopped.
+    this.permissions.startBegins(taskId);
     // Its files are taken now: those of a message sent while the session opens are that message's.
     const sent = intent.kind === 'message' ? this.sentBy(taskId, intent) : undefined;
     const preparing = this.prepare(starting, intent, sent);
@@ -419,8 +421,8 @@ export class TaskRunner {
     };
     const underWay: Promise<void> = preparing.then(done, done);
     this.starting.set(taskId, underWay);
-    const turn = await preparing;
-    if (turn) await turn();
+    const begun = await preparing;
+    if (begun) await begun.turn;
     else this.pumpIfQueued(taskId);
     return Ok(undefined);
   }
@@ -434,12 +436,15 @@ export class TaskRunner {
     };
   }
 
-  /** Opens what the turn needs and gives the turn to run: none when the task cannot, or should no longer, take one. */
+  /**
+   * Opens what the turn needs and starts it: none when the task cannot, or should no longer, take one. The turn is given
+   * wrapped, so that what waits for the start does not wait for the turn too.
+   */
   private async prepare(
     starting: Task,
     intent: StartIntent,
     sent: Sent | undefined,
-  ): Promise<(() => Promise<void>) | undefined> {
+  ): Promise<{ readonly turn: Promise<void> } | undefined> {
     const taskId = starting.id;
     const previousSessionId = starting.sessionId;
     const pending = this.open(starting, sent);
@@ -461,6 +466,9 @@ export class TaskRunner {
     if (!resumedContext && this.journal.get(taskId)!.usage)
       this.journal.change(taskId, (task) => this.taskLifecycle.contextStartedOver(task));
     await this.applyRunMode(taskId, 'start');
+    // Its agent may have asked without holding up the set-up: the turn waits for the answers. A card can also come up just
+    // as the last one is answered, so this looks again, and nothing is awaited from here to the turn's start.
+    while (this.permissions.isAsking(taskId)) await this.permissions.cleared(taskId);
     // Dismissed while its run mode was set: the task is closed and its session gone, so no turn starts.
     if (this.journal.get(taskId)!.status === 'closed') {
       this.stopRequests.delete(taskId);
@@ -477,18 +485,18 @@ export class TaskRunner {
     // It stays on the task until a prompt goes out; a kept prompt that already holds it does not get it twice.
     const recap = resumedContext || this.unsent.get(taskId)?.recap ? '' : (starting.recap ?? '');
     const steered = intent.kind === 'message' && intent.followsOn === 'steered' && resumedContext;
-    return () =>
-      this.runTurn(
-        taskId,
-        opening,
-        steered ? `${STEER_PREFIX} ${opening}` : opening,
-        {
-          said: sent ? sent.text : '',
-          recap,
-          described: intent.kind === 'first' && this.describedByPerson(starting),
-        },
-        sent?.files,
-      );
+    const turn = this.runTurn(
+      taskId,
+      opening,
+      steered ? `${STEER_PREFIX} ${opening}` : opening,
+      {
+        said: sent ? sent.text : '',
+        recap,
+        described: intent.kind === 'first' && this.describedByPerson(starting),
+      },
+      sent?.files,
+    );
+    return { turn };
   }
 
   async send(taskId: string, text: string): Promise<void> {
@@ -907,8 +915,15 @@ export class TaskRunner {
     // Placed before the check, as placing files takes a while: an edit made meanwhile is seen too.
     await this.keepHeld(task.id, session);
     if (!(await this.editedSince(task, edits))) return Ok(session);
-    await session.close();
+    await this.discard(task.id, session);
     return this.connect(task);
+  }
+
+  /** Closes a session no turn will use. What it asked is withdrawn while it can still be told, and again for stragglers. */
+  private async discard(taskId: string, session: AgentSession): Promise<void> {
+    this.permissions.withdrawBeforeSession(taskId);
+    await session.close();
+    this.permissions.withdrawBeforeSession(taskId);
   }
 
   /** Whether the task's person changed since `edits`; a task asked to stop opens no other session. */
@@ -987,6 +1002,7 @@ export class TaskRunner {
         : {}),
     });
     if (failure) {
+      this.permissions.withdrawBeforeSession(task.id);
       if (browser) await this.testBrowsers.close(task.id);
       return Fail(failure);
     }
@@ -994,7 +1010,7 @@ export class TaskRunner {
     if (modelId && modelId !== session.controls.currentModelId) {
       const [, unavailable] = this.modelChoice.checkModel(modelId, session.controls.models);
       if (unavailable) {
-        await session.close();
+        await this.discard(task.id, session);
         return Fail(unavailable);
       }
       await session.setModel(modelId);
@@ -1005,7 +1021,7 @@ export class TaskRunner {
     if (effort && efforts.length > 0 && effort !== session.controls.currentEffortId) {
       const [, unavailable] = this.modelChoice.checkEffort(effort, efforts);
       if (unavailable) {
-        await session.close();
+        await this.discard(task.id, session);
         return Fail(unavailable);
       }
       await session.setEffort(effort);
@@ -1237,7 +1253,7 @@ export class TaskRunner {
   ): Promise<boolean> {
     const session = this.sessions.get(taskId)!;
     const [started] = this.taskLifecycle.turnStarted(this.journal.get(taskId)!, this.clock.now());
-    // Closed since its start's last check: it takes no turn.
+    // Closed or stopped since its start's last check: it takes no turn.
     if (!started) {
       this.stopRequests.delete(taskId);
       return false;

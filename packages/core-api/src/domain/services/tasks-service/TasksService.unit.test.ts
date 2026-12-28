@@ -1525,6 +1525,34 @@ Who: software-engineer
       ]);
     });
 
+    it('queues a message sent now to a task waiting on a card before its turn', async () => {
+      // Arrange
+      const office = await loaded();
+      office.runtime.controls = { ...office.runtime.controls, currentModeId: 'plan' };
+      office.runtime.holdMode = true;
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+      const session = office.runtime.lastSession;
+      void session.requestPermission({
+        id: 'ask-1',
+        title: 'Run the tests',
+        toolKind: 'execute',
+        options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+      });
+      await flush();
+      session.finishMode();
+      await flush();
+
+      // Act
+      const [, failure] = await office.tasksService.steer('task-1', 'Use the other API');
+
+      // Assert
+      expect({ failure, queued: office.journal.get('task-1')?.queuedMessages }).toEqual({
+        failure: undefined,
+        queued: ['Use the other API'],
+      });
+    });
+
     it.each([
       ['an unknown task', 'nope', 'hi', TaskNotFoundFailure],
       ['an empty message', 'task-1', '  ', InvalidTaskFailure],

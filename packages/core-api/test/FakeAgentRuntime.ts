@@ -190,6 +190,9 @@ export class FakeAgentRuntime implements AgentRuntime {
   /** Makes the sessions opened from now on hold their mode changes. */
   holdMode = false;
 
+  /** Makes the sessions opened from now on hold their close. */
+  holdClose = false;
+
   finishOpen(): void {
     this.opening?.();
   }
@@ -212,6 +215,7 @@ export class FakeAgentRuntime implements AgentRuntime {
       this.acceptsImages,
     );
     session.holdMode = this.holdMode;
+    session.holdClose = this.holdClose;
     this.sessions.push(session);
     return Ok(session);
   }

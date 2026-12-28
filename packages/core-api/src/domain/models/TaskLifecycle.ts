@@ -191,7 +191,9 @@ export class TaskLifecycle {
     now: string,
     instructionsDigest: string,
   ): Transition {
-    return this.transition(task, 'open session', ['starting'], (t) => ({
+    // A card asked while it opened stays on the task, which goes on opening under it.
+    const from: TaskStatus = task.pendingPermission?.beforeSession ? 'waiting' : 'starting';
+    return this.transition(task, 'open session', [from], (t) => ({
       ...t,
       sessionId,
       controls,

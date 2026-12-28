@@ -187,6 +187,38 @@ describe('TaskFresh', () => {
     });
   });
 
+  it('keeps the same words sent again after the queued ones were taken back', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.tasksService.recover();
+    const [start] = await office.tasksService.create({
+      floorId: 'floor-1',
+      prompt: 'Fix the bug',
+      target: { kind: 'person', staffId: 'staff-1' },
+    });
+    const taskId = start!.task.id;
+    await flush();
+    office.runtime.lastSession.finishTurn();
+    await flush();
+    office.journal.save({ ...office.journal.get(taskId)!, queuedMessages: ['Same words'] });
+    const session = office.runtime.lastSession;
+    session.holdClose = true;
+    const starting = office.fresh.startFresh(taskId);
+    await flush();
+
+    // Act
+    office.tasksService.unqueue(taskId, 0, 'Same words');
+    await office.tasksService.send(taskId, 'Same words');
+    session.finishClose();
+    await starting;
+    await flush();
+
+    // Assert
+    expect(office.runtime.lastSession.prompts.join('').match(/Same words/g)).toEqual([
+      'Same words',
+    ]);
+  });
+
   it('drops checkpoints only after the conversation is wiped, so a round started meanwhile is kept', async () => {
     // Arrange
     const office = await afterEventRound();

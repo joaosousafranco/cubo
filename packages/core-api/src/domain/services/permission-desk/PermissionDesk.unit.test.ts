@@ -1970,6 +1970,59 @@ describe('PermissionDesk', () => {
       expect({ stopping, next }).toEqual({ stopping: new CommandNotAllowedFailure('withdrawn') });
     });
 
+    it('has nothing to wait for when no card waits', async () => {
+      // Arrange
+      const { permissions } = await working();
+
+      // Act
+      const cleared = permissions.cleared('task-1');
+
+      // Assert
+      await expect(cleared).resolves.toBeUndefined();
+    });
+
+    it.each(['stopped', 'failed', 'closed'] as const)(
+      'refuses what a task that is %s asks, whatever its dial',
+      async (status) => {
+        // Arrange
+        const { permissions } = await working({ status, runMode: 'yolo' });
+
+        // Act
+        const decision = await permissions.ask('task-1', REQUEST);
+
+        // Assert
+        expect(decision).toEqual({ outcome: 'cancelled' });
+      },
+    );
+
+    it('may start again once a new start of a stopped task begins', async () => {
+      // Arrange
+      const { permissions } = await working({ runMode: 'yolo' });
+      permissions.cancel('task-1');
+
+      // Act
+      permissions.startBegins('task-1');
+      const [, failure] = await permissions.commandToStart('task-1', START);
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
+    it('says a card waits until it is answered or withdrawn', async () => {
+      // Arrange
+      const { permissions } = await working();
+      const before = permissions.isAsking('task-1');
+      void permissions.ask('task-1', REQUEST);
+      await flush();
+      const asking = permissions.isAsking('task-1');
+
+      // Act
+      permissions.cancel('task-1');
+
+      // Assert
+      expect([before, asking, permissions.isAsking('task-1')]).toEqual([false, true, false]);
+    });
+
     it.each(['stopped', 'failed', 'closed'] as const)(
       'starts nothing for a task that is %s',
       async (status) => {
