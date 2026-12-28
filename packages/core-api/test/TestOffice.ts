@@ -234,6 +234,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const runtime = new FakeAgentRuntime();
   const ruleRecords = new InMemoryRepository<Rule>();
+  // Refuses nothing until a test says where the office listens.
+  const addresses = new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] }));
   const rules = new RulesService(
     ruleRecords,
     floors,
@@ -243,6 +245,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.ruleMatching,
     models.taskLifecycle,
     { isWindows: () => false },
+    addresses,
   );
   const actingRecords = new InMemoryRepository<ActingRecord>();
   const acting = new ActingLog(actingRecords, events, ids, clock);
@@ -275,7 +278,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.permissionPolicy,
     models.taskLifecycle,
     specChanges,
-    new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] })),
+    addresses,
     // The desk and the lead each need the other: the desk reaches the lead once it is built below.
     mock<FloorLead>({
       answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
@@ -1045,6 +1048,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const speechModel = new FakeSpeechModel();
   return {
+    addresses,
     designs,
     deckExports,
     designRecords,

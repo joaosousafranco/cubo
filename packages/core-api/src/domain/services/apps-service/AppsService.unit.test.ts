@@ -150,6 +150,60 @@ describe('AppsService and the limits', () => {
   });
 });
 
+describe('AppsService and the office’s own address', () => {
+  const REFUSED = "The office's own console is not open to agents.";
+  const LINE = 'curl http://127.0.0.1:4517/api/snapshot';
+
+  async function naming() {
+    const made = office();
+    made.addresses.listening([4517], ['127.0.0.1']);
+    made.appFolders.write(FOLDER, 'APP.md', APP_MD.replace('npm run publish', LINE));
+    const [app] = await made.apps.install('floor-1', FOLDER, ALL);
+    return { ...made, appId: app!.id };
+  }
+
+  describe('happy path', () => {
+    it('runs a command that names it when the person starts it', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await naming();
+      appCommands.prints('snapshot');
+
+      // Act
+      const [person] = await apps.run(appId, 'publish', 'you');
+
+      // Assert
+      expect({
+        output: person?.output,
+        calls: appCommands.calls.map((call) => call.command),
+      }).toEqual({ output: 'snapshot', calls: [LINE] });
+    });
+  });
+
+  describe('error handling', () => {
+    it('starts nothing for a person’s tool or an automation, and records why', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await naming();
+
+      // Act
+      const [tool] = await apps.run(appId, 'publish', 'tool');
+      const [step] = await apps.step(appId, 'publish', 'floor-1');
+
+      // Assert
+      expect({
+        tool: { ok: tool?.ok, output: tool?.output },
+        step,
+        calls: appCommands.calls,
+        running: apps.runningOf(appId),
+      }).toEqual({
+        tool: { ok: false, output: REFUSED },
+        step: `The command did not succeed:\n${REFUSED}`,
+        calls: [],
+        running: [],
+      });
+    });
+  });
+});
+
 describe('AppsService', () => {
   it('shows what a folder offers before it is installed', async () => {
     // Arrange

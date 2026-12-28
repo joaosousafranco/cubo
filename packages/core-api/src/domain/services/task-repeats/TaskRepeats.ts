@@ -3,7 +3,6 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
-import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   CHECK_FAILED,
@@ -315,7 +314,7 @@ export class TaskRepeats {
 
   /**
    * What the office's own look before a round finds, by what starts the round: the files' stamps, whether the floor's
-   * check passes, or what the repeat's check printed, or that a limit stops it. Nothing when there is nothing to look at,
+   * check passes, or what the repeat's check printed, or why it may not start. Nothing when there is nothing to look at,
    * or the check could not run.
    */
   private async look(task: Task, cwd: string): Promise<string | undefined> {
@@ -351,14 +350,12 @@ export class TaskRepeats {
   }
 
   /**
-   * Why a check's command may not start now, if it may not. The limits are read at every run, as they are now. What a
-   * refusal says is kept as what the check printed, so the task is told once and the checks slow down.
+   * Why a check's command may not start now, if it may not: it names the office's own address, or a limit stops it,
+   * read at every run as the limits are now. What a refusal says is kept as what the check printed, so the task is told once and the checks slow down.
    */
   private refusedCheck(task: Task, command: string): string | undefined {
-    const limit = this.rules.brokenByLine(task, command);
-    return limit
-      ? `${CHECK_REFUSED}${new LimitRefusedFailure(limit.title).explanation}`
-      : undefined;
+    const refusal = this.rules.lineRefusal(task, command);
+    return refusal ? `${CHECK_REFUSED}${refusal.explanation}` : undefined;
   }
 
   /** A failing-check trigger whose check is no longer among the floor's rules. */

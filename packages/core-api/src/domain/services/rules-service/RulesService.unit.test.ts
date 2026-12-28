@@ -1,3 +1,5 @@
+import { mock } from '@jsfsi-core/ts-crossplatform';
+
 import { aFloor, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
@@ -5,12 +7,23 @@ import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../.
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
+import { OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
 import { BUILT_IN_RULES, MAX_RULES, type Rule, SECURITY_RULES } from '../../models/Rule';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { MachineAddresses } from '../../ports/MachineAddresses';
 import { RulesService } from './RulesService';
 
 const models = new TestModels();
+
+/** The office, listening where the tests' lines name it. */
+function listeningOffice(): OfficeAddresses {
+  const office = new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] }));
+  office.listening([4517], ['127.0.0.1']);
+  return office;
+}
 
 function aRule(overrides: Partial<Rule> = {}): Rule {
   return {
@@ -37,6 +50,7 @@ function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()], windows = false
     models.ruleMatching,
     models.taskLifecycle,
     { isWindows: () => windows },
+    listeningOffice(),
   );
   return { repository, floorRecords, events, service };
 }
@@ -70,6 +84,7 @@ async function enforcing(rules: Rule[] = []) {
     models.ruleMatching,
     models.taskLifecycle,
     { isWindows: () => false },
+    listeningOffice(),
   );
   await service.load();
   return { repository, service };
@@ -127,6 +142,69 @@ describe('RulesService.brokenByLine', () => {
 
       // Assert
       expect(titles).toEqual(['No deploys', undefined]);
+    });
+  });
+});
+
+describe('RulesService.lineRefusal', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const NO_DEPLOYS = aRule({
+    kind: 'limit',
+    limitOn: 'command',
+    title: 'No deploys',
+    text: 'deploy',
+  });
+
+  async function loaded(windows = false) {
+    const { service } = setup([NO_DEPLOYS], [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('refuses nothing for a line that names no office address and breaks no limit', async () => {
+      // Arrange
+      const service = await loaded();
+
+      // Act
+      const refusal = service.lineRefusal(PLACE, 'curl http://127.0.0.1:3000/health');
+
+      // Assert
+      expect(refusal).toBeUndefined();
+    });
+  });
+
+  describe('error handling', () => {
+    it('refuses a line that names the office’s address, or that a limit stops', async () => {
+      // Arrange
+      const service = await loaded();
+
+      // Act
+      const refusals = [
+        service.lineRefusal(PLACE, 'curl http://127.0.0.1:4517/api/snapshot'),
+        service.lineRefusal(PLACE, 'nc localhost:4517'),
+        service.lineRefusal(PLACE, 'npm run deploy'),
+      ];
+
+      // Assert
+      expect(refusals).toEqual([
+        new OfficeAddressRefusedFailure(),
+        new OfficeAddressRefusedFailure(),
+        new LimitRefusedFailure('No deploys'),
+      ]);
+    });
+
+    it('also reads the address without its carets on Windows, where cmd takes them off', async () => {
+      // Arrange
+      const onWindows = await loaded(true);
+      const elsewhere = await loaded();
+      const line = 'curl http://127.0.0.1:45^17/';
+
+      // Act
+      const refusals = [onWindows, elsewhere].map((service) => service.lineRefusal(PLACE, line));
+
+      // Assert
+      expect(refusals).toEqual([new OfficeAddressRefusedFailure(), undefined]);
     });
   });
 });

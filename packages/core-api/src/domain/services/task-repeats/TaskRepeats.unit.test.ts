@@ -1179,6 +1179,64 @@ describe('TaskRepeats', () => {
       expect({ started, calls: test.checks.calls }).toEqual({ started: 1, calls: [] });
     });
 
+    it.each([
+      [
+        'a repeat’s check',
+        false,
+        'The check `curl http://127.0.0.1:4517/api/snapshot` did not run.',
+      ],
+      ['a failing-check trigger', true, "The floor's check did not run."],
+    ])(
+      'does not run the command of %s that names the office’s address, and tells the task why once',
+      async (_, triggered, said) => {
+        // Arrange
+        const line = 'curl http://127.0.0.1:4517/api/snapshot';
+        const test = await office();
+        test.addresses.listening([4517], ['127.0.0.1']);
+        const [rule] = await test.rules.add({ kind: 'check', title: 'Snapshot', text: line });
+        test.repeats.schedule('task-1', {
+          instruction: 'Look',
+          everySeconds: 60,
+          ...(triggered
+            ? { trigger: { kind: 'failingCheck' as const, ruleId: rule!.id } }
+            : { check: line }),
+        });
+        const due = () => {
+          const task = test.journal.get('task-1')!;
+          test.journal.save({
+            ...task,
+            status: 'idle',
+            repeat: { ...task.repeat!, nextRunAt: TEST_NOW },
+          });
+        };
+
+        // Act
+        due();
+        const first = await test.repeats.runDue();
+        await flush();
+        due();
+        const second = await test.repeats.runDue();
+        await flush();
+
+        // Assert
+        expect({
+          started: [first, second],
+          calls: test.checks.calls,
+          prompts: test.runtime.sessions.flatMap((session) => session.prompts),
+          next: test.journal.get('task-1')?.repeat?.nextRunAt,
+        }).toEqual({
+          started: [1, 0],
+          calls: [],
+          prompts: [
+            expect.stringContaining(
+              `[Scheduled run 1] Look\n\n${said} The office's own console is not open to agents.`,
+            ),
+          ],
+          next: at(120),
+        });
+      },
+    );
+
     it('tells the task once when a limit denies the app’s command, and backs off', async () => {
       // Arrange
       const test = await office();
