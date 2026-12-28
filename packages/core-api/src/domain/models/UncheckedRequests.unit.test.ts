@@ -313,13 +313,16 @@ describe('UncheckedRequests', () => {
 
   describe('happy path, a password that hiding alone deals with', () => {
     // On purpose: the model judges the command, with the password hidden.
-    it.each(['mysql -px db', 'sshpass -p x ssh h', 'redis-cli -a x ping'])('checks %s', (command) => {
-      // Act
-      const cause = unchecked.causeFor(aHarness(), { title: 'Run', input: { command } });
+    it.each(['mysql -px db', 'sshpass -p x ssh h', 'redis-cli -a x ping'])(
+      'checks %s',
+      (command) => {
+        // Act
+        const cause = unchecked.causeFor(aHarness(), { title: 'Run', input: { command } });
 
-      // Assert
-      expect(cause).toBeUndefined();
-    });
+        // Assert
+        expect(cause).toBeUndefined();
+      },
+    );
   });
 
   describe('error handling, a request longer than the reviewer is sent', () => {
