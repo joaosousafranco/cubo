@@ -364,6 +364,8 @@ describe('noticeView', () => {
       viewOf({ ...about, event: 'yourStep', step: 'Approve' }),
       viewOf({ ...about, event: 'blocked' }),
       viewOf({ ...about, event: 'done' }),
+      viewOf({ ...about, event: 'blocked', refusedChecks: ['Release'] }),
+      viewOf({ ...about, event: 'blocked', refusedChecks: ['Release', 'Ping'] }),
     ].map(({ title, tone }) => [title, tone]);
 
     // Assert
@@ -371,6 +373,8 @@ describe('noticeView', () => {
       ['“Bug fix” is at your step: Approve', 'warning'],
       ['“Bug fix” is stuck at “Fix”: its gate kept failing', 'warning'],
       ['“Bug fix” is done', 'success'],
+      ['“Bug fix” is stuck at “Fix”: the check “Release” was refused', 'warning'],
+      ['“Bug fix” is stuck at “Fix”: the checks “Release”, “Ping” were refused', 'warning'],
     ]);
   });
 

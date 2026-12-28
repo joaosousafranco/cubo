@@ -1880,6 +1880,9 @@ export const pt: Dictionary = {
       officeAddress: 'O comando indica o endereço do próprio escritório, por isso nada arrancou.',
     },
     pageRefused: 'A página pediu para correr “{{command}}”. {{why}}',
+    dismissNote: 'Dispensar nota',
+    updated: 'Esta app foi atualizada.',
+    loadUpdate: 'Carregar nova versão',
     ok: 'Correu bem',
     failed: 'Falhou',
     never: 'Ainda não correu.',
@@ -2080,7 +2083,13 @@ export const pt: Dictionary = {
     },
   },
   playbookRoom: {
-    refused: 'Uma verificação não correu. {{why}}',
+    refusedByLimit: 'O limite “{{limit}}” recusou a verificação “{{check}}”.',
+    refusedByAddress:
+      'A verificação “{{check}}” foi recusada: o comando refere o endereço do próprio escritório.',
+    blockedRefused_one:
+      'O portão de “{{title}}” não passou: o escritório recusou correr a verificação {{checks}}. O trabalho espera por si.',
+    blockedRefused_other:
+      'O portão de “{{title}}” não passou: o escritório recusou correr as verificações {{checks}}. O trabalho espera por si.',
     title: 'Procedimento: {{title}}',
     steps: 'Passos de {{title}}',
     byYou: 'avançado por si',
@@ -2879,6 +2888,10 @@ export const pt: Dictionary = {
     playbook: {
       yourStep: '“{{playbook}}” chegou ao seu passo: {{step}}',
       blocked: '“{{playbook}}” parou em “{{step}}”: o portão continuou a falhar',
+      blockedRefused_one:
+        '“{{playbook}}” parou em “{{step}}”: a verificação {{checks}} foi recusada',
+      blockedRefused_other:
+        '“{{playbook}}” parou em “{{step}}”: as verificações {{checks}} foram recusadas',
       done: '“{{playbook}}” terminou',
     },
     taskFailed: '“{{title}}” falhou',

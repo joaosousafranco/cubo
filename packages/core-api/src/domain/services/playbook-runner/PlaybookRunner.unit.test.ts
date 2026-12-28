@@ -254,14 +254,14 @@ describe('PlaybookRunner', () => {
         state: playbook.state,
         sentBack: playbook.sentBack,
         blockedBy: playbook.blockedBy,
-        refused: playbook.refused,
+        refused: playbook.refusedChecks,
         said: await said(built),
         started: built.checks.calls,
       }).toEqual({
         state: 'blocked',
         sentBack: 0,
         blockedBy: '✗ Release',
-        refused: { kind: 'limit', limit: 'No publishing' },
+        refused: [{ check: 'Release', why: { kind: 'limit', limit: 'No publishing' } }],
         said: before,
         started: [],
       });
@@ -294,10 +294,41 @@ describe('PlaybookRunner', () => {
       // Assert
       expect({
         said: (await said(built)).at(-1),
-        refused: built.journal.get('task-1')!.playbook!.refused,
+        refused: built.journal.get('task-1')!.playbook!.refusedChecks,
       }).toEqual({
-        said: expect.stringContaining(`✗ Release\n${EXPLANATION}`),
+        said: expect.stringContaining(`✗ Release\n“Release”: ${EXPLANATION}`),
         refused: undefined,
+      });
+    });
+
+    it('names every refused check once the send-backs run out, in the state and the notice', async () => {
+      // Arrange
+      const built = await refusedGate([
+        { title: 'Ship', text: 'yarn run publish' },
+        { title: 'Tests', text: 'npm test' },
+      ]);
+      const playbook = built.journal.get('task-1')!.playbook!;
+      built.journal.save({
+        ...built.journal.get('task-1')!,
+        playbook: { ...playbook, sentBack: playbook.maxSendBacks },
+      });
+      built.checks.prints(undefined);
+
+      // Act
+      await built.playbooks.turnEnded(built.journal.get('task-1')!);
+
+      // Assert
+      const stuck = built.journal.get('task-1')!.playbook!;
+      expect({
+        state: stuck.state,
+        refused: stuck.refusedChecks?.map((each) => each.check),
+        noticed: built.notices
+          .list()
+          .flatMap((notice) => (notice.kind === 'playbook' ? [notice.refusedChecks] : [])),
+      }).toEqual({
+        state: 'blocked',
+        refused: ['Release', 'Ship'],
+        noticed: [['Release', 'Ship']],
       });
     });
 
@@ -311,7 +342,7 @@ describe('PlaybookRunner', () => {
 
       // Assert
       const playbook = built.journal.get('task-1')!.playbook!;
-      expect([playbook.state, playbook.refused, playbook.blockedBy]).toEqual([
+      expect([playbook.state, playbook.refusedChecks, playbook.blockedBy]).toEqual([
         'done',
         undefined,
         undefined,

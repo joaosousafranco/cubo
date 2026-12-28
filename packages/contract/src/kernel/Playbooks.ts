@@ -55,6 +55,9 @@ export type PlaybookRecord = {
   readonly medianTokens?: number;
 };
 
+/** A check of a gate the office would not start, and why. */
+export type RefusedCheck = { readonly check: string; readonly why: CommandRefusal };
+
 /** A task that follows a playbook: its steps as they were when it started, where it is, and what was done. */
 export type TaskPlaybook = {
   readonly playbookId: string;
@@ -71,8 +74,8 @@ export type TaskPlaybook = {
   readonly handover?: string;
   /** What the gate printed when it kept failing, or the checks it could not run. */
   readonly blockedBy?: string;
-  /** Why the office would not start one of the step's checks, when that is why the step waits. */
-  readonly refused?: CommandRefusal;
+  /** The checks of the step's gate the office would not start, when the step waits with any. */
+  readonly refusedChecks?: readonly RefusedCheck[];
   /** How many times the work needed you beyond the seats meant for you. */
   readonly touches: number;
 };

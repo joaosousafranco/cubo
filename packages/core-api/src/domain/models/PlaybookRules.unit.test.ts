@@ -324,12 +324,12 @@ describe('PlaybookRules', () => {
 
   it('tells the person a refused check is sent back to that the office’s own address stopped it', () => {
     // Act
-    const message = models.playbookRules.sentBackAgainMessage(STARTED, '✗ Ping', {
-      kind: 'officeAddress',
-    });
+    const message = models.playbookRules.sentBackAgainMessage(STARTED, '✗ Ping', [
+      { check: 'Ping', why: { kind: 'officeAddress' } },
+    ]);
 
     // Assert
-    expect(message).toContain(`✗ Ping\n${new OfficeAddressRefusedFailure().explanation}`);
+    expect(message).toContain(`✗ Ping\n“Ping”: ${new OfficeAddressRefusedFailure().explanation}`);
   });
 
   it('is for any floor, git repositories only, or plain folders only', () => {

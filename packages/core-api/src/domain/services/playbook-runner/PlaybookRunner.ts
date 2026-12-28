@@ -1,5 +1,4 @@
-import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
-import { ALL_CHECKS, type TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
+import { ALL_CHECKS, type RefusedCheck, type TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -43,7 +42,7 @@ type GateResult = {
   readonly output: string;
   readonly stuck?: boolean;
   readonly shown?: string;
-  readonly refused?: CommandRefusal;
+  readonly refusedChecks?: readonly RefusedCheck[];
 };
 
 /**
@@ -93,7 +92,7 @@ export class PlaybookRunner {
     if (gate?.stuck) {
       this.block(
         current,
-        this.playbookRules.playbookStuck(playbook, gate.shown ?? gate.output, gate.refused),
+        this.playbookRules.playbookStuck(playbook, gate.shown ?? gate.output, gate.refusedChecks),
       );
       return;
     }
@@ -101,7 +100,7 @@ export class PlaybookRunner {
       const failed = this.playbookRules.gateFailed(
         playbook,
         gate.shown ?? gate.output,
-        gate.refused,
+        gate.refusedChecks,
       );
       if (!failed.sendBack) {
         this.block(current, failed.playbook);
@@ -146,7 +145,7 @@ export class PlaybookRunner {
     this.journal.save({ ...task, playbook: again });
     return this.messages.send(
       taskId,
-      this.playbookRules.sentBackAgainMessage(again, playbook.blockedBy!, playbook.refused),
+      this.playbookRules.sentBackAgainMessage(again, playbook.blockedBy!, playbook.refusedChecks),
     );
   }
 
@@ -197,6 +196,9 @@ export class PlaybookRunner {
         ...(task.staffId ? { staffId: task.staffId } : {}),
         playbook: playbook.title,
         step: playbook.steps[playbook.step]!.title,
+        ...(event === 'blocked' && playbook.refusedChecks
+          ? { refusedChecks: playbook.refusedChecks.map((each) => each.check) }
+          : {}),
       },
     });
   }
@@ -220,7 +222,7 @@ export class PlaybookRunner {
     if (!cwd) return { passed: false, stuck: true, output: 'The floor of this task was removed.' };
     const lines: string[] = [];
     const shown: string[] = [];
-    let refusal: CommandRefusal | undefined;
+    const refusedChecks: RefusedCheck[] = [];
     let failedRun = false;
     for (const rule of named) {
       // A check the office refuses does not start, and has not passed.
@@ -229,7 +231,7 @@ export class PlaybookRunner {
         ? undefined
         : (await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS))[1]?.message;
       failedRun ||= failed !== undefined;
-      refusal ??= refused?.refusal;
+      if (refused) refusedChecks.push({ check: rule.title, why: refused.refusal });
       const why = refused?.explanation ?? failed;
       if (why === undefined) {
         lines.push(`✓ ${rule.title}`);
@@ -242,9 +244,9 @@ export class PlaybookRunner {
       );
     }
     const output = lines.join('\n') || 'The floor has no checks.';
-    if (!refusal) return { passed: !failedRun, output };
+    if (refusedChecks.length === 0) return { passed: !failedRun, output };
     // Refused with nothing that ran failing: sending the work back could not help, so it comes to you.
-    return { passed: false, output, shown: shown.join('\n'), refused: refusal, stuck: !failedRun };
+    return { passed: false, output, shown: shown.join('\n'), refusedChecks, stuck: !failedRun };
   }
 
   private atYou(

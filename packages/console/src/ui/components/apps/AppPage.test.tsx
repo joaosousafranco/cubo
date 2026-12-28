@@ -10,6 +10,11 @@ import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import i18n from '../../i18n/i18n';
 import type { AppPlace } from './AppHeights';
 import { AppPage } from './AppPage';
+import { useOpenApp } from './useOpenApp';
+
+function Opened({ app, place }: { app: AppView; place: AppPlace }) {
+  return <AppPage open={useOpenApp(app)} floorId="floor-1" place={place} />;
+}
 
 const WINDOW_HEIGHT = window.innerHeight;
 
@@ -21,7 +26,7 @@ function renderPage(
 ) {
   const client = new FakeOfficeClient();
   client.commandResults['apps.page'] = Ok('<p>board</p>');
-  const page = <AppPage app={app} floorId="floor-1" place={place} />;
+  const page = <Opened app={app} place={place} />;
   const rendered = renderWithOffice(
     scrolls ? <div style={{ overflowY: 'auto' }}>{page}</div> : page,
     {

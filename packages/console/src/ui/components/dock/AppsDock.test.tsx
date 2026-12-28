@@ -1,6 +1,6 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aFloor, anAgentType, anApp, aSnapshot, aStateMark } from '../../../../test/fixtures';
@@ -147,5 +147,23 @@ describe('AppsDock', () => {
       shown: 'true',
       url: '/library?tab=apps',
     });
+  });
+
+  it('keeps the app on screen when another comes first, until it is removed', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderApps({}, [NOTES], client);
+    const emit = (apps: AppView[]) =>
+      act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps }) }));
+    const selected = () => tabs().find(([, is]) => is === 'true')?.[0];
+    const first = anApp({ id: 'app-0', name: 'first', title: 'A first one', grants: NO_PAGE });
+
+    // Act
+    await emit([first, NOTES]);
+    const added = selected();
+    await emit([first]);
+
+    // Assert
+    expect([added, selected()]).toEqual(['Release notes', 'A first one']);
   });
 });

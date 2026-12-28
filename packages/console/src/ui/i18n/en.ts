@@ -1841,6 +1841,9 @@ export const en = {
       officeAddress: 'The command names the office’s own address, so nothing started.',
     },
     pageRefused: 'The page asked to run “{{command}}”. {{why}}',
+    dismissNote: 'Dismiss note',
+    updated: 'This app was updated.',
+    loadUpdate: 'Load new version',
     ok: 'Succeeded',
     failed: 'Failed',
     never: 'Not run yet.',
@@ -2039,7 +2042,12 @@ export const en = {
     },
   },
   playbookRoom: {
-    refused: 'A check did not run. {{why}}',
+    refusedByLimit: '“{{check}}” was refused by the limit “{{limit}}”.',
+    refusedByAddress: '“{{check}}” was refused: its command names the office’s own address.',
+    blockedRefused_one:
+      'The gate of “{{title}}” has not passed: the office refused to run the check {{checks}}. The work waits for you.',
+    blockedRefused_other:
+      'The gate of “{{title}}” has not passed: the office refused to run the checks {{checks}}. The work waits for you.',
     title: 'Playbook: {{title}}',
     steps: 'Steps of {{title}}',
     byYou: 'moved on by you',
@@ -2827,6 +2835,9 @@ export const en = {
     playbook: {
       yourStep: '“{{playbook}}” is at your step: {{step}}',
       blocked: '“{{playbook}}” is stuck at “{{step}}”: its gate kept failing',
+      blockedRefused_one: '“{{playbook}}” is stuck at “{{step}}”: the check {{checks}} was refused',
+      blockedRefused_other:
+        '“{{playbook}}” is stuck at “{{step}}”: the checks {{checks}} were refused',
       done: '“{{playbook}}” is done',
     },
     taskFailed: '“{{title}}” failed',

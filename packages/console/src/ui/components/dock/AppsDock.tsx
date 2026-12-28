@@ -1,10 +1,13 @@
-import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { AppView, FloorView } from '@cubo/contract/contract/OfficeSnapshot';
 import { AppWindow, Earth } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
 import { useSnapshot } from '../../app/OfficeHooks';
 import { AppScreen } from '../apps/AppScreen';
+import { UpdatedNote } from '../apps/UpdatedNote';
+import { useOpenApp } from '../apps/useOpenApp';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 import { useDock } from './DockControl';
@@ -21,7 +24,13 @@ export function AppsDock({ floor }: { floor: FloorView }) {
   const navigate = useNavigate();
   const { dock, change } = useDock();
   const apps = appTabs(models, snapshot, floor.id);
-  const shown = apps.find((app) => app.id === dock.app) ?? apps[0];
+  // The app on screen stays there until the person picks another or it is removed: a new app, or a new title, must not
+  // put other commands under their pointer.
+  const [held, setHeld] = useState<{ floor: string; picked: string | undefined; app: string }>();
+  const kept = held && held.floor === floor.id && held.picked === dock.app ? held.app : dock.app;
+  const shown = apps.find((app) => app.id === kept) ?? apps[0];
+  if (shown && (held?.floor !== floor.id || held.picked !== dock.app || held.app !== shown.id))
+    setHeld({ floor: floor.id, picked: dock.app, app: shown.id });
   const library = () => void navigate('/library?tab=apps');
 
   if (!shown) {
@@ -68,22 +77,43 @@ export function AppsDock({ floor }: { floor: FloorView }) {
           </button>
         ))}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-        <p className="text-sm text-muted-foreground">
-          {shown.description} ·{' '}
-          {t(shown.global ? 'apps.globalOn' : 'apps.onFloor', { floor: floor.name })}
+      <DockedApp key={shown.id} app={shown} floor={floor} onLibrary={library} />
+    </div>
+  );
+}
+
+/** The app of the tab shown, as it was opened there. */
+function DockedApp({
+  app,
+  floor,
+  onLibrary,
+}: {
+  app: AppView;
+  floor: FloorView;
+  onLibrary(): void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const open = useOpenApp(app);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-clip p-3">
+      <div className="relative min-h-10 shrink-0">
+        <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground short:sr-only">
+          {open.app.description} ·{' '}
+          {t(open.app.global ? 'apps.globalOn' : 'apps.onFloor', { floor: floor.name })}
         </p>
-        <AppScreen
-          key={shown.id}
-          app={shown}
-          floorId={floor.id}
-          place="dock"
-          onStarted={(taskId) => void navigate(`/floors/${floor.id}/tasks/${taskId}`)}
-        />
-        <Button variant="link" size="sm" className="self-start px-0" onClick={library}>
+        <UpdatedNote open={open} />
+      </div>
+      <AppScreen
+        open={open}
+        floorId={floor.id}
+        place="dock"
+        onStarted={(taskId) => void navigate(`/floors/${floor.id}/tasks/${taskId}`)}
+      >
+        <Button variant="link" size="sm" className="shrink-0 self-start px-0" onClick={onLibrary}>
           {t('apps.manage')}
         </Button>
-      </div>
+      </AppScreen>
     </div>
   );
 }

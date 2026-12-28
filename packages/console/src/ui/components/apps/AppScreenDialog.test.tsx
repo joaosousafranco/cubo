@@ -7,6 +7,7 @@ import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anAgentType, anApp, aSnapshot, aStateMark, NOW } from '../../../../test/fixtures';
 import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
 import { PAGE_POLICY } from '../../../domain/models/Apps';
 import i18n from '../../i18n/i18n';
 import { applyTheme, type ThemeEnvironment } from '../../theme/Theme';
@@ -804,5 +805,32 @@ describe('AppScreenDialog', () => {
     // Assert
     await waitFor(() => expect(wall.hasAttribute('disabled')).toBe(false));
     expect(vi.mocked(toast.error).mock.calls).toEqual([["Couldn't change the wall. Try again."]]);
+  });
+
+  it('says over its heading, clear of every Run button, that the app was updated', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderScreen(anApp(), client);
+    await settle();
+
+    // Act
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({ apps: [anApp({ description: 'Newer.' })] }),
+      }),
+    );
+    const note = screen.getByRole('status');
+
+    // Assert
+    expect({
+      said: note.textContent,
+      amongRuns: note.closest('[data-app-controls]'),
+      heading: note.closest('[data-slot="dialog-content"] > div')?.querySelector('h2')?.textContent,
+    }).toEqual({
+      said: 'This app was updated.Load new version',
+      amongRuns: null,
+      heading: 'Release notes',
+    });
   });
 });

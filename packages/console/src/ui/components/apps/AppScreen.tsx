@@ -2,7 +2,7 @@ import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { PERSON_RUN_MARK } from '@cubo/contract/kernel/Apps';
 import { useInjection, useService } from '@jsfsi-core/ts-react';
 import { CheckCircle2, Play, Send, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Apps } from '../../../domain/models/Apps';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
@@ -15,20 +15,18 @@ import { Textarea } from '../primitives/textarea';
 import { cn } from '../primitives/utils';
 import type { AppPlace } from './AppHeights';
 import { AppPage } from './AppPage';
+import type { OpenApp } from './useOpenApp';
 
 /** An app's commands on the floor it is used on: run each switched on, and see how its last run went. */
-export function AppCommands({ app, floorId }: { app: AppView; floorId: string }) {
+export function AppCommands({ open, floorId }: { open: OpenApp; floorId: string }) {
+  const { app } = open;
   const floorApps = useInjection(Apps);
-  const { t, i18n } = useTranslation();
-  const { run } = useInjection(OfficeStore);
-  const refusalText = useRefusalText();
+  const { t } = useTranslation();
   return (
     <ul aria-label={t('apps.commands')} className="flex flex-col gap-2">
       {app.commands.map((command) => {
         const last = floorApps.lastRun(app, command.name);
         const note = floorApps.noteText(last?.note);
-        const on = app.grants.commands.includes(command.name);
-        const running = app.running.includes(command.name);
         return (
           <li
             key={command.name}
@@ -40,65 +38,20 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
               <span className="min-w-0 flex-1 text-sm font-medium break-words">
                 {command.title}
               </span>
-              {on ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="w-28 shrink-0"
-                  disabled={running}
-                  onClick={() =>
-                    void run('apps.run', {
-                      appId: app.id,
-                      command: command.name,
-                      floorId,
-                      mark: PERSON_RUN_MARK,
-                    })
-                  }
-                >
-                  <Play />
-                  {running ? t('apps.running') : t('apps.run')}
-                </Button>
-              ) : (
-                <span className="shrink-0 text-xs text-muted-foreground">{t('apps.off')}</span>
-              )}
+              <RunButton open={open} command={command.name} floorId={floorId} />
             </div>
             {/* In full: a line cut short would hide what Run starts. */}
             <code className="block text-xs break-all whitespace-pre-wrap text-muted-foreground">
               {command.run}
             </code>
-            {last ? (
-              <details className="text-xs">
-                <summary className="flex cursor-pointer items-center gap-1.5 text-muted-foreground">
-                  {last.ok ? (
-                    <CheckCircle2
-                      className="size-3.5 shrink-0 text-success"
-                      aria-label={t('apps.ok')}
-                    />
-                  ) : (
-                    <XCircle
-                      className="size-3.5 shrink-0 text-destructive"
-                      aria-label={t('apps.failed')}
-                    />
-                  )}
-                  <span className="truncate">
-                    {t('apps.ran', {
-                      when: new Date(last.at).toLocaleString(i18n.language, {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                      }),
-                      by: t(`apps.by.${last.by}`),
-                    })}
-                  </span>
-                </summary>
-                <pre className="mt-1 h-40 overflow-auto rounded bg-muted p-2 font-mono whitespace-pre-wrap">
-                  {last.refused ? refusalText(last.refused) : last.output || t('review.noOutput')}
-                </pre>
-              </details>
-            ) : (
-              <span className="text-xs text-muted-foreground">{t('apps.never')}</span>
-            )}
+            <LastRun last={last} />
             {(command.lead || note) && (
-              <p data-note className="h-8 overflow-y-auto text-xs text-muted-foreground">
+              <p
+                data-note
+                // The box scrolls, so a keyboard has to reach it to read the rest of a long note.
+                tabIndex={note ? 0 : undefined}
+                className="h-8 overflow-y-auto text-xs break-words text-muted-foreground"
+              >
                 {note && t(`apps.note.${note.kind}`, note.params)}
               </p>
             )}
@@ -106,6 +59,84 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * Starts a command as the person's own click, so every Run click goes through here. A command turned off, or changed by a
+ * new version of the app, takes the button's room all the same, so no row under it moves.
+ */
+function RunButton({
+  open,
+  command,
+  floorId,
+}: {
+  open: OpenApp;
+  command: string;
+  floorId: string;
+}) {
+  const { t } = useTranslation();
+  const { run } = useInjection(OfficeStore);
+  const changed = open.changed(command);
+  const running = open.app.running.includes(command);
+  if (!changed && !open.runnable(command))
+    return (
+      <span className="flex h-8 w-28 shrink-0 items-center justify-center text-xs text-muted-foreground">
+        {t('apps.off')}
+      </span>
+    );
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="w-28 shrink-0"
+      disabled={running || changed}
+      onClick={() =>
+        void run('apps.run', { appId: open.app.id, command, floorId, mark: PERSON_RUN_MARK })
+      }
+    >
+      <Play />
+      {running ? t('apps.running') : t('apps.run')}
+    </Button>
+  );
+}
+
+/**
+ * How a command's last run went. A result the person opened stays until they close it, even once newer runs of other
+ * commands have pushed it out of what the office keeps.
+ */
+function LastRun({ last }: { last: AppView['runs'][number] | undefined }) {
+  const { t, i18n } = useTranslation();
+  const refusalText = useRefusalText();
+  const [held, setHeld] = useState<AppView['runs'][number]>();
+  if (held && last && last !== held) setHeld(last);
+  const run = last ?? held;
+  if (!run) return <span className="text-xs text-muted-foreground">{t('apps.never')}</span>;
+  return (
+    <details
+      className="text-xs"
+      onToggle={(event) => setHeld(event.currentTarget.open ? run : undefined)}
+    >
+      <summary className="flex cursor-pointer items-center gap-1.5 text-muted-foreground">
+        {run.ok ? (
+          <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-label={t('apps.ok')} />
+        ) : (
+          <XCircle className="size-3.5 shrink-0 text-destructive" aria-label={t('apps.failed')} />
+        )}
+        <span className="truncate">
+          {t('apps.ran', {
+            when: new Date(run.at).toLocaleString(i18n.language, {
+              dateStyle: 'short',
+              timeStyle: 'short',
+            }),
+            by: t(`apps.by.${run.by}`),
+          })}
+        </span>
+      </summary>
+      <pre className="mt-1 h-40 overflow-auto rounded bg-muted p-2 font-mono wrap-anywhere whitespace-pre-wrap">
+        {run.refused ? refusalText(run.refused) : run.output || t('review.noOutput')}
+      </pre>
+    </details>
   );
 }
 
@@ -141,7 +172,7 @@ function AskLead({
         value={request}
         maxLength={4000}
         onChange={(event) => setRequest(event.target.value)}
-        className="min-h-16"
+        className="min-h-16 shrink-0 wrap-anywhere"
       />
       <Button
         size="sm"
@@ -199,7 +230,7 @@ function KeptState({
   return state ? (
     <pre
       className={cn(
-        'max-h-64 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap',
+        'max-h-64 shrink-0 overflow-auto rounded-md bg-muted p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap',
         room,
       )}
     >
@@ -211,30 +242,47 @@ function KeptState({
 }
 
 /**
- * An app as it is on the floor it is used on: its page with its live state (or the state as text), its commands and
- * its lead. Asking the lead calls onStarted with the task it became.
+ * An app as it was opened on the floor it is used on: its page with its live state (or the state as text), its commands
+ * and its lead. Asking the lead calls onStarted with the task it became.
+ *
+ * A page's scripts can scroll every box around their frame, `overflow: hidden` ones too, and so slide another Run button
+ * under a click. So the frame and the buttons are given separate places: what scrolls here holds the buttons and never the
+ * frame, and nothing around both may scroll (`overflow: clip` cannot be scrolled by anything).
  */
 export function AppScreen({
-  app,
+  open,
   floorId,
   place,
   onStarted,
+  children,
 }: {
-  app: AppView;
+  open: OpenApp;
   floorId: string;
   place: AppPlace;
   onStarted(taskId: string): void;
+  /** What goes after the lead, in the place that scrolls. */
+  children?: ReactNode;
 }) {
+  const { app } = open;
   const page = app.grants.page && app.page !== undefined;
   return (
-    <>
-      {page ? (
-        <AppPage app={app} floorId={floorId} place={place} />
-      ) : (
-        <AppStateText app={app} floorId={floorId} />
-      )}
-      {app.commands.length > 0 && <AppCommands app={app} floorId={floorId} />}
-      {app.lead && app.grants.lead && <AskLead app={app} floorId={floorId} onStarted={onStarted} />}
-    </>
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-clip">
+      {page && <AppPage open={open} floorId={floorId} place={place} />}
+      <div
+        data-app-controls
+        className={cn(
+          'relative -mx-1 flex min-w-0 flex-col gap-3 overflow-y-auto px-1 pb-1',
+          // Its room beside a page does not depend on what it holds, so nothing in it resizes the page over it.
+          page ? 'min-h-[min(12rem,30dvh)] flex-[1_1_0]' : 'min-h-0 flex-[0_1_auto]',
+        )}
+      >
+        {!page && <AppStateText app={app} floorId={floorId} />}
+        {app.commands.length > 0 && <AppCommands open={open} floorId={floorId} />}
+        {app.lead && app.grants.lead && (
+          <AskLead app={app} floorId={floorId} onStarted={onStarted} />
+        )}
+        {children}
+      </div>
+    </div>
   );
 }

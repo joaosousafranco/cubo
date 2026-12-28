@@ -7,6 +7,7 @@ import {
   type PlaybookFloors,
   type PlaybookRecord,
   type PlaybookStep,
+  type RefusedCheck,
   type TaskPlaybook,
 } from '@cubo/contract/kernel/Playbooks';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
@@ -233,7 +234,7 @@ export class PlaybookRules {
     record: Omit<StepRecordInput, 'sentBack'>,
     moved: Moved,
   ): TaskPlaybook {
-    const { blockedBy: _blocked, refused: _refused, handover: _handover, ...rest } = playbook;
+    const { blockedBy: _blocked, refusedChecks: _refused, handover: _handover, ...rest } = playbook;
     const next = playbook.step + 1;
     const done = [
       ...playbook.done,
@@ -270,32 +271,42 @@ export class PlaybookRules {
   gateFailed(
     playbook: TaskPlaybook,
     output: string,
-    refused?: CommandRefusal,
+    refusedChecks?: readonly RefusedCheck[],
   ): { readonly playbook: TaskPlaybook; readonly sendBack: boolean } {
     if (playbook.sentBack < playbook.maxSendBacks) {
       return { playbook: { ...playbook, sentBack: playbook.sentBack + 1 }, sendBack: true };
     }
-    return { playbook: this.playbookStuck(playbook, output, refused), sendBack: false };
+    return { playbook: this.playbookStuck(playbook, output, refusedChecks), sendBack: false };
   }
 
   /**
    * The work cannot go on without you: a gate kept failing or was refused, or the step cannot be done as written. The
-   * reason is what you read, so a refused check is kept beside it as why, for the console to word.
+   * reason is what you read, so each refused check is kept beside it with why, for the console to word.
    */
-  playbookStuck(playbook: TaskPlaybook, reason: string, refused?: CommandRefusal): TaskPlaybook {
+  playbookStuck(
+    playbook: TaskPlaybook,
+    reason: string,
+    refusedChecks?: readonly RefusedCheck[],
+  ): TaskPlaybook {
     return {
       ...playbook,
       state: 'blocked',
       blockedBy: reason,
-      ...(refused ? { refused } : {}),
+      ...(refusedChecks ? { refusedChecks } : {}),
       touches: playbook.touches + 1,
     };
   }
 
   /** What goes to the person when you send a step that kept failing back to them. */
-  sentBackAgainMessage(playbook: TaskPlaybook, reason: string, refused?: CommandRefusal): string {
+  sentBackAgainMessage(
+    playbook: TaskPlaybook,
+    reason: string,
+    refusedChecks: readonly RefusedCheck[] = [],
+  ): string {
     const step = playbook.steps[playbook.step]!;
-    const why = refused ? `\n${this.refusalExplanation(refused)}` : '';
+    const why = refusedChecks
+      .map((each) => `\n“${each.check}”: ${this.refusalExplanation(each.why)}`)
+      .join('');
     return `You sent “${step.title}” back, with ${playbook.maxSendBacks} more tries at its gate. It stopped at:\n${reason}${why}\n\nFix it, then end your turn again.`;
   }
 
@@ -306,7 +317,7 @@ export class PlaybookRules {
 
   /** You sent a step whose gate kept failing back to its person, who has the same tries again. */
   sentBackByYou(playbook: TaskPlaybook): TaskPlaybook {
-    const { blockedBy: _blocked, refused: _refused, ...rest } = playbook;
+    const { blockedBy: _blocked, refusedChecks: _refused, ...rest } = playbook;
     return { ...rest, sentBack: 0, state: 'running' };
   }
 

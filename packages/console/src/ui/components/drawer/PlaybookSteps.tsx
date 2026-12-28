@@ -4,7 +4,7 @@ import { CircleCheck, CircleDashed, CircleDot, Hand, Route } from 'lucide-react'
 import { useTranslation } from 'react-i18next';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { gateText, useStepWho } from '../../pages/library/PlaybooksTab';
-import { useRefusalText } from '../../pages/rules/refusalText';
+import { useRefusedCheckText } from '../../pages/rules/refusalText';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 
@@ -62,7 +62,7 @@ export function PlaybookStepActions({ task }: { task: TaskView }) {
 export function PlaybookSteps({ task }: { task: TaskView }) {
   const { t } = useTranslation();
   const who = useStepWho();
-  const refusalText = useRefusalText();
+  const refusedText = useRefusedCheckText();
   const { playbook } = task;
   if (!playbook) return null;
   const current = playbook.steps[playbook.step]!;
@@ -131,12 +131,20 @@ export function PlaybookSteps({ task }: { task: TaskView }) {
         <div className="flex flex-col gap-2">
           <p className="flex items-center gap-1.5 text-sm">
             <Hand className="size-4 shrink-0 text-destructive" aria-hidden />
-            {t('playbookRoom.blocked', { title: current.title })}
+            {playbook.refusedChecks
+              ? t('playbookRoom.blockedRefused', {
+                  title: current.title,
+                  count: playbook.refusedChecks.length,
+                  checks: playbook.refusedChecks.map((each) => `“${each.check}”`).join(', '),
+                })
+              : t('playbookRoom.blocked', { title: current.title })}
           </p>
-          {playbook.refused && (
-            <p className="text-sm">
-              {t('playbookRoom.refused', { why: refusalText(playbook.refused) })}
-            </p>
+          {playbook.refusedChecks && (
+            <ul className="text-sm">
+              {playbook.refusedChecks.map((refused) => (
+                <li key={refused.check}>{refusedText(refused)}</li>
+              ))}
+            </ul>
           )}
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md border bg-background p-2 font-mono text-xs">
             {playbook.blockedBy}

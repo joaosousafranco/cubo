@@ -188,10 +188,17 @@ export function noticeView(
       };
     case 'playbook':
       return {
-        title: t(`toast.playbook.${notice.event}`, {
-          playbook: notice.playbook,
-          step: notice.step,
-        }),
+        title: notice.refusedChecks
+          ? t('toast.playbook.blockedRefused', {
+              playbook: notice.playbook,
+              step: notice.step,
+              count: notice.refusedChecks.length,
+              checks: notice.refusedChecks.map((check) => `“${check}”`).join(', '),
+            })
+          : t(`toast.playbook.${notice.event}`, {
+              playbook: notice.playbook,
+              step: notice.step,
+            }),
         detail: notice.title,
         tone: notice.event === 'done' ? 'success' : 'warning',
         ...about,

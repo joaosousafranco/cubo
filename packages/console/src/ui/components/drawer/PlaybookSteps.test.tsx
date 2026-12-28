@@ -128,22 +128,43 @@ describe('PlaybookSteps', () => {
       ...PLAYBOOK,
       state: 'blocked',
       blockedBy: '✗ Release',
-      refused: { kind: 'limit', limit: 'No publishing' },
+      refusedChecks: [
+        { check: 'Release', why: { kind: 'limit', limit: 'No publishing' } },
+        { check: 'Ping', why: { kind: 'officeAddress' } },
+      ],
     };
     renderSteps(aTask({ status: 'idle', playbook: refused }));
     await settle();
-    const why = () => screen.getByText(/No publishing/).textContent;
+    const said = () => [
+      screen.getByText(/has not passed|não passou/).textContent,
+      ...screen
+        .getAllByText(/refused by|recusou a|was refused:|foi recusada:/)
+        .map((each) => each.textContent),
+    ];
 
     // Act
-    const english = why();
+    const english = said();
     await act(() => i18n.changeLanguage('pt-PT'));
 
     // Assert
-    expect({ english, portuguese: why(), checks: screen.getByText(/✗/).textContent }).toEqual({
-      english: 'A check did not run. The limit “No publishing” refused it, so nothing started.',
-      portuguese:
-        'Uma verificação não correu. O limite “No publishing” recusou o comando, por isso nada arrancou.',
+    expect({
+      english,
+      portuguese: said(),
+      checks: screen.getByText(/✗/).textContent,
+      kept: screen.queryByText(/kept failing|continuou a falhar|nothing started|nada arrancou/),
+    }).toEqual({
+      english: [
+        'The gate of “Fix” has not passed: the office refused to run the checks “Release”, “Ping”. The work waits for you.',
+        '“Release” was refused by the limit “No publishing”.',
+        '“Ping” was refused: its command names the office’s own address.',
+      ],
+      portuguese: [
+        'O portão de “Fix” não passou: o escritório recusou correr as verificações “Release”, “Ping”. O trabalho espera por si.',
+        'O limite “No publishing” recusou a verificação “Release”.',
+        'A verificação “Ping” foi recusada: o comando refere o endereço do próprio escritório.',
+      ],
       checks: '✗ Release',
+      kept: null,
     });
   });
 

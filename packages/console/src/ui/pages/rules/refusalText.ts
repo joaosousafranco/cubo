@@ -1,4 +1,5 @@
 import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
+import type { RefusedCheck } from '@cubo/contract/kernel/Playbooks';
 import { useTranslation } from 'react-i18next';
 
 import { useSnapshot } from '../../app/OfficeHooks';
@@ -13,5 +14,20 @@ export function useRefusalText(): (refusal: CommandRefusal) => string {
     if (refusal.kind === 'officeAddress') return t('apps.refusal.officeAddress');
     const rule = rules.find((each) => each.kind === 'limit' && each.title === refusal.limit);
     return t('apps.refusal.limit', { limit: rule ? ruleText(rule).title : refusal.limit });
+  };
+}
+
+/** A check the office would not start, named beside why: the rest of its gate may well have run. */
+export function useRefusedCheckText(): (refused: RefusedCheck) => string {
+  const { t } = useTranslation();
+  const ruleText = useRuleText();
+  const { rules } = useSnapshot();
+  return ({ check, why }) => {
+    if (why.kind === 'officeAddress') return t('playbookRoom.refusedByAddress', { check });
+    const rule = rules.find((each) => each.kind === 'limit' && each.title === why.limit);
+    return t('playbookRoom.refusedByLimit', {
+      check,
+      limit: rule ? ruleText(rule).title : why.limit,
+    });
   };
 }

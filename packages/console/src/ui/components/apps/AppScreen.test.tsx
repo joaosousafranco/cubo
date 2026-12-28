@@ -6,18 +6,33 @@ import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anApp, aSnapshot, aStateMark, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
+import { useSnapshot } from '../../app/OfficeHooks';
 import { AppScreen } from './AppScreen';
+import { UpdatedNote } from './UpdatedNote';
+import { useOpenApp } from './useOpenApp';
 
 /** A line as long as a command may be. */
 const LINE = `npm run notes -- ${'--since=last-release '.repeat(20)}--publish`;
 const RAN = { command: 'refresh', at: NOW, by: 'page' as const, ok: true, output: 'notes' };
 
+/** The screen of the app as the office has it now, held as it was opened. */
+function Screen({ initial }: { initial: AppView }) {
+  const live = useSnapshot().apps.find((each) => each.id === initial.id) ?? initial;
+  const open = useOpenApp(live);
+  return (
+    <>
+      <UpdatedNote open={open} />
+      <AppScreen open={open} floorId="floor-1" place="dialog" onStarted={() => undefined} />
+    </>
+  );
+}
+
 function screenOf(app: AppView, client = new FakeOfficeClient()) {
   client.commandResults['apps.page'] = Ok('<p>board</p>');
-  const rendered = renderWithOffice(
-    <AppScreen app={app} floorId="floor-1" place="dialog" onStarted={() => undefined} />,
-    { client, snapshot: aSnapshot({ apps: [app] }) },
-  );
+  const rendered = renderWithOffice(<Screen initial={app} />, {
+    client,
+    snapshot: aSnapshot({ apps: [app] }),
+  });
   return { ...rendered, client };
 }
 
@@ -139,7 +154,9 @@ describe('AppScreen', () => {
       const sent = client.commands.length;
 
       // Act
-      await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Close' }));
+      await user.click(
+        within(screen.getByRole('alert')).getByRole('button', { name: 'Dismiss note' }),
+      );
 
       // Assert
       expect({
@@ -194,6 +211,222 @@ describe('AppScreen', () => {
         cleared: [true, null],
         answered: 1,
       });
+    });
+  });
+
+  describe('Separate places', () => {
+    const SCROLLS = /(^|\s|:)overflow(-[xy])?-(auto|scroll|hidden)(\s|$)/;
+
+    it('keeps the page’s frame and the Run buttons out of any one box that can scroll', async () => {
+      // Arrange
+      const { container } = screenOf(BOTH);
+      const frame = await screen.findByTitle('Release notes’s page');
+
+      // Act
+      const shared = screen
+        .getAllByRole('button', { name: 'Run' })
+        .flatMap((button) =>
+          Array.from(container.querySelectorAll('*')).filter(
+            (box) => box.contains(frame) && box.contains(button),
+          ),
+        );
+
+      // Assert: something holds both, and none of it can be scrolled.
+      expect({
+        held: shared.length > 0,
+        scrolling: shared.filter((box) => SCROLLS.test(box.className)),
+        controls: container.querySelector('[data-app-controls]')?.contains(frame),
+      }).toEqual({ held: true, scrolling: [], controls: false });
+    });
+
+    it('wraps a line with no break in the state and in a result, so nothing widens the screen', async () => {
+      // Arrange
+      const app = anApp({ grants: { ...anApp().grants, page: false }, runs: [RAN] });
+      const client = new FakeOfficeClient();
+      client.appStates['app-1@floor-1'] = 'x'.repeat(5000);
+
+      // Act
+      screenOf({ ...app, stateMark: aStateMark('x') }, client);
+      const state = await screen.findByText('x'.repeat(5000));
+
+      // Assert
+      expect([state.className, screen.getByText('notes').className]).toEqual([
+        expect.stringContaining('wrap-anywhere'),
+        expect.stringContaining('wrap-anywhere'),
+      ]);
+    });
+  });
+
+  describe('A new version of the app', () => {
+    const NEW = anApp({
+      ...BOTH,
+      grants: { ...BOTH.grants, commands: ['refresh'] },
+      commands: [
+        { name: 'publish', title: 'Publish', run: 'npm publish --force', state: false },
+        { name: 'refresh', title: 'Refresh', run: LINE, state: true, lead: true },
+      ],
+    });
+    const rows = () =>
+      screen
+        .getAllByRole('listitem')
+        .map((each) => [
+          each.getAttribute('aria-label'),
+          within(each).queryByRole('button', { name: 'Run' })?.hasAttribute('disabled'),
+        ]);
+    const updated = (client: FakeOfficeClient, app: AppView) =>
+      act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps: [app] }) }));
+
+    it('keeps the rows as they were, starts no changed one, and says the app was updated', async () => {
+      // Arrange
+      const { client } = screenOf(BOTH);
+      await settle();
+      const before = rows();
+
+      // Act
+      await updated(client, NEW);
+
+      // Assert
+      expect({
+        before,
+        after: rows(),
+        said: screen.getByRole('status').textContent,
+      }).toEqual({
+        before: [
+          ['Refresh', false],
+          ['Publish', false],
+        ],
+        after: [
+          ['Refresh', false],
+          ['Publish', true],
+        ],
+        said: 'This app was updated.Load new version',
+      });
+    });
+
+    it('shows the new version when the person asks', async () => {
+      // Arrange
+      const { client, user } = screenOf(BOTH);
+      await settle();
+      await updated(client, NEW);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Load new version' }));
+
+      // Assert
+      expect({
+        rows: rows(),
+        line: screen.queryByText('npm publish --force') !== null,
+        said: screen.queryByRole('status'),
+      }).toEqual({
+        rows: [
+          ['Publish', undefined],
+          ['Refresh', false],
+        ],
+        line: true,
+        said: null,
+      });
+    });
+
+    it('keeps the page it opened with until asked, when only the page changed', async () => {
+      // Arrange
+      const { client, user } = screenOf(BOTH);
+      const frame = () => screen.getByTitle('Release notes’s page').getAttribute('srcdoc');
+      await screen.findByTitle('Release notes’s page');
+      client.commandResults['apps.page'] = Ok('<p>new board</p>');
+
+      // Act
+      await updated(client, { ...BOTH, updatedAt: '2026-12-11T11:00:00.000Z' });
+      const kept = frame();
+      await user.click(screen.getByRole('button', { name: 'Load new version' }));
+
+      // Assert
+      expect([kept?.includes('new board'), frame()?.includes('new board')]).toEqual([false, true]);
+    });
+  });
+
+  describe('An opened result', () => {
+    const runs = (client: FakeOfficeClient, list: AppView['runs']) =>
+      act(async () =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({ apps: [{ ...BOTH, runs: list }] }),
+        }),
+      );
+
+    it('stays until the person closes it, though newer runs pushed it out', async () => {
+      // Arrange
+      const { client, user } = screenOf({ ...BOTH, runs: [RAN] });
+      await settle();
+      const summary = () => row('Refresh').querySelector('summary');
+      await user.click(summary()!);
+      await settle();
+
+      // Act
+      await runs(client, []);
+      const pushedOut = within(row('Refresh')).queryByText('notes') !== null;
+      await user.click(summary()!);
+      await settle();
+
+      // Assert
+      expect({ pushedOut, closed: summary() }).toEqual({ pushedOut: true, closed: null });
+    });
+
+    it('shows the command’s newer result in its place', async () => {
+      // Arrange
+      const { client, user } = screenOf({ ...BOTH, runs: [RAN] });
+      await settle();
+      await user.click(row('Refresh').querySelector('summary')!);
+      await settle();
+
+      // Act
+      await runs(client, [{ ...RAN, at: '2026-12-11T12:00:00.000Z', output: 'newer' }]);
+      await runs(client, []);
+
+      // Assert
+      expect(within(row('Refresh')).queryByText('newer')).not.toBeNull();
+    });
+  });
+
+  describe('Keyboard', () => {
+    it('gives the focus to the page when the note is dismissed, by a button large enough to press', async () => {
+      // Arrange
+      const { client, user } = screenOf(BOTH);
+      const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+      client.commandResults['apps.run'] = Ok({
+        ...RAN,
+        ok: false,
+        refused: { kind: 'limit', limit: 'No releases' },
+      });
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cubo:run', command: 'refresh' },
+            source: frame.contentWindow,
+          }),
+        );
+      });
+      const dismiss = screen.getByRole('button', { name: 'Dismiss note' });
+      const size = dismiss.className;
+
+      // Act
+      await user.click(dismiss);
+
+      // Assert
+      expect({ focused: document.activeElement, size }).toEqual({
+        focused: frame,
+        size: expect.stringContaining('size-6'),
+      });
+    });
+
+    it('lets a keyboard reach a lead’s note, to scroll it, and passes over an empty one', async () => {
+      // Act
+      screenOf({ ...BOTH, runs: [{ ...RAN, note: { kind: 'started', taskId: 'task-9' } }] });
+      screenOf(BOTH);
+      await settle();
+
+      // Assert
+      const notes = Array.from(document.querySelectorAll('[data-note]'));
+      expect(notes.map((note) => note.getAttribute('tabindex'))).toEqual(['0', null]);
     });
   });
 });

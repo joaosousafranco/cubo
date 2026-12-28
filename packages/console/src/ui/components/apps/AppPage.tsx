@@ -1,4 +1,3 @@
-import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { MAX_APP_INPUT } from '@cubo/contract/kernel/Apps';
 import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
@@ -25,6 +24,7 @@ import {
   withAppHeight,
 } from './AppHeights';
 import { HeightHandle } from './HeightHandle';
+import type { OpenApp } from './useOpenApp';
 
 /**
  * An app's page in a sandbox: its scripts run, but it has no origin of its own and its policy lets it load nothing from the
@@ -35,14 +35,15 @@ import { HeightHandle } from './HeightHandle';
  * person drags it to the height they want, kept for the app in that place.
  */
 export function AppPage({
-  app,
+  open,
   floorId,
   place,
 }: {
-  app: AppView;
+  open: OpenApp;
   floorId: string;
   place: AppPlace;
 }) {
+  const { app, html, runnable } = open;
   const pageDocument = useInjection(PageDocument);
   const floorApps = useInjection(Apps);
   const { t, i18n } = useTranslation();
@@ -70,7 +71,6 @@ export function AppPage({
     // A run that ends re-reads the state even when no state command printed it: what the command did may show in it.
     [run, app.id, floorId, app.stateMark?.at, lastRun?.at],
   );
-  const [html, setHtml] = useState<string>();
   const [windowHeight, setWindowHeight] = useState(() => window.innerHeight);
   const preferences = useInjection(PreferencesService);
   const [kept, setKept] = useState(() => readAppHeights(preferences.recall(APP_HEIGHTS)));
@@ -95,17 +95,6 @@ export function AppPage({
     return () => window.removeEventListener('resize', measure);
   }, []);
 
-  useEffect(() => {
-    let live = true;
-    void run('apps.page', { appId: app.id }).then(([answer]) => {
-      const page = floorApps.readPage(answer);
-      if (live && page !== undefined) setHtml(page);
-    });
-    return () => {
-      live = false;
-    };
-  }, [run, app.id]);
-
   const send = useCallback(() => {
     const page = frame.current?.contentWindow;
     if (page)
@@ -122,7 +111,7 @@ export function AppPage({
       if (event.source !== frame.current?.contentWindow) return;
       const request = floorApps.readRunRequest(event.data);
       const command = app.commands.find(
-        (each) => each.name === request?.command && app.grants.commands.includes(each.name),
+        (each) => each.name === request?.command && runnable(each.name),
       );
       if (!request || !command) return;
       if ('refused' in request) {
@@ -145,13 +134,15 @@ export function AppPage({
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
-  }, [run, app.id, app.grants.commands, app.commands, floorId, shownOn, floorApps, send, t]);
+  }, [run, app.id, app.commands, runnable, floorId, shownOn, floorApps, send, t]);
 
   return (
-    <div className="relative flex flex-col">
-      <div className="relative">
+    // The page may scroll every box around its frame, so none of them holds a Run button: see AppScreen. In a small window
+    // the frame gives way to the commands.
+    <div className="relative flex min-h-[min(6rem,12dvh)] flex-[0_1_auto] flex-col">
+      <div className="relative flex min-h-0 flex-col">
         {html === undefined ? (
-          <p style={{ height }} className="text-sm text-muted-foreground">
+          <p style={{ height }} className="min-h-0 text-sm text-muted-foreground">
             {t('apps.loadingPage')}
           </p>
         ) : (
@@ -162,7 +153,7 @@ export function AppPage({
             srcDoc={pageDocument.of(html)}
             onLoad={send}
             style={{ height }}
-            className="block w-full rounded-md border bg-white"
+            className="block min-h-0 w-full rounded-md border bg-white"
           />
         )}
         {refused?.on === shownOn && (
@@ -170,15 +161,19 @@ export function AppPage({
             role="alert"
             className="absolute inset-x-2 top-2 flex max-h-[calc(100%-1rem)] items-start gap-2 overflow-y-auto rounded-md border border-destructive/40 bg-background px-3 py-2 text-sm shadow-md"
           >
-            <p className="min-w-0 flex-1">
+            <p className="min-w-0 flex-1 break-words">
               {t('apps.pageRefused', { command: refused.title, why: refusalText(refused.refusal) })}
             </p>
             {/* The note covers the top of the page, whose own buttons may be there. */}
             <button
               type="button"
-              aria-label={t('app.close')}
-              onClick={() => setRefused(undefined)}
-              className="shrink-0 cursor-pointer rounded-sm opacity-70 hover:opacity-100"
+              aria-label={t('apps.dismissNote')}
+              onClick={() => {
+                setRefused(undefined);
+                // The button leaves with the note: the focus goes back to the page it was about.
+                frame.current?.focus();
+              }}
+              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm opacity-70 hover:opacity-100"
             >
               <X className="size-4" aria-hidden />
             </button>
