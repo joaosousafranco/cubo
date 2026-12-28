@@ -108,10 +108,10 @@ export class TasksController {
 
   @Command('tasks.answer')
   async answer(
-    @CommandInput('tasks.answer') { taskId, optionId, note }: ParsedCommand<'tasks.answer'>,
+    @CommandInput('tasks.answer') { taskId, cardId, optionId, note }: ParsedCommand<'tasks.answer'>,
   ): Promise<CommandResult> {
     return commandResult(
-      await this.tasks.byYou(taskId, async () => this.tasks.answer(taskId, optionId, note)),
+      await this.tasks.byYou(taskId, async () => this.tasks.answer(taskId, cardId, optionId, note)),
     );
   }
 

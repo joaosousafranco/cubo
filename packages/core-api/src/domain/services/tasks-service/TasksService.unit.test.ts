@@ -1271,7 +1271,9 @@ Who: software-engineer
       });
       await flush();
 
-      const [, failure] = office.tasksService.answer('task-1', 'ok');
+      const card = office.journal.get('task-1')!.pendingPermission!.id;
+
+      const [, failure] = office.tasksService.answer('task-1', card, 'ok');
 
       expect(failure).toBeUndefined();
       expect(await decision).toEqual({ outcome: 'selected', optionId: 'ok' });
@@ -1290,8 +1292,10 @@ Who: software-engineer
       });
       await flush();
 
+      const card = office.journal.get('task-1')!.pendingPermission!.id;
+
       // Act
-      office.tasksService.answer('task-1', 'ok', '  only the unit ones ');
+      office.tasksService.answer('task-1', card, 'ok', '  only the unit ones ');
       await flush();
 
       // Assert
@@ -2046,7 +2050,7 @@ Who: software-engineer
     it('refuses to answer when no hand is raised', async () => {
       const office = await loaded({ tasks: [aTask({ status: 'idle' })] });
 
-      const [, failure] = office.tasksService.answer('task-1', 'ok');
+      const [, failure] = office.tasksService.answer('task-1', 'card-gone', 'ok');
 
       expect(failure).toEqual(new NoPendingPermissionFailure('task-1'));
     });

@@ -37,6 +37,7 @@ import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
 import { PlaybookStepActions } from '../drawer/PlaybookSteps';
+import { singlePress } from '../drawer/singlePress';
 import type { Decided } from '../drawer/ToolProposalCard';
 import { failureMessage } from '../failures/failureMessage';
 import { stateText } from '../people/StatusBadge';
@@ -186,6 +187,7 @@ function PermissionRow({
       if (optionId)
         await run('tasks.answer', {
           taskId: ask.task.id,
+          cardId: ask.request.id,
           optionId,
           ...(words ? { note: words } : {}),
         });
@@ -242,7 +244,7 @@ function PermissionRow({
         <ul className="flex flex-col gap-2">
           {decision.asks.map((ask) => (
             <li
-              key={ask.task.id}
+              key={ask.request.id}
               className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm"
             >
               <span className="min-w-40 flex-1">
@@ -253,13 +255,15 @@ function PermissionRow({
                   key={option.id}
                   size="sm"
                   variant={option.kind.startsWith('allow') ? 'default' : 'outline'}
-                  onClick={() =>
-                    void run('tasks.answer', {
-                      taskId: ask.task.id,
-                      optionId: option.id,
-                      ...(note.trim() ? { note: note.trim() } : {}),
-                    })
-                  }
+                  onClick={singlePress(
+                    () =>
+                      void run('tasks.answer', {
+                        taskId: ask.task.id,
+                        cardId: ask.request.id,
+                        optionId: option.id,
+                        ...(note.trim() ? { note: note.trim() } : {}),
+                      }),
+                  )}
                 >
                   {/* A one-time answer reads "Allow" or "Deny" as on a single card, whatever the agent calls it. */}
                   {option.kind === 'allow_once' ? t('attention.allow') : t('attention.deny')}
@@ -269,15 +273,23 @@ function PermissionRow({
           ))}
         </ul>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" data-action="allow" onClick={() => void answer(decision.asks, 'allow')}>
+      {/* New cards are new buttons, so a key held on the ones before answers nothing. */}
+      <div
+        key={decision.asks.map((ask) => ask.request.id).join(' ')}
+        className="flex flex-wrap gap-2"
+      >
+        <Button
+          size="sm"
+          data-action="allow"
+          onClick={singlePress(() => void answer(decision.asks, 'allow'))}
+        >
           {single ? t('attention.allow') : t('attention.allowAll')}
         </Button>
         <Button
           size="sm"
           variant="secondary"
           title={t('attention.alwaysHint')}
-          onClick={() => void always()}
+          onClick={singlePress(() => void always())}
         >
           {t('attention.always')}
         </Button>
@@ -285,7 +297,7 @@ function PermissionRow({
           size="sm"
           variant="outline"
           data-action="deny"
-          onClick={() => void answer(decision.asks, 'deny')}
+          onClick={singlePress(() => void answer(decision.asks, 'deny'))}
         >
           {single ? t('attention.deny') : t('attention.denyAll')}
         </Button>
@@ -464,7 +476,11 @@ function DecisionRow({
               request={decision.task.pendingPermission}
               personName={name}
               onAnswer={(optionId) =>
-                void run('tasks.answer', { taskId: decision.task.id, optionId })
+                void run('tasks.answer', {
+                  taskId: decision.task.id,
+                  cardId: decision.task.pendingPermission!.id,
+                  optionId,
+                })
               }
             />
           )}
@@ -551,9 +567,10 @@ function onQueueKey(event: KeyboardEvent<HTMLUListElement>) {
   if (key === 'j' || key === 'k') {
     rows[Math.min(rows.length - 1, Math.max(0, at + (key === 'j' ? 1 : -1)))]?.focus();
   } else if (key === 'a') {
-    act('allow')?.click();
+    // A key held down answers one card, not each that takes its place.
+    if (!event.repeat) act('allow')?.click();
   } else if (key === 'd') {
-    act('deny')?.click();
+    if (!event.repeat) act('deny')?.click();
   } else if (key === 'r') {
     act('reply')?.focus();
   } else {

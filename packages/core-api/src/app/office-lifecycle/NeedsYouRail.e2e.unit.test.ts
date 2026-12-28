@@ -208,25 +208,43 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       // Act + Assert: each card's action, as the rail sends it, clears its card at the office.
       const { task: asking } = await taskIn(permission);
       const allowOnce = asking.pendingPermission?.options.find((o) => o.kind === 'allow_once');
-      await act('tasks.answer', { taskId: permission, optionId: allowOnce?.id });
+      await act('tasks.answer', {
+        taskId: permission,
+        cardId: asking.pendingPermission?.id,
+        optionId: allowOnce?.id,
+      });
       await until(permission, (task) => expect(task.pendingPermission).toBeUndefined());
       let now = await office.snapshot();
       expect(waiting(now, floorId)).toEqual({ needsYou: 2, failed: 1 });
       recordings.fourKinds.steps.push({
-        command: { name: 'tasks.answer', input: { taskId: permission, optionId: allowOnce?.id } },
+        command: {
+          name: 'tasks.answer',
+          input: {
+            taskId: permission,
+            cardId: asking.pendingPermission?.id,
+            optionId: allowOnce?.id,
+          },
+        },
         after: recorded(now),
       });
 
       const { task: questioning } = await taskIn(question);
       const choice = questioning.pendingPermission?.options[0]?.id;
-      await act('tasks.answer', { taskId: question, optionId: choice });
+      await act('tasks.answer', {
+        taskId: question,
+        cardId: questioning.pendingPermission?.id,
+        optionId: choice,
+      });
       await until(question, (task, snapshot) =>
         expect(shown(task, snapshot).state).not.toBe('needsYou'),
       );
       now = await office.snapshot();
       expect(waiting(now, floorId)).toEqual({ needsYou: 1, failed: 1 });
       recordings.fourKinds.steps.push({
-        command: { name: 'tasks.answer', input: { taskId: question, optionId: choice } },
+        command: {
+          name: 'tasks.answer',
+          input: { taskId: question, cardId: questioning.pendingPermission?.id, optionId: choice },
+        },
         after: recorded(now),
       });
 
@@ -281,11 +299,11 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
           after: recorded(await office.snapshot()),
         });
       }
-      await act('tasks.answer', { taskId, optionId });
+      await act('tasks.answer', { taskId, cardId: request?.id, optionId });
       await until(taskId, (task) => expect(task.pendingPermission).toBeUndefined());
       const after = await office.snapshot();
       steps.push({
-        command: { name: 'tasks.answer', input: { taskId, optionId } },
+        command: { name: 'tasks.answer', input: { taskId, cardId: request?.id, optionId } },
         after: recorded(after),
       });
       recordings[answer] = { before: recorded(before), steps };
@@ -331,10 +349,10 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       // Act: Allow all answers every asking task, one after the other.
       for (const taskId of [first, second]) {
         const optionId = ask(taskId)?.options.find((option) => option.kind === 'allow_once')?.id;
-        await act('tasks.answer', { taskId, optionId });
+        await act('tasks.answer', { taskId, cardId: ask(taskId)?.id, optionId });
         await until(taskId, (task) => expect(task.pendingPermission).toBeUndefined());
         steps.push({
-          command: { name: 'tasks.answer', input: { taskId, optionId } },
+          command: { name: 'tasks.answer', input: { taskId, cardId: ask(taskId)?.id, optionId } },
           after: recorded(await office.snapshot()),
         });
       }

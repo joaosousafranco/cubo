@@ -279,6 +279,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     specChanges,
     addresses,
+    ids,
     // The desk and the lead each need the other: the desk reaches the lead once it is built below.
     mock<FloorLead>({
       answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),

@@ -156,7 +156,7 @@ describe('Command limits on a harness terminal (end to end with a real ACP agent
       const before = (await office.snapshot()).terminals;
 
       // Act
-      await office.run('tasks.answer', { taskId, optionId: card.options[0]!.id });
+      await office.run('tasks.answer', { taskId, cardId: card.id, optionId: card.options[0]!.id });
       await idle(taskId);
 
       // Assert
@@ -183,10 +183,10 @@ describe('Command limits on a harness terminal (end to end with a real ACP agent
       // Arrange
       const give = await hire('manual');
       const taskId = await give('fake: ask-term build');
-      await cardOf(taskId);
+      const card = await cardOf(taskId);
 
       // Act
-      await office.run('tasks.answer', { taskId, optionId: 'allow' });
+      await office.run('tasks.answer', { taskId, cardId: card.id, optionId: 'allow' });
       await idle(taskId);
 
       // Assert
@@ -197,8 +197,8 @@ describe('Command limits on a harness terminal (end to end with a real ACP agent
       // Arrange
       const give = await hire('manual');
       const taskId = await give('fake: ask-run build');
-      await cardOf(taskId);
-      await office.run('tasks.answer', { taskId, optionId: 'allow' });
+      const first = await cardOf(taskId);
+      await office.run('tasks.answer', { taskId, cardId: first.id, optionId: 'allow' });
       await idle(taskId);
 
       // Act

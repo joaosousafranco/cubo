@@ -325,7 +325,11 @@ export const railRuns: Readonly<
       {
         command: {
           name: 'tasks.answer',
-          input: { taskId: '5014576d-c7e3-4d0f-a37d-19f0e8994f7d', optionId: 'allow' },
+          input: {
+            taskId: '5014576d-c7e3-4d0f-a37d-19f0e8994f7d',
+            cardId: 'tool-1',
+            optionId: 'allow',
+          },
         },
         after: {
           tasks: [
@@ -614,7 +618,11 @@ export const railRuns: Readonly<
       {
         command: {
           name: 'tasks.answer',
-          input: { taskId: '9ea46623-8fbd-430e-aba2-efd6d512dfdd', optionId: 'choice:0' },
+          input: {
+            taskId: '9ea46623-8fbd-430e-aba2-efd6d512dfdd',
+            cardId: 'question:colour',
+            optionId: 'choice:0',
+          },
         },
         after: {
           tasks: [
@@ -1633,7 +1641,11 @@ export const railRuns: Readonly<
       {
         command: {
           name: 'tasks.answer',
-          input: { taskId: 'e20353a8-ebd0-4657-9f5d-939ea9e2bae0', optionId: 'reject' },
+          input: {
+            taskId: 'e20353a8-ebd0-4657-9f5d-939ea9e2bae0',
+            cardId: 'tool-1',
+            optionId: 'reject',
+          },
         },
         after: {
           tasks: [
@@ -2170,7 +2182,11 @@ export const railRuns: Readonly<
       {
         command: {
           name: 'tasks.answer',
-          input: { taskId: '1aac5c14-ca41-49f2-b5eb-cd01fe5f2e23', optionId: 'allow' },
+          input: {
+            taskId: '1aac5c14-ca41-49f2-b5eb-cd01fe5f2e23',
+            cardId: 'tool-1',
+            optionId: 'allow',
+          },
         },
         after: {
           tasks: [
@@ -2568,7 +2584,11 @@ export const railRuns: Readonly<
       {
         command: {
           name: 'tasks.answer',
-          input: { taskId: '9513da89-643e-48d1-9430-acaa6417617a', optionId: 'allow' },
+          input: {
+            taskId: '9513da89-643e-48d1-9430-acaa6417617a',
+            cardId: 'tool-1',
+            optionId: 'allow',
+          },
         },
         after: {
           tasks: [
@@ -2783,7 +2803,11 @@ export const railRuns: Readonly<
       {
         command: {
           name: 'tasks.answer',
-          input: { taskId: 'e0998a9f-4d30-45f3-8106-bb8022c82b24', optionId: 'allow' },
+          input: {
+            taskId: 'e0998a9f-4d30-45f3-8106-bb8022c82b24',
+            cardId: 'tool-1',
+            optionId: 'allow',
+          },
         },
         after: {
           tasks: [

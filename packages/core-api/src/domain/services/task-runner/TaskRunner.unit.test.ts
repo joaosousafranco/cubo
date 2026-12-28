@@ -69,6 +69,10 @@ import { STALL_MS, TurnWatch } from '../turn-watch/TurnWatch';
 import type { TokenRecorder, UsageLedger } from '../usage-ledger/UsageLedger';
 import { KEPT_NOTE, STEER_PREFIX, type TaskRunner } from './TaskRunner';
 
+/** The id of the card on show. */
+const cardOf = (journal: TaskJournal, taskId = 'task-1'): string =>
+  journal.get(taskId)?.pendingPermission?.id ?? 'no-card';
+
 const models = new TestModels();
 
 /** The rules a task follows, as a test gives them. */
@@ -192,6 +196,7 @@ function setup(
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: async () => undefined }),
     listeningOffice(),
+    new SequentialIds(),
     mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
@@ -842,7 +847,7 @@ describe('TaskRunner', () => {
         context.worktrees.refused = false;
 
         // Act
-        context.permissions.answer('task-1', ACCESS_OPTIONS.retry);
+        context.permissions.answer('task-1', cardOf(context.journal), ACCESS_OPTIONS.retry);
         await flush();
 
         // Assert
@@ -873,7 +878,7 @@ describe('TaskRunner', () => {
         await startedFrom(context);
 
         // Act
-        context.permissions.answer('task-1', ACCESS_OPTIONS.inPlace);
+        context.permissions.answer('task-1', cardOf(context.journal), ACCESS_OPTIONS.inPlace);
         await flush();
 
         // Assert
@@ -895,7 +900,7 @@ describe('TaskRunner', () => {
         await startedFrom(context);
 
         // Act
-        context.permissions.answer('task-1', ACCESS_OPTIONS.retry);
+        context.permissions.answer('task-1', cardOf(context.journal), ACCESS_OPTIONS.retry);
         await flush();
 
         // Assert
@@ -906,7 +911,7 @@ describe('TaskRunner', () => {
           status: context.journal.get('task-1')?.status,
           opened: context.runtime.requests.length,
         }).toEqual({
-          id: 'folder-access-task-1-2',
+          id: 'permission-2',
           options: [ACCESS_OPTIONS.retry, ACCESS_OPTIONS.inPlace, ACCESS_OPTIONS.cancel],
           status: 'waiting',
           opened: 0,
@@ -920,7 +925,7 @@ describe('TaskRunner', () => {
         await startedFrom(context);
 
         // Act
-        context.permissions.answer('task-1', ACCESS_OPTIONS.cancel);
+        context.permissions.answer('task-1', cardOf(context.journal), ACCESS_OPTIONS.cancel);
         await flush();
 
         // Assert
@@ -1137,7 +1142,7 @@ describe('TaskRunner', () => {
             opened: 0,
           });
           expect(journal.get('task-1')?.pendingPermission).toEqual({
-            id: 'folder-access-task-1-1',
+            id: 'permission-1',
             title: 'Cubo may not read 21 paths in /work/orders-api',
             detail: [...listed, 'and 1 more'].join('\n'),
             options: [
@@ -1201,11 +1206,11 @@ describe('TaskRunner', () => {
           const first = journal.get('task-1')?.pendingPermission?.id;
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.retry);
           await flush();
           const second = journal.get('task-1')?.pendingPermission?.id;
           copies.refused = [];
-          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.retry);
           await flush();
 
           // Assert
@@ -1216,7 +1221,7 @@ describe('TaskRunner', () => {
             status: journal.get('task-1')?.status,
             pending: journal.get('task-1')?.pendingPermission,
           }).toEqual({
-            ids: ['folder-access-task-1-1', 'folder-access-task-1-2'],
+            ids: ['permission-1', 'permission-2'],
             asked: 3,
             cwd: '/office/floors/floor-1/tasks/task-1/copy/files',
             status: 'working',
@@ -1228,12 +1233,12 @@ describe('TaskRunner', () => {
           // Arrange
           const copies = new FakeTaskCopies();
           copies.refused = ['private.txt'];
-          const { runtime, permissions } = await started({ copies });
-          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          const { journal, runtime, permissions } = await started({ copies });
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.retry);
           await flush();
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.leaveOut);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.leaveOut);
           await flush();
 
           // Assert
@@ -1292,7 +1297,7 @@ describe('TaskRunner', () => {
           copies.refused = [];
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.retry);
           await flush();
 
           // Assert
@@ -1316,7 +1321,7 @@ describe('TaskRunner', () => {
           const { runtime, journal, permissions } = await started({ copies });
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.leaveOut);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.leaveOut);
           await flush();
 
           // Assert
@@ -1343,7 +1348,7 @@ describe('TaskRunner', () => {
           const { runtime, journal, permissions } = await started({ copies });
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.inPlace);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.inPlace);
           await flush();
 
           // Assert
@@ -1388,7 +1393,7 @@ describe('TaskRunner', () => {
           const stopped = await started({ copies: stopping });
 
           // Act
-          cancelled.permissions.answer('task-1', ACCESS_OPTIONS.cancel);
+          cancelled.permissions.answer('task-1', cardOf(cancelled.journal), ACCESS_OPTIONS.cancel);
           await stopped.runner.stop('task-1');
           await flush();
 
@@ -1590,7 +1595,7 @@ describe('TaskRunner', () => {
         options: [{ id: 'go', name: 'Yes', kind: 'allow_once' }],
       });
       await flush();
-      permissions.answer('task-1', 'go');
+      permissions.answer('task-1', cardOf(journal), 'go');
       await approving;
 
       // Act
@@ -2150,13 +2155,13 @@ describe('TaskRunner', () => {
       });
       await flush();
       const waiting = journal.get('task-1')!;
-      permissions.answer('task-1', 'no');
+      permissions.answer('task-1', cardOf(journal), 'no');
       const decision = await executing;
 
       expect(read).toEqual({ outcome: 'selected', optionId: 'ok' });
       expect(waiting.status).toBe('waiting');
       expect(waiting.pendingPermission).toEqual(
-        expect.objectContaining({ id: 'p2', title: 'Run tests' }),
+        expect.objectContaining({ id: 'permission-2', title: 'Run tests' }),
       );
       expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
       expect(journal.get('task-1')!.status).toBe('working');

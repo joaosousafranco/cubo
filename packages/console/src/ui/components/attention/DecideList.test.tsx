@@ -52,7 +52,7 @@ function asking(
     staffId,
     title: `Task ${id}`,
     status: 'waiting',
-    pendingPermission: aRequest(),
+    pendingPermission: aRequest({ id: `card-${id}` }),
     ...overrides,
   });
 }
@@ -128,8 +128,12 @@ describe('DecideList', () => {
     // Arrange
     const { user, client } = render({
       tasks: [
-        asking('task-1', 'staff-1', { pendingPermission: aRequest({ requestedAt: EARLIER }) }),
-        asking('task-2', 'staff-2', { pendingPermission: aRequest({ title: ' run  the TESTS ' }) }),
+        asking('task-1', 'staff-1', {
+          pendingPermission: aRequest({ id: 'card-task-1', requestedAt: EARLIER }),
+        }),
+        asking('task-2', 'staff-2', {
+          pendingPermission: aRequest({ id: 'card-task-2', title: ' run  the TESTS ' }),
+        }),
       ],
     });
     const row = screen.getByRole('listitem');
@@ -158,11 +162,21 @@ describe('DecideList', () => {
       commands: [
         {
           name: 'tasks.answer',
-          input: { taskId: 'task-1', optionId: 'yes', note: 'Always run them' },
+          input: {
+            taskId: 'task-1',
+            cardId: 'card-task-1',
+            optionId: 'yes',
+            note: 'Always run them',
+          },
         },
         {
           name: 'tasks.answer',
-          input: { taskId: 'task-2', optionId: 'yes', note: 'Always run them' },
+          input: {
+            taskId: 'task-2',
+            cardId: 'card-task-2',
+            optionId: 'yes',
+            note: 'Always run them',
+          },
         },
         {
           name: 'rules.add',
@@ -198,8 +212,14 @@ describe('DecideList', () => {
       offer: null,
       note: expect.objectContaining({ value: '' }),
       commands: [
-        { name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'no', note: 'Not yet' } },
-        { name: 'tasks.answer', input: { taskId: 'task-2', optionId: 'no', note: 'Not yet' } },
+        {
+          name: 'tasks.answer',
+          input: { taskId: 'task-1', cardId: 'card-task-1', optionId: 'no', note: 'Not yet' },
+        },
+        {
+          name: 'tasks.answer',
+          input: { taskId: 'task-2', cardId: 'card-task-2', optionId: 'no', note: 'Not yet' },
+        },
       ],
     });
   });
@@ -236,8 +256,8 @@ describe('DecideList', () => {
     expect(client.commands).toEqual([
       { name: 'rules.add', input: { ...allow, floorId: 'floor-1' } },
       { name: 'rules.add', input: { ...allow, floorId: 'floor-2' } },
-      { name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'yes' } },
-      { name: 'tasks.answer', input: { taskId: 'task-2', optionId: 'yes' } },
+      { name: 'tasks.answer', input: { taskId: 'task-1', cardId: 'card-task-1', optionId: 'yes' } },
+      { name: 'tasks.answer', input: { taskId: 'task-2', cardId: 'card-task-2', optionId: 'yes' } },
     ]);
   });
 
@@ -265,8 +285,14 @@ describe('DecideList', () => {
       names: ['Ada on “Task task-1”', 'someone on “Task task-2”'],
       pressed: expect.objectContaining({ ariaPressed: 'false' }),
       commands: [
-        { name: 'tasks.answer', input: { taskId: 'task-2', optionId: 'no' } },
-        { name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'yes', note: 'ok' } },
+        {
+          name: 'tasks.answer',
+          input: { taskId: 'task-2', cardId: 'card-task-2', optionId: 'no' },
+        },
+        {
+          name: 'tasks.answer',
+          input: { taskId: 'task-1', cardId: 'card-task-1', optionId: 'yes', note: 'ok' },
+        },
       ],
     });
   });
@@ -324,7 +350,12 @@ describe('DecideList', () => {
       who: 'Ada on “Task task-1” · just now',
       note: expect.anything(),
       detail: null,
-      commands: [{ name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'once' } }],
+      commands: [
+        {
+          name: 'tasks.answer',
+          input: { taskId: 'task-1', cardId: 'perm-1', optionId: 'once' },
+        },
+      ],
     });
   });
 
@@ -419,7 +450,7 @@ describe('DecideList', () => {
     await eventually(() =>
       expect(client.commands).toContainEqual({
         name: 'tasks.answer',
-        input: { taskId: 't-q', optionId: 'blue' },
+        input: { taskId: 't-q', cardId: 'perm-1', optionId: 'blue' },
       }),
     );
   });
@@ -456,7 +487,7 @@ describe('DecideList', () => {
     await eventually(() =>
       expect(client.commands).toContainEqual({
         name: 'tasks.answer',
-        input: { taskId: 't-q', optionId: QUESTION_DECLINE },
+        input: { taskId: 't-q', cardId: 'perm-1', optionId: QUESTION_DECLINE },
       }),
     );
   });
@@ -507,7 +538,11 @@ describe('DecideList', () => {
     await eventually(() =>
       expect(client.commands).toContainEqual({
         name: 'tasks.answer',
-        input: { taskId: 't-access', optionId: ACCESS_OPTIONS.retry },
+        input: {
+          taskId: 't-access',
+          cardId: 'folder-access-t-access-1',
+          optionId: ACCESS_OPTIONS.retry,
+        },
       }),
     );
   });
@@ -1142,7 +1177,10 @@ describe('DecideList', () => {
       typed: expect.objectContaining({ value: 'a' }),
       commands: [
         { name: 'tasks.restart', input: { taskId: 'task-2' } },
-        { name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'no' } },
+        {
+          name: 'tasks.answer',
+          input: { taskId: 'task-1', cardId: 'card-task-1', optionId: 'no' },
+        },
       ],
     });
   });
@@ -1163,5 +1201,45 @@ describe('DecideList', () => {
       fromIcon: false,
       focused: true,
     });
+  });
+});
+
+describe('DecideList · a double press or a held key', () => {
+  it.each(['Allow', 'Deny'])('answers %s once for a double press', async (name) => {
+    // Arrange
+    const { user, client } = render({ tasks: [asking('task-1', 'staff-1')] });
+
+    // Act
+    await user.dblClick(screen.getByRole('button', { name }));
+
+    // Assert
+    expect(client.commands).toHaveLength(1);
+  });
+
+  it('answers a one-by-one row once for a double press', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [asking('task-1', 'staff-1'), asking('task-2', 'staff-2')],
+    });
+    await user.click(screen.getByRole('button', { name: 'One by one' }));
+    const rows = screen.getAllByRole('listitem').slice(1);
+
+    // Act
+    await user.dblClick(within(rows[0]!).getByRole('button', { name: 'Allow' }));
+
+    // Assert
+    expect(client.commands).toHaveLength(1);
+  });
+
+  it.each(['a', 'd'])('answers nothing for the repeats of %s held down', async (key) => {
+    // Arrange
+    const { client } = render({ tasks: [asking('task-1', 'staff-1')] });
+    const row = screen.getByRole('button', { name: 'Allow' }).closest<HTMLElement>('[data-row]')!;
+
+    // Act
+    fireEvent.keyDown(row, { key, repeat: true });
+
+    // Assert
+    expect(client.commands).toEqual([]);
   });
 });

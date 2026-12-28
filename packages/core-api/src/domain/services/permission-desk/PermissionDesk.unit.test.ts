@@ -24,6 +24,10 @@ import type { SpecChangeService } from '../spec-change-service/SpecChangeService
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { type CommandToStart, type LimitKeeper, PermissionDesk } from './PermissionDesk';
 
+/** The id of the card on show. */
+const cardOf = (journal: TaskJournal, taskId = 'task-1'): string =>
+  journal.get(taskId)?.pendingPermission?.id ?? 'no-card';
+
 const models = new TestModels();
 
 /** The addresses of an office that listens on 4517 of this computer's loopback address. */
@@ -67,6 +71,7 @@ function deskOf(
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: given.approved ?? (async () => undefined) }),
     officeAddresses(),
+    new SequentialIds(),
     mock<FloorLead>({ answerMidTurn: given.answerMidTurn ?? (async () => ({ kind: 'user' })) }),
   );
 }
@@ -102,11 +107,11 @@ describe('PermissionDesk', () => {
     });
 
     it('refuses an option the request does not offer', async () => {
-      const { permissions } = await desk([aTask({ status: 'working' })]);
+      const { journal, permissions } = await desk([aTask({ status: 'working' })]);
       void permissions.ask('task-1', REQUEST);
       await flush();
 
-      const [, failure] = permissions.answer('task-1', 'maybe');
+      const [, failure] = permissions.answer('task-1', cardOf(journal), 'maybe');
 
       expect(failure).toEqual(new UnknownPermissionOptionFailure('maybe'));
     });
@@ -203,7 +208,7 @@ describe('PermissionDesk', () => {
       await flush();
 
       // Act
-      const [, failure] = permissions.answer('task-1', 'forever');
+      const [, failure] = permissions.answer('task-1', cardOf(journal), 'forever');
 
       // Assert
       expect(failure).toEqual(new UnknownPermissionOptionFailure('forever'));
@@ -239,7 +244,7 @@ describe('PermissionDesk', () => {
       const { permissions, journal } = await desk([aTask({ status: 'working' })]);
 
       permissions.cancel('task-1');
-      const [, failure] = permissions.answer('task-1', 'ok');
+      const [, failure] = permissions.answer('task-1', cardOf(journal), 'ok');
 
       expect(failure).toEqual(new NoPendingPermissionFailure('task-1'));
       expect(journal.get('task-1')!.status).toBe('working');
@@ -636,7 +641,7 @@ describe('PermissionDesk', () => {
       // Act
       const asking = permissions.ask('task-1', { ...run('git push --force'), question: true });
       const waiting = journal.get('task-1')!.status;
-      permissions.answer('task-1', 'ok');
+      permissions.answer('task-1', cardOf(journal), 'ok');
 
       // Assert
       expect({ waiting, decision: await asking, told: goneAhead.mock.calls.length }).toEqual({
@@ -669,13 +674,13 @@ describe('PermissionDesk', () => {
 
     it('goes ahead with what the dial says to tell, and with what you allowed, and says so', async () => {
       // Arrange
-      const { goneAhead, permissions } = await dialed();
+      const { journal, goneAhead, permissions } = await dialed();
 
       // Act
       const told = await permissions.ask('task-1', run('git commit -m fix', 'in the worktree'));
       const asked = permissions.ask('task-1', run('npm install zod'));
       await flush();
-      permissions.answer('task-1', 'ok');
+      permissions.answer('task-1', cardOf(journal), 'ok');
       const allowed = await asked;
 
       // Assert
@@ -722,12 +727,12 @@ describe('PermissionDesk', () => {
 
     it('says nothing when you refuse', async () => {
       // Arrange
-      const { goneAhead, permissions } = await dialed();
+      const { journal, goneAhead, permissions } = await dialed();
 
       // Act
       const asked = permissions.ask('task-1', run('npm install zod'));
       await flush();
-      permissions.answer('task-1', 'never');
+      permissions.answer('task-1', cardOf(journal), 'never');
       await asked;
 
       // Assert
@@ -737,7 +742,7 @@ describe('PermissionDesk', () => {
 
   describe('questions asked mid-turn', () => {
     const QUESTION = {
-      id: 'q-1',
+      id: 'permission-1',
       title: 'Which rounding?',
       question: true as const,
       options: [
@@ -823,7 +828,7 @@ describe('PermissionDesk', () => {
         const asking = permissions.ask('task-1', QUESTION);
         await flush();
         const shown = journal.get('task-1')?.pendingPermission?.options;
-        permissions.answer('task-1', 'choice:0');
+        permissions.answer('task-1', cardOf(journal), 'choice:0');
 
         // Assert
         expect({ shown, decision: await asking }).toEqual({
@@ -1014,7 +1019,7 @@ describe('PermissionDesk', () => {
 
         // Act
         const asking = permissions.ask('task-1', QUESTION);
-        permissions.answer('task-1', 'choice:0');
+        permissions.answer('task-1', cardOf(journal), 'choice:0');
         const decision = await asking;
         const again = permissions.ask('task-1', { ...QUESTION, id: 'q-2' });
         director.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
@@ -1025,7 +1030,7 @@ describe('PermissionDesk', () => {
         // Assert
         expect({ decision, waiting, again: await again }).toEqual({
           decision: { outcome: 'selected', optionId: 'choice:0' },
-          waiting: 'q-2',
+          waiting: 'permission-2',
           again: { outcome: 'cancelled' },
         });
       });
@@ -1113,7 +1118,7 @@ describe('PermissionDesk', () => {
 
     /** Whether the request still waits for the user once the desk had its say. */
     async function waits(
-      permissions: PermissionDesk,
+      { permissions, journal }: { permissions: PermissionDesk; journal: TaskJournal },
       taskId: string,
       request: ReturnType<typeof asking>,
     ) {
@@ -1123,7 +1128,7 @@ describe('PermissionDesk', () => {
       });
       await flush();
       const waiting = !settled;
-      if (waiting) permissions.answer(taskId, 'ok');
+      if (waiting) permissions.answer(taskId, cardOf(journal, taskId), 'ok');
       await asked;
       return waiting;
     }
@@ -1146,8 +1151,12 @@ describe('PermissionDesk', () => {
 
       // Act
       const asks = [
-        await waits(permissions, 'task-1', { ...asking('npm test', 'execute') }),
-        await waits(permissions, 'task-2', { ...asking('npm test', 'execute') }),
+        await waits({ permissions, journal }, 'task-1', {
+          ...asking('npm test', 'execute'),
+        }),
+        await waits({ permissions, journal }, 'task-2', {
+          ...asking('npm test', 'execute'),
+        }),
       ];
 
       // Assert
@@ -1172,12 +1181,15 @@ describe('PermissionDesk', () => {
         runMode: 'yolo',
         parentTaskId: 'task-1',
       });
-      const { permissions } = await pinnedOffice([{ ...stopped!, status: 'working' }, sub]);
+      const { journal, permissions } = await pinnedOffice([
+        { ...stopped!, status: 'working' },
+        sub,
+      ]);
 
       // Act
       const asks = [
-        await waits(permissions, 'task-1', asking('npm test', 'execute')),
-        await waits(permissions, 'task-2', asking('npm test', 'execute')),
+        await waits({ permissions, journal }, 'task-1', asking('npm test', 'execute')),
+        await waits({ permissions, journal }, 'task-2', asking('npm test', 'execute')),
       ];
 
       // Assert
@@ -1195,11 +1207,11 @@ describe('PermissionDesk', () => {
         runMode: 'yolo',
         repeat: watching,
       });
-      const { permissions } = await pinnedOffice([automation]);
+      const { journal, permissions } = await pinnedOffice([automation]);
 
       // Act
       const read = await permissions.ask('task-1', asking('Read a.ts', 'read'));
-      const run = await waits(permissions, 'task-1', asking('npm test', 'execute'));
+      const run = await waits({ permissions, journal }, 'task-1', asking('npm test', 'execute'));
 
       // Assert
       expect({ read, run }).toEqual({ read: { outcome: 'selected', optionId: 'ok' }, run: true });
@@ -1215,10 +1227,13 @@ describe('PermissionDesk', () => {
           runMode: 'yolo',
           repeat: watching,
         });
-        const { permissions } = await pinnedOffice([automation]);
+        const { journal, permissions } = await pinnedOffice([automation]);
 
         // Act
-        const asked = await waits(permissions, 'task-1', { ...asking('Do it', 'read'), toolKind });
+        const asked = await waits({ permissions, journal }, 'task-1', {
+          ...asking('Do it', 'read'),
+          toolKind,
+        });
 
         // Assert
         expect(asked).toBe(true);
@@ -1233,11 +1248,11 @@ describe('PermissionDesk', () => {
         runMode: 'yolo',
         repeat: watching,
       });
-      const { permissions } = await pinnedOffice([automation]);
+      const { journal, permissions } = await pinnedOffice([automation]);
       const outside = { ...asking('Read a ticket', 'read'), actionKind: 'outside' as const };
 
       // Act
-      const asked = await waits(permissions, 'task-1', outside);
+      const asked = await waits({ permissions, journal }, 'task-1', outside);
 
       // Assert
       expect(asked).toBe(true);
@@ -1258,10 +1273,10 @@ describe('PermissionDesk', () => {
         runMode: 'yolo',
         parentTaskId: 'task-2',
       });
-      const { permissions } = await pinnedOffice([automation, child, grandchild]);
+      const { journal, permissions } = await pinnedOffice([automation, child, grandchild]);
 
       // Act
-      const run = await waits(permissions, 'task-3', asking('npm test', 'execute'));
+      const run = await waits({ permissions, journal }, 'task-3', asking('npm test', 'execute'));
 
       // Assert
       expect(run).toBe(true);
@@ -1279,10 +1294,10 @@ describe('PermissionDesk', () => {
     ])('asks for a command, not only a read, for %s', async (_name, shapes) => {
       // Arrange
       const tasks = shapes.map((shape) => aTask({ status: 'working', runMode: 'yolo', ...shape }));
-      const { permissions } = await pinnedOffice(tasks);
+      const { journal, permissions } = await pinnedOffice(tasks);
 
       // Act
-      const run = await waits(permissions, 'task-1', asking('npm test', 'execute'));
+      const run = await waits({ permissions, journal }, 'task-1', asking('npm test', 'execute'));
 
       // Assert
       expect(run).toBe(true);
@@ -1313,10 +1328,10 @@ describe('PermissionDesk', () => {
         runMode: 'yolo',
         parentTaskId: 'gone',
       });
-      const { permissions } = await pinnedOffice([orphan]);
+      const { journal, permissions } = await pinnedOffice([orphan]);
 
       // Act
-      const read = await waits(permissions, 'task-1', asking('Read a.ts', 'read'));
+      const read = await waits({ permissions, journal }, 'task-1', asking('Read a.ts', 'read'));
 
       // Assert
       expect(read).toBe(true);
@@ -1326,13 +1341,21 @@ describe('PermissionDesk', () => {
       // Arrange
       const automation = aTask({ id: 'task-1', status: 'working', repeat: watching });
       const free = aTask({ id: 'task-2', status: 'working' });
-      const { permissions, answerMidTurn } = await pinnedOffice([automation, free]);
+      const { journal, permissions, answerMidTurn } = await pinnedOffice([automation, free]);
 
       // Act
-      const pinned = waits(permissions, 'task-1', asking('Which one?', 'execute', true));
+      const pinned = waits(
+        { permissions, journal },
+        'task-1',
+        asking('Which one?', 'execute', true),
+      );
       await pinned;
       const calls = answerMidTurn.mock.calls.length;
-      const plain = waits(permissions, 'task-2', asking('Which one?', 'execute', true));
+      const plain = waits(
+        { permissions, journal },
+        'task-2',
+        asking('Which one?', 'execute', true),
+      );
       await plain;
 
       // Assert
@@ -1428,8 +1451,8 @@ describe('PermissionDesk', () => {
         const allowed = allowing.permissions.ask('task-1', PLAN);
         const refused = refusing.permissions.ask('task-1', PLAN);
         await flush();
-        allowing.permissions.answer('task-1', 'go');
-        refusing.permissions.answer('task-1', 'stay');
+        allowing.permissions.answer('task-1', cardOf(allowing.journal), 'go');
+        refusing.permissions.answer('task-1', cardOf(refusing.journal), 'stay');
         await Promise.all([allowed, refused]);
         await flush();
 
@@ -1450,8 +1473,8 @@ describe('PermissionDesk', () => {
         const allowed = asked.permissions.ask('task-1', PLAN);
         const refusing = refused.permissions.ask('task-1', PLAN);
         await flush();
-        asked.permissions.answer('task-1', 'go');
-        refused.permissions.answer('task-1', 'stay');
+        asked.permissions.answer('task-1', cardOf(asked.journal), 'go');
+        refused.permissions.answer('task-1', cardOf(refused.journal), 'stay');
         await Promise.all([allowed, refusing]);
         await standing.permissions.ask('task-1', PLAN);
 
@@ -1488,7 +1511,7 @@ describe('PermissionDesk', () => {
         // Act
         const waiting = asked.permissions.ask('task-1', PLAN);
         await flush();
-        const answered = asked.permissions.answer('task-1', 'go');
+        const answered = asked.permissions.answer('task-1', cardOf(asked.journal), 'go');
         const decisions = await Promise.all([waiting, standing.permissions.ask('task-1', PLAN)]);
         await flush();
 
@@ -1529,7 +1552,7 @@ describe('PermissionDesk', () => {
       void permissions.ask('task-1', REQUEST, reviewInput);
       await flush();
       const waiting = JSON.stringify([tasks.all(), journal.get('task-1')]);
-      permissions.answer('task-1', 'ok');
+      permissions.answer('task-1', cardOf(journal), 'ok');
       void permissions.ask('task-1', { ...REQUEST, question: true }, reviewInput);
       await flush();
 
@@ -1574,13 +1597,13 @@ describe('PermissionDesk', () => {
         const card = pendingOf(journal);
 
         // Act
-        permissions.answer('task-1', option);
+        permissions.answer('task-1', cardOf(journal), option);
         const [, refused] = await starting;
 
         // Assert
         expect({ card, refused }).toEqual({
           card: {
-            id: 'terminal-1',
+            id: 'permission-1',
             title: 'npm test',
             toolKind: 'execute',
             detail: JSON.stringify({ command: 'npm', args: ['test'], cwd: '/work/task' }, null, 2),
@@ -1659,7 +1682,7 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await working();
       const asked = permissions.ask('task-1', ASKED);
       await flush();
-      permissions.answer('task-1', 'ok');
+      permissions.answer('task-1', cardOf(journal), 'ok');
       await asked;
 
       // Act
@@ -1668,7 +1691,9 @@ describe('PermissionDesk', () => {
       await flush();
 
       // Assert
-      expect({ first, again: pendingOf(journal)?.id }).toEqual({ again: 'terminal-1' });
+      expect({ first, again: pendingOf(journal)?.options[0]?.id }).toEqual({
+        again: 'allow:terminal-1',
+      });
     });
 
     it.each([
@@ -1686,7 +1711,7 @@ describe('PermissionDesk', () => {
         starts: { ...ASKED.starts, ...asked },
       });
       await flush();
-      permissions.answer('task-1', 'ok');
+      permissions.answer('task-1', cardOf(journal), 'ok');
       await allowed;
 
       // Act
@@ -1694,16 +1719,16 @@ describe('PermissionDesk', () => {
       await flush();
 
       // Assert
-      expect(pendingOf(journal)?.id).toBe('terminal-1');
+      expect(pendingOf(journal)?.options[0]?.id).toBe('allow:terminal-1');
     });
 
     it('takes a folder and environment the request named as it named them', async () => {
       // Arrange
-      const { permissions } = await working();
+      const { journal, permissions } = await working();
       const starts = { ...ASKED.starts, cwd: '/tmp/a', env: { CI: '1', A: '2' } };
       const allowed = permissions.ask('task-1', { ...ASKED, starts });
       await flush();
-      permissions.answer('task-1', 'ok');
+      permissions.answer('task-1', cardOf(journal), 'ok');
       await allowed;
 
       // Act
@@ -1720,14 +1745,14 @@ describe('PermissionDesk', () => {
     it.each([
       [
         'a refused request',
-        async (permissions: PermissionDesk) => {
-          permissions.answer('task-1', 'no');
+        async (permissions: PermissionDesk, card: string) => {
+          permissions.answer('task-1', card, 'no');
         },
       ],
       [
         'a turn that ended since',
-        async (permissions: PermissionDesk) => {
-          permissions.answer('task-1', 'ok');
+        async (permissions: PermissionDesk, card: string) => {
+          permissions.answer('task-1', card, 'ok');
           permissions.turnEnded('task-1');
         },
       ],
@@ -1739,7 +1764,7 @@ describe('PermissionDesk', () => {
         options: [...ASKED.options, { id: 'no', name: 'No', kind: 'reject_once' as const }],
       });
       await flush();
-      await then(permissions);
+      await then(permissions, cardOf(journal));
       await asked;
 
       // Act
@@ -1747,7 +1772,7 @@ describe('PermissionDesk', () => {
       await flush();
 
       // Assert
-      expect(pendingOf(journal)?.id).toBe('terminal-1');
+      expect(pendingOf(journal)?.options[0]?.id).toBe('allow:terminal-1');
     });
 
     it('waits its turn behind a card already shown, and each gets its own answer', async () => {
@@ -1757,38 +1782,42 @@ describe('PermissionDesk', () => {
       const second = permissions.commandToStart('task-1', { ...START, args: ['run', 'lint'] });
       await flush();
       const shownFirst = pendingOf(journal)?.title;
+      const firstCard = cardOf(journal);
 
       // Act
-      permissions.answer('task-1', 'allow:terminal-1');
+      permissions.answer('task-1', firstCard, 'allow:terminal-1');
       const shownSecond = pendingOf(journal)?.title;
-      const [, stale] = permissions.answer('task-1', 'allow:terminal-1');
-      permissions.answer('task-1', 'reject:terminal-2');
+      const [, stale] = permissions.answer('task-1', firstCard, 'allow:terminal-1');
+      permissions.answer('task-1', cardOf(journal), 'reject:terminal-2');
       const [[, one], [, two]] = await Promise.all([first, second]);
 
       // Assert
       expect({ shownFirst, shownSecond, stale, one, two }).toEqual({
         shownFirst: 'npm test',
         shownSecond: 'npm run lint',
-        stale: new UnknownPermissionOptionFailure('allow:terminal-1'),
+        stale: new NoPendingPermissionFailure('task-1'),
         two: new CommandNotAllowedFailure('denied'),
       });
     });
 
-    it('gives a request that waited its turn answers of its own, and its harness the answer it offered', async () => {
+    it('tells a request that waited its turn by its card, keeping the answers its harness offered', async () => {
       // Arrange
       const { journal, permissions } = await working();
       const first = permissions.ask('task-1', REQUEST);
       const second = permissions.ask('task-1', { ...REQUEST, id: 'p2', title: 'Run lint' });
       await flush();
+      const firstCard = cardOf(journal);
 
       // Act
-      permissions.answer('task-1', 'ok');
-      const [, stale] = permissions.answer('task-1', 'ok');
-      permissions.answer('task-1', pendingOf(journal)!.options[0]!.id);
+      permissions.answer('task-1', firstCard, 'ok');
+      const [, stale] = permissions.answer('task-1', firstCard, 'ok');
+      const offered = pendingOf(journal)!.options.map(({ id }) => id);
+      permissions.answer('task-1', cardOf(journal), 'ok');
 
       // Assert
-      expect({ stale, answers: await Promise.all([first, second]) }).toEqual({
-        stale: new UnknownPermissionOptionFailure('ok'),
+      expect({ stale, offered, answers: await Promise.all([first, second]) }).toEqual({
+        stale: new NoPendingPermissionFailure('task-1'),
+        offered: ['ok'],
         answers: [
           { outcome: 'selected', optionId: 'ok' },
           { outcome: 'selected', optionId: 'ok' },
@@ -2060,10 +2089,10 @@ describe('PermissionDesk', () => {
 
     it('lists a program you allowed on its card only once it starts, as allowed by you', async () => {
       // Arrange
-      const { permissions, listed } = await watched();
+      const { journal, permissions, listed } = await watched();
       const starting = permissions.commandToStart('task-1', PUSH);
       await flush();
-      permissions.answer('task-1', 'allow:terminal-1');
+      permissions.answer('task-1', cardOf(journal), 'allow:terminal-1');
       const [level] = await starting;
       const before = listed();
 
@@ -2091,7 +2120,7 @@ describe('PermissionDesk', () => {
       const { journal, permissions, listed } = await watched(overrides);
       const asked = permissions.ask('task-1', card);
       await flush();
-      permissions.answer('task-1', 'ok');
+      permissions.answer('task-1', cardOf(journal), 'ok');
       await asked;
 
       // Act
@@ -2099,7 +2128,7 @@ describe('PermissionDesk', () => {
       const starting = permissions.commandToStart('task-1', run);
       await flush();
       const again = journal.get('task-1')!.pendingPermission;
-      if (again) permissions.answer('task-1', again.options[0]!.id);
+      if (again) permissions.answer('task-1', cardOf(journal), again.options[0]!.id);
       const [level] = await starting;
       permissions.commandStarted('task-1', run, level!);
 
@@ -2189,6 +2218,112 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect(listed()).toEqual([]);
+    });
+  });
+
+  describe('an answer names its card', () => {
+    const OPTIONS = [
+      { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
+      { id: 'no', name: 'No', kind: 'reject_once' as const },
+    ];
+    const first = { id: 'p-1', title: 'npm test', toolKind: 'execute' as const, options: OPTIONS };
+
+    async function working() {
+      return desk([aTask({ status: 'working' })]);
+    }
+
+    it('gives every card an id of its own, though the agent names two requests alike', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      void permissions.ask('task-1', first);
+      await flush();
+      const one = cardOf(journal);
+      permissions.answer('task-1', one, 'ok');
+
+      // Act
+      void permissions.ask('task-1', first);
+      await flush();
+
+      // Assert
+      expect(cardOf(journal)).not.toBe(one);
+    });
+
+    it.each([
+      ['the card already answered, pressed again', 'ok'],
+      ['another answer to a card already answered', 'no'],
+    ])('leaves the card that follows unanswered for %s', async (_, option) => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const running = permissions.ask('task-1', first);
+      await flush();
+      const one = cardOf(journal);
+      permissions.answer('task-1', one, 'ok');
+      await running;
+      // The next card offers other answer ids, or the very same: neither takes a press meant for the first.
+      void permissions.ask('task-1', { ...first, id: 'p-2', title: 'npm run lint' });
+      await flush();
+
+      // Act
+      const [, failure] = permissions.answer('task-1', one, option);
+
+      // Assert
+      expect({ failure, waiting: journal.get('task-1')!.pendingPermission?.title }).toEqual({
+        failure: new NoPendingPermissionFailure('task-1'),
+        waiting: 'npm run lint',
+      });
+    });
+
+    it('gives a card its own id, whatever id the harness sends', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      void permissions.ask('task-1', { ...first, id: 'permission-2' });
+      await flush();
+      const one = cardOf(journal);
+      permissions.answer('task-1', one, 'ok');
+
+      // Act: the harness names its next request after the card just answered.
+      void permissions.ask('task-1', { ...first, id: one, title: 'npm run lint' });
+      await flush();
+      const [, failure] = permissions.answer('task-1', one, 'ok');
+
+      // Assert
+      expect({ one, two: cardOf(journal), failure }).toEqual({
+        one: 'permission-1',
+        two: 'permission-2',
+        failure: new NoPendingPermissionFailure('task-1'),
+      });
+    });
+
+    it('takes no press meant for another card from a harness that offers ids like the office’s', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const odd = [{ id: 'ok#1', name: 'Allow', kind: 'allow_once' as const }];
+      void permissions.ask('task-1', { ...first, options: odd });
+      const queued = permissions.ask('task-1', { ...first, title: 'npm run lint' });
+      await flush();
+      const one = cardOf(journal);
+      permissions.answer('task-1', one, 'ok#1');
+
+      // Act
+      const [, failure] = permissions.answer('task-1', one, 'ok');
+      permissions.answer('task-1', cardOf(journal), 'ok');
+
+      // Assert
+      expect({ failure, answer: await queued }).toEqual({
+        failure: new NoPendingPermissionFailure('task-1'),
+        answer: { outcome: 'selected', optionId: 'ok' },
+      });
+    });
+
+    it('refuses an answer for a card when nothing waits', async () => {
+      // Arrange
+      const { permissions } = await working();
+
+      // Act
+      const [, failure] = permissions.answer('task-1', 'card-gone', 'ok');
+
+      // Assert
+      expect(failure).toEqual(new NoPendingPermissionFailure('task-1'));
     });
   });
 });

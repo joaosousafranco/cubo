@@ -31,7 +31,7 @@ import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { TERMINAL_TITLE_MAX } from '../../models/Terminal';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { Clock } from '../../ports/System';
+import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ActingLog } from '../acting-log/ActingLog';
 import { FloorLead } from '../floor-lead/FloorLead';
@@ -109,7 +109,6 @@ export class PermissionDesk {
   /** Tasks whose turn was cancelled: nothing more of it starts. */
   private readonly halted = new Set<string>();
   private terminalAsks = 0;
-  private queuedAsks = 0;
 
   constructor(
     private readonly journal: TaskJournal,
@@ -123,6 +122,7 @@ export class PermissionDesk {
     /** Approving a plan approves the task's intended change to the floor's spec. */
     private readonly specChanges: SpecChangeService,
     private readonly office: OfficeAddresses,
+    private readonly ids: IdGenerator,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
@@ -145,6 +145,8 @@ export class PermissionDesk {
       request;
     const full: PermissionRequest = {
       ...asked,
+      // The office names each card itself, so no harness chooses what an answer settles.
+      id: this.ids.newId('permission'),
       options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
       requestedAt: this.clock.now(),
     };
@@ -252,7 +254,12 @@ export class PermissionDesk {
     const id = `terminal-${this.terminalAsks}`;
     const decision = await this.wait(
       task,
-      { ...request, id, options: this.terminalOptions(id), detail: this.shownOf(run) },
+      {
+        ...request,
+        id: this.ids.newId('permission'),
+        options: this.terminalOptions(id),
+        detail: this.shownOf(run),
+      },
       dial.kind,
       { ofTerminal: true },
     );
@@ -474,36 +481,9 @@ export class PermissionDesk {
     return new Promise((resolve) => {
       const entry: Waiting = { request, kind, resolve, ...extra };
       if (this.waiting.has(task.id))
-        this.queued.set(task.id, [...(this.queued.get(task.id) ?? []), this.apart(task.id, entry)]);
+        this.queued.set(task.id, [...(this.queued.get(task.id) ?? []), entry]);
       else this.show(task.id, entry);
     });
-  }
-
-  /**
-   * A request that waits its turn behind one with the same answer ids is shown ids of its own, so a second press meant
-   * for that card settles nothing; its harness is still told the answer it offered. The office's folder question is left
-   * as it is, as the console knows its answers by name.
-   */
-  private apart(taskId: string, entry: Waiting): Waiting {
-    const { request, resolve } = entry;
-    const ahead = [this.waiting.get(taskId)!, ...(this.queued.get(taskId) ?? [])];
-    const taken = new Set(ahead.flatMap((each) => each.request.options.map(({ id }) => id)));
-    if (request.access || !request.options.some(({ id }) => taken.has(id))) return entry;
-    this.queuedAsks += 1;
-    const suffix = `#${this.queuedAsks}`;
-    return {
-      ...entry,
-      request: {
-        ...request,
-        options: request.options.map((option) => ({ ...option, id: `${option.id}${suffix}` })),
-      },
-      resolve: (decision) =>
-        resolve(
-          decision.outcome === 'selected'
-            ? { ...decision, optionId: decision.optionId.slice(0, -suffix.length) }
-            : decision,
-        ),
-    };
   }
 
   /** Puts a request on the task's card; a task that cannot wait on one has it withdrawn. */
@@ -559,7 +539,7 @@ export class PermissionDesk {
       if (!current || this.permissionPolicy.pinOf(current, (id) => this.journal.get(id)) !== 'free')
         return;
       if (decision.kind === 'answered') {
-        this.settle(task.id, decision.optionId, decision.by);
+        this.settle(task.id, request.id, decision.optionId, decision.by);
         return;
       }
       if (decision.recommendedOptionId)
@@ -572,7 +552,7 @@ export class PermissionDesk {
   /** Whether this very request is the one the task waits on. */
   private waitsFor(taskId: string, request: PermissionRequest): boolean {
     const pending = this.waiting.get(taskId)?.request;
-    return pending?.id === request.id && pending.requestedAt === request.requestedAt;
+    return pending?.id === request.id;
   }
 
   /** The waiting request shows the option the director leaned to as the recommended one, and no other. */
@@ -597,21 +577,24 @@ export class PermissionDesk {
     return recommended ? { ...plain, recommended: true } : plain;
   }
 
+  /** The user's answer to a card. One for a card that is gone, or already answered, settles nothing. */
   answer(
     taskId: string,
+    cardId: string,
     optionId: string,
   ): Result<void, NoPendingPermissionFailure | UnknownPermissionOptionFailure> {
-    return this.settle(taskId, optionId);
+    return this.settle(taskId, cardId, optionId);
   }
 
   /** Gives the waiting request its answer: the user's, or the floor director's when `answeredBy` names them. */
   private settle(
     taskId: string,
+    cardId: string,
     optionId: string,
     answeredBy?: string,
   ): Result<void, NoPendingPermissionFailure | UnknownPermissionOptionFailure> {
     const pending = this.waiting.get(taskId);
-    if (!pending) {
+    if (pending?.request.id !== cardId) {
       return Fail(new NoPendingPermissionFailure(taskId));
     }
     const option = pending.request.options.find((o) => o.id === optionId);
