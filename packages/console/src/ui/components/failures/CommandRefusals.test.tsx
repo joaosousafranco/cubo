@@ -41,6 +41,7 @@ describe('CommandRefusals', () => {
   describe('Behavior', () => {
     it('stays quiet when the office does what was asked', async () => {
       // Arrange
+      const error = vi.spyOn(toast, 'error');
       const { user, client } = renderWithOffice(<Commands />);
 
       // Act
@@ -48,13 +49,11 @@ describe('CommandRefusals', () => {
       await flushPromises();
 
       // Assert
-      expect({
-        commands: client.commands,
-        notice: screen.queryByText('That floor is gone.'),
-      }).toEqual({
+      expect({ commands: client.commands, notices: error.mock.calls }).toEqual({
         commands: [{ name: 'floors.close', input: { floorId: 'floor-1' } }],
-        notice: null,
+        notices: [],
       });
+      error.mockRestore();
     });
   });
 

@@ -376,7 +376,9 @@ export class AppsService {
     const command = app.commands.find((each) => each.name === commandName);
     if (!command)
       return Fail(
-        new InvalidAppFailure(`${this.written.quotable(app.title)} has no command ${commandName}.`),
+        new InvalidAppFailure(
+          `${this.written.quotable(app.title)} has no command ${this.written.quotable(commandName)}.`,
+        ),
       );
     const badInput = this.appRules.inputProblem(input);
     if (badInput !== undefined) return Fail(new InvalidAppFailure(badInput));

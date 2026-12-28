@@ -6,13 +6,13 @@ import { useInjection, useService } from '@jsfsi-core/ts-react';
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import { Apps, STATE_MESSAGE } from '../../../domain/models/Apps';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
 import { currentLanguage } from '../../i18n/i18n';
 import { useRefusalText } from '../../pages/rules/refusalText';
 import { useResolvedTheme } from '../../theme/ThemeContext';
+import { raiseNotice } from '../failures/raiseNotice';
 import {
   APP_HEIGHT_STEP,
   APP_HEIGHTS,
@@ -140,13 +140,13 @@ export function AppPage({
       );
       if (!request || !command) return;
       if ('refused' in request) {
-        toast.error(
+        // One notice for each app: the latest words replace the ones there.
+        raiseNotice(
+          `app-input:${app.id}`,
           t(`apps.inputRefused.${request.refused}`, {
             title: texts.quotable(command.title),
             max: MAX_APP_INPUT,
           }),
-          // One notice for each app: the latest replaces the one there.
-          { id: `app-input:${app.id}` },
         );
         return;
       }
