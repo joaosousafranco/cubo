@@ -1,5 +1,6 @@
 import { TestModels } from '../../../test/TestModels';
 import { CommandPattern } from './CommandPattern';
+import { CommandReadings } from './CommandReadings';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 import { BUILT_IN_RULES, type Rule } from './Rule';
 
@@ -336,6 +337,24 @@ describe('RuleMatching', () => {
 
     // Assert
     expect(test.mock.calls.map(([text]) => text)).toEqual(readings);
+  });
+
+  it('works out the readings of each text once, whatever the number of limits', () => {
+    // Arrange
+    const read = vi.spyOn(CommandReadings.prototype, 'of');
+    const limits = ['doas', 'runas', 'pkexec'].map((text) =>
+      aRule({ kind: 'limit', limitOn: 'command', text }),
+    );
+
+    // Act
+    models.ruleMatching.brokenLimit(
+      limits,
+      { title: 'ls', command: 'ls', commandContext: ['cwd'] },
+      '/work/app',
+    );
+
+    // Assert
+    expect(read.mock.calls).toEqual([['cwd'], ['ls']]);
   });
 
   it('says who may have refused an edit or a command wherever there is a limit', () => {

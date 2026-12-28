@@ -25,6 +25,7 @@ import { Browser } from '../../domain/models/Browser';
 import { BuiltInAgentTypes } from '../../domain/models/BuiltInAgentTypes';
 import { BuiltInHarnesses } from '../../domain/models/BuiltInHarnesses';
 import { CommandLine } from '../../domain/models/CommandLine';
+import { CommandReadings } from '../../domain/models/CommandReadings';
 import { ConnectorRules } from '../../domain/models/ConnectorRules';
 import { DeckExport } from '../../domain/models/DeckExport';
 import { DepartmentFit } from '../../domain/models/DepartmentFit';
@@ -206,6 +207,7 @@ export const modelsProviders: Provider[] = [
   Rewind,
   RuleMatching,
   CommandLine,
+  CommandReadings,
   RuleReviewing,
   SettingsRules,
   SkillAdvice,
