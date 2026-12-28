@@ -49,6 +49,8 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     title: z.string(),
     staffId: z.string().optional(),
     question: z.string(),
+    /** How many more characters the whole question has than the one here. */
+    questionCut: z.number().optional(),
   }),
   z.object({
     kind: z.literal('delegated'),

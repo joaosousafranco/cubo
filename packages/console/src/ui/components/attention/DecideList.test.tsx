@@ -359,6 +359,25 @@ describe('DecideList', () => {
     });
   });
 
+  it('says where a request’s title and text were cut, and by how much', () => {
+    // Arrange
+    const request = aRequest({
+      title: 'echo',
+      titleCut: 5,
+      detail: '"NN"',
+      detailCuts: [{ at: 3, more: 2 }],
+    });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect([
+      screen.getByText('echo… (cut: 5 more characters)').tagName,
+      document.querySelector('pre')?.textContent,
+    ]).toEqual(['P', '"NN… (cut: 2 more characters)"']);
+  });
+
   it('says the office keeps its limits on a request allowed for good', () => {
     // Act
     render({ tasks: [asking('task-1', 'staff-1')] });

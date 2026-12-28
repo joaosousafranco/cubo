@@ -2608,6 +2608,25 @@ describe('PermissionDesk', () => {
       });
     });
 
+    it('notes a long title refused from a full line cut, with how much was left off', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
+        void permissions.ask('task-1', REQUEST);
+      await flush();
+      const title = 'a'.repeat(CARD_TITLE_MAX + 4);
+
+      // Act
+      void permissions.ask('task-1', { ...REQUEST, title });
+      await flush();
+      const [transcript] = await journal.transcript('task-1');
+
+      // Assert
+      expect(transcript).toEqual([
+        expect.objectContaining({ title: title.slice(0, CARD_TITLE_MAX), titleCut: 4 }),
+      ]);
+    });
+
     it('declines a question that finds the line full', async () => {
       // Arrange
       const { permissions } = await working();
@@ -2658,7 +2677,8 @@ describe('PermissionDesk', () => {
       // Assert
       expect(pendingOf(journal)).toEqual(
         expect.objectContaining({
-          title: `${title.slice(0, CARD_TITLE_MAX)}… (cut: 5 more characters)`,
+          title: title.slice(0, CARD_TITLE_MAX),
+          titleCut: 5,
           detail: `${title}\n\nwhy`,
         }),
       );
@@ -2727,19 +2747,50 @@ describe('PermissionDesk', () => {
       expect([level, goneAhead.mock.calls[0]?.[0].kind]).toEqual(['ask', 'commit']);
     });
 
-    it('cuts long variable names on a terminal’s card and says so', async () => {
+    it('cuts long variable names on a terminal’s card and says where and by how much', async () => {
       // Arrange
       const { journal, permissions } = await working();
       const name = 'N'.repeat(CARD_NAME_MAX + 3);
 
       // Act
-      void permissions.commandToStart('task-1', { ...START, env: { [name]: '1' } });
+      const other = `${name}NN`;
+      const args = [name.slice(0, CARD_NAME_MAX)];
+      void permissions.commandToStart('task-1', {
+        ...START,
+        args,
+        env: { [name]: '1', PATH: '/bin', [other]: '2' },
+      });
       await flush();
 
       // Assert
-      expect(JSON.parse(pendingOf(journal)!.detail!).environment).toEqual([
-        `${'N'.repeat(CARD_NAME_MAX)}… (cut: 3 more characters)`,
-      ]);
+      const { detail, detailCuts } = pendingOf(journal)!;
+      const short = 'N'.repeat(CARD_NAME_MAX);
+      expect({
+        names: JSON.parse(detail!).environment,
+        cuts: detailCuts?.map(({ at, more }) => [detail!.slice(at - short.length, at), more]),
+        after: detailCuts?.every(({ at }) => at > detail!.indexOf('"environment"')),
+      }).toEqual({
+        names: [short, 'PATH', short],
+        cuts: [
+          [short, 3],
+          [short, 5],
+        ],
+        after: true,
+      });
+    });
+
+    it('tells a start with a long variable name with the whole of it', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const { permissions } = await working({ runMode: 'yolo' }, { goneAhead });
+      const name = 'N'.repeat(CARD_NAME_MAX + 3);
+      const run = { ...START, command: 'git', args: ['push'], env: { [name]: '1' } };
+
+      // Act
+      permissions.commandStarted('task-1', run, 'tell');
+
+      // Assert
+      expect(goneAhead.mock.calls[0]?.[0].detail).toContain(`"${name}"`);
     });
 
     it('writes out the characters that turn text around, in a card’s title and text', async () => {

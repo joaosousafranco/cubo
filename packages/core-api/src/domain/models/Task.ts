@@ -1,3 +1,4 @@
+import type { TextCut } from '@cubo/contract/contract/OfficeSnapshot';
 import type {
   PlanItem,
   SessionControls,
@@ -40,7 +41,10 @@ export type PermissionOption = {
 };
 
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
-export type AgentPermissionRequest = Omit<PermissionRequest, 'requestedAt' | 'actionKind'> &
+export type AgentPermissionRequest = Omit<
+  PermissionRequest,
+  'requestedAt' | 'actionKind' | 'titleCut' | 'detailCuts'
+> &
   CommandWords & { readonly starts?: AskedCommand };
 
 /**
@@ -84,6 +88,10 @@ export type CommandWords = {
 export type PermissionRequest = {
   readonly id: string;
   readonly title: string;
+  /** How many characters a card's title leaves out; set by the office as it puts the request on a card. */
+  readonly titleCut?: number;
+  /** Where a card's text leaves characters out; set by the office too. */
+  readonly detailCuts?: readonly TextCut[];
   readonly toolKind?: ToolKind;
   /**
    * The dial's row, when the office itself knows it: a connector write acts outside the office as the user. Set only by

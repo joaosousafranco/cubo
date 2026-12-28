@@ -710,7 +710,8 @@ export class TasksService {
     optionId: string,
     note?: string,
   ): Result<void, NoPendingPermissionFailure | UnknownPermissionOptionFailure> {
-    const asked = this.journal.get(taskId)?.pendingPermission?.title;
+    const card = this.journal.get(taskId)?.pendingPermission;
+    const asked = card?.titleCut ? `${card.title}…` : card?.title;
     const [, failure] = this.permissions.answer(taskId, cardId, optionId);
     if (failure) return Fail(failure);
     const words = note?.trim();

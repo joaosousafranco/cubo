@@ -32,6 +32,7 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
+import { cutDetail, cutText } from '../drawer/cutText';
 import { DecidedNote, type DecidedSay } from '../drawer/DecidedNote';
 import { LazyToolProposalCard } from '../drawer/LazyToolProposalCard';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
@@ -179,6 +180,7 @@ function PermissionRow({
   const single = decision.asks.length === 1;
   const first = decision.asks[0]!;
   const nameOf = (ask: Ask) => names[decision.asks.indexOf(ask)] ?? t('toast.someone');
+  const shownTitle = cutText(t, decision.title, decision.titleCut);
 
   const answer = async (asks: readonly Ask[], reply: Answer) => {
     const words = note.trim();
@@ -201,7 +203,8 @@ function PermissionRow({
       await run('rules.add', {
         kind: 'allow',
         title: t('rules.allowTitle', { title: decision.title }).slice(0, 80),
-        text: decision.title.slice(0, 400),
+        // With what says it was cut, so the rule never stands for a request that is only the start of this one.
+        text: shownTitle.slice(0, 400),
         floorId,
       });
     }
@@ -211,10 +214,10 @@ function PermissionRow({
   return (
     <Row icon={<ShieldQuestion />} tone="warning" task={first.task}>
       <StateTag tone="warning">
-        {t('state.needsYou')} · {t('need.approve', { title: decision.title })}
+        {t('state.needsYou')} · {t('need.approve', { title: shownTitle })}
       </StateTag>
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <p className="font-medium break-words">{decision.title}</p>
+        <p className="font-medium break-words">{shownTitle}</p>
         <p className="text-xs text-muted-foreground">
           {single
             ? t('attention.asks', { name: nameOf(first), task: first.task.title })
@@ -228,7 +231,7 @@ function PermissionRow({
       </div>
       {decision.detail && (
         <pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
-          {decision.detail}
+          {cutDetail(t, decision.detail, decision.detailCuts)}
         </pre>
       )}
       <Input

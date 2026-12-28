@@ -93,6 +93,24 @@ describe('noticeView', () => {
     });
   });
 
+  it('says in Portuguese how much of a cut question was left off', () => {
+    // Arrange
+    const pt = i18n.getFixedT('pt-PT');
+    const notice = aNotice({
+      kind: 'needsYou',
+      taskId: 'task-1',
+      title: 'x',
+      question: 'echo',
+      questionCut: 5,
+    });
+
+    // Act
+    const view = noticeView(new OfficeSelectors(new TaskStates()), notice, aSnapshot(), pt);
+
+    // Assert
+    expect(view.detail).toBe('echo… (cortado: mais 5 caracteres)');
+  });
+
   it('tells of a hire in Portuguese with no article before the type, whoever was hired', () => {
     // Arrange
     const snapshot = aSnapshot({

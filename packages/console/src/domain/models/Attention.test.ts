@@ -155,6 +155,16 @@ describe('Attention', () => {
     expect(new Set(keys).size).toBe(2);
   });
 
+  it('keeps apart two requests that differ only in how much of a name was cut', () => {
+    // Act
+    const keys = [1, 2].map((more) =>
+      attention.askKey({ title: 'run', detail: '"N"', detailCuts: [{ at: 2, more }] }),
+    );
+
+    // Assert
+    expect(new Set(keys).size).toBe(2);
+  });
+
   it('tells health and decisions apart from the other notices', () => {
     // Arrange
     const notices = [

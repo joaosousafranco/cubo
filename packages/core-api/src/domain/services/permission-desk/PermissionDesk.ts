@@ -1,3 +1,4 @@
+import type { TextCut } from '@cubo/contract/contract/OfficeSnapshot';
 import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
@@ -70,7 +71,7 @@ type Waiting = {
   /** What allowing it lets the harness start in a terminal without asking again. */
   readonly starts?: AskedCommand;
   /** Set on the card of a terminal: what it starts is listed once it has started, not when it is allowed. */
-  readonly ofTerminal?: true;
+  readonly ofTerminal?: CommandToStart;
 };
 
 /** A request told of, or listed as done under your name, kept so the program that does it is not told again. */
@@ -152,7 +153,7 @@ export class PermissionDesk {
    */
   async ask(
     taskId: string,
-    request: Omit<PermissionRequest, 'requestedAt'> &
+    request: Omit<PermissionRequest, 'requestedAt' | 'titleCut' | 'detailCuts'> &
       CommandWords & { readonly starts?: AskedCommand },
     _reviewInput?: ReviewInput,
   ): Promise<PermissionDecision> {
@@ -297,7 +298,7 @@ export class PermissionDesk {
         detail: this.shownOf(run),
       },
       dial.kind,
-      { ofTerminal: true },
+      { ofTerminal: run },
     );
     if (!asking) return Fail(new CommandNotAllowedFailure('crowded'));
     const decision = await asking;
@@ -401,13 +402,32 @@ export class PermissionDesk {
     );
   }
 
-  private shownOf({ command, args, cwd, env }: CommandToStart): string {
-    const names = Object.keys(env).map((name) => this.cut(name, CARD_NAME_MAX));
+  /** A command as a text, naming its variables, each no longer than `nameMax`. */
+  private shownOf({ command, args, cwd, env }: CommandToStart, nameMax?: number): string {
+    const names = Object.keys(env).map((name) => name.slice(0, nameMax));
     return JSON.stringify(
       { command, args, cwd, ...(names.length > 0 ? { environment: names } : {}) },
       null,
       2,
     );
+  }
+
+  /** A terminal's card text, its long variable names cut, and where. The names are the last thing it holds. */
+  private terminalCard(run: CommandToStart): {
+    readonly detail: string;
+    readonly cuts: readonly TextCut[];
+  } {
+    const detail = this.writtenOut(this.shownOf(run, CARD_NAME_MAX));
+    const cuts: TextCut[] = [];
+    let from = detail.indexOf('\n  "environment": [');
+    for (const name of Object.keys(run.env)) {
+      const shown = this.writtenOut(JSON.stringify(name.slice(0, CARD_NAME_MAX)));
+      from = detail.indexOf(shown, from) + shown.length;
+      // Before the quote that closes the name.
+      if (name.length > CARD_NAME_MAX)
+        cuts.push({ at: from - 1, more: name.length - CARD_NAME_MAX });
+    }
+    return { detail, cuts };
   }
 
   /** Spends the pass of a command the person allowed, if one says this very command. */
@@ -520,8 +540,14 @@ export class PermissionDesk {
   }
 
   /** Notes in the task a request the office refused on its own, and why. */
-  private noteRefused(taskId: string, title: string, rule: string): void {
-    this.journal.addEntry(taskId, { kind: 'permission', title, outcome: 'auto-denied', rule });
+  private noteRefused(taskId: string, title: string, rule: string, titleCut = 0): void {
+    this.journal.addEntry(taskId, {
+      kind: 'permission',
+      title,
+      ...(titleCut ? { titleCut } : {}),
+      outcome: 'auto-denied',
+      rule,
+    });
   }
 
   /**
@@ -551,7 +577,8 @@ export class PermissionDesk {
   ): Promise<PermissionDecision> | undefined {
     const inLine = this.queued.get(task.id) ?? [];
     if (inLine.length >= MAX_QUEUED_CARDS) {
-      this.noteRefused(task.id, this.cut(asked.title, CARD_TITLE_MAX), QUEUE_FULL_REFUSAL);
+      const { shown, more } = this.cutTitle(asked.title);
+      this.noteRefused(task.id, shown, QUEUE_FULL_REFUSAL, more);
       return undefined;
     }
     // Only a top-level task records an intended change, so only its plan shows one to approve.
@@ -594,28 +621,29 @@ export class PermissionDesk {
   }
 
   /**
-   * A request as its card shows it: the characters that turn text around written out, and a long title cut and said to
-   * be, with the whole of it in the card's text. A question is read whole. What the desk keeps is the request as asked.
+   * A request as its card shows it: the characters that turn text around written out, and a long title or variable name
+   * cut, with how much was left out for the card to say, and the whole title in the card's text. A question is read
+   * whole. What the desk keeps is the request as asked.
    */
   private onCard({ request, ofTerminal }: Waiting): PermissionRequest {
     const { title, detail, question } = request;
-    const shown = question ? title : this.cut(title, CARD_TITLE_MAX);
+    const { shown, more } = question ? { shown: title, more: 0 } : this.cutTitle(title);
+    const card = { ...request, title: this.writtenOut(shown), ...(more ? { titleCut: more } : {}) };
     // A terminal's card already holds the whole command in its text.
-    const text =
-      shown === title || ofTerminal
-        ? detail
-        : [title, detail].filter((part) => part !== undefined).join('\n\n');
-    return {
-      ...request,
-      title: this.writtenOut(shown),
-      ...(text === undefined ? {} : { detail: this.writtenOut(text) }),
-    };
+    if (ofTerminal) {
+      const { detail: text, cuts } = this.terminalCard(ofTerminal);
+      return { ...card, detail: text, ...(cuts.length > 0 ? { detailCuts: cuts } : {}) };
+    }
+    const text = more ? [title, detail].filter((part) => part !== undefined).join('\n\n') : detail;
+    return { ...card, ...(text === undefined ? {} : { detail: this.writtenOut(text) }) };
   }
 
-  private cut(text: string, max: number): string {
-    return text.length <= max
-      ? text
-      : `${text.slice(0, max)}… (cut: ${text.length - max} more characters)`;
+  /** A title no longer than a card shows, and how many characters that leaves out. */
+  private cutTitle(title: string): { readonly shown: string; readonly more: number } {
+    return {
+      shown: title.slice(0, CARD_TITLE_MAX),
+      more: Math.max(0, title.length - CARD_TITLE_MAX),
+    };
   }
 
   private writtenOut(text: string): string {

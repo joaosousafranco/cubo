@@ -4,6 +4,7 @@ import type {
   PermissionRequestView,
   RuleView,
   TaskView,
+  TextCut,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
 import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
@@ -19,6 +20,8 @@ export type Ask = { readonly task: TaskView; readonly request: PermissionRequest
 export type Decision =
   | {
       readonly kind: 'permission';
+      readonly titleCut?: number;
+      readonly detailCuts?: readonly TextCut[];
       readonly key: string;
       readonly title: string;
       readonly detail?: string;
@@ -89,8 +92,10 @@ export class Attention {
   ) {}
 
   /** The same request, whoever makes it: its title and its detail, exactly, as `Rm a` is not `rm a`. */
-  askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
-    return `permission:${request.title}\n${request.detail ?? ''}`;
+  askKey(request: Pick<PermissionRequestView, 'title' | 'detail' | 'detailCuts'>): string {
+    // How much was cut tells apart two requests whose cut texts read alike.
+    const cuts = request.detailCuts?.map(({ at, more }) => `\n${at}+${more}`).join('') ?? '';
+    return `permission:${request.title}\n${request.detail ?? ''}${cuts}`;
   }
 
   /**
@@ -111,8 +116,17 @@ export class Attention {
     }
     const permissions: Decision[] = [...groups].map(([key, asks]) => {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
-      const { title, detail } = asks[0]!.request;
-      return { kind: 'permission', key, title, ...(detail ? { detail } : {}), asks, since };
+      const { title, titleCut, detail, detailCuts } = asks[0]!.request;
+      return {
+        kind: 'permission',
+        key,
+        title,
+        ...(titleCut ? { titleCut } : {}),
+        ...(detail ? { detail } : {}),
+        ...(detailCuts ? { detailCuts } : {}),
+        asks,
+        since,
+      };
     });
     const questions: Decision[] = open.flatMap((task) => {
       const display = this.selectors.displayStateOf(snapshot, task);
