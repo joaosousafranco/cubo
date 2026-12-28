@@ -42,7 +42,7 @@ export type PermissionOption = {
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
 export type AgentPermissionRequest = Omit<
   PermissionRequest,
-  'requestedAt' | 'actionKind' | 'titleCut' | 'always' | 'digest'
+  'requestedAt' | 'actionKind' | 'titleCut' | 'always' | 'digest' | 'linkAddress'
 > &
   CommandWords &
   Reported & { readonly starts?: AskedCommand };
@@ -108,6 +108,11 @@ export type PermissionRequest = {
    */
   readonly actionKind?: 'outside';
   readonly detail?: string;
+  /**
+   * Where the link an action would follow really goes, apart from the text a page had a part in. Set only by the
+   * office's own tools.
+   */
+  readonly linkAddress?: string;
   /** How many characters the text leaves out, set where it is cut. */
   readonly detailCut?: number;
   /** Part of what it would do was too long or too deeply nested to read: it is never judged as the whole. */

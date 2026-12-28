@@ -616,6 +616,7 @@ describe('Attention, a request part of which was not read', () => {
       id: 'p1',
       title: 'Edit files',
       partlyUnread: true as const,
+      linkAddress: 'https://example.com/pay',
       options: [],
       requestedAt: '2026-12-12T10:00:00.000Z',
     };
@@ -627,6 +628,10 @@ describe('Attention, a request part of which was not read', () => {
     const [decision] = attention.decisions(snapshot);
 
     // Assert
-    expect(decision).toMatchObject({ kind: 'permission', partlyUnread: true });
+    expect(decision).toMatchObject({
+      kind: 'permission',
+      partlyUnread: true,
+      linkAddress: 'https://example.com/pay',
+    });
   });
 });

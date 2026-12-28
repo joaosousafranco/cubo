@@ -321,6 +321,8 @@ export type PermissionRequestView = {
   readonly titleCut?: number;
   readonly toolKind?: ToolKind;
   readonly detail?: string;
+  /** Where the link an action on a page would follow really goes, as the office read it. */
+  readonly linkAddress?: string;
   /** How many more characters the whole text has than the one here. */
   readonly detailCut?: number;
   /** Part of what it would do could not be read, so it is not all here. */

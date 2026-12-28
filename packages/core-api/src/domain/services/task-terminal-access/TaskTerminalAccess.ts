@@ -70,6 +70,7 @@ export class TaskTerminalAccess {
     detail: string,
     live?: LiveAction,
   ): Promise<{ readonly allowed: boolean; readonly limit?: string; readonly unasked?: string }> {
+    const link = live?.input.linkAddress;
     const decision = await this.permissions.ask(
       taskId,
       {
@@ -77,6 +78,7 @@ export class TaskTerminalAccess {
         title,
         toolKind: 'execute',
         detail,
+        ...(typeof link === 'string' ? { linkAddress: link } : {}),
         options: [
           { id: 'allow', name: 'Allow', kind: 'allow_once' },
           { id: 'reject', name: 'Reject', kind: 'reject_once' },

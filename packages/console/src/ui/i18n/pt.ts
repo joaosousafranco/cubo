@@ -262,6 +262,7 @@ export const pt: Dictionary = {
     tooLargeTogether: 'Os anexos de uma mensagem podem ter no máximo {{maxMb}} MB no total.',
   },
   drawer: {
+    linkAddress: 'A ligação vai para:',
     calledByAgent: 'O agente chama-lhe:',
     decline: 'Recusar',
     cut_one: '… (cortado: mais {{count}} carácter)',

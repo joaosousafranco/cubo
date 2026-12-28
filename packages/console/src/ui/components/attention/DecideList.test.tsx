@@ -558,6 +558,19 @@ describe('DecideList', () => {
     expect(screen.getByText(/^Part of this request was not read/)).toBeInTheDocument();
   });
 
+  it('says on its row where the link of a request really goes', () => {
+    // Arrange
+    const request = aRequest({ linkAddress: 'https://example.com/pay' });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText('https://example.com/pay').closest('p')?.textContent).toBe(
+      'Link goes to: https://example.com/pay',
+    );
+  });
+
   it('says where a request’s detail was cut, and by how much', () => {
     // Arrange
     const request = aRequest({ detail: 'abc', detailCut: 5 });

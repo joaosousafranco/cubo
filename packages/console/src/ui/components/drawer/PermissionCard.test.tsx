@@ -508,3 +508,32 @@ describe('RequestCard, a request part of which was not read', () => {
     await act(() => i18n.changeLanguage('en'));
   });
 });
+
+describe('RequestCard, a request that would follow a link', () => {
+  const linked: PermissionRequestView = {
+    id: 'p1',
+    title: 'Click in browser tab 1',
+    detail: '- button "Help" [ref=1]',
+    linkAddress: 'https://example.com/\u202epay',
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    ['en', 'Link goes to: https://example.com/\\u202epay'],
+    ['pt-PT', 'A ligação vai para: https://example.com/\\u202epay'],
+  ])(
+    'says in %s where the link really goes, its unseen characters written out',
+    async (language, shown) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(linked);
+
+      // Assert
+      expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(shown);
+      await act(() => i18n.changeLanguage('en'));
+    },
+  );
+});
