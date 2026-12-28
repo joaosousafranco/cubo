@@ -31,11 +31,7 @@ const notChecked = (id: string) =>
 const render = (...ids: string[]) => {
   const snapshot = aSnapshot({ sentenceRules: true, tasks: ids.map(notChecked) });
   return renderWithOffice(
-    <DecideList
-      decisions={ATTENTION.decisions(snapshot)}
-      ready={[]}
-      onOpened={() => undefined}
-    />,
+    <DecideList decisions={ATTENTION.decisions(snapshot)} ready={[]} onOpened={() => undefined} />,
     { snapshot },
   );
 };
