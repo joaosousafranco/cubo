@@ -89,8 +89,9 @@ export class PageScripts {
     };
 
     const roleOf = (element: Element): string | undefined => {
-      const role = element.getAttribute('role');
-      if (role) return role;
+      // A role goes on the card outside any quotes, so only a plain word of the page's is taken: the first, as ARIA does.
+      const role = squash(element.getAttribute('role')).split(' ')[0]!.toLowerCase();
+      if (/^[a-z]+$/.test(role)) return role;
       const tag = element.tagName.toLowerCase();
       if (/^h[1-6]$/.test(tag)) return 'heading';
       if (element instanceof HTMLAnchorElement)
@@ -276,11 +277,14 @@ export class PageScripts {
       const chain = chainOf(acted);
       const label = around(acted, 'label');
       if (!(label instanceof HTMLLabelElement) || !label.control) return undefined;
-      // A click on a link or another control inside the label is that one's own.
+      // A click on a link or another control inside the label is that one's own; what a browser would pass on to the
+      // label's control, such as an anchor that leads nowhere, is not one.
       const within = chain.slice(0, chain.indexOf(label));
       if (
         chain.includes(label.control) ||
-        within.some((each) => each.matches('a, button, input, select, textarea'))
+        within.some((each) =>
+          each.matches('a[href], button, input:not([type="hidden"]), select, textarea'),
+        )
       )
         return undefined;
       return label.control;
@@ -296,6 +300,14 @@ export class PageScripts {
         squash(control.getAttribute('title') ?? control.getAttribute('name') ?? control.id);
       return `- ${roleOf(control)}${name ? ` ${quoted(name)}` : ''}`;
     };
+
+    /** The link a click follows: the nearest anchor around it that leads somewhere. */
+    const linkAround = (element: Element): Element | null =>
+      chainOf(element).find((each) => {
+        if (!Element.prototype.matches.call(each, 'a, area')) return false;
+        const { link } = followed(each);
+        return link !== undefined;
+      }) ?? null;
 
     /** Where a link goes: a drawing's, as its animations have taken it, which they may do again at any time. */
     const followed = (anchor: Element | null) => {
@@ -337,7 +349,7 @@ export class PageScripts {
      */
     const seen = (element: Element, acted: Element = element) => {
       const text = visibleText(element);
-      const { link, moving } = followed(around(acted, 'a, area'));
+      const { link, moving } = followed(linkAround(acted));
       const form = sentTo(acted);
       const control = actsOn(acted);
       const cut = text.length > SEEN_TEXT;
@@ -399,9 +411,12 @@ export class PageScripts {
         return;
       }
       if (role === 'heading') {
-        const level =
-          node.getAttribute('aria-level') ??
-          (/^H[1-6]$/.test(node.tagName) ? node.tagName[1] : '2');
+        const written = node.getAttribute('aria-level') ?? '';
+        const level = /^\d+$/.test(written)
+          ? written
+          : /^H[1-6]$/.test(node.tagName)
+            ? node.tagName[1]
+            : '2';
         lines.push(`- heading ${quoted(nameOf(node))} [level=${level}]`);
         return;
       }
@@ -558,9 +573,10 @@ export class PageScripts {
         const kind = element.localName;
         if (kind === 'iframe' || kind === 'frame') {
           const name = squash(element.getAttribute('title') ?? element.getAttribute('name'));
+          const source = element.getAttribute('src');
           return {
             url: page.url,
-            ...labelled(`a frame: ${quoted(name)} ${element.getAttribute('src') ?? ''}`),
+            ...labelled(`a frame: ${quoted(name)} ${source === null ? '' : addressOf(source)}`),
             unread: true,
           };
         }

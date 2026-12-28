@@ -209,7 +209,7 @@ export const docsPt: typeof docsEn = {
           t2: 'A conversa não pode alterar nada: use-a para pensar no piso antes de dar uma tarefa.',
           t3: 'Os agentes só escrevem nos separadores de terminal que eles próprios abriram. Não podem escrever, ler nem fechar um separador que abriu.',
           t4: 'Os agentes não podem abrir a consola do próprio Cubo no navegador. Para testar outro Cubo, execute-o noutra porta e noutra pasta de dados.',
-          t5: 'Um clique, texto escrito, escolha ou tecla de um agente é verificado outra vez depois de responder. Se aquilo em que iria agir, ou o endereço da página, tiver mudado, volta a ser-lhe perguntado e, ao fim de algumas mudanças, a ação não é feita. Quando fosse seguir uma ligação, o cartão mostra para onde ela realmente vai. Os scripts que o próprio agente executa não são verificados desta forma.',
+          t5: 'Um clique, texto escrito, escolha ou tecla de um agente é verificado outra vez depois de responder. Se aquilo em que iria agir, ou o endereço da página, tiver mudado, volta a ser-lhe perguntado e, ao fim de algumas mudanças, a ação não é feita. Quando fosse seguir uma ligação ou enviar um formulário, o cartão mostra para onde vai realmente. Os scripts que o próprio agente executa não são verificados desta forma.',
         },
       },
     },

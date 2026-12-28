@@ -571,6 +571,19 @@ describe('DecideList', () => {
     );
   });
 
+  it('says on its row where the form of a request is sent', () => {
+    // Arrange
+    const request = aRequest({ formAddress: 'https://example.com/send' });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText('https://example.com/send').closest('p')?.textContent).toBe(
+      'Form is sent to: https://example.com/send',
+    );
+  });
+
   it('says where a request’s detail was cut, and by how much', () => {
     // Arrange
     const request = aRequest({ detail: 'abc', detailCut: 5 });

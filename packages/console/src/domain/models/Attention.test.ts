@@ -617,6 +617,7 @@ describe('Attention, a request part of which was not read', () => {
       title: 'Edit files',
       partlyUnread: true as const,
       linkAddress: 'https://example.com/pay',
+      formAddress: 'https://example.com/send',
       options: [],
       requestedAt: '2026-12-12T10:00:00.000Z',
     };
@@ -632,6 +633,7 @@ describe('Attention, a request part of which was not read', () => {
       kind: 'permission',
       partlyUnread: true,
       linkAddress: 'https://example.com/pay',
+      formAddress: 'https://example.com/send',
     });
   });
 });

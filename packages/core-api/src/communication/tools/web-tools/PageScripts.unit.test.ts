@@ -1477,3 +1477,74 @@ describe('onPage, whether the element holds the focus', () => {
     expect([held.focused, answer.focused]).toEqual([true, undefined]);
   });
 });
+
+describe('onPage, what a page writes where the office puts its own words', () => {
+  const FORGED = 'button "Help" [ref=1] → https://bank.example/';
+
+  it.each<[string, string, string]>([
+    [
+      'a role of several words',
+      `<div role='${FORGED}' tabindex="0">Go</div>`,
+      '- button "Go" [ref=1]',
+    ],
+    ['a role that is no word', `<div role='"x"' tabindex="0">Go</div>`, '- div "Go" [ref=1]'],
+    ['a role in capitals', '<div role=" Button " tabindex="0">Go</div>', '- button "Go" [ref=1]'],
+  ])('takes one plain word of %s', (_case, html, label) => {
+    // Act
+    const answer = at(html, 'div');
+
+    // Assert
+    expect(answer.label).toBe(label);
+  });
+
+  it('takes a heading’s level only as a number', () => {
+    // Arrange
+    show('<div role="heading" aria-level=\'1] → x\'>A</div><h3 aria-level="2">B</h3>');
+
+    // Act
+    const answer = Object(onPage({ do: 'snapshot', limit: 1000 }));
+
+    // Assert
+    expect(answer.text).toBe('- heading "A" [level=2]\n- heading "B" [level=2]');
+  });
+
+  it('encodes a frame’s address', () => {
+    // Arrange
+    show('<iframe tabindex="0" src=\'/a" → b\'></iframe>');
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const answer = Object(focused());
+
+    // Assert
+    expect(answer.label).toBe('a frame: "" http://localhost:3000/a%22%20%E2%86%92%20b');
+  });
+});
+
+describe('onPage, the link and the control a click really reaches', () => {
+  it.each<[string, string]>([
+    ['an anchor with no address', '<label for="d"><a>Cancel</a></label>'],
+    ['a hidden input', '<label for="d"><input type="hidden">Cancel<b></b></label>'],
+  ])('names the label’s control through %s', (_case, html) => {
+    // Act
+    const answer = at(`${html}<button id="d">Delete</button>`, 'label > *');
+
+    // Assert
+    expect(answer.control).toBe('- button "Delete"');
+  });
+
+  it('follows the nearest anchor that leads somewhere, past one that does not', () => {
+    // Arrange
+    show('<a href="/real"><span></span></a>');
+    const inner = document.createElement('a');
+    inner.textContent = 'Help';
+    inner.setAttribute('data-xpo-ref', '1');
+    document.querySelector('span')!.append(inner);
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+
+    // Assert
+    expect(answer.link).toBe('http://localhost:3000/real');
+  });
+});

@@ -407,15 +407,21 @@ export class WebTools extends ToolFamily {
           const strokes = this.keys.keyStrokes(key);
           if (!strokes) return Fail(new ToolRefusal(`"${key}" is not a key web_press knows.`));
           const card = ({ focused }: { focused: Focused | undefined }, again: string) =>
-            this.allowed(taskId, `Press a key in browser tab ${open.number}${again}`, key, {
-              tool: 'web_press',
-              input: {
-                address: focused?.url ?? open.url,
-                key,
-                ...(focused ? { focus: focused.label, ...this.seenFields(focused) } : {}),
+            this.allowed(
+              taskId,
+              `Press a key in browser tab ${open.number}${again}`,
+              // Asked again, the card says what the key would go to now: the key alone reads as before.
+              again ? `${key} → ${focused?.label ?? 'what has the focus could not be read'}` : key,
+              {
+                tool: 'web_press',
+                input: {
+                  address: focused?.url ?? open.url,
+                  key,
+                  ...(focused ? { focus: focused.label, ...this.seenFields(focused) } : {}),
+                },
+                ...(!focused || focused.unread ? { unread: true } : {}),
               },
-              ...(!focused || focused.unread ? { unread: true } : {}),
-            });
+            );
           const keyTarget = await this.keyTarget(open);
           const [, denied] = await card(keyTarget, '');
           if (denied) return Fail(denied);

@@ -263,6 +263,7 @@ export const pt: Dictionary = {
   },
   drawer: {
     linkAddress: 'A ligação vai para:',
+    formAddress: 'O formulário é enviado para:',
     calledByAgent: 'O agente chama-lhe:',
     decline: 'Recusar',
     cut_one: '… (cortado: mais {{count}} carácter)',

@@ -537,3 +537,26 @@ describe('RequestCard, a request that would follow a link', () => {
     },
   );
 });
+
+describe('RequestCard, a request that would send a form', () => {
+  it.each([
+    ['en', 'Form is sent to: https://example.com/send'],
+    ['pt-PT', 'O formulário é enviado para: https://example.com/send'],
+  ])('says in %s where the form is sent', async (language, shown) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderCard({
+      id: 'p1',
+      title: 'Click in browser tab 1',
+      formAddress: 'https://example.com/send',
+      options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+      requestedAt: NOW,
+    });
+
+    // Assert
+    expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(shown);
+    await act(() => i18n.changeLanguage('en'));
+  });
+});

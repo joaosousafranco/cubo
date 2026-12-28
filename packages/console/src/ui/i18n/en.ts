@@ -260,6 +260,7 @@ export const en = {
   },
   drawer: {
     linkAddress: 'Link goes to:',
+    formAddress: 'Form is sent to:',
     calledByAgent: 'The agent calls it:',
     decline: 'Decline',
     cut_one: '… (cut: {{count}} more character)',

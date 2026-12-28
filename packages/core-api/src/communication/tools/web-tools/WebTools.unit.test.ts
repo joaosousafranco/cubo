@@ -1848,10 +1848,14 @@ describe('WebTools, what an action lands on', () => {
 
   const DRAFT = { url: URL_NOW, label: '- textbox "Draft" [ref=2]' };
 
-  it.each<[string, unknown]>([
-    ['another element has the focus', { ...DRAFT, label: '- button "Delete" [ref=4]' }],
-    ['the page no longer says', undefined],
-  ])('asks again before a key when %s', async (_case, now) => {
+  it.each<[string, unknown, string]>([
+    [
+      'another element has the focus',
+      { ...DRAFT, label: '- button "Delete" [ref=4]' },
+      'Enter → - button "Delete" [ref=4]',
+    ],
+    ['the page no longer says', undefined, 'Enter → what has the focus could not be read'],
+  ])('asks again before a key when %s, and says what has it', async (_case, now, detail) => {
     // Arrange
     const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
     const { page } = await userTab({ focused: looks(DRAFT, now) });
@@ -1860,9 +1864,12 @@ describe('WebTools, what an action lands on', () => {
     const reply = await call('web_press', { key: 'Enter' });
 
     // Assert
-    expect([reply.isError, asked.map(({ title }) => title), page.inputs]).toEqual([
+    expect([reply.isError, asked, page.inputs]).toEqual([
       true,
-      ['Press a key in browser tab 1', `Press a key in browser tab 1${CHANGED}`],
+      [
+        { title: 'Press a key in browser tab 1', detail: 'Enter' },
+        { title: `Press a key in browser tab 1${CHANGED}`, detail },
+      ],
       [],
     ]);
   });

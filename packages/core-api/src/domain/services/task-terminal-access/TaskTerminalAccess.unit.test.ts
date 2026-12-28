@@ -172,11 +172,14 @@ describe('TaskTerminalAccess', () => {
     });
   });
 
-  it('puts where a link really goes on the card, apart from the text the page had a part in', async () => {
+  it('puts where a link and a form really go on the card, apart from the text the page had a part in', async () => {
     // Arrange
     const { office, access } = await accessFor([aTask({ status: 'working', runMode: 'yolo' })]);
     const ask = vi.spyOn(office.permissions, 'ask');
-    const action = { tool: 'web_click', input: { linkAddress: 'https://example.com/pay' } };
+    const action = {
+      tool: 'web_click',
+      input: { linkAddress: 'https://example.com/pay', formAddress: 'https://example.com/send' },
+    };
 
     // Act
     await access.decide('task-1', 'Click in browser tab 1', '- button "Help" [ref=1]', action);
@@ -186,10 +189,12 @@ describe('TaskTerminalAccess', () => {
     });
 
     // Assert
-    expect(ask.mock.calls.map(([, request]) => request.linkAddress)).toEqual([
-      'https://example.com/pay',
-      undefined,
-    ]);
+    expect(ask.mock.calls.map(([, request]) => [request.linkAddress, request.formAddress])).toEqual(
+      [
+        ['https://example.com/pay', 'https://example.com/send'],
+        [undefined, undefined],
+      ],
+    );
   });
 
   it('passes on that part of what a live tool would do could not be read', async () => {
