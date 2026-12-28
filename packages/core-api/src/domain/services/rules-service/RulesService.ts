@@ -86,8 +86,8 @@ export class RulesService implements LimitKeeper {
   private readonly records = new Map<string, Rule>();
   private changes = 0;
   /**
-   * The permission desk checks requests against sentence rules, but none is saved yet: the console shows neither the
-   * rules nor why a request waits. The change that makes it do so removes this and `unchecked`.
+   * The switch for rules written as sentences. Off, none is saved, no request is checked against one a rules file holds,
+   * and the console shows nothing of them but how to remove it. Turning them on removes this and `unchecked`.
    */
   protected readonly sentenceRulesEnforced: boolean = false;
 
@@ -175,8 +175,14 @@ export class RulesService implements LimitKeeper {
     return this.list().filter((rule) => this.ruleMatching.appliesTo(rule, place));
   }
 
+  /** Whether rules written as sentences are in force: the console shows them only then. */
+  checksSentences(): boolean {
+    return this.sentenceRulesEnforced;
+  }
+
   /** The sentence rules a task's requests are checked against. */
   sentenceRulesFor(place: RulePlace): readonly Rule[] {
+    if (!this.sentenceRulesEnforced) return [];
     return this.forPlace(place).filter((rule) => rule.kind === 'sentence');
   }
 

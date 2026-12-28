@@ -729,6 +729,21 @@ describe('RulesService', () => {
   });
 
   describe('rules written as sentences, before the office checks them', () => {
+    it('says it does not check them, and gives no task one, so a kept one is not in force', async () => {
+      // Arrange
+      const { service } = setup([aSentence({ id: 'on' })]);
+      await service.load();
+
+      // Act
+      const given = service.sentenceRulesFor({
+        floorId: 'floor-1',
+        agentTypeId: 'software-engineer',
+      });
+
+      // Assert
+      expect({ checks: service.checksSentences(), given }).toEqual({ checks: false, given: [] });
+    });
+
     const unchecked = new InvalidRuleFailure(
       'The office can’t check rules written in your own words yet, so it doesn’t save them.',
     );
@@ -767,6 +782,17 @@ describe('RulesService', () => {
   });
 
   describe('rules written as sentences', () => {
+    it('says it checks them', async () => {
+      // Arrange
+      const { service } = await enforcing();
+
+      // Act
+      const checks = service.checksSentences();
+
+      // Assert
+      expect(checks).toBe(true);
+    });
+
     it('keeps the outcome of a rule it adds and changes', async () => {
       // Arrange
       const { service, repository } = await enforcing();
