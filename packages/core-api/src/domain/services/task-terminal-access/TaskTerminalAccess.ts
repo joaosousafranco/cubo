@@ -20,6 +20,17 @@ export type TerminalSeat = {
 };
 
 /**
+ * What a tool would do on a page or in a shell, each thing under its own name, for the rule reviewer. The same words
+ * do something else when the page or the shell has moved on.
+ */
+export type LiveAction = {
+  readonly tool: string;
+  readonly input: Readonly<Record<string, unknown>>;
+  /** Part of what it would do could not be read. */
+  readonly unread?: true;
+};
+
+/**
  * A task's place at its floor terminal and browser: the floor, its person's name, its worktree or copy, or else the floor
  * folder; and how the tools ask the user before they act.
  */
@@ -49,16 +60,34 @@ export class TaskTerminalAccess {
 
   /** Asks the user, unless the task's run mode allows it; true when they allowed it. */
   async approve(taskId: string, title: string, detail: string): Promise<boolean> {
-    const decision = await this.permissions.ask(taskId, {
-      id: this.ids.newId('permission'),
-      title,
-      toolKind: 'execute',
-      detail,
-      options: [
-        { id: 'allow', name: 'Allow', kind: 'allow_once' },
-        { id: 'reject', name: 'Reject', kind: 'reject_once' },
-      ],
-    });
-    return decision.outcome === 'selected' && decision.optionId === 'allow';
+    return (await this.decide(taskId, title, detail)).allowed;
+  }
+
+  /** As approve, and names the limit when the office refused without asking the user. */
+  async decide(
+    taskId: string,
+    title: string,
+    detail: string,
+    live?: LiveAction,
+  ): Promise<{ readonly allowed: boolean; readonly limit?: string }> {
+    const decision = await this.permissions.ask(
+      taskId,
+      {
+        id: this.ids.newId('permission'),
+        title,
+        toolKind: 'execute',
+        detail,
+        options: [
+          { id: 'allow', name: 'Allow', kind: 'allow_once' },
+          { id: 'reject', name: 'Reject', kind: 'reject_once' },
+        ],
+      },
+      // The title says what the office would do with the detail, so it is part of what the tool is given.
+      live ? { title, ...live, onceOnly: true } : { title, input: { action: title, detail } },
+    );
+    return {
+      allowed: decision.outcome === 'selected' && decision.optionId === 'allow',
+      ...(decision.limit ? { limit: decision.limit } : {}),
+    };
   }
 }

@@ -15,8 +15,13 @@ import { EventPin, type EventPinState } from './EventPin';
 
 import type { PermissionOption, PermissionRequest, Task } from './Task';
 
-export type PermissionDecision =
-  { readonly outcome: 'selected'; readonly optionId: string } | { readonly outcome: 'cancelled' };
+export type PermissionDecision = (
+  | { readonly outcome: 'selected'; readonly optionId: string }
+  | { readonly outcome: 'cancelled' }
+) & {
+  /** The title of the limit that refused it, for the office's own tools to say; no harness is told. */
+  readonly limit?: string;
+};
 
 const SAFE_KINDS: readonly ToolKind[] = ['read', 'search', 'think'];
 

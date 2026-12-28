@@ -30,7 +30,12 @@ import { PermissionPolicy } from '../../models/PermissionPolicy';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type { UsageRun } from '../../models/UsageEntry';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { AgentRuntime, type AgentSession, type ConnectionFailure } from '../../ports/AgentRuntime';
+import {
+  AgentRuntime,
+  type AgentSession,
+  type ConnectionFailure,
+  REACH_UNHEEDED,
+} from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -288,6 +293,7 @@ export class FloorChats {
           if (this.contexts.apply(chat.id, activity))
             this.events.publish({ type: 'office.changed' });
         },
+        onReach: REACH_UNHEEDED,
         onPermission: async (request) => this.permissionPolicy.readOnlyDecision(request),
       },
       ...(chat.sessionId ? { resumeSessionId: chat.sessionId } : {}),

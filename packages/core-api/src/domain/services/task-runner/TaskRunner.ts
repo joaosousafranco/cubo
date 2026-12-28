@@ -1,5 +1,4 @@
-import type { UsageSource } from '@cubo/contract/contract/Usage';
-import type { SessionControls } from '@cubo/contract/kernel/AgentActivity';
+import type { AgentActivity, SessionControls } from '@cubo/contract/kernel/AgentActivity';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type Attachment, Attachments } from '@cubo/contract/kernel/Attachments';
 import type { CompactionRecord } from '@cubo/contract/kernel/Compaction';
@@ -31,19 +30,30 @@ import { PermissionPolicy } from '../../models/PermissionPolicy';
 import { RuleMatching } from '../../models/RuleMatching';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Staffing } from '../../models/Staffing';
-import type { PermissionOption, Task, TaskFailureInfo } from '../../models/Task';
+import {
+  DESK_TITLE,
+  type PermissionOption,
+  type Task,
+  type TaskFailureInfo,
+} from '../../models/Task';
 import { CopyTooLargeFailure } from '../../models/TaskCopy';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { STALLED_TURN, Teamwork } from '../../models/Teamwork';
-import type { UsageRun, UsageSubject } from '../../models/UsageEntry';
+import type { UsageRun } from '../../models/UsageEntry';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WorktreeNames } from '../../models/WorktreeNames';
-import type { AgentSession, ConnectionFailure, PromptContent } from '../../ports/AgentRuntime';
+import type {
+  AgentSession,
+  ConnectionFailure,
+  PromptContent,
+  TurnEnd,
+  TurnFailure,
+} from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { AgentRuntime } from '../../ports/AgentRuntime';
+import { AgentRuntime, REACH_UNHEEDED } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AttachmentStore } from '../../ports/AttachmentStore';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -94,6 +104,46 @@ import { UsageLedger } from '../usage-ledger/UsageLedger';
 
 /** How a steered message reaches the agent, which never sees the turn it cut short end. */
 export const STEER_PREFIX = '[Added while you worked]';
+/**
+ * Goes ahead of a message kept from a turn that was interrupted or stopped before it, or that asked for a sign-in: the
+ * agent may not have had it, and what follows it is not read as a second live order.
+ */
+export const KEPT_NOTE =
+  '[The following was sent earlier and may not have reached you. Where a later message differs, follow the later one.]\n\n';
+const KEPT_NOTE_BLOCK: PromptContent = { type: 'text', text: KEPT_NOTE };
+const BREAK: PromptContent = { type: 'text', text: '\n\n' };
+
+/** A prompt as it goes to the agent, with what of it is kept should it never get there. */
+type Draft = {
+  readonly content: readonly PromptContent[];
+  /** The user's own words and attachments alone, for a next person who has an opening of their own. */
+  readonly bare: readonly PromptContent[];
+  readonly attachments: readonly Attachment[];
+  /** Whether the content holds the recap of a rewound conversation. */
+  readonly recap: boolean;
+  /** Whether it holds anything the person wrote or attached, their task description included. */
+  readonly own: boolean;
+};
+
+/** What a draft is put together from. */
+type Parts = {
+  /** What goes ahead of the words: the office's blocks and a recap, never renumbered. */
+  readonly preamble: string;
+  /** What this turn says: the message, whose labels are those of its attachments. */
+  readonly words: string;
+  /** The user's own words in it. */
+  readonly said: string;
+  readonly attachments: readonly Attachment[];
+  readonly recap: boolean;
+  /** Whether the words hold the person's own task description, which `said` does not. */
+  readonly described: boolean;
+};
+
+/**
+ * What a session's first turn is told apart by: the user's own words in it, the recap it carries, if any, and whether it
+ * holds the person's task description.
+ */
+type Opening = { readonly said: string; readonly recap: string; readonly described: boolean };
 
 /** A model or effort chosen for a person that their harness does not offer now. */
 type ChoiceFailure = ModelUnavailableFailure | EffortUnavailableFailure;
@@ -129,10 +179,17 @@ export class TaskRunner {
   private refreshing: Promise<void> = Promise.resolve();
   private readonly staffing = new Set<string>();
   private readonly unstaffed = new Set<string>();
+  /** Tasks whose agent wrote or called a tool in the turn prompted now, so it has read that prompt. */
+  private readonly answered = new Set<string>();
   /** Tasks with a turn under way, ending included: their queued messages are theirs to send, not the dispatcher's. */
   private readonly turning = new Set<string>();
   /** Turns the user interrupted, with what they added when they steered. */
   private readonly interrupts = new Map<string, { readonly steer?: string }>();
+  /**
+   * What a turn cancelled before its prompt went out would have sent: it goes ahead of the task's next prompt. Held in
+   * memory, so an office restart loses it.
+   */
+  private readonly unsent = new Map<string, Draft>();
   /** The folder each live session works in: where files sent to its agent go. */
   private readonly workspaces = new Map<string, string>();
   /** Checkpoints being taken, with their task: the office waits for them before it stops or drops a task's checkpoints. */
@@ -336,12 +393,13 @@ export class TaskRunner {
     }
     const opening = this.prompts.promptFor(starting, intent, resumedContext);
     // After a rewind the new session starts from a recap of the conversation up to there; it is said once.
-    const recap = resumedContext ? '' : (starting.recap ?? '');
-    if (starting.recap) {
-      const { recap: _recap, ...rest } = this.journal.get(taskId)!;
-      this.journal.save(rest);
-    }
-    await this.runTurn(taskId, opening, `${recap}${opening}`, true);
+    // It stays on the task until a prompt goes out; a kept prompt that already holds it does not get it twice.
+    const recap = resumedContext || this.unsent.get(taskId)?.recap ? '' : (starting.recap ?? '');
+    await this.runTurn(taskId, opening, opening, {
+      said: intent.kind === 'message' ? intent.text : '',
+      recap,
+      described: intent.kind === 'first' && this.describedByPerson(starting),
+    });
     return Ok(undefined);
   }
 
@@ -362,7 +420,9 @@ export class TaskRunner {
     if ((task.status !== 'working' && task.status !== 'waiting') || !session) {
       return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'interrupt'));
     }
-    this.interrupts.set(taskId, steer === undefined ? {} : { steer });
+    // A second interrupt before the turn ended adds to the first one's steer, which has not gone out either.
+    const steers = [this.interrupts.get(taskId)?.steer, steer].filter((each) => each !== undefined);
+    this.interrupts.set(taskId, steers.length === 0 ? {} : { steer: steers.join('\n\n') });
     this.permissions.cancel(taskId);
     await session.cancel();
     return Ok(undefined);
@@ -464,13 +524,18 @@ export class TaskRunner {
     );
     if (failure) return Fail(failure);
     this.journal.save(queued);
+    this.keepOnlyUserWords(taskId);
     await this.closeSession(taskId, this.sessions.get(taskId));
     this.pump();
     return Ok(undefined);
   }
 
-  /** Closes the task's session, if it has one: its next message starts a new one. */
+  /**
+   * Closes the task's session, if it has one: its next message starts a new one. Asked as the conversation is rewritten, so
+   * what was not sent goes too.
+   */
   async forget(taskId: string): Promise<void> {
+    this.unsent.delete(taskId);
     await this.closeSession(taskId, this.sessions.get(taskId));
   }
 
@@ -481,6 +546,7 @@ export class TaskRunner {
   private async release(closed: Task): Promise<void> {
     const taskId = closed.id;
     this.journal.save(closed);
+    this.unsent.delete(taskId);
     await this.closeSession(taskId, this.sessions.get(taskId));
     this.tools.revoke(taskId);
     await this.testBrowsers.close(taskId);
@@ -700,6 +766,7 @@ export class TaskRunner {
       listener: {
         onActivity: (activity) => {
           this.turnWatch.heard(task.id, activity);
+          if (this.answers(activity)) this.answered.add(task.id);
           this.journal.record(task.id, activity);
           if (activity.type === 'compaction') this.compacted(task.id, activity.record);
           // The harness moved its own mode (a plan approved, say): the office puts it back to the mode that asks.
@@ -709,7 +776,8 @@ export class TaskRunner {
             void this.applyRunMode(task.id, 'reset');
           }
         },
-        onPermission: (request) => this.permissions.ask(task.id, request),
+        onReach: REACH_UNHEEDED,
+        onPermission: (request, reviewInput) => this.permissions.ask(task.id, request, reviewInput),
       },
       ...(task.sessionId
         ? {
@@ -948,7 +1016,7 @@ export class TaskRunner {
     taskId: string,
     text: string,
     prompt = text,
-    opening = false,
+    opening?: Opening,
   ): Promise<void> {
     this.turning.add(taskId);
     let ended = false;
@@ -965,7 +1033,7 @@ export class TaskRunner {
     taskId: string,
     text: string,
     prompt: string,
-    opening: boolean,
+    opening: Opening | undefined,
   ): Promise<boolean> {
     const session = this.sessions.get(taskId)!;
     this.journal.save(
@@ -974,34 +1042,30 @@ export class TaskRunner {
     const attachments = await this.attachments.take(
       this.taskLifecycle.placeOf(this.journal.get(taskId)!),
     );
-    const from = this.teamwork.originOf(text);
-    const entryId = this.journal.addEntry(taskId, {
-      kind: 'user',
-      text,
-      ...(attachments.length > 0
-        ? { attachments: attachments.map((each) => this.attachmentRules.attachmentInfo(each)) }
-        : {}),
-      ...(from ? { from } : {}),
-    });
+    const entryId = this.addUserEntry(taskId, text, attachments);
     const rules = this.rules.forPlace(this.journal.get(taskId)!);
     const notebook = opening ? this.notebook.open(this.journal.get(taskId)!) : '';
     const scripts = opening ? await this.scripts.open(this.journal.get(taskId)!) : '';
     const toolsList = opening ? await this.toolsForScripts.open(this.journal.get(taskId)!) : '';
     const spec = opening ? this.spec.open(this.journal.get(taskId)!) : '';
-    const content = await this.promptContent(
-      taskId,
-      session,
-      `${notebook}${scripts}${toolsList}${spec}${this.ruleMatching.rulesBlock(rules)}${this.prompts.repeatNote(this.journal.get(taskId)!, text)}${prompt}`,
+    const steered = prompt.startsWith(STEER_PREFIX);
+    const recap = opening?.recap ?? '';
+    const draft = await this.draft(taskId, session, {
+      preamble: `${notebook}${scripts}${toolsList}${spec}${this.ruleMatching.rulesBlock(rules)}${this.prompts.repeatNote(this.journal.get(taskId)!, text)}${recap}`,
+      words: prompt,
+      said: opening?.said ?? (steered ? prompt : text),
       attachments,
-    );
-    this.turnWatch.started(taskId);
-    const [end, failure] = await session.prompt(content);
-    this.turnWatch.ended(taskId);
+      recap: recap !== '',
+      described: opening?.described ?? false,
+    });
+    const [end, failure] = await this.deliver(taskId, session, draft, steered);
     if (!failure && end.tokens) this.counted(taskId, session, end.tokens);
-    const task = this.journal.get(taskId)!;
     const stopRequested = this.stopRequests.delete(taskId);
     const interrupted = this.interrupts.get(taskId);
     this.interrupts.delete(taskId);
+    // The stop outweighs the steer, which has not gone out: both wait for the next prompt.
+    if (end?.unsent && stopRequested) await this.keepSteers(taskId, session, interrupted?.steer);
+    const task = this.journal.get(taskId)!;
     // Dismissed while it worked: the task is closed and its session gone, so how the turn ended no longer matters.
     if (task.status === 'closed') return false;
     if (failure) {
@@ -1049,6 +1113,175 @@ export class TaskRunner {
     return true;
   }
 
+  /** Whether the task's description is a person's own words, not those of a colleague, another task or the office. */
+  private describedByPerson(task: Task): boolean {
+    return (
+      !task.parentTaskId && !task.startedFrom && !task.startedByApp && task.prompt !== DESK_TITLE
+    );
+  }
+
+  /** Whether the agent did this itself in a turn, which shows that it read the prompt. */
+  private answers(activity: AgentActivity): boolean {
+    if (activity.type === 'message') return activity.role !== 'user';
+    return activity.type === 'tool' || activity.type === 'plan';
+  }
+
+  /**
+   * Prompts the session with what was not sent before, then the draft. A turn interrupted, stopped or dismissed while its
+   * prompt was put together is not prompted: an agent may drop a prompt cancelled that early, so it is kept whole for the
+   * next one, as is a turn that asks for a sign-in before the agent answered it. After any other failure a kept message
+   * is dropped, so it goes out once more at most.
+   */
+  private async deliver(
+    taskId: string,
+    session: AgentSession,
+    draft: Draft,
+    steered: boolean,
+  ): Promise<Result<TurnEnd, TurnFailure>> {
+    const kept = this.unsent.get(taskId);
+    const whole = kept ? this.afterKept(kept, draft, steered) : draft;
+    let result: Result<TurnEnd, TurnFailure>;
+    if (this.interrupts.has(taskId) || this.stopRequests.has(taskId)) {
+      result = Ok({ stopReason: 'cancelled', unsent: true });
+    } else {
+      this.turnWatch.started(taskId);
+      this.answered.delete(taskId);
+      result = await session.prompt(whole.content);
+      this.turnWatch.ended(taskId);
+    }
+    const [end, failure] = result;
+    // A closed task has no next prompt.
+    if (this.journal.get(taskId)!.status === 'closed') return result;
+    const signIn = isFailure(HarnessAuthenticationFailure)(failure);
+    // A sign-in that ran out partway through: the agent has the message, and may have acted on it.
+    const read = signIn && this.answered.has(taskId);
+    if (end?.unsent || (signIn && !read)) {
+      this.unsent.set(taskId, whole);
+    } else if (end) {
+      this.unsent.delete(taskId);
+      this.recapSent(taskId);
+    } else {
+      this.unsent.delete(taskId);
+      if (kept?.own && !read)
+        this.journal.record(taskId, {
+          type: 'notice',
+          severity: 'warning',
+          text: 'office:kept-message-dropped',
+        });
+    }
+    if (failure && whole.recap) this.startsOver(taskId);
+    return result;
+  }
+
+  /** The kept prompt then the new one. A steer says itself that it came later; any other message needs the note. */
+  private afterKept(kept: Draft, next: Draft, steered: boolean): Draft {
+    const marked =
+      steered || kept.content[0] === KEPT_NOTE_BLOCK
+        ? kept.content
+        : [KEPT_NOTE_BLOCK, ...kept.content];
+    return {
+      content: this.paragraphs(marked, next.content),
+      bare: this.paragraphs(kept.bare, next.bare),
+      ...this.together(kept, next),
+    };
+  }
+
+  private together(first: Draft, second: Draft): Pick<Draft, 'attachments' | 'recap' | 'own'> {
+    return {
+      attachments: [...first.attachments, ...second.attachments],
+      recap: first.recap || second.recap,
+      own: first.own || second.own,
+    };
+  }
+
+  private paragraphs(
+    first: readonly PromptContent[],
+    second: readonly PromptContent[],
+  ): readonly PromptContent[] {
+    return first.length > 0 && second.length > 0
+      ? [...first, BREAK, ...second]
+      : [...first, ...second];
+  }
+
+  /**
+   * Keeps the steer of a turn stopped before its prompt, and any that comes while its files are placed: an interrupt asked
+   * meanwhile is this turn's, and is not left for the next one.
+   */
+  private async keepSteers(taskId: string, session: AgentSession, first?: string): Promise<void> {
+    let steer = first;
+    // A dismissed task has no next prompt, and no folder to place files in.
+    while (steer !== undefined && this.journal.get(taskId)!.status !== 'closed') {
+      await this.keepSteer(taskId, session, steer);
+      steer = this.interrupts.get(taskId)?.steer;
+      this.interrupts.delete(taskId);
+    }
+    // So is a stop asked again meanwhile.
+    this.stopRequests.delete(taskId);
+  }
+
+  /** Adds a steer that did not go out to what was kept, with the files sent with it. */
+  private async keepSteer(taskId: string, session: AgentSession, steer: string): Promise<void> {
+    const attachments = await this.attachments.take(
+      this.taskLifecycle.placeOf(this.journal.get(taskId)!),
+    );
+    const words = `${STEER_PREFIX} ${steer}`;
+    const added = await this.draft(taskId, session, {
+      preamble: '',
+      words,
+      said: words,
+      attachments,
+      recap: false,
+      described: false,
+    });
+    // Dismissed while its files were placed: nothing of it is kept.
+    if (this.journal.get(taskId)!.status === 'closed') return;
+    this.addUserEntry(taskId, steer, attachments);
+    const kept = this.unsent.get(taskId)!;
+    this.unsent.set(taskId, {
+      content: this.paragraphs(kept.content, added.content),
+      bare: this.paragraphs(kept.bare, added.bare),
+      ...this.together(kept, added),
+    });
+  }
+
+  private addUserEntry(
+    taskId: string,
+    text: string,
+    attachments: readonly Attachment[],
+  ): string | undefined {
+    const from = this.teamwork.originOf(text);
+    return this.journal.addEntry(taskId, {
+      kind: 'user',
+      text,
+      ...(attachments.length > 0
+        ? { attachments: attachments.map((each) => this.attachmentRules.attachmentInfo(each)) }
+        : {}),
+      ...(from ? { from } : {}),
+    });
+  }
+
+  /** What was kept for the person handing over, cut to what the user said: the next one has their own opening. */
+  private keepOnlyUserWords(taskId: string): void {
+    const kept = this.unsent.get(taskId);
+    if (!kept) return;
+    if (kept.bare.length === 0) this.unsent.delete(taskId);
+    else this.unsent.set(taskId, { ...kept, content: kept.bare, recap: false });
+  }
+
+  /**
+   * A turn that carried the recap failed: the next one opens a new session, which is told the recap, rather than resuming
+   * one that may never have read it.
+   */
+  private startsOver(taskId: string): void {
+    const { sessionId, ...rest } = this.journal.get(taskId)!;
+    this.journal.save(rest);
+  }
+
+  private recapSent(taskId: string): void {
+    const { recap, ...rest } = this.journal.get(taskId)!;
+    if (recap !== undefined) this.journal.save(rest);
+  }
+
   /**
    * Whether the task is still idle in the session its turn ran in once its checkpoint is kept: a task stopped, closed or shut
    * down while the checkpoint was taken starts no next turn.
@@ -1086,7 +1319,7 @@ export class TaskRunner {
     });
     this.usage.record({
       floorId: task.floorId,
-      subject: this.subjectOf(task),
+      subject: this.journal.usageSubjectOf(task),
       tokens,
       warm: this.warm.has(session),
       run: this.runOf(session),
@@ -1108,70 +1341,65 @@ export class TaskRunner {
     // Like the journal, a compaction that ends after its task was closed or removed is not counted.
     const task = this.journal.get(taskId);
     if (!task || task.status === 'closed') return;
-    this.usage.recordCompaction({ floorId: task.floorId, subject: this.subjectOf(task), record });
-  }
-
-  private subjectOf(task: Task): UsageSubject {
-    return {
-      kind: this.sourceOf(task),
-      id: task.id,
-      title: task.title,
-      agentTypeId: task.agentTypeId,
-      ...(task.staffId ? { staffId: task.staffId } : {}),
-    };
-  }
-
-  /**
-   * Which source a task's tokens count against on the Usage page: an automation that loops, an app whose lead was asked,
-   * or a plain task. A sub-task counts with the work it is part of, so it follows the task at the root of its chain.
-   */
-  private sourceOf(task: Task): UsageSource {
-    const root = this.rootTask(task);
-    if (root.repeat) return 'automation';
-    if (root.startedByApp) return 'app';
-    return 'task';
-  }
-
-  /** The task at the top of a chain of sub-tasks: a task is its own root. */
-  private rootTask(task: Task): Task {
-    let root = task;
-    while (root.parentTaskId) {
-      const parent = this.journal.get(root.parentTaskId);
-      if (!parent) break;
-      root = parent;
-    }
-    return root;
+    this.usage.recordCompaction({
+      floorId: task.floorId,
+      subject: this.journal.usageSubjectOf(task),
+      record,
+    });
   }
 
   /**
    * The prompt with its attachments: images inline when the agent takes them; other files, and images it does not take, in
-   * the task's folder. One line tells the agent which label is which file and where it is.
+   * the task's folder. One line tells the agent which label is which file and where it is. Attachments already kept are put
+   * there again with the new ones, so that no name or label is used twice.
    */
-  private async promptContent(
+  private async draft(
     taskId: string,
     session: AgentSession,
-    text: string,
-    attachments: readonly Attachment[],
-  ): Promise<PromptContent[]> {
+    { preamble, words, said, attachments, recap, described }: Parts,
+  ): Promise<Draft> {
+    const before = this.unsent.get(taskId)?.attachments ?? [];
+    const all = [...before, ...attachments];
     const inline = session.acceptsImages
-      ? attachments.filter((each) => this.attachmentRules.attachmentKind(each) === 'image')
+      ? all.filter((each) => this.attachmentRules.attachmentKind(each) === 'image')
       : [];
-    const staged = attachments.filter((each) => !inline.includes(each));
+    const staged = all.filter((each) => !inline.includes(each));
+    // Gone once the task is dismissed, while its prompt is put together: there is nowhere to place files.
+    const folder = this.workspaces.get(taskId);
     const [paths, failure] =
-      staged.length > 0
-        ? await this.attachments.stage(this.workspaces.get(taskId)!, staged)
+      folder !== undefined && attachments.length > 0 && staged.length > 0
+        ? await this.attachments.stage(folder, staged)
         : [[], undefined];
     if (failure)
       this.journal.record(taskId, { type: 'notice', severity: 'warning', text: failure.message });
     const where = (index: number) => paths?.[staged.indexOf(attachments[index]!)];
-    return [
-      { type: 'text', text: this.attachmentRules.composeWithLegend(text, attachments, where) },
-      ...inline.map((each) => ({
+    const images = attachments
+      .filter((each) => inline.includes(each))
+      .map((each) => ({
         type: 'image' as const,
         mimeType: this.attachmentRules.imageMediaType(each),
         data: each.data,
-      })),
+      }));
+    const composed = (text: string): PromptContent[] => [
+      {
+        type: 'text',
+        text: this.attachmentRules.composeWithLegend(text, attachments, where, before),
+      },
+      ...images,
     ];
+    const renumbered = (text: string) =>
+      this.attachmentRules.numberedAfter(text, attachments, before);
+    // What the user just said ends the words; a brief ahead of it has labels of its own.
+    const ahead = said && words.endsWith(said) ? words.slice(0, -said.length) : '';
+    const spoken = said.replace(`${STEER_PREFIX} `, '');
+    return {
+      content: composed(`${preamble}${ahead}${renumbered(words.slice(ahead.length))}`),
+      bare: said || attachments.length > 0 ? composed(renumbered(said)) : [],
+      attachments,
+      recap,
+      own:
+        described || attachments.length > 0 || (spoken !== '' && !this.teamwork.originOf(spoken)),
+    };
   }
 
   private async sendQueuedMessages(taskId: string): Promise<boolean> {

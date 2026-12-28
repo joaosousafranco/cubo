@@ -291,6 +291,10 @@ describe('TranscriptEntryView', () => {
   describe('notices', () => {
     it.each([
       ['office:interrupted', 'Cubo stopped while this task was running. Restart it to continue.'],
+      [
+        'office:kept-message-dropped',
+        'A message held back earlier went with a turn that failed and will not be sent again. Send it again if you still need it.',
+      ],
       ['office:turn-interrupted', 'Interrupted. The task waits for your next message.'],
       [
         'office:packet-failed',

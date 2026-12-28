@@ -6,12 +6,13 @@ import { aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime, type FakeAgentSession } from '../../../../test/FakeAgentRuntime';
 import { FixedSettings } from '../../../../test/FixedSettings';
 import { TestModels } from '../../../../test/TestModels';
+import { flush } from '../../../../test/TestOffice';
 import { FixedClock, TEST_NOW } from '../../../../test/TestSystem';
 import type { Harness } from '../../models/Harness';
 import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import type { PermissionDecision } from '../../models/PermissionPolicy';
-import type { AgentSession } from '../../ports/AgentRuntime';
+import type { AgentSession, AgentSessionListener } from '../../ports/AgentRuntime';
 import type { HarnessRuntime } from '../../ports/HarnessRuntime';
 import { CompactingRuntime } from './CompactingRuntime';
 import { CONTINUE_MESSAGE } from './CompactingSession';
@@ -51,6 +52,7 @@ type Setup = {
   readonly session: AgentSession;
   readonly fake: FakeAgentSession;
   readonly activities: AgentActivity[];
+  readonly reaches: string[];
   readonly inner: FakeAgentRuntime;
   readonly runtime: CompactingRuntime;
 };
@@ -58,7 +60,7 @@ type Setup = {
 async function setup(
   compaction: CompactionSettings = BETWEEN_ONLY,
   harness: Harness = aHarness({ probe: PROBED }),
-  onPermission: () => Promise<PermissionDecision> = async () => ({ outcome: 'cancelled' }),
+  onPermission: AgentSessionListener['onPermission'] = async () => ({ outcome: 'cancelled' }),
 ): Promise<Setup> {
   const inner = new FakeAgentRuntime();
   const runtime = new CompactingRuntime(
@@ -68,16 +70,18 @@ async function setup(
     models.compaction,
   );
   const activities: AgentActivity[] = [];
+  const reaches: string[] = [];
   const [session] = await runtime.openSession({
     harness,
     cwd: '/work',
     instructions: 'You are Rita.',
     listener: {
       onActivity: (activity) => activities.push(activity),
+      onReach: () => reaches.push('reach'),
       onPermission,
     },
   });
-  return { session: session!, fake: inner.lastSession, activities, inner, runtime };
+  return { session: session!, fake: inner.lastSession, activities, reaches, inner, runtime };
 }
 
 const usage = (used: number, size = 1_000_000): AgentActivity => ({
@@ -126,6 +130,22 @@ describe('CompactingRuntime', () => {
           },
           { type: 'compacting', active: false },
         ],
+      });
+    });
+
+    it('does not send the prompt when the user stops it as soon as it is asked for, and says so', async () => {
+      // Arrange
+      const { session, fake } = await setup();
+
+      // Act
+      const turn = session.prompt([{ type: 'text', text: 'next' }]);
+      await session.cancel();
+      const [end] = await turn;
+
+      // Assert
+      expect({ prompts: fake.prompts, end }).toEqual({
+        prompts: [],
+        end: { stopReason: 'cancelled', unsent: true },
       });
     });
 
@@ -370,7 +390,7 @@ describe('CompactingRuntime', () => {
         ),
       }).toEqual({
         prompts: ['/compact'],
-        end: { stopReason: 'cancelled' },
+        end: { stopReason: 'cancelled', unsent: true },
         ours: [
           { type: 'compacting', active: true },
           { type: 'compacting', active: false },
@@ -400,7 +420,7 @@ describe('CompactingRuntime', () => {
         last: activities.at(-1),
       }).toEqual({
         prompts: ['/compact'],
-        end: { stopReason: 'cancelled', tokens: tokens(10) },
+        end: { stopReason: 'cancelled', tokens: tokens(10), unsent: true },
         compactions: 1,
         last: { type: 'compacting', active: false },
       });
@@ -427,7 +447,7 @@ describe('CompactingRuntime', () => {
         ),
       }).toEqual({
         prompts: ['/compact'],
-        end: { stopReason: 'cancelled' },
+        end: { stopReason: 'cancelled', unsent: true },
         ours: [
           { type: 'compacting', active: true },
           { type: 'compacting', active: false },
@@ -836,6 +856,7 @@ describe('CompactingRuntime', () => {
         instructions: '',
         listener: {
           onActivity: () => undefined,
+          onReach: () => undefined,
           onPermission: async () => ({ outcome: 'cancelled' }),
         },
       });
@@ -846,6 +867,17 @@ describe('CompactingRuntime', () => {
   });
 
   describe('the runtime', () => {
+    it('passes on that the agent reached for a tool', async () => {
+      // Arrange
+      const { fake, reaches } = await setup();
+
+      // Act
+      fake.reach();
+
+      // Assert
+      expect(reaches).toEqual(['reach']);
+    });
+
     it('passes everything but sessions through', async () => {
       // Arrange
       const { inner, runtime } = await setup();
@@ -873,6 +905,59 @@ describe('CompactingRuntime', () => {
         authenticated: ['harness-1:login'],
         shutDown: true,
       });
+    });
+  });
+
+  describe('a session that is to use no tool', () => {
+    it('is never compacted, however full its context', async () => {
+      // Arrange
+      const inner = new FakeAgentRuntime();
+      const runtime = new CompactingRuntime(
+        mock<HarnessRuntime>(inner),
+        new FixedSettings({ ...DEFAULT_SETTINGS, compaction: BETWEEN_ONLY }),
+        new FixedClock(),
+        models.compaction,
+      );
+      const [session] = await runtime.openSession({
+        harness: aHarness({ probe: PROBED }),
+        cwd: '/work',
+        instructions: 'You answer one question.',
+        toolless: true,
+        listener: {
+          onActivity: () => undefined,
+          onReach: () => undefined,
+          onPermission: async () => ({ outcome: 'cancelled' }),
+        },
+      });
+      inner.lastSession.emit(usage(900_000));
+
+      // Act
+      const prompted = session!.prompt([{ type: 'text', text: 'Which rules?' }]);
+      await flush();
+      inner.lastSession.finishTurn();
+      await prompted;
+
+      // Assert
+      expect(inner.lastSession.prompts).toEqual(['Which rules?']);
+    });
+  });
+
+  describe('a permission request', () => {
+    it('goes on with the full text that came beside it', async () => {
+      // Arrange
+      const asked: unknown[] = [];
+      const { inner } = await setup(BETWEEN_ONLY, aHarness({ probe: PROBED }), async (...given) => {
+        asked.push(...given);
+        return { outcome: 'cancelled' };
+      });
+      const request = { id: 'p1', title: 'Run tests', options: [] };
+      const reviewInput = { title: 'Run tests', input: { command: 'npm test' } };
+
+      // Act
+      await inner.lastSession.requestPermission(request, reviewInput);
+
+      // Assert
+      expect(asked).toEqual([request, reviewInput]);
     });
   });
 });

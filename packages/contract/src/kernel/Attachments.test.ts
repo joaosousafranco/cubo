@@ -112,6 +112,20 @@ describe('Attachments', () => {
     });
   });
 
+  describe('numberedAfter', () => {
+    it('moves a message’s labels past those of the attachments before, and leaves a label it has nothing for', () => {
+      // Act
+      const text = attachments.numberedAfter(
+        'Compare {image 1} with {file 1}, not {file 2}',
+        [image(), file()],
+        [image('old.png'), file()],
+      );
+
+      // Assert
+      expect(text).toBe('Compare {image 2} with {file 2}, not {file 2}');
+    });
+  });
+
   describe('composeWithLegend', () => {
     it('adds one line naming each attachment by its label, with where a file was put', () => {
       // Act
@@ -133,6 +147,19 @@ describe('Attachments', () => {
 
       // Assert
       expect(text).toBe('See\n\n[Attached to this message, in order: {image 1} shot.png.]');
+    });
+
+    it('numbers its labels after the attachments that go before it, and leaves the text as it is', () => {
+      // Act
+      const text = attachments.composeWithLegend('RULE {file 1}', [image(), file()], undefined, [
+        image('old.png'),
+        file(),
+      ]);
+
+      // Assert
+      expect(text).toBe(
+        'RULE {file 1}\n\n[Attached to this message, in order: {image 2} shot.png; {file 2} notes.txt.]',
+      );
     });
 
     it('leaves a message without attachments as it is', () => {

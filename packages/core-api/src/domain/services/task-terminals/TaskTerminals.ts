@@ -9,6 +9,8 @@ import type {
 } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorTerminals } from '../floor-terminals/FloorTerminals';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PermissionDesk } from '../permission-desk/PermissionDesk';
 
 /** Who a task's terminals are opened by and where. */
 export type TerminalOwner = {
@@ -20,11 +22,14 @@ export type TerminalOwner = {
 
 /**
  * The terminals agents open through the protocol: each command runs in a tab of its floor, opened by the agent, where the
- * user watches it. An agent reaches only the tabs it opened.
+ * user watches it. An agent reaches only the tabs it opened. A command the office refuses starts nothing.
  */
 @Injectable()
 export class TaskTerminals {
-  constructor(private readonly terminals: FloorTerminals) {}
+  constructor(
+    private readonly terminals: FloorTerminals,
+    private readonly permissions: PermissionDesk,
+  ) {}
 
   /** Whether a command the task's agent started still runs in one of its terminals. */
   busy(taskId: string): boolean {
@@ -44,6 +49,11 @@ export class TaskTerminals {
       limits.has(terminalId) ? Ok(terminalId) : Fail(new TerminalNotFoundFailure(terminalId));
     return {
       create: async (run: AgentTerminalRun) => {
+        const [, refused] = await this.permissions.checkCommand(owner.taskId, {
+          title: [run.command, ...run.args].join(' '),
+          ...run.words,
+        });
+        if (refused) return Fail(refused);
         const [tab, failure] = await this.terminals.start(
           owner.floorId,
           { kind: 'agent', taskId: owner.taskId, name: owner.name },

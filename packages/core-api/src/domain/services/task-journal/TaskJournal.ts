@@ -12,6 +12,7 @@ import type { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
+import type { UsageSubject } from '../../models/UsageEntry';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -65,6 +66,22 @@ export class TaskJournal {
   /** The task a sub-task belongs to; none for a task that is not a sub-task, or whose parent is gone. */
   parentOf(task: Pick<Task, 'parentTaskId'>): Task | undefined {
     return task.parentTaskId ? this.tasks.get(task.parentTaskId) : undefined;
+  }
+
+  /**
+   * What a task's tokens count against on the Usage page: an automation that loops, an app whose lead was asked, or a
+   * plain task. A sub-task counts with the work it is part of, so it follows the task at the root of its chain.
+   */
+  usageSubjectOf(task: Task): UsageSubject {
+    let root = task;
+    for (let parent = this.parentOf(root); parent; parent = this.parentOf(root)) root = parent;
+    return {
+      kind: root.repeat ? 'automation' : root.startedByApp ? 'app' : 'task',
+      id: task.id,
+      title: task.title,
+      agentTypeId: task.agentTypeId,
+      ...(task.staffId ? { staffId: task.staffId } : {}),
+    };
   }
 
   /** Calls `listener` each time a task that was open is saved closed. */

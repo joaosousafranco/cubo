@@ -17,11 +17,19 @@
  *   fake: term <npm script>               runs `npm run <script>` in an office terminal, kills it, answers with the result
  *   fake: grow-context [<steps>]          works in steps (10 by default), each a tool call that fills 10% of the context
  *   fake: crash                           the agent process exits
+ *   fake: subagent                        announces a subagent's session
+ *   fake: fs <read|write>                 reads or writes a file through the office, and answers either way
+ *   fake: full-context                    reports a nearly full context, and answers unless it is cancelled
  *   fake: stray                           asks permission for a session the office does not know
  *   fake: late-update                     ends the turn, then reports usage once more a little later
  *   fake: fail                            the turn fails with "The fake agent failed"
  *   fake: slow                            the turn runs until it is cancelled
  *   fake: permission                      asks permission to run tests; answers "Tests pass." or "Skipped."
+ *   fake: command-permission              asks permission to run `git push`, with the command in its input
+ *   fake: bare-permission                 shows a change as a call starts, then asks permission by its id alone
+ *   fake: long-permission                 the same, with a change too long for the office to keep
+ *   fake: report-change                   shows a change as a call starts, and ends the turn
+ *   fake: ask-about-change                asks permission by the id of that call, in a later turn
  *   fake: refuse                          echoes, and ends the turn as a refusal
  * Any other `fake:` command fails the turn, so a typo is never mistaken for plain text.
  *
@@ -62,6 +70,7 @@ const promptsSeen = new Map<string, number>();
 const toolServers = new Map<string, acp.McpServer[]>();
 /** The folder each session works in, for the prompts that change files there. */
 const sessionFolders = new Map<string, string>();
+const sessionMetas = new Map<string, unknown>();
 const cancelled = new Set<string>();
 /** How full each session's context is, for the prompts that grow and compact it. */
 const contextUsed = new Map<string, number>();
@@ -371,6 +380,7 @@ acp
     rememberSystemPrompt(sessionId, params.systemPrompt);
     toolServers.set(sessionId, params.mcpServers);
     sessionFolders.set(sessionId, params.cwd);
+    sessionMetas.set(sessionId, params._meta);
     return { sessionId, ...sessionShape() };
   })
   .onRequest(acp.methods.agent.session.list, ({ params }) => {
@@ -425,6 +435,10 @@ acp
   })
   .onRequest(acp.methods.agent.session.setConfigOption, ({ params, client }) => {
     if (params.value === 'broken') throw acp.RequestError.invalidParams({}, 'Unknown model');
+    // With FAKE_ACP_MODE_KEPT, the harness answers a change of mode with the mode it kept instead.
+    if (params.configId === 'mode' && env.FAKE_ACP_MODE_KEPT === '1') {
+      return { configOptions: [MODE_OPTION('auto'), MODEL_OPTION('fast')] };
+    }
     if (params.configId === 'mode') {
       sessionModes.set(params.sessionId, String(params.value));
       return { configOptions: [MODE_OPTION(String(params.value)), MODEL_OPTION('fast')] };
@@ -600,6 +614,34 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
+    if (command?.name === 'session-meta') {
+      const meta = JSON.stringify(sessionMetas.get(sessionId) ?? null);
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: meta } });
+      return { stopReason: 'end_turn' };
+    }
+    const fs = command?.name === 'fs' ? /^(read|write)$/.exec(command.args) : null;
+    if (fs) {
+      const path = join(process.cwd(), 'notes.txt');
+      const asked =
+        fs[1] === 'read'
+          ? client.request(acp.methods.client.fs.readTextFile, { sessionId, path })
+          : client.request(acp.methods.client.fs.writeTextFile, { sessionId, path, content: 'x' });
+      await asked.catch(() => undefined);
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'full-context') {
+      cancelled.delete(sessionId);
+      await say({ sessionUpdate: 'usage_update', used: CONTEXT_WINDOW - 1, size: CONTEXT_WINDOW });
+      await sleep(20);
+      if (cancelled.delete(sessionId)) return { stopReason: 'cancelled' };
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Full.' } });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'subagent') {
+      await say({ sessionUpdate: 'subagent_update', sessionId: `${sessionId}-child` });
+      return { stopReason: 'end_turn' };
+    }
     if (command?.name === 'crash') process.exit(7);
     if (command?.name === 'stray') {
       const answer = await client.request(acp.methods.client.session.requestPermission, {
@@ -649,6 +691,48 @@ acp
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: allowed ? 'Tests pass.' : 'Skipped.' },
       });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'command-permission') {
+      await client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: {
+          toolCallId: 'tool-3',
+          title: 'Publish',
+          kind: 'execute',
+          rawInput: { command: 'git push' },
+        },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+      });
+      return { stopReason: 'end_turn' };
+    }
+    // As a harness does that shows a change as the call starts and then asks by its id alone.
+    const shown = (newText: string) =>
+      say({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool-2',
+        title: 'Edit files',
+        kind: 'edit',
+        status: 'pending',
+        content: [{ type: 'diff', path: '/work/a.ts', oldText: 'a', newText }],
+      });
+    const askedById = () =>
+      client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: { toolCallId: 'tool-2', kind: 'edit' },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+      });
+    if (command?.name === 'bare-permission' || command?.name === 'long-permission') {
+      await shown(command.name === 'long-permission' ? 'b'.repeat(70_000) : 'b');
+      await askedById();
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'report-change') {
+      await shown('b');
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'ask-about-change') {
+      await askedById();
       return { stopReason: 'end_turn' };
     }
     // A command it does not know, or one written wrong, fails loudly rather than being echoed as plain text.

@@ -9,6 +9,7 @@ import { ConnectorCallFailure } from '../../models/ConnectorCallFailure';
 import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
 import { InvalidConnectorFailure } from '../../models/InvalidConnectorFailure';
 import type { PermissionDecision } from '../../models/PermissionPolicy';
+import type { ReviewInput } from '../../models/ReviewInput';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest } from '../../models/Task';
 import type { ConnectorCall } from '../../ports/ConnectorClients';
@@ -54,6 +55,7 @@ function service(options: Options = {}) {
   const calls: { connector: string; call: ConnectorCall; secret: string | undefined }[] = [];
   const asked: string[] = [];
   const requests: Omit<PermissionRequest, 'requestedAt'>[] = [];
+  const reviewInputs: (ReviewInput | undefined)[] = [];
   const connectorsService = new ConnectorsService(
     connectors,
     secrets,
@@ -68,7 +70,12 @@ function service(options: Options = {}) {
       },
     },
     mock<PermissionDesk>({
-      ask: async (taskId: string, request: Omit<PermissionRequest, 'requestedAt'>) => {
+      ask: async (
+        taskId: string,
+        request: Omit<PermissionRequest, 'requestedAt'>,
+        reviewInput?: ReviewInput,
+      ) => {
+        reviewInputs.push(reviewInput);
         asked.push(`${taskId} ${request.title} ${request.detail}`);
         requests.push(request);
         return options.decision ?? { outcome: 'selected', optionId: 'allow' };
@@ -83,7 +90,8 @@ function service(options: Options = {}) {
     new FixedClock(),
     models.connectorRules,
   );
-  return { connectorsService, connectors, secrets, events, looked, calls, asked, requests };
+  const found = { connectorsService, connectors, secrets, events, looked, calls, asked, requests };
+  return { ...found, reviewInputs };
 }
 
 describe('ConnectorsService', () => {
@@ -563,6 +571,25 @@ describe('ConnectorsService', () => {
 
       // Assert
       expect(requests.map((r) => r.actionKind)).toEqual(['outside']);
+    });
+
+    it('gives the rule reviewer the whole input of a write, which the card cuts', async () => {
+      // Arrange
+      const asking = { ...SAVED, writes: 'ask' as const };
+      const { connectorsService, requests, reviewInputs } = service({ connectors: [asking] });
+      const input = { title: 'b'.repeat(5_000) };
+
+      // Act
+      await connectorsService.call('task-1', 'Tracker', 'create_issue', input);
+
+      // Assert
+      expect(reviewInputs).toEqual([
+        {
+          title: 'Tracker: create_issue',
+          input: { connection: 'Tracker', operation: 'create_issue', arguments: input },
+        },
+      ]);
+      expect(requests.map((request) => request.detail?.length)).toEqual([2_000]);
     });
 
     it('neither asks nor marks a request for a read, even when writes ask', async () => {

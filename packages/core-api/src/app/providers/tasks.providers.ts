@@ -11,6 +11,7 @@ import { OfficeOracle } from '../../domain/services/office-oracle/OfficeOracle';
 import { OfficeQueries } from '../../domain/services/office-queries/OfficeQueries';
 import { PermissionDesk } from '../../domain/services/permission-desk/PermissionDesk';
 import { ReviewDesk } from '../../domain/services/review-desk/ReviewDesk';
+import { RuleReviewer } from '../../domain/services/rule-reviewer/RuleReviewer';
 import { ChatContexts } from '../../domain/services/session-contexts/ChatContexts';
 import { WorkshopContexts } from '../../domain/services/session-contexts/WorkshopContexts';
 import { SettingsService } from '../../domain/services/settings-service/SettingsService';
@@ -48,6 +49,7 @@ export const tasksProviders: Provider[] = [
   NoticeBoard,
   OfficeBootstrap,
   OfficeOracle,
+  RuleReviewer,
   OfficeQueries,
   PermissionDesk,
   ReviewDesk,

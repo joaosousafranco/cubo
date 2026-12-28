@@ -247,6 +247,25 @@ describe('Workshops', () => {
       ],
     });
 
+    it('shows a question without the words that are only for matching limits', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+
+      // Act
+      const asked = {
+        ...question('q'),
+        command: 'echo secret-command',
+        commandContext: ['secret-context'],
+        otherShell: true,
+      };
+      void runtime.lastSession.requestPermission(asked);
+
+      // Assert
+      expect(JSON.stringify(workshops.list()[0]?.question)).not.toContain('secret-');
+      expect(workshops.list()[0]?.question).not.toHaveProperty('otherShell');
+    });
+
     it('holds a question as a card until the user picks an answer', async () => {
       // Arrange
       const { workshops, runtime } = setup();
