@@ -1501,4 +1501,46 @@ describe('PermissionDesk', () => {
       });
     });
   });
+
+  describe('the full text of a request', () => {
+    it('is in no stored task, transcript or director’s question, whether it waits or goes ahead', async () => {
+      // Arrange
+      const tasks = new InMemoryRepository([aTask({ status: 'working' })]);
+      const transcripts = new InMemoryTranscriptStore();
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        tasks,
+        transcripts,
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const answerMidTurn = vi.fn(async (): Promise<MidTurnDecision> => ({ kind: 'user' }));
+      const permissions = deskOf(journal, clock, { answerMidTurn });
+      const reviewInput = { title: 'Run tests', input: { command: 'only-for-the-reviewer' } };
+
+      // Act
+      void permissions.ask('task-1', REQUEST, reviewInput);
+      await flush();
+      const waiting = JSON.stringify([tasks.all(), journal.get('task-1')]);
+      permissions.answer('task-1', 'ok');
+      void permissions.ask('task-1', { ...REQUEST, question: true }, reviewInput);
+      await flush();
+
+      // Assert
+      expect(answerMidTurn).toHaveBeenCalledOnce();
+      expect(
+        JSON.stringify([
+          waiting,
+          tasks.all(),
+          await transcripts.load('floor-1', 'task-1'),
+          answerMidTurn.mock.calls,
+        ]),
+      ).not.toContain('only-for-the-reviewer');
+    });
+  });
 });

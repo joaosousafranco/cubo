@@ -15,6 +15,8 @@ import { z } from 'zod';
 
 import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
+import type { ReviewInput } from '../../domain/models/ReviewInput';
+import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from '../../domain/models/RuleReviewPolicy';
 import type { AgentPermissionRequest, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
 
@@ -39,13 +41,8 @@ export type ControlTargets = {
 };
 
 const text = z.string().nullish();
-/** The keys a harness describes a command with: what a limit does not read. */
-const DESCRIPTION_KEYS = ['description', 'command_description'];
-
 /** The fields a command's arguments may be sent under, apart from the command itself. */
 const ARGUMENT_KEYS = ['args', 'arguments', 'argv', 'flags', 'options', 'subcommand'];
-/** A number under one of these says how long to wait, and is no word of the arguments. */
-const TIMEOUT_KEYS = ['timeout', 'timeoutMs', 'timeout_ms'];
 
 const inputRecord = z.record(z.string(), z.unknown());
 
@@ -256,6 +253,19 @@ export class ACPTranslation {
       ...(detail ? { detail } : {}),
       ...(paths.length > 0 ? { paths } : {}),
       ...this.commandWordsOf(toolCall),
+    };
+  }
+
+  /** The whole of what a request would do, nothing cut, for the rule reviewer alone. */
+  reviewInputFrom({ toolCall }: acp.RequestPermissionRequest): ReviewInput {
+    const { title, name, rawInput, content, locations, _meta } = toolCall;
+    const tool = claudeMeta.safeParse(_meta).data?.claudeCode.toolName ?? name;
+    return {
+      title: title ?? name ?? 'Permission requested',
+      ...(tool ? { tool } : {}),
+      ...(rawInput === undefined || rawInput === null ? {} : { input: rawInput }),
+      ...(content?.length ? { content } : {}),
+      ...(locations?.length ? { locations } : {}),
     };
   }
 

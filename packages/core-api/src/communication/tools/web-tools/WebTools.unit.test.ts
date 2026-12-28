@@ -1,11 +1,17 @@
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
-import { aFloor } from '../../../../test/builders';
+import { aFloor, aTask } from '../../../../test/builders';
 import { FakeBrowserEngines, type FakeBrowserPage } from '../../../../test/FakeBrowserEngines';
+import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { listeningOffice } from '../../../../test/ListeningOffice';
 import { TestModels } from '../../../../test/TestModels';
-import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/TestSystem';
+import {
+  FixedClock,
+  ReadableDigest,
+  RecordingEvents,
+  SequentialIds,
+} from '../../../../test/TestSystem';
 import type { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
 import type { BrowserOpener } from '../../../domain/models/Browser';
 import type { Floor } from '../../../domain/models/Floor';
@@ -13,8 +19,19 @@ import {
   FILE_ADDRESS_REFUSAL,
   OFFICE_ADDRESS_REFUSAL,
 } from '../../../domain/models/OfficeAddresses';
+import { RuleReviewing } from '../../../domain/models/RuleReviewing';
+import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
+import type { StaffMember } from '../../../domain/models/StaffMember';
+import type { OfficeSecrets } from '../../../domain/ports/OfficeSecrets';
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
-import type { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
+import type { OfficeOracle } from '../../../domain/services/office-oracle/OfficeOracle';
+import type { PermissionDesk } from '../../../domain/services/permission-desk/PermissionDesk';
+import { RuleReviewer } from '../../../domain/services/rule-reviewer/RuleReviewer';
+import type { RulesService } from '../../../domain/services/rules-service/RulesService';
+import type { TaskJournal } from '../../../domain/services/task-journal/TaskJournal';
+import type { LiveAction } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
+import { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
+import type { UsageLedger } from '../../../domain/services/usage-ledger/UsageLedger';
 import type { OfficeTool } from '../office-tool/OfficeTool';
 import { PageScripts } from './PageScripts';
 import { WebKeys } from './WebKeys';
@@ -72,11 +89,13 @@ function setup({
   seated = true,
   floorId = 'floor-1',
   approve,
+  realAccess,
   limit,
 }: {
   seated?: boolean;
   floorId?: string;
   approve?: (title: string) => boolean;
+  realAccess?: TaskTerminalAccess;
   limit?: string;
 } = {}) {
   const floors = new InMemoryRepository<Floor>([aFloor()]);
@@ -91,16 +110,18 @@ function setup({
     models.browser,
   );
   const asked: { title: string; detail: string }[] = [];
-  const access = mock<TaskTerminalAccess>({
+  const live: (LiveAction | undefined)[] = [];
+  const faked = mock<TaskTerminalAccess>({
     seat: async () => (seated ? { floorId, name: 'Ada', cwd: '/work' } : undefined),
-    decide: async (_taskId: string, title: string, detail: string) => {
+    decide: async (_taskId: string, title: string, detail: string, action?: LiveAction) => {
+      live.push(action);
       asked.push({ title, detail });
       return limit ? { allowed: false, limit } : { allowed: approve ? approve(title) : true };
     },
   });
   const sleeps: number[] = [];
   const tools = new Map(
-    new PromptWebTools(browsers, access, async (ms) => {
+    new PromptWebTools(browsers, realAccess ?? faked, async (ms) => {
       sleeps.push(ms);
     })
       .tools()
@@ -118,7 +139,7 @@ function setup({
     answering(engines.page(), answers);
     return { tab, page: engines.page() };
   };
-  return { browsers, engines, asked, sleeps, call, userTab, names: [...tools.keys()] };
+  return { browsers, engines, asked, live, sleeps, call, userTab, names: [...tools.keys()] };
 }
 
 const ok = (text: string) => ({ text, isError: false });
@@ -918,6 +939,59 @@ describe('WebTools', () => {
     });
   });
 
+  describe('the element a key goes to', () => {
+    it.each<[string, Answers, object]>([
+      [
+        'the element with focus',
+        { focused: { label: '- button "Delete account" [ref=4]' } },
+        { focus: '- button "Delete account" [ref=4]' },
+      ],
+      [
+        'a frame it cannot see into',
+        { focused: { label: '- iframe', unread: true } },
+        {
+          focus: '- iframe',
+        },
+      ],
+      ['nothing, when the page does not say', { focused: undefined }, {}],
+    ])('tells the reviewer %s', async (_case, answers, told) => {
+      // Arrange
+      const { call, live, userTab } = setup();
+      await userTab(answers);
+
+      // Act
+      await call('web_press', { key: 'Enter' });
+
+      // Assert
+      const unread = !('focused' in answers && answers.focused) || _case.startsWith('a frame');
+      expect(live).toEqual([
+        {
+          tool: 'web_press',
+          input: { address: 'http://localhost:3000/orders', key: 'Enter', ...told },
+          ...(unread ? { unread: true } : {}),
+        },
+      ]);
+    });
+  });
+
+  it('reads the element a key goes to as far as the reviewer is sent', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const limits: unknown[] = [];
+    await userTab({
+      focused: (command: { limit?: unknown }) => {
+        limits.push(command.limit);
+        return { label: '- textbox "Body" [ref=2]' };
+      },
+    });
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(limits).toEqual([MAX_REVIEW_INPUT]);
+  });
+
   describe('select', () => {
     const SELECT = { ...BUTTON, label: '- combobox "Status" [ref=3]' };
 
@@ -1245,5 +1319,147 @@ describe('WebTools', () => {
         1,
       ]);
     });
+  });
+});
+
+describe('WebTools, what the rule reviewer is given', () => {
+  const FIELD = { ...BUTTON, label: '- textbox "Search" [ref=3]' };
+  const answers = {
+    point: FIELD,
+    focus: { found: true, editable: true },
+    select: { found: true, chosen: ['eu'], missing: [] },
+    focused: { label: FIELD.label },
+  };
+
+  it.each<[string, string, object, object]>([
+    ['web_click', 'web_click', { ref: 3 }, { label: FIELD.label, double: false }],
+    ['a double click', 'web_click', { ref: 3, double: true }, { label: FIELD.label, double: true }],
+    [
+      'web_type',
+      'web_type',
+      { ref: 3, text: 'shoes' },
+      { label: FIELD.label, text: 'shoes', append: false, submit: false },
+    ],
+    [
+      'web_type that appends and submits',
+      'web_type',
+      { ref: 3, text: 'shoes', append: true, submit: true },
+      { label: FIELD.label, text: 'shoes', append: true, submit: true },
+    ],
+    ['web_press', 'web_press', { key: 'Enter' }, { key: 'Enter', focus: FIELD.label }],
+    [
+      'web_select',
+      'web_select',
+      { ref: 3, values: ['eu'] },
+      { label: FIELD.label, values: ['eu'] },
+    ],
+    ['web_eval', 'web_eval', { expression: 'document.title' }, { expression: 'document.title' }],
+    ['web_go', 'web_go', { url: 'back' }, { to: 'back' }],
+  ])('tells the page address and each part of %s apart', async (_case, name, input, parts) => {
+    // Arrange
+    const { call, userTab, live } = setup();
+    const { tab } = await userTab(answers);
+
+    // Act
+    await call(name, input);
+
+    // Assert
+    expect(live).toEqual([{ tool: name, input: { address: tab.url, ...parts } }]);
+  });
+
+  it('tells the address and the title of the tab web_close closes', async () => {
+    // Arrange
+    const { call, userTab, live, browsers } = setup();
+    await userTab(answers);
+    const [open] = browsers.list('floor-1');
+
+    // Act
+    await call('web_close');
+
+    // Assert
+    expect(live).toEqual([
+      { tool: 'web_close', input: { address: open!.url, pageTitle: open!.title } },
+    ]);
+  });
+
+  it.each<[object, string]>([
+    [{ url: 'localhost:3000/pay' }, 'localhost:3000/pay'],
+    [{}, 'A blank page'],
+  ])('tells where web_open with %j goes', async (input, address) => {
+    // Arrange
+    const { call, live } = setup();
+
+    // Act
+    await call('web_open', input);
+
+    // Assert
+    expect(live).toEqual([{ tool: 'web_open', input: { address } }]);
+  });
+
+  it('asks the model again for the same web_type, with submit and without', async () => {
+    // Arrange
+    const task = aTask();
+    const askMeasured = vi.fn<OfficeOracle['askMeasured']>(async () =>
+      Ok({ text: '{"rules":[],"reason":"Typing."}', ms: 1 }),
+    );
+    const reviewer = new RuleReviewer(
+      mock<RulesService>({
+        sentenceRulesFor: () => [
+          {
+            id: 'rule-1',
+            kind: 'sentence',
+            title: 'Publishing',
+            text: 'Ask me before anything is published',
+            outcome: 'ask',
+            builtIn: false,
+            createdAt: '2026-12-27T10:00:00.000Z',
+          },
+        ],
+        version: 1,
+      }),
+      new RuleReviewing(models.payloadSecrets),
+      mock<OfficeOracle>({ askMeasured }),
+      new FixedSettings(),
+      mock<OfficeSecrets>({ list: async () => Ok([]) }),
+      new ReadableDigest(),
+      new SequentialIds(),
+      new FixedClock(),
+      mock<UsageLedger>(),
+      mock<TaskJournal>({ get: () => task }),
+      models.taskLifecycle,
+    );
+    const permissions = mock<PermissionDesk>({
+      ask: async (...[, request, reviewInput]: Parameters<PermissionDesk['ask']>) => {
+        await reviewer.check(
+          task,
+          { ...request, requestedAt: '2026-12-27T10:00:00.000Z' },
+          'network',
+          new AbortController().signal,
+          reviewInput,
+        );
+        return { outcome: 'selected', optionId: 'allow' };
+      },
+    });
+    const access = new TaskTerminalAccess(
+      mock<TaskJournal>({ get: () => task }),
+      new InMemoryRepository<Floor>([aFloor()]),
+      new InMemoryRepository<StaffMember>([]),
+      permissions,
+      new SequentialIds(),
+      models.taskLifecycle,
+    );
+    const { call, userTab } = setup({ realAccess: access });
+    await userTab(answers);
+
+    // Act
+    await call('web_type', { ref: 3, text: 'shoes' });
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    const sent = askMeasured.mock.calls.map(([asked]) => asked.instruction);
+    expect(sent).toHaveLength(3);
+    expect(sent[0]).toContain('"submit":false');
+    expect(sent[1]).toContain('"submit":true');
   });
 });

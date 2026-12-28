@@ -21,7 +21,8 @@ import { CompactingSession, ContextWatch } from './CompactingSession';
 
 /**
  * The agent runtime whose sessions compact their context when it grows over the user's limits: every session, a task's, a
- * chat's or a workshop's, opens through it.
+ * chat's or a workshop's, opens through it. Only a session that is to use no tool is left as it is: its one question is
+ * answered from all of what it was sent, never from a summary, and nothing it does is hidden while it compacts.
  */
 @Injectable()
 export class CompactingRuntime implements AgentRuntime {
@@ -33,6 +34,7 @@ export class CompactingRuntime implements AgentRuntime {
   ) {}
 
   async openSession(request: SessionRequest): Promise<Result<AgentSession, ConnectionFailure>> {
+    if (request.toolless) return this.inner.openSession(request);
     const watch = new ContextWatch(request.harness, request.listener);
     const [session, failure] = await this.inner.openSession({
       ...request,

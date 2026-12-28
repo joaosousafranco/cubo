@@ -1,3 +1,4 @@
+import { MixedRunShape } from './MixedRunShape';
 import { PayloadSecrets } from './PayloadSecrets';
 
 const secrets = new PayloadSecrets();
@@ -492,5 +493,47 @@ describe('PayloadSecrets', () => {
       // Assert
       expect(result).toEqual({ text: 'a b c', hidden: 0 });
     });
+  });
+
+  describe('error handling, a JSON web token', () => {
+    const METHODS: readonly [string, (text: string) => string][] = [
+      ['hide', (text) => secrets.hide(text, []).text],
+      ['hideKnown', (text) => secrets.hideKnown(text, [])],
+    ];
+    const token = `eyJ${'a'.repeat(4_000)}.bbbbbbbb.cccccccc`;
+
+    it.each(METHODS)('%s hides one however long its header is', (_name, hide) => {
+      // Act
+      const shown = hide(`before ${token} after`);
+
+      // Assert
+      expect(shown).toBe('before [hidden] after');
+    });
+
+    it.each(METHODS)('%s hides one glued after other text', (_name, hide) => {
+      // Act
+      const shown = [hide(`id-${token}`), hide(`-eyJ-eyJ.${token}`), hide(`a.${token}`)];
+
+      // Assert
+      expect(shown).toEqual(['id-[hidden]', '-eyJ-eyJ.[hidden]', 'a.[hidden]']);
+    });
+  });
+});
+
+describe('PayloadSecrets, keys told from names by what they hold', () => {
+  it('looks for both through MixedRunShape, which reads each run once', () => {
+    // Arrange
+    const replaced = vi.spyOn(MixedRunShape.prototype, 'replaced');
+    const apiKey = `sk-${'Ab1x'.repeat(10)}`;
+    const chatToken = `xoxb-${'1234567890'.repeat(3)}`;
+
+    // Act
+    secrets.hideKnown(`${apiKey} ${chatToken}`, []);
+
+    // Assert
+    expect(replaced.mock.results.map(({ value }) => value)).toEqual([
+      `[hidden] ${chatToken}`,
+      '[hidden] [hidden]',
+    ]);
   });
 });

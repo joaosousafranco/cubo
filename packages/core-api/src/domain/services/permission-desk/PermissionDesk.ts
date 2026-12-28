@@ -14,6 +14,7 @@ import {
   PermissionPolicy,
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
+import type { ReviewInput } from '../../models/ReviewInput';
 import type {
   CommandWords,
   PermissionOption,
@@ -94,9 +95,14 @@ export class PermissionDesk {
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
+  /**
+   * `_reviewInput` is the request's full text, for the rule reviewer alone, which the desk does not ask yet. It is kept
+   * off the request so that nothing that stores, shows or tells a request can carry it.
+   */
   async ask(
     taskId: string,
     request: Omit<PermissionRequest, 'requestedAt'> & CommandWords,
+    _reviewInput?: ReviewInput,
   ): Promise<PermissionDecision> {
     const task = this.journal.get(taskId);
     if (!task) {

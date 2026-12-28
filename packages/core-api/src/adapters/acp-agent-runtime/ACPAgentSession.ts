@@ -41,6 +41,7 @@ export class ACPAgentSession implements AgentSession {
     private readonly onClose: () => void,
     private readonly errors: ACPErrors,
     private readonly translation: ACPTranslation,
+    private readonly onTurnEnd: () => void,
   ) {
     this.id = setup.id;
     this.harnessId = setup.harnessId;
@@ -66,6 +67,7 @@ export class ACPAgentSession implements AgentSession {
       : blocks;
     this.preamble = undefined;
     const [response, failure] = await this.connection.prompt({ sessionId: this.id, prompt });
+    this.onTurnEnd();
     if (failure) {
       // An agent whose sign-in ran out opens sessions but asks for a sign-in on the first prompt: that stays a sign-in.
       const message = this.errors.messageOf(failure.error);

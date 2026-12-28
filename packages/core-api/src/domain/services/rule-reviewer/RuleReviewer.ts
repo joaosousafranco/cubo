@@ -4,9 +4,10 @@ import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import { isFailure } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
+import type { ReviewInput } from '../../models/ReviewInput';
 import type { Rule } from '../../models/Rule';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { type ReviewRule, RuleReviewing } from '../../models/RuleReviewing';
+import { type ReviewedAction, RuleReviewing } from '../../models/RuleReviewing';
 import {
   REUSE_DECISIONS,
   REVIEW_TIER,
@@ -16,6 +17,8 @@ import {
 } from '../../models/RuleReviewPolicy';
 import type { RuleReviewVerdict } from '../../models/RuleReviewVerdict';
 import type { PermissionRequest, Task } from '../../models/Task';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeSecrets } from '../../ports/OfficeSecrets';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -34,12 +37,27 @@ import { UsageLedger } from '../usage-ledger/UsageLedger';
 /** A check that came to a verdict: the only kind that is kept. */
 type Decision = Extract<RuleReviewVerdict, { kind: 'none' | 'block' | 'ask' }>;
 
-/** What a task's checks have used and decided, held while the office runs. */
+/** What a task's checks have decided, held while the office runs. */
 type TaskReviews = {
   rulesVersion: number;
-  checks: number;
   readonly decisions: Map<string, Decision>;
 };
+
+/** One request to check, as both askings of it see it. */
+type Asked = {
+  readonly task: Task;
+  readonly request: PermissionRequest;
+  readonly row: ActionKind;
+  readonly signal: AbortSignal;
+  readonly input: ReviewInput | undefined;
+  readonly deadline: Deadline;
+};
+
+/** The one time limit of a check, however often it asks. */
+type Deadline = { readonly ends: number; readonly passed: AbortSignal };
+
+/** What a check that asks says of itself: who judged it, and which of the shared checks it was. */
+type Judge = Required<Pick<PermissionReview, 'harnessId' | 'checks'>>;
 
 /** One asking: its verdict, and whether the rules changed before it came. */
 type Checked = { readonly verdict: RuleReviewVerdict; readonly stale: boolean };
@@ -52,11 +70,15 @@ const STRICTNESS: Readonly<Record<Decision['kind'], number>> = { none: 0, ask: 1
  * falls under and takes the strictest; a check that cannot be made says so and is never taken for "no rule applies".
  * "No rule applies" and "ask" hold only for the rules as they stand: when they change while the model is asked, it is
  * asked again. A block stands.
- * Checks of one task may run at once: each asks and counts against the task's budget on its own.
+ * The model reads the request's full text, never a part of it: a request without it, or with a longer one, is not asked
+ * about, and "no rule applies" is not taken for one that had something hidden. A task and its sub-tasks share one budget
+ * of checks. Checks of one task may run at once: each asks and counts on its own.
  */
 @Injectable()
 export class RuleReviewer {
   private readonly tasks = new Map<string, TaskReviews>();
+  /** The checks used, by root task. */
+  private readonly used = new Map<string, number>();
 
   constructor(
     private readonly rulesService: RulesService,
@@ -69,45 +91,94 @@ export class RuleReviewer {
     private readonly clock: Clock,
     private readonly usage: UsageLedger,
     private readonly journal: TaskJournal,
+    private readonly taskLifecycle: TaskLifecycle,
   ) {}
 
+  /**
+   * `input` is the request's full text. Without it, or with nothing in it that says what would run, the check fails.
+   */
   async check(
     task: Task,
     request: PermissionRequest,
     row: ActionKind | 'plan',
     signal: AbortSignal,
+    input?: ReviewInput,
   ): Promise<RuleReviewVerdict> {
     if (row === 'plan' || request.question || UNREVIEWED_ROWS.includes(row)) return { kind: 'off' };
-    const first = await this.underCurrentRules(task, request, row, signal);
-    const { kind } = first.verdict;
-    if (!first.stale || (kind !== 'none' && kind !== 'ask')) return first.verdict;
-    const second = await this.underCurrentRules(task, request, row, signal);
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), REVIEW_TIMEOUT_MS);
+    const deadline = {
+      ends: Date.parse(this.clock.now()) + REVIEW_TIMEOUT_MS,
+      passed: late.signal,
+    };
+    try {
+      const asked = { task, request, row, signal, input, deadline };
+      return this.namingUnchecked(task, await this.judged(asked));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Lets go of a task's decisions once it has ended, and of each budget no open task shares any more. */
+  forget(taskId: string): void {
+    this.tasks.delete(taskId);
+    const working = this.journal
+      .all()
+      .filter((task) => task.id !== taskId && this.taskLifecycle.isOpen(task));
+    const shared = new Set(working.map((task) => this.rootOf(task)));
+    for (const root of this.used.keys()) if (!shared.has(root)) this.used.delete(root);
+  }
+
+  private async judged(asked: Asked): Promise<RuleReviewVerdict> {
+    const first = await this.underCurrentRules(asked);
+    if (!first.stale || !this.holdsOnlyForItsRules(first.verdict)) return first.verdict;
+    const second = await this.underCurrentRules(asked);
     return second.stale ? this.failed('error', 0) : second.verdict;
   }
 
-  /** Lets go of a task's decisions and budget, once it has ended. */
-  forget(taskId: string): void {
-    this.tasks.delete(taskId);
+  /** A block stands whatever the rules become; "no rule applies", hidden or not, and "ask" do not. */
+  private holdsOnlyForItsRules(verdict: RuleReviewVerdict): boolean {
+    if (verdict.kind === 'failed') return verdict.review.cause === 'hidden';
+    return verdict.kind === 'none' || verdict.kind === 'ask';
   }
 
-  private async underCurrentRules(
-    task: Task,
-    request: PermissionRequest,
-    row: ActionKind,
-    signal: AbortSignal,
-  ): Promise<Checked> {
+  /** A failed check says which of the rules that block the request was not held against. */
+  private namingUnchecked(task: Task, verdict: RuleReviewVerdict): RuleReviewVerdict {
+    if (verdict.kind !== 'failed') return verdict;
+    const unchecked = this.reviewing
+      .aliased(this.rulesService.sentenceRulesFor(task))
+      .filter((rule) => rule.outcome === 'block')
+      .map((rule) => rule.sentence);
+    if (unchecked.length === 0) return verdict;
+    return { ...verdict, review: { ...verdict.review, unchecked } };
+  }
+
+  private async underCurrentRules(asked: Asked): Promise<Checked> {
+    const { task, request, row, input } = asked;
     const settled = (verdict: RuleReviewVerdict) => ({ verdict, stale: false });
     const rules = this.rulesService.sentenceRulesFor(task);
     if (rules.length === 0) return settled({ kind: 'off' });
     const version = this.rulesService.version;
     const reviews = this.reviewsOf(task.id, version);
-    const text = this.reviewing.cacheKey(task.id, request, row, version);
+    if (input?.tooLong) return settled(this.failed('too-long', 0));
+    if (!input || !this.reviewing.saysWhatRuns(input)) return settled(this.failed('missing', 0));
+    const action = this.reviewing.read(input);
+    if (!action) return settled(this.failed('too-long', 0));
+    const harnessId = this.settings.current().officeHarnessId;
+    const text = this.reviewing.cacheKey(
+      task.id,
+      { toolKind: request.toolKind, row, harnessId, rulesVersion: version },
+      action,
+    );
     const key = REUSE_DECISIONS && text !== undefined ? this.digest.digest(text) : undefined;
     const known = key === undefined ? undefined : reviews.decisions.get(key);
     if (known) return settled(this.again(known));
-    if (reviews.checks >= TASK_REVIEW_BUDGET) return settled(this.failed('budget', 0));
-    reviews.checks += 1;
-    const verdict = await this.ask(task, request, row, rules, signal);
+    const root = this.rootOf(task);
+    const used = this.used.get(root) ?? 0;
+    if (used >= TASK_REVIEW_BUDGET) return settled(this.spentOut(used));
+    this.used.set(root, used + 1);
+    const judge = { harnessId, checks: { used: used + 1, limit: TASK_REVIEW_BUDGET } };
+    const verdict = await this.ask(asked, action, rules, judge);
     // Rules that changed while the model was asked leave its decision behind them.
     const stale = this.rulesService.version !== version;
     if (stale || key === undefined || verdict.kind === 'off' || verdict.kind === 'failed')
@@ -115,8 +186,29 @@ export class RuleReviewer {
     return { verdict: this.keep(reviews, key, verdict), stale };
   }
 
+  /** The task of the user's that this one is part of, through every task between; itself when it is no sub-task. */
+  private rootOf(task: Task): string {
+    let root = task.id;
+    for (let parent = task.parentTaskId; parent; parent = this.journal.get(parent)?.parentTaskId)
+      root = parent;
+    return root;
+  }
+
+  /** No check is left: the request was held against no rule. */
+  private spentOut(used: number): RuleReviewVerdict {
+    return {
+      kind: 'failed',
+      review: {
+        verdict: 'failed',
+        cause: 'budget',
+        ms: 0,
+        checks: { used, limit: TASK_REVIEW_BUDGET },
+      },
+    };
+  }
+
   private reviewsOf(taskId: string, rulesVersion: number): TaskReviews {
-    const reviews = this.tasks.get(taskId) ?? { rulesVersion, checks: 0, decisions: new Map() };
+    const reviews = this.tasks.get(taskId) ?? { rulesVersion, decisions: new Map() };
     this.tasks.set(taskId, reviews);
     if (reviews.rulesVersion !== rulesVersion) {
       reviews.rulesVersion = rulesVersion;
@@ -134,56 +226,71 @@ export class RuleReviewer {
     return decision;
   }
 
-  /** An earlier decision given for a check that did ask: with that check's model, time and tokens. */
+  /** An earlier decision given for a check that did ask: with that check's model, time, tokens and count. */
   private paidBy(earlier: Decision, asked: Decision): Decision {
-    const { model: _model, ms: _ms, tokens: _tokens, ...said } = earlier.review;
-    const { model, ms, tokens } = asked.review;
+    const { model: _model, ms: _ms, tokens: _tokens, checks: _checks, ...said } = earlier.review;
+    const { model, ms, tokens, checks } = asked.review;
     return {
       ...earlier,
-      review: { ...said, ms, ...(model ? { model } : {}), ...(tokens ? { tokens } : {}) },
+      review: {
+        ...said,
+        ms,
+        checks,
+        ...(model ? { model } : {}),
+        ...(tokens ? { tokens } : {}),
+      },
     };
   }
 
   /** A decision used again: nothing was asked, so it cost nothing. */
   private again(decision: Decision): Decision {
-    const { tokens: _tokens, ...review } = decision.review;
+    const { tokens: _tokens, checks: _checks, ...review } = decision.review;
     return { ...decision, review: { ...review, ms: 0, cached: true } };
   }
 
   private async ask(
-    task: Task,
-    request: PermissionRequest,
-    row: ActionKind,
+    { task, request, row, signal, deadline }: Asked,
+    action: ReviewedAction,
     rules: readonly Rule[],
-    signal: AbortSignal,
+    judge: Judge,
   ): Promise<RuleReviewVerdict> {
     const aliased = this.reviewing.aliased(rules);
-    const harnessId = this.settings.current().officeHarnessId;
+    const { harnessId } = judge;
     const asked = Date.parse(this.clock.now());
     const elapsed = () => Date.parse(this.clock.now()) - asked;
-    const late = new AbortController();
-    const timer = setTimeout(() => late.abort(), REVIEW_TIMEOUT_MS);
-    const limit = AbortSignal.any([signal, late.signal]);
+    const failed = (cause: ReviewFailureCause, cost: Partial<PermissionReview> = {}) =>
+      ({
+        kind: 'failed',
+        review: { verdict: 'failed', cause, ms: elapsed(), ...cost, ...judge },
+      }) as const;
+    const stopped = AbortSignal.any([signal, deadline.passed]);
     try {
+      // Read before anything is sent: what cannot be hidden is not sent.
+      const secrets = await this.secretsWithin(stopped);
+      if (signal.aborted) return failed('cancelled');
+      if (deadline.passed.aborted) return failed('timeout');
+      if (!secrets) return failed('error');
+      const sent = this.reviewing.sent(action, secrets);
       const [answer, failure] = await this.oracle.askMeasured({
         kind: 'rule-review',
         instruction: this.reviewing.prompt({
           rules: aliased,
-          title: request.title,
           toolKind: request.toolKind,
           row,
-          detail: request.detail,
-          paths: request.paths,
+          action: sent.text,
           nonce: this.ids.newId('review'),
         }),
         harnessId,
         scratchOnly: true,
         tier: REVIEW_TIER,
         askingMode: true,
-        timeoutMs: REVIEW_TIMEOUT_MS,
-        signal,
+        timeoutMs: deadline.ends - asked,
+        signal: stopped,
       });
-      if (failure) return this.failed(this.causeOf(failure), elapsed());
+      if (failure) {
+        const late = deadline.passed.aborted && !signal.aborted;
+        return failed(late ? 'timeout' : this.causeOf(failure));
+      }
       const { text, tokens, modelId } = answer;
       if (tokens) this.spent(task, harnessId, modelId, tokens);
       const cost = {
@@ -191,37 +298,24 @@ export class RuleReviewer {
         ms: elapsed(),
         ...(tokens ? { tokens: this.sentAndReceived(tokens) } : {}),
       };
-      const verdict = await this.decided(text, aliased, rules, request, cost, limit);
-      if (!signal.aborted) return verdict;
-      return { kind: 'failed', review: { verdict: 'failed', cause: 'cancelled', ...cost } };
+      if (signal.aborted) return failed('cancelled', cost);
+      const [said, unreadable] = this.reviewing.answer(text, aliased);
+      if (unreadable) return failed('unreadable', cost);
+      const verdict = this.reviewing.verdict(said.cited);
+      // What was hidden may be what a rule is about, so finding none says nothing.
+      if (verdict === 'none' && sent.hidden) return failed('hidden', cost);
+      const review = {
+        verdict,
+        ...this.reviewing.reasonShown(said.reason, sent.words, secrets),
+        ...cost,
+        ...judge,
+      };
+      if (verdict === 'none') return { kind: verdict, review };
+      const { ruleId } = said.cited.find((cited) => cited.outcome === verdict)!;
+      return { kind: verdict, rule: rules.find((rule) => rule.id === ruleId)!, review };
     } catch {
-      return this.failed('error', elapsed());
-    } finally {
-      clearTimeout(timer);
+      return failed('error');
     }
-  }
-
-  private async decided(
-    reply: string,
-    aliased: readonly ReviewRule[],
-    rules: readonly Rule[],
-    request: PermissionRequest,
-    cost: Pick<PermissionReview, 'model' | 'ms' | 'tokens'>,
-    limit: AbortSignal,
-  ): Promise<RuleReviewVerdict> {
-    const [answer, unreadable] = this.reviewing.answer(reply, aliased);
-    if (unreadable)
-      return { kind: 'failed', review: { verdict: 'failed', cause: 'unreadable', ...cost } };
-    const verdict = this.reviewing.verdict(answer.cited);
-    const secrets = await this.secretsWithin(limit);
-    // With the office's secrets unknown they cannot be hidden, so none of the reason is kept.
-    const shown = secrets
-      ? this.reviewing.reasonShown(answer.reason, this.reviewing.sentAction(request), secrets)
-      : { reasonWithheld: true as const };
-    const review = { verdict, ...shown, ...cost };
-    if (verdict === 'none') return { kind: verdict, review };
-    const { ruleId } = answer.cited.find((cited) => cited.outcome === verdict)!;
-    return { kind: verdict, rule: rules.find((rule) => rule.id === ruleId)!, review };
   }
 
   /** The office's secrets; none when they cannot be read, or not before `limit` is aborted. */
