@@ -665,6 +665,8 @@ describe('onPage', () => {
         { outcome: 'done', held: false },
       ],
       ['nothing, in a number field', 'number', '1234', '1234', { outcome: 'done' }],
+      ['decimals of its own', 'text', '12.00', '$12.00', { outcome: 'done' }],
+      ['brackets of its own', 'text', '(5)', '(5)', { outcome: 'done' }],
       ['letters added before', 'text', 'ana@x.pt', 'joana@x.pt', { outcome: 'done', held: false }],
       ['words added after', 'text', 'yes', 'yes, delete', { outcome: 'done', held: false }],
       ['words in capitals', 'text', 'ana silva', 'Ana  Silva', { outcome: 'done' }],

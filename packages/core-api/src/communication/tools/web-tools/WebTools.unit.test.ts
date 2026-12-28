@@ -1,4 +1,4 @@
-import { mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
 import { aFloor, aTask } from '../../../../test/builders';
 import { FakeBrowserEngines, type FakeBrowserPage } from '../../../../test/FakeBrowserEngines';
@@ -14,6 +14,7 @@ import {
 } from '../../../../test/TestSystem';
 import type { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
 import type { BrowserOpener } from '../../../domain/models/Browser';
+import { BrowserFailure } from '../../../domain/models/BrowserFailure';
 import type { Floor } from '../../../domain/models/Floor';
 import {
   FILE_ADDRESS_REFUSAL,
@@ -1002,6 +1003,19 @@ describe('WebTools', () => {
       // Assert
       const acts = page.calls.filter((made) => made === 'holdFocus' || made.startsWith('input'));
       expect(acts).toEqual(['holdFocus', 'input mouse']);
+    });
+
+    it('asks nothing for web_click when the pointer cannot be moved', async () => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({ point: BUTTON });
+      vi.spyOn(page, 'input').mockResolvedValue(Fail(new BrowserFailure('Target closed')));
+
+      // Act
+      const reply = await call('web_click', { ref: 3 });
+
+      // Assert
+      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
     });
 
     it('asks nothing for web_click when the tab cannot be given the focus', async () => {
