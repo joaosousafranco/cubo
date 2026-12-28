@@ -849,6 +849,22 @@ for (const name of ['focus', 'input'])
     },
   );
 
+  it('types nothing into an element that takes the field’s number and gives it back on focus', async () => {
+    // Arrange
+    await show(ELSEWHERE);
+    const ref = await refOf('Search');
+    justBefore(`const n = f.getAttribute('data-xpo-ref'); f.removeAttribute('data-xpo-ref'); document.body.prepend(other);
+other.setAttribute('data-xpo-ref', n); other.blur();
+other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f.setAttribute('data-xpo-ref', n) })`);
+
+    // Act
+    await call('web_type', { ref, text: 'shoes' });
+    const [held] = await change('other.value')();
+
+    // Assert
+    expect(held).toBe('');
+  });
+
   it('types nothing when the field is gone as the text goes in', async () => {
     // Arrange
     await show(ELSEWHERE);

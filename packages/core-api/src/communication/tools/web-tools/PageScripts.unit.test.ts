@@ -478,6 +478,26 @@ describe('onPage', () => {
       onPage({ do: 'snapshot', limit: 1000 });
     }
 
+    it('puts no text anywhere when another element takes the number, then gives it back on focus', () => {
+      // Arrange
+      // The button keeps number 1, where jsdom is told every point lands.
+      marked('<button>Go</button><input aria-label="Other"><input aria-label="Search">');
+      const [other, search] = Array.from(document.querySelectorAll('input'));
+      const read = fingerprintOf(3);
+      search!.removeAttribute('data-xpo-ref');
+      other!.setAttribute('data-xpo-ref', '3');
+      other!.addEventListener('focus', () => {
+        other!.removeAttribute('data-xpo-ref');
+        search!.setAttribute('data-xpo-ref', '3');
+      });
+
+      // Act
+      const answer = fill(3, 'shoes', true, read);
+
+      // Assert
+      expect([answer, commands]).toMatchObject([{ outcome: 'changed' }, []]);
+    });
+
     it('says which fields it can fill, with what each is known by', () => {
       // Arrange
       marked(`<input><input type="password"><input type="email"><input type="number"><input type="search">

@@ -717,6 +717,8 @@ export class PageScripts {
         }
         const now = point(command.ref, { act: true });
         if (!fillable(field) || !now.found || !now.visible) return { outcome: 'changed', now };
+        // The focus handler may have moved the number: what was read must be what is typed into.
+        if (byRef(command.ref) !== field) return { outcome: 'changed', now };
         // The browser's editing command types where the focus is: the page's focus handler may have passed it on.
         if (deepFocus() !== field) return { outcome: 'unfocused' };
         if (now.fingerprint !== command.fingerprint) return { outcome: 'changed', now };
