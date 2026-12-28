@@ -24,6 +24,8 @@ import type { CommandWords, PermissionRequest, Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HostPlatform } from '../../ports/HostPlatform';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
@@ -83,6 +85,7 @@ export class RulesService implements LimitKeeper {
     private readonly clock: Clock,
     private readonly ruleMatching: RuleMatching,
     private readonly taskLifecycle: TaskLifecycle,
+    private readonly platform: HostPlatform,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -176,6 +179,24 @@ export class RulesService implements LimitKeeper {
       rules,
       request,
       this.taskLifecycle.ownFolder(task) ?? floor?.path ?? '',
+    );
+  }
+
+  /**
+   * The limit that stops a line the office would run itself in the system shell, if any: an app's command or a repeat's
+   * check. It is read as a permission request naming that command is. On Windows `cmd` runs it, which takes `^` off it.
+   */
+  brokenByLine(place: RulePlace, line: string): Rule | undefined {
+    const windows = this.platform.isWindows();
+    return this.ruleMatching.brokenLimit(
+      this.forPlace(place),
+      {
+        toolKind: 'execute',
+        title: line,
+        command: line,
+        ...(windows ? { otherShell: true, commandContext: [line.replaceAll('^', '')] } : {}),
+      },
+      '',
     );
   }
 

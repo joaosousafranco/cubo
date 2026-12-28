@@ -133,6 +133,7 @@ async function setup({
     clock,
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => false },
   );
   const journal = new TaskJournal(
     new InMemoryRepository<Task>([task, ...tasks]),

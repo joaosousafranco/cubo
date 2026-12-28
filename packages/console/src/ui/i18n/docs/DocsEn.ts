@@ -400,6 +400,7 @@ export const docsEn = {
           s2: 'Choose {apps.add} and describe the app you want.',
           s3: 'Pin it to put it on the floor’s wall.',
           t1: 'An app’s page runs sandboxed, with no network.',
+          t2: 'Your command limits also apply when an agent or an automation runs an app’s command: nothing starts, and the run says which limit stopped it. A command you run yourself starts as before.',
         },
       },
     },

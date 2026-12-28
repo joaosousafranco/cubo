@@ -22,6 +22,7 @@ function setup(staff: StaffMember[] = [aStaffMember()]) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => false },
   );
   const tasks = new Map([
     ['task-1', aTask()],

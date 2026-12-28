@@ -24,7 +24,7 @@ function aRule(overrides: Partial<Rule> = {}): Rule {
   };
 }
 
-function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()]) {
+function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()], windows = false) {
   const repository = new InMemoryRepository<Rule>(rules);
   const floorRecords = new InMemoryRepository<Floor>(floors);
   const events = new RecordingEvents();
@@ -36,6 +36,7 @@ function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()]) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => windows },
   );
   return { repository, floorRecords, events, service };
 }
@@ -68,12 +69,67 @@ async function enforcing(rules: Rule[] = []) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => false },
   );
   await service.load();
   return { repository, service };
 }
 
 const TOO_MANY = new InvalidRuleFailure('A floor has at most 50 rules in your own words.');
+
+describe('RulesService.brokenByLine', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const limit = (overrides: Partial<Rule> = {}) =>
+    aRule({ kind: 'limit', limitOn: 'command', title: 'No deploys', text: 'deploy', ...overrides });
+
+  async function loaded(rules: Rule[], windows = false) {
+    const { service } = setup(rules, [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('gives the limit of the floor or the agent type that stops a shell line, built-in ones too', async () => {
+      // Arrange
+      const service = await loaded([
+        limit({ floorId: 'floor-1' }),
+        limit({ id: 'r2', title: 'No releases', text: 'release', agentTypeId: 'writer' }),
+      ]);
+
+      // Act
+      const titles = [
+        service.brokenByLine(PLACE, 'npm run deploy'),
+        service.brokenByLine(PLACE, 'rm -rf dist'),
+        service.brokenByLine({ ...PLACE, agentTypeId: 'writer' }, 'npm run release'),
+        service.brokenByLine(PLACE, 'npm run release'),
+        service.brokenByLine({ ...PLACE, floorId: 'floor-2' }, 'npm run deploy'),
+      ].map((rule) => rule?.title);
+
+      // Assert
+      expect(titles).toEqual([
+        'No deploys',
+        expect.any(String),
+        'No releases',
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('also reads a line without its carets on Windows, where cmd takes them off', async () => {
+      // Arrange
+      const onWindows = await loaded([limit()], true);
+      const elsewhere = await loaded([limit()]);
+
+      // Act
+      const titles = [onWindows, elsewhere].map(
+        (service) => service.brokenByLine(PLACE, 'npm run de^ploy')?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', undefined]);
+    });
+  });
+});
 
 describe('RulesService', () => {
   describe('loading', () => {

@@ -402,6 +402,7 @@ export const docsPt: typeof docsEn = {
           s2: 'Escolha {apps.add} e descreva a app que quer.',
           s3: 'Fixe-a para a pôr na parede do piso.',
           t1: 'A página de uma app corre isolada, sem rede.',
+          t2: 'Os seus limites de comandos também se aplicam quando um agente ou uma automatização corre um comando de uma app: nada arranca e a execução diz que limite o travou. Um comando que corra o próprio utilizador arranca como antes.',
         },
       },
     },

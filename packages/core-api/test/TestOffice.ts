@@ -242,6 +242,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => false },
   );
   const actingRecords = new InMemoryRepository<ActingRecord>();
   const acting = new ActingLog(actingRecords, events, ids, clock);
@@ -600,6 +601,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     ids,
     dataFolder,
     models.appRules,
+    rules,
   );
   const designRecords = new InMemoryRepository<Design>(options.designs ?? []);
   const designs = new DesignStudio(

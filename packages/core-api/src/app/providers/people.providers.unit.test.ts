@@ -7,6 +7,7 @@ import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { EventSecrets } from '../../domain/ports/EventSecrets';
 import { FileStamps } from '../../domain/ports/FileStamps';
 import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
+import { HostPlatform } from '../../domain/ports/HostPlatform';
 import { Installer } from '../../domain/ports/Installer';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
@@ -83,6 +84,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   FolderRemover,
   HarnessesRepository,
   HarnessFolderSync,
+  HostPlatform,
   IdGenerator,
   Installer,
   KeptScriptFiles,

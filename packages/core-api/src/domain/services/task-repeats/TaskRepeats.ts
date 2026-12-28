@@ -314,7 +314,13 @@ export class TaskRepeats {
     const trigger = task.repeat?.trigger;
     if (trigger?.kind === 'files') return this.stamps.stamps(cwd, trigger.paths);
     if (trigger?.kind === 'app') {
-      const [printed] = await this.apps.step(trigger.appId, trigger.command, task.floorId);
+      const [printed] = await this.apps.step(
+        trigger.appId,
+        trigger.command,
+        task.floorId,
+        undefined,
+        task.agentTypeId,
+      );
       return printed;
     }
     if (trigger?.kind === 'failingCheck') {

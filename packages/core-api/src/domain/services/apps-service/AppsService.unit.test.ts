@@ -65,6 +65,91 @@ async function installed(grants = ALL) {
   return { ...made, appId: app!.id };
 }
 
+describe('AppsService and the limits', () => {
+  const REFUSED =
+    'The office refused this, not the user: the limit “No publishing” stops it. Do not try to get around it.';
+
+  async function limited(scope: { readonly agentTypeId?: string } = {}) {
+    const made = await installed();
+    await made.rules.add({
+      kind: 'limit',
+      limitOn: 'command',
+      title: 'No publishing',
+      text: 'run publish',
+      ...scope,
+    });
+    return made;
+  }
+
+  describe('happy path', () => {
+    it('runs a command no limit denies, and any command the person runs, as before', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await limited();
+      appCommands.prints('notes', 'published');
+
+      // Act
+      const [tool] = await apps.run(appId, 'refresh', 'tool');
+      const [person] = await apps.run(appId, 'publish', 'you');
+
+      // Assert
+      expect({
+        outputs: [tool?.output, person?.output],
+        commands: appCommands.calls.map((call) => call.command),
+      }).toEqual({
+        outputs: ['notes', 'published'],
+        commands: ['npm run notes', 'npm run publish'],
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('starts nothing for a person’s tool or an automation when a limit denies the line, and records why', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await limited();
+
+      // Act
+      const [tool] = await apps.run(appId, 'publish', 'tool', 'floor-1', 'card-7');
+      const [step] = await apps.step(appId, 'publish', 'floor-1');
+
+      // Assert
+      expect({
+        tool: { ok: tool?.ok, output: tool?.output },
+        step,
+        calls: appCommands.calls,
+        runs: apps.list()[0]?.runs.map((run) => [run.by, run.ok, run.output]),
+        running: apps.runningOf(appId),
+      }).toEqual({
+        tool: { ok: false, output: REFUSED },
+        step: `The command did not succeed:\n${REFUSED}`,
+        calls: [],
+        runs: [
+          ['tool', false, REFUSED],
+          ['automation', false, REFUSED],
+        ],
+        running: [],
+      });
+    });
+
+    it('reads a limit of one agent type for that type alone', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await limited({ agentTypeId: 'writer' });
+      appCommands.prints('published');
+
+      // Act
+      const [writer] = await apps.run(appId, 'publish', 'tool', 'floor-1', undefined, 'writer');
+      const [step] = await apps.step(appId, 'publish', 'floor-1', undefined, 'writer');
+      const [other] = await apps.run(appId, 'publish', 'tool', 'floor-1', undefined, 'engineer');
+
+      // Assert
+      expect({ ok: [writer?.ok, other?.ok], step, calls: appCommands.calls.length }).toEqual({
+        ok: [false, true],
+        step: `The command did not succeed:\n${REFUSED}`,
+        calls: 1,
+      });
+    });
+  });
+});
+
 describe('AppsService', () => {
   it('shows what a folder offers before it is installed', async () => {
     // Arrange
