@@ -251,8 +251,8 @@ export class PermissionDesk {
       return refusal;
     }
     const ruled = await this.ruled(taskId, full, { commandParts, caretless });
-    // Stopped while the rules were read, or gone.
-    if (!ruled || this.halted.has(taskId)) return CANCELLED;
+    // Gone, or ended: the dial allows nothing for it. A task stopped while set up, with no card up, never halted the desk.
+    if (!ruled || this.ended(ruled.task)) return CANCELLED;
     const { standing, dial } = ruled;
     if (dial.decision?.outcome === 'selected') {
       const optionId = dial.decision.optionId;

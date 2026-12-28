@@ -5630,6 +5630,26 @@ describe('TaskRunner', () => {
         expect(runtime.lastSession.prompts[0]).toContain('Also the docs');
       });
 
+      it('refuses what a restarted task’s agent asks once it is stopped during set-up, whatever its dial', async () => {
+        // Arrange
+        const context = setup({ tasks: [aTask({ status: 'stopped', runMode: 'yolo' })] });
+        const { runtime, runner, journal } = context;
+        runtime.controls = { ...runtime.controls, currentModeId: 'plan' };
+        runtime.holdMode = true;
+        await journal.load();
+        const start = runner.start('task-1', { kind: 'first' });
+        await flush();
+        await runner.stop('task-1');
+
+        // Act
+        const decision = await runtime.lastSession.requestPermission(ask());
+        runtime.lastSession.finishMode();
+        await start;
+
+        // Assert
+        expect(decision).toEqual({ outcome: 'cancelled' });
+      });
+
       it('cancels what the stopped session asks while a new start waits for it to close', async () => {
         // Arrange
         const { runner, session, journal, start } = await askedWhileModeSet();

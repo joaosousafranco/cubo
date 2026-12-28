@@ -1967,6 +1967,31 @@ describe('PermissionDesk', () => {
       expect({ stopping, next }).toEqual({ stopping: new CommandNotAllowedFailure('withdrawn') });
     });
 
+    it('has nothing to wait for when no card waits', async () => {
+      // Arrange
+      const { permissions } = await working();
+
+      // Act
+      const cleared = permissions.cleared('task-1');
+
+      // Assert
+      await expect(cleared).resolves.toBeUndefined();
+    });
+
+    it.each(['stopped', 'failed', 'closed'] as const)(
+      'refuses what a task that is %s asks, whatever its dial',
+      async (status) => {
+        // Arrange
+        const { permissions } = await working({ status, runMode: 'yolo' });
+
+        // Act
+        const decision = await permissions.ask('task-1', REQUEST);
+
+        // Assert
+        expect(decision).toEqual({ outcome: 'cancelled' });
+      },
+    );
+
     it('may start again once a new start of a stopped task begins', async () => {
       // Arrange
       const { permissions } = await working({ runMode: 'yolo' });
