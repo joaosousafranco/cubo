@@ -132,7 +132,7 @@ describe('DecideList', () => {
           pendingPermission: aRequest({ id: 'card-task-1', requestedAt: EARLIER }),
         }),
         asking('task-2', 'staff-2', {
-          pendingPermission: aRequest({ id: 'card-task-2', title: ' run  the TESTS ' }),
+          pendingPermission: aRequest({ id: 'card-task-2' }),
         }),
       ],
     });

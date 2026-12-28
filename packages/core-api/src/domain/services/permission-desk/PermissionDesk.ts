@@ -74,7 +74,11 @@ type Waiting = {
 };
 
 /** A request told of, or listed as done under your name, kept so the program that does it is not told again. */
-type Listed = { readonly request: PermissionRequest; readonly starts?: AskedCommand };
+type Listed = {
+  readonly kind: ActionKind;
+  readonly request: PermissionRequest;
+  readonly starts?: AskedCommand;
+};
 
 /** A command a harness is about to start in a terminal, with the folder it would run in and the task's own. */
 export type CommandToStart = {
@@ -297,7 +301,7 @@ export class PermissionDesk {
    */
   commandStarted(taskId: string, run: CommandToStart, level: AutonomyLevel): void {
     const task = this.journal.get(taskId);
-    if (!task || this.useListing(taskId, run)) return;
+    if (!task) return;
     const request: PermissionRequest = {
       id: 'terminal',
       title: this.lineOf(run),
@@ -307,8 +311,9 @@ export class PermissionDesk {
       requestedAt: this.clock.now(),
     };
     const kind = this.permissionPolicy.actionKindOf({ ...request, detail: undefined }, false);
-    if (kind !== 'plan' && this.isHeard(kind, level))
-      this.tellGoneAhead(task, kind, level, request);
+    // A command is never on the plan's row: only leaving plan mode is.
+    if (kind === 'plan' || this.useListing(taskId, run, kind)) return;
+    if (this.isHeard(kind, level)) this.tellGoneAhead(task, kind, level, request);
   }
 
   /** Whether what went ahead is told to the user or listed under their name. */
@@ -324,26 +329,30 @@ export class PermissionDesk {
     starts?: AskedCommand,
   ): void {
     if (request.toolKind !== 'execute' || kind === 'plan' || !this.isHeard(kind, level)) return;
-    const entry: Listed = { request, ...(starts ? { starts } : {}) };
+    const entry: Listed = { kind, request, ...(starts ? { starts } : {}) };
     this.listed.set(taskId, [...(this.listed.get(taskId) ?? []), entry]);
   }
 
   /**
    * Spends the listing of the request this start does: the one that names this very command. A request that shows no
    * variables stands only for a start with none of its own, and one that only shows a line only for a start in the
-   * task's folder. Anything else is listed again, as a second entry is better than a missing one.
+   * task's folder. A request told of as less than acting as you never stands for a start that does, as its words may not
+   * show what runs. Anything else is listed again, as a second entry is better than a missing one.
    */
-  private useListing(taskId: string, run: CommandToStart): boolean {
+  private useListing(taskId: string, run: CommandToStart, kind: ActionKind): boolean {
     const listings = this.listed.get(taskId) ?? [];
     const line = this.lineOf(run);
     const noVariables = Object.keys(run.env).length === 0;
     const bare = noVariables && run.cwd === run.taskFolder;
-    const at = listings.findIndex(({ request, starts }) =>
-      starts
+    const asYou = AS_YOU_KINDS.includes(kind);
+    const at = listings.findIndex((listed) => {
+      const { request, starts } = listed;
+      if (asYou && !AS_YOU_KINDS.includes(listed.kind)) return false;
+      return starts
         ? this.sameCommand(starts, run) && (starts.env !== undefined || noVariables)
         : bare &&
-          [request.title, request.detail ?? ''].some((text) => this.unquoted(text) === line),
-    );
+            [request.title, request.detail ?? ''].some((text) => this.unquoted(text) === line);
+    });
     if (at < 0) return false;
     listings.splice(at, 1);
     return true;
@@ -627,7 +636,6 @@ export class PermissionDesk {
    */
   private async askDirector(task: Task, request: PermissionRequest): Promise<void> {
     try {
-      if (!this.waitsFor(task.id, request)) return;
       const decision = await this.lead.answerMidTurn(task, request);
       if (!this.waitsFor(task.id, request)) return;
       // The task may have been pinned to careful mode while the director thought: then the answer is the user's alone.

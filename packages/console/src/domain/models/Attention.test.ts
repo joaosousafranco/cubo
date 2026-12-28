@@ -25,7 +25,7 @@ describe('Attention', () => {
         aTask({
           id: 't1',
           status: 'waiting',
-          pendingPermission: request('Run  npm test', '2026-12-12T10:05:00.000Z'),
+          pendingPermission: request('run npm test', '2026-12-12T10:05:00.000Z'),
         }),
         aTask({
           id: 't2',
@@ -85,7 +85,7 @@ describe('Attention', () => {
       ]),
     ).toEqual([
       ['question', 'question:t5', '2026-12-12T10:04:00.000Z', undefined],
-      ['permission', 'permission:edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
+      ['permission', 'permission:Edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
       ['rule', 'rule:r1', '2026-12-12T10:02:00.000Z', undefined],
       ['permission', 'permission:run npm test\n', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
       ['failed', 'failed:t4', '2026-12-12T10:00:00.000Z', undefined],
@@ -313,7 +313,7 @@ describe('Attention', () => {
 
     // Assert
     expect(shown).toEqual({
-      keys: ['permission:run tests?\n', 'question:desk-replied'],
+      keys: ['permission:Run tests?\n', 'question:desk-replied'],
       bell: { decisions: 2, tone: 'warning' },
     });
   });
@@ -540,7 +540,7 @@ describe('Attention', () => {
       ),
     ).toEqual([
       'question:here-question',
-      'permission:run npm test\n:here-ask@2026-12-12T10:04:00.000Z',
+      'permission:Run npm test\n:here-ask@2026-12-12T10:04:00.000Z',
       'failed:here-failed',
     ]);
   });

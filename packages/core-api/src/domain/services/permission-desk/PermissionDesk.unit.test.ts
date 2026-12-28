@@ -2608,6 +2608,27 @@ describe('PermissionDesk', () => {
       });
     });
 
+    it('declines a question that finds the line full', async () => {
+      // Arrange
+      const { permissions } = await working();
+      for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
+        void permissions.ask('task-1', REQUEST);
+      await flush();
+
+      // Act
+      let decision: unknown;
+      void permissions
+        .ask('task-1', {
+          ...QUESTION,
+          options: [{ id: 'decline', name: 'Decline', kind: 'reject_once' as const }],
+        })
+        .then((value) => (decision = value));
+      await flush();
+
+      // Assert
+      expect(decision).toEqual({ outcome: 'selected', optionId: 'decline' });
+    });
+
     it('counts the line of each task apart', async () => {
       // Arrange
       const { journal, permissions } = await desk([
@@ -2754,6 +2775,67 @@ describe('PermissionDesk', () => {
     });
   });
 
+  describe('a task that is gone', () => {
+    const START = {
+      command: 'npm',
+      args: ['test'],
+      cwd: '/work/task',
+      taskFolder: '/work/task',
+      env: {},
+    };
+
+    /** A desk whose task is deleted while its rules are read. */
+    async function deleting() {
+      let remove: () => void = () => undefined;
+      const goneAhead = vi.fn();
+      const { journal, permissions } = await desk([aTask({ status: 'working' })], {
+        goneAhead,
+        limits: {
+          broken: async () => undefined,
+          allowed: async () => {
+            remove();
+            return undefined;
+          },
+        },
+      });
+      remove = () => journal.remove('task-1');
+      return { permissions, goneAhead };
+    }
+
+    it('starts nothing for a task deleted while the rules were read', async () => {
+      // Arrange
+      const { permissions } = await deleting();
+
+      // Act
+      const [, refused] = await permissions.commandToStart('task-1', START);
+
+      // Assert
+      expect(refused).toEqual(new TaskNotFoundFailure('task-1'));
+    });
+
+    it('cancels a request whose task was deleted while the rules were read', async () => {
+      // Arrange
+      const { permissions } = await deleting();
+
+      // Act
+      const decision = await permissions.ask('task-1', REQUEST);
+
+      // Assert
+      expect(decision).toEqual({ outcome: 'cancelled' });
+    });
+
+    it('tells nothing of a program started for it', async () => {
+      // Arrange
+      const { permissions, goneAhead } = await deleting();
+
+      // Act
+      permissions.commandStarted('gone', { ...START, command: 'git', args: ['push'] }, 'tell');
+
+      // Assert
+      expect(goneAhead).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a program started in a terminal, in a task that is told', () => {
     const RUN = {
       command: 'npm',
@@ -2784,6 +2866,26 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect(listed()).toEqual([['run', 'tell', 'npm test']]);
+    });
+
+    it('lists a push that a request was told of only as a command to run', async () => {
+      // Arrange
+      const { permissions, listed, start } = await watched();
+      // The harness's card holds the command in its parts, which reads as any command.
+      await permissions.ask('task-1', {
+        ...REQUEST,
+        title: 'Publish',
+        starts: { command: 'git', args: ['push'] },
+      });
+
+      // Act
+      await start({ ...RUN, command: 'git', args: ['push'] });
+
+      // Assert
+      expect(listed()).toEqual([
+        ['run', 'tell', 'Publish'],
+        ['commit', 'tell', 'git push'],
+      ]);
     });
 
     it.each([
