@@ -3791,10 +3791,7 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
   ];
 
   /** A desk that keeps what it stores, tells and was asked about. */
-  async function watched(
-    overrides: Partial<Task> = {},
-    given: Parameters<typeof deskOf>[2] = {},
-  ) {
+  async function watched(overrides: Partial<Task> = {}, given: Parameters<typeof deskOf>[2] = {}) {
     const goneAhead = vi.fn();
     const desked = await desk([aTask({ status: 'working', ...overrides })], {
       goneAhead,

@@ -3031,6 +3031,8 @@ export const en = {
     waitingNow: 'just now',
     allowAll: 'Allow all',
     allow: 'Allow',
+    partlyUnread:
+      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do.',
     always: 'Always on this floor',
     alwaysHint:
       'Allows this very request from now on: the same title, text, kind, tool input and files. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',

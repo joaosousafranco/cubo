@@ -27,6 +27,7 @@ export type Decision =
       readonly title: string;
       readonly detail?: string;
       readonly detailCut?: number;
+      readonly partlyUnread?: true;
       readonly asks: readonly Ask[];
       readonly since: string;
     }
@@ -131,7 +132,7 @@ export class Attention {
     }
     const permissions: Decision[] = [...groups].map(([key, asks]) => {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
-      const { title, titleCut, detail, detailCut } = asks[0]!.request;
+      const { title, titleCut, detail, detailCut, partlyUnread } = asks[0]!.request;
       return {
         kind: 'permission',
         key,
@@ -139,6 +140,7 @@ export class Attention {
         ...(titleCut ? { titleCut } : {}),
         ...(detail ? { detail } : {}),
         ...(detailCut ? { detailCut } : {}),
+        ...(partlyUnread ? { partlyUnread } : {}),
         asks,
         since,
       };

@@ -3094,6 +3094,8 @@ export const pt: Dictionary = {
     waitingNow: 'agora mesmo',
     allowAll: 'Autorizar todos',
     allow: 'Autorizar',
+    partlyUnread:
+      'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria.',
     always: 'Sempre neste piso',
     alwaysHint:
       'Autoriza este mesmo pedido daqui em diante: o mesmo título, texto, tipo, dados da ferramenta e ficheiros. Para abranger pedidos pelo título, escreva uma regra em Regras. O escritório continua a verificar os seus limites em cada pedido.',

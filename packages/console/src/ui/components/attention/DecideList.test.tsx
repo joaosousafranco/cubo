@@ -547,6 +547,17 @@ describe('DecideList', () => {
     expect(screen.getByText('echo… (cut: 5 more characters)').tagName).toBe('P');
   });
 
+  it('says on its row that part of a request was not read', () => {
+    // Arrange
+    const request = aRequest({ partlyUnread: true });
+
+    // Act
+    render({ tasks: [asking('task-1', 'staff-1', { pendingPermission: request })] });
+
+    // Assert
+    expect(screen.getByText(/^Part of this request was not read/)).toBeInTheDocument();
+  });
+
   it('says where a request’s detail was cut, and by how much', () => {
     // Arrange
     const request = aRequest({ detail: 'abc', detailCut: 5 });

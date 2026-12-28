@@ -477,3 +477,34 @@ describe('RequestCard, a text the office cut', () => {
     await act(() => i18n.changeLanguage('en'));
   });
 });
+
+describe('RequestCard, a request part of which was not read', () => {
+  const unread: PermissionRequestView = {
+    id: 'p1',
+    title: 'Edit files',
+    partlyUnread: true,
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    [
+      'en',
+      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do.',
+    ],
+    [
+      'pt-PT',
+      'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria.',
+    ],
+  ])('says so plainly in %s', async (language, note) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderCard(unread);
+
+    // Assert
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await act(() => i18n.changeLanguage('en'));
+  });
+});

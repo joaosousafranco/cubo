@@ -609,15 +609,24 @@ describe('Attention', () => {
   });
 });
 
-describe('Attention, requests whose detail was cut', () => {
-  it('never takes two for alike, as what was left off may differ', () => {
+describe('Attention, a request part of which was not read', () => {
+  it('keeps that on its row, for the row to say', () => {
     // Arrange
-    const cut = { title: 'Tracker: create_issue', detail: 'abc', detailCut: 5 };
+    const request = {
+      id: 'p1',
+      title: 'Edit files',
+      partlyUnread: true as const,
+      options: [],
+      requestedAt: '2026-12-12T10:00:00.000Z',
+    };
+    const snapshot = aSnapshot({
+      tasks: [aTask({ status: 'waiting', pendingPermission: request })],
+    });
 
     // Act
-    const keys = [attention.askKey({ ...cut, id: 'p1' }), attention.askKey({ ...cut, id: 'p2' })];
+    const [decision] = attention.decisions(snapshot);
 
     // Assert
-    expect(new Set(keys).size).toBe(2);
+    expect(decision).toMatchObject({ kind: 'permission', partlyUnread: true });
   });
 });
