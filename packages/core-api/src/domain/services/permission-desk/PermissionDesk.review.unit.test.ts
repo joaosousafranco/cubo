@@ -1004,6 +1004,72 @@ describe('PermissionDesk, rules written in the person’s own words', () => {
       expect(desked.card()?.otherTitle).toBe(otherTitle);
     });
 
+    const CUT = {
+      ...REQUEST,
+      command: 'npm test && ls',
+      detail: 'Runs the…',
+      detailCut: 9,
+      wholeDetail: 'Runs the tests.\u202E',
+    };
+    const notFullyChecked: RuleReviewVerdict = {
+      kind: 'failed',
+      review: review({ verdict: 'failed', cause: 'error', unchecked: [SENTENCE] }),
+    };
+
+    it('shows all the command and text of a request that block rules were not fully checked for', async () => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', CUT, INPUT));
+
+      // Assert
+      expect(desked.card()).toMatchObject({
+        detail: 'npm test && ls\n\nRuns the tests.\\u202e',
+      });
+      expect(desked.card()).not.toHaveProperty('detailCut');
+      expect(desked.card()).not.toHaveProperty('wholeDetail');
+    });
+
+    it.each<[string, object, string | undefined]>([
+      [
+        'says the command once where the text holds it',
+        { command: 'tests' },
+        'Runs the tests.\\u202e',
+      ],
+      [
+        'keeps the text as it is where nothing was cut and no command is named',
+        { command: undefined, detailCut: undefined, wholeDetail: undefined },
+        'Runs the…',
+      ],
+      [
+        'adds nothing where there is neither',
+        { command: undefined, detail: undefined, detailCut: undefined, wholeDetail: undefined },
+        undefined,
+      ],
+    ])('%s', async (_case, change, detail) => {
+      // Arrange
+      const desked = await office({ verdict: notFullyChecked });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', { ...CUT, ...change }, INPUT));
+
+      // Assert
+      expect(desked.card()?.detail).toBe(detail);
+    });
+
+    it('leaves the card cut where no block rule went unchecked', async () => {
+      // Arrange
+      const desked = await office({ verdict: failed('error') });
+
+      // Act
+      await desked.outcome(desked.permissions.ask('task-1', CUT, INPUT));
+
+      // Assert
+      expect(desked.card()).toMatchObject({ detail: 'Runs the…', detailCut: 9 });
+      expect(desked.card()).not.toHaveProperty('wholeDetail');
+    });
+
     it('keeps the check on a refusal for a full line', async () => {
       // Arrange
       const desked = await office({ verdict: ASK });

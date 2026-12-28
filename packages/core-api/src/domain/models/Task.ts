@@ -56,7 +56,11 @@ export type AgentPermissionRequest = Omit<
 > &
   CommandWords &
   Reported &
+  CutText &
   NamedFiles & { readonly starts?: AskedCommand };
+
+/** The text of a request whose card holds it cut: all of it, for the desk to show where it must be read whole. */
+export type CutText = { readonly wholeDetail?: string };
 
 /** What a request says of the files it names, apart from the list of them a card keeps. */
 export type NamedFiles = {

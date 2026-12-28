@@ -41,6 +41,7 @@ import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   AskedCommand,
   CommandWords,
+  CutText,
   NamedFiles,
   PermissionOption,
   PermissionOptionKind,
@@ -243,6 +244,7 @@ export class PermissionDesk {
     request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
       CommandWords &
       Reported &
+      CutText &
       NamedFiles & { readonly starts?: AskedCommand },
     fullText: ReviewInput | 'none',
     lookAgain?: () => ReviewInput,
@@ -264,6 +266,8 @@ export class PermissionDesk {
       caretless,
       commandParts,
       starts,
+      // For a card that must show all of it.
+      wholeDetail,
       // What the reports filled in is for deciding here: the card shows the request as filled in.
       asAsked,
       reportedKind,
@@ -393,11 +397,15 @@ export class PermissionDesk {
       // No “Always” where the check asks: it would not spare the next card.
       ...(exact && !asks ? { exact } : {}),
     };
-    const card = {
-      ...full,
-      ...(otherTitle && !asks ? { otherTitle } : {}),
-      ...this.reviewOnCard(verdict),
-    };
+    const card = this.readWhole(
+      {
+        ...full,
+        ...(otherTitle && !asks ? { otherTitle } : {}),
+        ...this.reviewOnCard(verdict),
+      },
+      command,
+      wholeDetail,
+    );
     return (
       this.wait(ruled.task, card, dial.kind, passing) ?? {
         ...this.refusalOf(full),
@@ -474,7 +482,8 @@ export class PermissionDesk {
       if (!lookAgain || verdict.kind !== 'none' || signal.aborted) return verdict;
       const now = lookAgain();
       if (isDeepStrictEqual(now, looked)) return verdict;
-      if (again === MAX_REVIEW_LOOKS_AGAIN) return this.reviewer.unjudged(task, 'changed', verdict.review);
+      if (again === MAX_REVIEW_LOOKS_AGAIN)
+        return this.reviewer.unjudged(task, 'changed', verdict.review);
       looked = now;
     }
   }
@@ -589,6 +598,23 @@ export class PermissionDesk {
     if (verdict.kind === 'off') return {};
     const rule = verdict.kind === 'none' || verdict.kind === 'failed' ? undefined : verdict.rule;
     return { review: { ...verdict.review, ...(rule ? { rule: rule.text } : {}) } };
+  }
+
+  /**
+   * A card for a request that rules which block were not fully checked against holds all of it, cut nowhere: the person
+   * is the only check left.
+   */
+  private readWhole(
+    card: PermissionRequest,
+    command: string | undefined,
+    wholeDetail: string | undefined,
+  ): PermissionRequest {
+    if (!card.review?.unchecked) return card;
+    const { detailCut: _cut, detail: shown, ...rest } = card;
+    const text = wholeDetail ?? shown;
+    const unsaid = command && !text?.includes(command) ? command : undefined;
+    const detail = [unsaid, text].filter(Boolean).join('\n\n');
+    return { ...rest, ...(detail ? { detail } : {}) };
   }
 
   /** The check as the journal keeps it, the rule's sentence beside it. */

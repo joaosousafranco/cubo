@@ -28,6 +28,7 @@ import { Link } from 'react-router-dom';
 import { type Ask, Attention, type Decision } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
@@ -49,6 +50,7 @@ import { cn } from '../primitives/utils';
 import { LazyEventProposalCard } from '../repeat/LazyEventProposalCard';
 import { OUTCOME_LABELS } from '../rules/outcomeLabels';
 import { Quoted } from '../rules/Quoted';
+import { UncheckedBlocks } from '../rules/UncheckedBlocks';
 
 type Answer = 'allow' | 'deny';
 
@@ -213,6 +215,15 @@ function PermissionRow({
   const first = decision.asks[0]!;
   const nameOf = (ask: Ask) => names[decision.asks.indexOf(ask)] ?? t('toast.someone');
   const shownTitle = cutText(t, decision.title, decision.titleCut);
+  const rules = useInjection(SentenceRules);
+  const unchecked = useOfficeView((snapshot) =>
+    rules.uncheckedBlocks(
+      snapshot,
+      decision.asks.map((ask) => ask.request),
+    ),
+  );
+  // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
+  const careful = unchecked.length > 0;
 
   const answer = async (asks: readonly Ask[], reply: Answer) => {
     const words = note.trim();
@@ -237,6 +248,17 @@ function PermissionRow({
     }
     await answer(decision.asks, 'allow');
   };
+
+  const denial = (
+    <Button
+      size="sm"
+      variant="outline"
+      data-action="deny"
+      {...singlePress(() => void answer(decision.asks, 'deny'))}
+    >
+      {single ? t('attention.deny') : t('attention.denyAll')}
+    </Button>
+  );
 
   return (
     <Row icon={<ShieldQuestion />} tone="warning" task={first.task}>
@@ -263,7 +285,12 @@ function PermissionRow({
       )}
       {decision.otherTitle && <p className="text-xs font-medium">{t('attention.otherTitle')}</p>}
       {decision.detail && (
-        <pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+        <pre
+          className={cn(
+            'overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words',
+            !careful && 'max-h-32',
+          )}
+        >
           {cutText(t, decision.detail, decision.detailCut)}
         </pre>
       )}
@@ -283,6 +310,11 @@ function PermissionRow({
         className="h-8 text-sm"
       />
       {mustChoose && <p className="text-xs text-muted-foreground">{t('attention.chooseOnCard')}</p>}
+      {careful && (
+        <div className="rounded-md border border-warning bg-background p-2 text-sm font-medium">
+          <UncheckedBlocks heading={t('ruleReview.uncheckedCard')} rules={unchecked} />
+        </div>
+      )}
       {oneByOne ? (
         <ul className="flex flex-col gap-2">
           {decision.asks.map((ask) => (
@@ -300,7 +332,7 @@ function PermissionRow({
                   <Button
                     key={option.id}
                     size="sm"
-                    variant={option.kind.startsWith('allow') ? 'default' : 'outline'}
+                    variant={option.kind.startsWith('allow') && !careful ? 'default' : 'outline'}
                     {...singlePress(
                       () =>
                         void run('tasks.answer', {
@@ -324,10 +356,12 @@ function PermissionRow({
         key={decision.asks.map((ask) => ask.request.id).join(' ')}
         className="flex flex-wrap gap-2"
       >
+        {careful && denial}
         {!mustChoose ? (
           <>
             <Button
               size="sm"
+              variant={careful ? 'outline' : 'default'}
               data-action="allow"
               {...singlePress(() => void answer(decision.asks, 'allow'))}
             >
@@ -347,14 +381,7 @@ function PermissionRow({
         ) : (
           single && <OpenTask task={first.task} />
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          data-action="deny"
-          {...singlePress(() => void answer(decision.asks, 'deny'))}
-        >
-          {single ? t('attention.deny') : t('attention.denyAll')}
-        </Button>
+        {!careful && denial}
         {!single && (
           <Button
             size="sm"

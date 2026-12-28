@@ -328,7 +328,7 @@ export class ACPTranslation {
       })),
       ...(toolCall.kind ? { toolKind: toolCall.kind } : {}),
       ...(detail ? { detail } : {}),
-      ...(detailCut === undefined ? {} : { detailCut }),
+      ...(detailCut === undefined ? {} : { detailCut, wholeDetail: text }),
       ...(paths.length > 0 ? { paths } : {}),
       ...(paths.length > 0 && locations.length === 0 ? { unlocated: true as const } : {}),
       ...(locations.length > 0 ? { locations } : {}),

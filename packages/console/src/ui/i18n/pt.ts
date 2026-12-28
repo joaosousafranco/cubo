@@ -2364,7 +2364,9 @@ export const pt: Dictionary = {
     reasonWithheld: 'Motivo ocultado: citava a ação.',
     couldNotDecide: 'O revisor de regras não conseguiu decidir:',
     mayApply: 'Pode enquadrar-se na sua regra:',
-    unchecked: 'Este pedido não foi confrontado com estas regras que bloqueiam:',
+    unchecked: 'Estas regras de bloqueio não foram verificadas por completo para este pedido:',
+    uncheckedCard:
+      'Estas regras de bloqueio não foram verificadas por completo para este pedido e podiam tê-lo recusado:',
     cause: {
       timeout: 'demorou demasiado.',
       cancelled: 'a verificação foi parada.',
@@ -3244,8 +3246,7 @@ export const pt: Dictionary = {
       'Não foi aprovado: o plano mudou, por isso nada correu. Leia o cartão como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_key:
       'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
-    FloorRuleLimitFailure:
-      'Um piso tem no máximo {{limit}} regras nas suas palavras.',
+    FloorRuleLimitFailure: 'Um piso tem no máximo {{limit}} regras nas suas palavras.',
     OfficeRuleLimitFailure: 'O escritório guarda no máximo {{limit}} regras próprias.',
     SentenceMarksFailure:
       'Uma regra nas suas palavras não pode conter caracteres de controlo nem caracteres que mudem a direção do texto.',

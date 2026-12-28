@@ -1481,6 +1481,62 @@ describe('DecideList', () => {
   });
 });
 
+describe('DecideList · block rules not fully checked', () => {
+  const RULE = 'Block spending money';
+  const notChecked = (id: string) =>
+    asking(id, 'staff-1', {
+      pendingPermission: aRequest({
+        id: `card-${id}`,
+        always: undefined,
+        review: { verdict: 'failed', cause: 'too-long', ms: 0, unchecked: [RULE] },
+      }),
+    });
+  const HEADING =
+    'These Block rules were not fully checked for this request, and could have refused it:';
+
+  it('says so above the answers, shows the whole command and leads with Deny', () => {
+    // Act
+    render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+
+    // Assert
+    const list = screen.getByRole('list', { name: HEADING });
+    const allow = screen.getByRole('button', { name: 'Allow' });
+    const deny = screen.getByRole('button', { name: 'Deny' });
+    expect(list).toHaveTextContent(RULE);
+    expect(screen.getByText('npm test')).not.toHaveClass('max-h-32');
+    expect(allow).not.toHaveClass('bg-primary');
+    expect(deny.compareDocumentPosition(allow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(list.compareDocumentPosition(deny)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('does not highlight Allow on the rows answered one by one', async () => {
+    // Arrange
+    const { user } = render({
+      sentenceRules: true,
+      tasks: [notChecked('task-1'), notChecked('task-2')],
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { pressed: false }));
+
+    // Assert
+    expect(
+      screen
+        .getAllByRole('button', { name: 'Allow' })
+        .filter((each) => each.classList.contains('bg-primary')),
+    ).toEqual([]);
+  });
+
+  it('says nothing of it while the switch is off', () => {
+    // Act
+    render({ tasks: [notChecked('task-1')] });
+
+    // Assert
+    expect(screen.queryByRole('list', { name: HEADING })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toHaveClass('bg-primary');
+  });
+});
+
 describe('DecideList · a double press or a held key', () => {
   it.each(['Allow', 'Deny'])('answers %s once for a double press', async (name) => {
     // Arrange

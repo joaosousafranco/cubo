@@ -66,7 +66,10 @@ describe('failureMessage', () => {
       { name: 'FloorRuleLimitFailure', limit: 50 },
       'A floor has at most 50 rules in your own words.',
     ],
-    [{ name: 'OfficeRuleLimitFailure', limit: 300 }, 'The office keeps at most 300 rules of its own.'],
+    [
+      { name: 'OfficeRuleLimitFailure', limit: 300 },
+      'The office keeps at most 300 rules of its own.',
+    ],
     [
       { name: 'SentenceMarksFailure' },
       'A rule in your own words may not hold control characters or characters that change the direction of text.',

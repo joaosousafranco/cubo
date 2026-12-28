@@ -148,13 +148,87 @@ describe('what the rule reviewer said', () => {
       // Assert
       expect(card()).toHaveTextContent(`May fall under your rule: “${RULE}”`);
       const unchecked = within(card()).getByRole('list', {
-        name: 'This request was not held against these rules that block:',
+        name: 'These Block rules were not fully checked for this request, and could have refused it:',
       });
       expect(
         within(unchecked)
           .getAllByRole('listitem')
           .map((each) => each.textContent),
       ).toEqual(['“Block deleting folders outside the task folder”', '“Block spending money”']);
+    });
+
+    const UNCHECKED = ['Block deleting folders outside the task folder', 'Block spending money'];
+    const notChecked = (overrides: Partial<PermissionRequestView> = {}) =>
+      aRequest({
+        detail: 'rm -r /tmp/other',
+        options: [
+          { id: 'ok', name: 'Allow', kind: 'allow_once' },
+          { id: 'no', name: 'Deny', kind: 'reject_once' },
+        ],
+        review: aFailure('too-long', { unchecked: [...UNCHECKED, UNCHECKED[0]!] }),
+        ...overrides,
+      });
+
+    it('says above the answers which block rules were not fully checked, once', () => {
+      // Act
+      renderCard(notChecked());
+
+      // Assert
+      const list = within(card()).getByRole('list', {
+        name: 'These Block rules were not fully checked for this request, and could have refused it:',
+      });
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((each) => each.textContent),
+      ).toEqual(UNCHECKED.map((each) => `“${each}”`));
+      const after = Node.DOCUMENT_POSITION_FOLLOWING;
+      const command = within(card()).getByText('rm -r /tmp/other');
+      expect(command.compareDocumentPosition(list) & after).toBeTruthy();
+      expect(
+        list.compareDocumentPosition(within(card()).getAllByRole('button')[0]!) & after,
+      ).toBeTruthy();
+    });
+
+    it('shows the whole command without a box that hides part of it', () => {
+      // Act
+      renderCard(notChecked());
+
+      // Assert
+      expect(within(card()).getByText('rm -r /tmp/other')).not.toHaveClass('max-h-48');
+    });
+
+    it('neither highlights Allow nor puts it first, and focuses nothing', () => {
+      // Act
+      renderCard(notChecked());
+
+      // Assert
+      const buttons = within(card()).getAllByRole('button');
+      expect(buttons.map((each) => each.textContent)).toEqual(['Deny', 'Allow']);
+      expect(buttons[1]).not.toHaveClass('bg-primary');
+      expect(document.body).toHaveFocus();
+    });
+
+    it('highlights Allow and keeps the box bounded where every block rule was checked', () => {
+      // Act
+      renderCard(notChecked({ review: aFailure('error') }));
+
+      // Assert
+      expect(within(card()).getByRole('button', { name: 'Allow' })).toHaveClass('bg-primary');
+      expect(within(card()).getByText('rm -r /tmp/other')).toHaveClass('max-h-48');
+    });
+
+    it('says which block rules were not fully checked in Portuguese', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderCard(notChecked());
+
+      // Assert
+      expect(card()).toHaveTextContent(
+        'Estas regras de bloqueio não foram verificadas por completo para este pedido e podiam tê-lo recusado:',
+      );
     });
 
     it('speaks Portuguese', async () => {
@@ -194,6 +268,18 @@ describe('what the rule reviewer said', () => {
   });
 
   describe('in the transcript', () => {
+    it('says which block rules were not fully checked for a decided request', () => {
+      // Act
+      const { container } = renderEntry(
+        anEntry(aFailure('error', { unchecked: ['Block spending money'] })),
+      );
+
+      // Assert
+      expect(container).toHaveTextContent(
+        'These Block rules were not fully checked for this request:“Block spending money”',
+      );
+    });
+
     it('names your rule where the line’s own rule is why the office refused it', () => {
       // Arrange
       const entry = {

@@ -2320,7 +2320,9 @@ export const en = {
     reasonWithheld: 'Reason withheld: it quoted the action.',
     couldNotDecide: 'The rule reviewer could not decide:',
     mayApply: 'May fall under your rule:',
-    unchecked: 'This request was not held against these rules that block:',
+    unchecked: 'These Block rules were not fully checked for this request:',
+    uncheckedCard:
+      'These Block rules were not fully checked for this request, and could have refused it:',
     cause: {
       timeout: 'it took too long.',
       cancelled: 'the check was stopped.',
@@ -3178,8 +3180,7 @@ export const en = {
       'Not approved: the plan changed, so nothing ran. Read the card as it is now and approve again; if it looks the same, reload the page.',
     ProposalRefusal_key:
       'Not approved: the office cannot read its proposal key, so it cannot check this plan. Nothing changed. Restart Cubo; if this goes on, check the file global/proposal-key in its data folder.',
-    FloorRuleLimitFailure:
-      'A floor has at most {{limit}} rules in your own words.',
+    FloorRuleLimitFailure: 'A floor has at most {{limit}} rules in your own words.',
     OfficeRuleLimitFailure: 'The office keeps at most {{limit}} rules of its own.',
     SentenceMarksFailure:
       'A rule in your own words may not hold control characters or characters that change the direction of text.',
