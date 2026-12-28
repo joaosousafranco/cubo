@@ -1012,6 +1012,24 @@ describe('onPage, what a browser says of an element', () => {
   });
 });
 
+describe('onPage, an open shadow with nothing at the point', () => {
+  it('stays on the element the click was aimed at', () => {
+    // Arrange
+    show('<pay-box data-xpo-ref="1"></pay-box>');
+    const host = document.querySelector('pay-box')!;
+    const shadow = host.attachShadow({ mode: 'open' });
+    Object.defineProperty(shadow, 'elementFromPoint', { value: () => null });
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => host });
+
+    // Act
+    const answer = onPage({ do: 'point', ref: 1 });
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert
+    expect(answer).toMatchObject({ found: true, label: '- pay-box [ref=1]' });
+  });
+});
+
 describe('onPage, a form inside a shadow root', () => {
   it('says where Enter in its field sends it', () => {
     // Arrange
