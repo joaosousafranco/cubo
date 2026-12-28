@@ -52,6 +52,10 @@ describe('ReviewRedaction', () => {
       ['a value in a list of variables with no name', { env: [{ value: S }] }],
       ['a sign-in in an address', { address: `https://me:${S}@h/x` }],
       ['one with no slashes', { address: `https:me:${S}@h/x` }],
+      [
+        'one an address parser gives up on',
+        { command: `psql postgres://app:${S}#ss@db.internal/x` },
+      ],
       ['one with backslashes', { address: `https:\\\\me:${S}@h/x` }],
       ['one with no scheme', { address: `me:${S}@h/x` }],
       ['a file of variables on a screen', { screen: `$ cat .env\nDB_PASSWORD=${S}\n$` }],
@@ -446,6 +450,10 @@ describe('ReviewRedaction, a secret behind quotes and lists', () => {
 
 describe('ReviewRedaction, a secret behind escaped or unmatched quotes', () => {
   it.each<[string, string]>([
+    [
+      'one piped with a quote inside its words',
+      `echo pa'${S} word | docker login -u a --password-stdin`,
+    ],
     ['one piped inside a shell’s text', `sh -c "echo \\"${S}\\" | runner login --password-stdin"`],
     ['one with an escaped quote, piped', `echo ${S}\\'x | runner login --password-stdin`],
     ['one piped after a quote never closed', `say it's; echo ${S} | runner login --password-stdin`],

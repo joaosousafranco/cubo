@@ -35,13 +35,18 @@ const CAPITALS = /^[A-Z_][A-Z0-9_]+$/;
 /** Nothing, or another variable's name: no value of its own. */
 const REFERENCE = /^(?:""|''|"?\$\{?\w+\}?"?)$/;
 
+/** A flag named like a secret's and, after `=` or blanks, its value, in any text. */
 const FLAG = new RegExp(
   String.raw`((?:^|[\s"'\x60])--?[\w-]{0,64}?${SECRET}[\w-]{0,64}(?:=|[ \t]+))(?!-)("[^"]*"|'[^']*'|[^\s"'\x60;&|]+)`,
   'gi',
 );
+/** An argument that is nothing but such a flag, so that the next one in the list is its value. */
 const SECRET_FLAG = new RegExp(`^--?[\\w-]{0,64}?${SECRET}[\\w-]{0,64}$`, 'i');
+/** `-u name:password` in a text: what comes before the password, and the password. */
 const USER_FLAG = /((?:^|\s)(?:-u|--user)(?:=|[ \t]+)["']?[^\s"':]+:)([^\s"']+)/g;
+/** The same value as an argument of its own, after `-u` or `--user`. */
 const USER_AND_PASSWORD = /^([^\s:]+:)(\S+)$/;
+/** A user and group by number, which `-u` also takes: no password. */
 const NUMBERS = /^\d+:\d+$/;
 /** A value that only says itself: nothing in it runs, or gives another variable a value. */
 const PLAIN = /^(["']?)[\w.,:@/+-]*\1$/;
