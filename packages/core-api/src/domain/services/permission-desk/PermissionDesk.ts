@@ -30,6 +30,11 @@ import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { TERMINAL_TITLE_MAX } from '../../models/Terminal';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
+import {
+  VARIABLE_NAME_MAX,
+  VARIABLE_NAME_REFUSAL,
+  VariableNameRefusedFailure,
+} from '../../models/VariableNameRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -47,6 +52,17 @@ const ONCE_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'reject_once'
 const NO_ONCE_ANSWER = 'The agent offered no one-time answer.';
 const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
 
+/** How many of a task's requests may wait behind the one on its card. */
+export const MAX_QUEUED_CARDS = 20;
+export const QUEUE_FULL_REFUSAL = 'Too many requests of this task already wait for an answer.';
+/** The longest title, and variable name, a card shows whole. */
+export const CARD_TITLE_MAX = 300;
+export const CARD_NAME_MAX = 64;
+/** Characters that turn the text around them, so what is read is not what runs: a card writes them out. */
+const TEXT_DIRECTION = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+/** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
+const UNFIT_NAME = /[=\p{Cc}]/u;
+
 type Waiting = {
   readonly request: PermissionRequest;
   readonly kind: ActionKind | 'plan';
@@ -57,7 +73,7 @@ type Waiting = {
   readonly ofTerminal?: true;
 };
 
-/** A request listed as done under your name, kept so the program that does it is not listed again. */
+/** A request told of, or listed as done under your name, kept so the program that does it is not told again. */
 type Listed = { readonly request: PermissionRequest; readonly starts?: AskedCommand };
 
 /** A command a harness is about to start in a terminal, with the folder it would run in and the task's own. */
@@ -104,7 +120,7 @@ export class PermissionDesk {
   private readonly queued = new Map<string, Waiting[]>();
   /** The commands the person allowed in the turn running, each for one start. */
   private readonly allowed = new Map<string, AskedCommand[]>();
-  /** The requests listed as done as you in the turn running, each covering one start. */
+  /** The requests told of or listed as done as you in the turn running, each covering one start. */
   private readonly listed = new Map<string, Listed[]>();
   /** Tasks whose turn was cancelled: nothing more of it starts. */
   private readonly halted = new Set<string>();
@@ -137,7 +153,8 @@ export class PermissionDesk {
     _reviewInput?: ReviewInput,
   ): Promise<PermissionDecision> {
     const task = this.journal.get(taskId);
-    if (!task) {
+    // After a stop no card appears. A restarted task asks about its folder before its turn starts.
+    if (!task || (this.halted.has(taskId) && !request.access)) {
       return CANCELLED;
     }
     // What the limits match against goes no further than them: not to the console, the journal or the director.
@@ -160,17 +177,8 @@ export class PermissionDesk {
       });
       return CANCELLED;
     }
-    // An automation that starts on events, and what comes of it, runs careful: only the user answers, no director.
-    const pin = this.permissionPolicy.pinOf(task, (id) => this.journal.get(id));
-    // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
-    // the floor's director as well, without keeping it waiting any longer, unless the task is pinned to careful mode
-    // (an event trigger's): then only the user answers.
-    if (full.question) {
-      const waiting = this.wait(task, full, 'shape');
-      if (!full.access && task.status !== 'starting' && pin === 'free')
-        void this.askDirector(task, full);
-      return waiting;
-    }
+    // A question is the user's to answer: no limit, ability or dial applies to it.
+    if (full.question) return this.wait(task, full, 'shape') ?? this.refusalOf(full);
     if (this.reachesOffice(full, caretless)) {
       this.noteRefused(taskId, full.title, OFFICE_ADDRESS_REFUSAL);
       return this.refusalOf(full);
@@ -188,13 +196,10 @@ export class PermissionDesk {
       });
       return refusal;
     }
-    const found = await this.limits.allowed(task, full);
-    // Pinned careful, a standing rule covers reads only.
-    const standing = found && this.permissionPolicy.standingCovers(pin, full) ? found : undefined;
-    const dial = this.permissionPolicy.dialDecision(
-      standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
-      full,
-    );
+    const ruled = await this.ruled(taskId, full);
+    // Stopped while the rules were read, or gone.
+    if (!ruled || this.halted.has(taskId)) return CANCELLED;
+    const { standing, dial } = ruled;
     if (dial.decision?.outcome === 'selected') {
       const optionId = dial.decision.optionId;
       const option = full.options.find((o) => o.id === optionId);
@@ -205,18 +210,38 @@ export class PermissionDesk {
         optionName: option!.name,
         ...(standing ? { rule: standing.title } : {}),
       });
-      this.tellGoneAhead(task, dial.kind, dial.level, full);
-      this.noteListed(task.id, dial.kind, full, starts);
+      this.tellGoneAhead(ruled.task, dial.kind, dial.level, full);
+      this.noteListed(taskId, dial.kind, dial.level, full, starts);
       // A standing rule reads every request on an open dial: whether it approves a plan is the task's own dial's call.
       if (this.isPlan(task, full)) await this.approvePlan(task);
       return dial.decision;
     }
-    return this.wait(
-      task,
-      full,
-      dial.kind,
-      full.toolKind === 'execute' && starts ? { starts } : {},
+    const passing = full.toolKind === 'execute' && starts ? { starts } : {};
+    return this.wait(ruled.task, full, dial.kind, passing) ?? this.refusalOf(full);
+  }
+
+  /**
+   * What a standing rule and the task's dial say of a request. The task is read again once the rules are, as its mode or
+   * the automation that holds it may have changed meanwhile.
+   */
+  private async ruled(taskId: string, request: PermissionRequest) {
+    const found = await this.limits.allowed(this.journal.get(taskId)!, request);
+    const task = this.journal.get(taskId);
+    if (!task) return undefined;
+    const pin = this.pinOf(task);
+    // Pinned careful, a standing rule covers reads only.
+    const standing =
+      found && this.permissionPolicy.standingCovers(pin, request) ? found : undefined;
+    const dial = this.permissionPolicy.dialDecision(
+      standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
+      request,
     );
+    return { task, standing, dial };
+  }
+
+  /** Whether an event trigger holds the task to careful mode. */
+  private pinOf(task: Task) {
+    return this.permissionPolicy.pinOf(task, (id) => this.journal.get(id));
   }
 
   /**
@@ -239,21 +264,16 @@ export class PermissionDesk {
       options: this.terminalOptions('terminal'),
       requestedAt: this.clock.now(),
     };
-    const pin = this.permissionPolicy.pinOf(task, (id) => this.journal.get(id));
-    const rule = await this.limits.allowed(task, request);
-    const standing = rule && this.permissionPolicy.standingCovers(pin, request);
-    const dial = this.permissionPolicy.dialDecision(
-      standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
-      request,
-    );
+    const ruled = await this.ruled(taskId, request);
+    if (!ruled) return Fail(new TaskNotFoundFailure(taskId));
     // Stopped while the rules were read.
-    if (this.ended(this.journal.get(taskId)!))
-      return Fail(new CommandNotAllowedFailure('withdrawn'));
+    if (this.ended(ruled.task)) return Fail(new CommandNotAllowedFailure('withdrawn'));
+    const { dial } = ruled;
     if (dial.decision) return Ok(dial.level);
     this.terminalAsks += 1;
     const id = `terminal-${this.terminalAsks}`;
-    const decision = await this.wait(
-      task,
+    const asking = this.wait(
+      ruled.task,
       {
         ...request,
         id: this.ids.newId('permission'),
@@ -263,6 +283,8 @@ export class PermissionDesk {
       dial.kind,
       { ofTerminal: true },
     );
+    if (!asking) return Fail(new CommandNotAllowedFailure('crowded'));
+    const decision = await asking;
     if (decision.outcome === 'cancelled') return Fail(new CommandNotAllowedFailure('withdrawn'));
     return decision.optionId === `allow:${id}`
       ? Ok('ask')
@@ -270,8 +292,8 @@ export class PermissionDesk {
   }
 
   /**
-   * A terminal's program has started. One that acts under your name is listed as a request that does so is, unless such
-   * a request was just listed for it.
+   * A terminal's program has started. It is told, and listed if it acts under your name, as a request is, unless a
+   * request was just told or listed for it.
    */
   commandStarted(taskId: string, run: CommandToStart, level: AutonomyLevel): void {
     const task = this.journal.get(taskId);
@@ -285,17 +307,23 @@ export class PermissionDesk {
       requestedAt: this.clock.now(),
     };
     const kind = this.permissionPolicy.actionKindOf({ ...request, detail: undefined }, false);
-    if (kind !== 'plan' && AS_YOU_KINDS.includes(kind))
+    if (kind !== 'plan' && this.isHeard(kind, level))
       this.tellGoneAhead(task, kind, level, request);
+  }
+
+  /** Whether what went ahead is told to the user or listed under their name. */
+  private isHeard(kind: ActionKind, level: AutonomyLevel): boolean {
+    return level === 'tell' || AS_YOU_KINDS.includes(kind);
   }
 
   private noteListed(
     taskId: string,
     kind: ActionKind | 'plan',
+    level: AutonomyLevel,
     request: PermissionRequest,
     starts?: AskedCommand,
   ): void {
-    if (request.toolKind !== 'execute' || kind === 'plan' || !AS_YOU_KINDS.includes(kind)) return;
+    if (request.toolKind !== 'execute' || kind === 'plan' || !this.isHeard(kind, level)) return;
     const entry: Listed = { request, ...(starts ? { starts } : {}) };
     this.listed.set(taskId, [...(this.listed.get(taskId) ?? []), entry]);
   }
@@ -346,7 +374,7 @@ export class PermissionDesk {
   }
 
   private shownOf({ command, args, cwd, env }: CommandToStart): string {
-    const names = Object.keys(env);
+    const names = Object.keys(env).map((name) => this.cut(name, CARD_NAME_MAX));
     return JSON.stringify(
       { command, args, cwd, ...(names.length > 0 ? { environment: names } : {}) },
       null,
@@ -395,7 +423,8 @@ export class PermissionDesk {
   }
 
   /**
-   * Whether the office's own refusals leave a command a harness asks to start: one that names the office may not, nor
+   * Whether the office's own refusals leave a command a harness asks to start: one with an unfit variable name may not,
+   * which is looked at first, one that names the office may not, nor
    * one that breaks a limit of its floor or agent type, as they are now, in its words or in a value of its environment.
    * The office's address is not looked for in the environment. Nobody is asked here. A refusal is noted under a title
    * cut as a tab's is, and names a variable but never its value; the checks read the whole command.
@@ -407,7 +436,13 @@ export class PermissionDesk {
       readonly env?: Readonly<Record<string, string>>;
     } & CommandWords,
   ): Promise<
-    Result<void, LimitRefusedFailure | OfficeAddressRefusedFailure | TaskNotFoundFailure>
+    Result<
+      void,
+      | LimitRefusedFailure
+      | OfficeAddressRefusedFailure
+      | TaskNotFoundFailure
+      | VariableNameRefusedFailure
+    >
   > {
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
@@ -420,6 +455,10 @@ export class PermissionDesk {
       requestedAt: this.clock.now(),
     };
     const noted = title.slice(0, TERMINAL_TITLE_MAX);
+    if (!Object.keys(env).every((name) => this.isVariableName(name))) {
+      this.noteRefused(taskId, noted, VARIABLE_NAME_REFUSAL);
+      return Fail(new VariableNameRefusedFailure());
+    }
     if (this.reachesOffice(request, words.caretless)) {
       this.noteRefused(taskId, noted, OFFICE_ADDRESS_REFUSAL);
       return Fail(new OfficeAddressRefusedFailure());
@@ -433,6 +472,10 @@ export class PermissionDesk {
       return Fail(new LimitRefusedFailure(broken.title, variable));
     }
     return Ok(undefined);
+  }
+
+  private isVariableName(name: string): boolean {
+    return name.length > 0 && name.length <= VARIABLE_NAME_MAX && !UNFIT_NAME.test(name);
   }
 
   /** The title of the limit a request breaks, if any, noted in the task as refused. */
@@ -468,29 +511,42 @@ export class PermissionDesk {
     );
   }
 
+  /**
+   * Puts a request on the task's card, or in line behind the one there. Nothing where the line is full: that is noted,
+   * and the caller refuses it.
+   */
   private wait(
     task: Task,
     asked: PermissionRequest,
     kind: ActionKind | 'plan',
     extra: Pick<Waiting, 'starts' | 'ofTerminal'> = {},
-  ): Promise<PermissionDecision> {
+  ): Promise<PermissionDecision> | undefined {
+    const inLine = this.queued.get(task.id) ?? [];
+    if (inLine.length >= MAX_QUEUED_CARDS) {
+      this.noteRefused(task.id, this.cut(asked.title, CARD_TITLE_MAX), QUEUE_FULL_REFUSAL);
+      return undefined;
+    }
     // Only a top-level task records an intended change, so only its plan shows one to approve.
     const topLevel = !task.parentTaskId && !task.desk;
     const request: PermissionRequest =
       kind === 'plan' && topLevel ? { ...asked, planApproval: true } : asked;
     return new Promise((resolve) => {
       const entry: Waiting = { request, kind, resolve, ...extra };
-      if (this.waiting.has(task.id))
-        this.queued.set(task.id, [...(this.queued.get(task.id) ?? []), entry]);
+      if (this.waiting.has(task.id)) this.queued.set(task.id, [...inLine, entry]);
       else this.show(task.id, entry);
     });
   }
 
-  /** Puts a request on the task's card; a task that cannot wait on one has it withdrawn. */
+  /**
+   * Puts a request on the task's card; a task that cannot wait on one has it withdrawn. A question asked inside the
+   * session goes to the floor's director as well, without keeping it waiting any longer, unless the task is pinned to
+   * careful mode (an event trigger's): then only the user answers.
+   */
   private show(taskId: string, entry: Waiting): void {
+    const task = this.journal.get(taskId)!;
     const [waiting, failure] = this.taskLifecycle.permissionRequested(
-      this.journal.get(taskId)!,
-      entry.request,
+      task,
+      this.onCard(entry),
       this.clock.now(),
     );
     if (failure) {
@@ -499,6 +555,46 @@ export class PermissionDesk {
     }
     this.journal.save(waiting);
     this.waiting.set(taskId, entry);
+    const { request } = entry;
+    if (
+      request.question &&
+      !request.access &&
+      task.status !== 'starting' &&
+      this.pinOf(task) === 'free'
+    )
+      void this.askDirector(task, request);
+  }
+
+  /**
+   * A request as its card shows it: the characters that turn text around written out, and a long title cut and said to
+   * be, with the whole of it in the card's text. A question is read whole. What the desk keeps is the request as asked.
+   */
+  private onCard({ request, ofTerminal }: Waiting): PermissionRequest {
+    const { title, detail, question } = request;
+    const shown = question ? title : this.cut(title, CARD_TITLE_MAX);
+    // A terminal's card already holds the whole command in its text.
+    const text =
+      shown === title || ofTerminal
+        ? detail
+        : [title, detail].filter((part) => part !== undefined).join('\n\n');
+    return {
+      ...request,
+      title: this.writtenOut(shown),
+      ...(text === undefined ? {} : { detail: this.writtenOut(text) }),
+    };
+  }
+
+  private cut(text: string, max: number): string {
+    return text.length <= max
+      ? text
+      : `${text.slice(0, max)}… (cut: ${text.length - max} more characters)`;
+  }
+
+  private writtenOut(text: string): string {
+    return text.replace(
+      TEXT_DIRECTION,
+      (mark) => `\\u${mark.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    );
   }
 
   private showNext(taskId: string): void {
@@ -536,8 +632,7 @@ export class PermissionDesk {
       if (!this.waitsFor(task.id, request)) return;
       // The task may have been pinned to careful mode while the director thought: then the answer is the user's alone.
       const current = this.journal.get(task.id);
-      if (!current || this.permissionPolicy.pinOf(current, (id) => this.journal.get(id)) !== 'free')
-        return;
+      if (!current || this.pinOf(current) !== 'free') return;
       if (decision.kind === 'answered') {
         this.settle(task.id, request.id, decision.optionId, decision.by);
         return;
@@ -564,7 +659,7 @@ export class PermissionDesk {
     };
     const [saved] = this.taskLifecycle.permissionRecommended(
       this.journal.get(taskId)!,
-      recommended,
+      this.onCard({ ...pending, request: recommended }),
       this.clock.now(),
     );
     if (!saved) return;
@@ -617,10 +712,10 @@ export class PermissionDesk {
     this.journal.save(settled!);
     if (outcome === 'allowed' && !pending.request.question && !pending.ofTerminal) {
       this.tellGoneAhead(settled!, pending.kind, 'ask', pending.request);
-      this.noteListed(taskId, pending.kind, pending.request, pending.starts);
+      this.noteListed(taskId, pending.kind, 'ask', pending.request, pending.starts);
     }
     if (outcome === 'allowed' && pending.kind === 'plan') void this.approvePlan(settled!);
-    if (outcome === 'allowed' && pending.starts && !pending.request.question)
+    if (outcome === 'allowed' && pending.starts)
       this.allowed.set(taskId, [...(this.allowed.get(taskId) ?? []), pending.starts]);
     pending.resolve({ outcome: 'selected', optionId });
     this.showNext(taskId);

@@ -16,13 +16,26 @@ import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFa
 import type { PermissionRequest, Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
+import {
+  VARIABLE_NAME_MAX,
+  VARIABLE_NAME_REFUSAL,
+  VariableNameRefusedFailure,
+} from '../../models/VariableNameRefusedFailure';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { FloorLead, MidTurnDecision } from '../floor-lead/FloorLead';
 import type { RulesService } from '../rules-service/RulesService';
 import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { TaskJournal } from '../task-journal/TaskJournal';
-import { type CommandToStart, type LimitKeeper, PermissionDesk } from './PermissionDesk';
+import {
+  CARD_NAME_MAX,
+  CARD_TITLE_MAX,
+  type CommandToStart,
+  type LimitKeeper,
+  MAX_QUEUED_CARDS,
+  PermissionDesk,
+  QUEUE_FULL_REFUSAL,
+} from './PermissionDesk';
 
 /** The id of the card on show. */
 const cardOf = (journal: TaskJournal, taskId = 'task-1'): string =>
@@ -2324,6 +2337,473 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect(failure).toEqual(new NoPendingPermissionFailure('task-1'));
+    });
+  });
+
+  describe('a terminal’s variable names', () => {
+    it.each([
+      ['empty', ''],
+      ['longer than a name may be', 'N'.repeat(VARIABLE_NAME_MAX + 1)],
+      ['holding an equals sign', 'HIDDEN=NAME'],
+      ['holding a control character', 'HIDDEN\nNAME'],
+      ['holding a nul', 'HIDDEN\u0000NAME'],
+    ])(
+      'starts nothing for a name %s, before the limits are read, and repeats it nowhere',
+      async (_, name) => {
+        // Arrange
+        const broken = vi.fn(async () => undefined);
+        const brokenByValue = vi.fn(() => undefined);
+        const { journal, permissions } = await desk([aTask({ status: 'working' })], {
+          limits: { broken, brokenByValue, allowed: async () => undefined },
+        });
+
+        // Act
+        const [, refused] = await permissions.checkCommand('task-1', {
+          title: 'npm test',
+          env: { CI: '1', [name]: 'value' },
+        });
+        const [transcript] = await journal.transcript('task-1');
+
+        // Assert
+        expect({ refused, transcript, read: broken.mock.calls.length }).toEqual({
+          refused: new VariableNameRefusedFailure(),
+          transcript: [
+            expect.objectContaining({
+              title: 'npm test',
+              outcome: 'auto-denied',
+              rule: VARIABLE_NAME_REFUSAL,
+            }),
+          ],
+          read: 0,
+        });
+        expect(brokenByValue).not.toHaveBeenCalled();
+        const told = JSON.stringify([refused, refused!.toString(), transcript]);
+        expect(told).not.toContain('HIDDEN');
+        expect(told).not.toContain('NNNN');
+      },
+    );
+
+    it('takes a name as long as a name may be', async () => {
+      // Arrange
+      const { permissions } = await desk([aTask({ status: 'working' })]);
+
+      // Act
+      const [, refused] = await permissions.checkCommand('task-1', {
+        title: 'npm test',
+        env: { ['N'.repeat(VARIABLE_NAME_MAX)]: 'value' },
+      });
+
+      // Assert
+      expect(refused).toBeUndefined();
+    });
+  });
+
+  describe('one card at a time', () => {
+    const START = {
+      command: 'npm',
+      args: ['test'],
+      cwd: '/work/task',
+      taskFolder: '/work/task',
+      env: {},
+    };
+    const QUESTION = {
+      id: 'q',
+      title: 'Which rounding?',
+      question: true as const,
+      options: [{ id: 'ok', name: 'Per line', kind: 'allow_once' as const }],
+    };
+    const NAMED = { ...REQUEST, starts: { command: 'npm', args: ['test'] } };
+
+    const working = (overrides: Partial<Task> = {}, given: Parameters<typeof deskOf>[2] = {}) =>
+      desk([aTask({ status: 'working', ...overrides })], given);
+    const pendingOf = (journal: TaskJournal) => journal.get('task-1')!.pendingPermission;
+
+    it('asks the director about a question that waited its turn, when it is shown', async () => {
+      // Arrange
+      const director = vi.fn(async (): Promise<MidTurnDecision> => ({ kind: 'user' }));
+      const { journal, permissions } = await working({}, { answerMidTurn: director });
+      void permissions.ask('task-1', QUESTION);
+      void permissions.ask('task-1', { ...QUESTION, title: 'Which currency?' });
+      await flush();
+      const before = director.mock.calls.length;
+
+      // Act
+      permissions.answer('task-1', cardOf(journal), 'ok');
+      await flush();
+
+      // Assert
+      expect({
+        before,
+        asked: director.mock.calls.map((call) => (call as unknown[])[1]),
+      }).toEqual({
+        before: 1,
+        asked: [
+          expect.objectContaining({ title: 'Which rounding?' }),
+          expect.objectContaining({ title: 'Which currency?' }),
+        ],
+      });
+    });
+
+    it('shows three queued starts in order, each with its own answers', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const starting = ['one', 'two', 'three'].map((script) =>
+        permissions.commandToStart('task-1', { ...START, args: ['run', script] }),
+      );
+      await flush();
+      const shown: unknown[] = [];
+
+      // Act
+      for (const answer of ['allow:terminal-1', 'reject:terminal-2', 'allow:terminal-3']) {
+        const card = pendingOf(journal)!;
+        shown.push([card.title, card.options.map(({ id }) => id)]);
+        permissions.answer('task-1', card.id, answer);
+      }
+      const results = (await Promise.all(starting)).map(([level, refused]) => level ?? refused);
+
+      // Assert
+      expect({ shown, results }).toEqual({
+        shown: [
+          ['npm run one', ['allow:terminal-1', 'reject:terminal-1']],
+          ['npm run two', ['allow:terminal-2', 'reject:terminal-2']],
+          ['npm run three', ['allow:terminal-3', 'reject:terminal-3']],
+        ],
+        results: ['ask', new CommandNotAllowedFailure('denied'), 'ask'],
+      });
+    });
+
+    it('gives two equal starts at once one pass and one card', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      void permissions.ask('task-1', NAMED);
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'ok');
+
+      // Act
+      let passed = 0;
+      for (const starting of [1, 2].map(() => permissions.commandToStart('task-1', START)))
+        void starting.then(() => (passed += 1));
+      await flush();
+
+      // Assert
+      expect({ passed, card: pendingOf(journal)?.options[0]?.id }).toEqual({
+        passed: 1,
+        card: 'allow:terminal-1',
+      });
+    });
+
+    it.each([
+      ['a question', { ...NAMED, question: true as const }],
+      ['a request that is not to run a command', { ...NAMED, toolKind: 'edit' as const }],
+    ])('gives no pass for %s that names a command', async (_, request) => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const asked = permissions.ask('task-1', request);
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'ok');
+      await asked;
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.options[0]?.id).toBe('allow:terminal-1');
+    });
+
+    it.each([
+      ['a request', REQUEST],
+      ['a question', QUESTION],
+    ])('shows no card for %s after a stop', async (_, request) => {
+      // Arrange
+      const { journal, permissions } = await working();
+      permissions.cancel('task-1');
+
+      // Act
+      let decision: unknown;
+      void permissions.ask('task-1', request).then((value) => (decision = value));
+      await flush();
+
+      // Assert
+      expect({ decision, card: pendingOf(journal) }).toEqual({
+        decision: { outcome: 'cancelled' },
+      });
+    });
+
+    it('shows no card for a request stopped while the rules were read', async () => {
+      // Arrange
+      let stop: () => void = () => undefined;
+      const { journal, permissions } = await working(
+        {},
+        {
+          limits: {
+            broken: async () => undefined,
+            allowed: async () => {
+              stop();
+              return undefined;
+            },
+          },
+        },
+      );
+      stop = () => permissions.cancel('task-1');
+
+      // Act
+      let decision: unknown;
+      void permissions.ask('task-1', REQUEST).then((value) => (decision = value));
+      await flush();
+
+      // Assert
+      expect({ decision, card: pendingOf(journal) }).toEqual({
+        decision: { outcome: 'cancelled' },
+      });
+    });
+
+    it('still asks about folder access after a stop, as a restarted task does before its turn', async () => {
+      // Arrange
+      const { journal, permissions } = await desk([aTask({ status: 'starting' })]);
+      permissions.cancel('task-1');
+
+      // Act
+      void permissions.ask('task-1', {
+        ...QUESTION,
+        access: { folder: '/work', paths: [], more: 0, system: 'linux' },
+      });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.title).toBe('Which rounding?');
+    });
+
+    it('takes only so many cards in line, refusing the next request and start', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const options = [...REQUEST.options, { id: 'no', name: 'No', kind: 'reject_once' as const }];
+      for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
+        void permissions.ask('task-1', { ...REQUEST, options });
+      await flush();
+
+      // Act
+      let decision: unknown;
+      let started: unknown;
+      void permissions
+        .ask('task-1', { ...REQUEST, title: 'One too many', options })
+        .then((value) => (decision = value));
+      await flush();
+      void permissions.commandToStart('task-1', START).then((value) => (started = value[1]));
+      await flush();
+      const [transcript] = await journal.transcript('task-1');
+
+      // Assert
+      expect({ decision, started, transcript }).toEqual({
+        decision: { outcome: 'selected', optionId: 'no' },
+        started: new CommandNotAllowedFailure('crowded'),
+        transcript: [
+          expect.objectContaining({
+            title: 'One too many',
+            outcome: 'auto-denied',
+            rule: QUEUE_FULL_REFUSAL,
+          }),
+          expect.objectContaining({ title: 'npm test', outcome: 'auto-denied' }),
+        ],
+      });
+    });
+
+    it('counts the line of each task apart', async () => {
+      // Arrange
+      const { journal, permissions } = await desk([
+        aTask({ status: 'working' }),
+        aTask({ id: 'task-2', status: 'working' }),
+      ]);
+      for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
+        void permissions.ask('task-1', REQUEST);
+
+      // Act
+      void permissions.ask('task-2', REQUEST);
+      await flush();
+
+      // Assert
+      expect(journal.get('task-2')!.pendingPermission?.title).toBe('Run tests');
+    });
+
+    it('cuts a long title on its card and says so, keeping the whole of it in the card’s text', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const title = `echo ${'a'.repeat(CARD_TITLE_MAX)}`;
+
+      // Act
+      void permissions.ask('task-1', { ...REQUEST, title, detail: 'why' });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)).toEqual(
+        expect.objectContaining({
+          title: `${title.slice(0, CARD_TITLE_MAX)}… (cut: 5 more characters)`,
+          detail: `${title}\n\nwhy`,
+        }),
+      );
+    });
+
+    it('lists a long line once, though its card showed it cut', async () => {
+      // Arrange
+      const goneAhead = vi.fn();
+      const { journal, permissions } = await working({}, { goneAhead });
+      const long = 'a'.repeat(CARD_TITLE_MAX);
+      const run = { ...START, command: 'git', args: ['push', long] };
+      void permissions.ask('task-1', { ...REQUEST, title: `git push ${long}` });
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'ok');
+
+      // Act
+      const starting = permissions.commandToStart('task-1', run);
+      await flush();
+      permissions.answer('task-1', cardOf(journal), 'allow:terminal-1');
+      const [level] = await starting;
+      permissions.commandStarted('task-1', run, level!);
+
+      // Assert
+      expect(goneAhead).toHaveBeenCalledTimes(1);
+    });
+
+    it('cuts long variable names on a terminal’s card and says so', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const name = 'N'.repeat(CARD_NAME_MAX + 3);
+
+      // Act
+      void permissions.commandToStart('task-1', { ...START, env: { [name]: '1' } });
+      await flush();
+
+      // Assert
+      expect(JSON.parse(pendingOf(journal)!.detail!).environment).toEqual([
+        `${'N'.repeat(CARD_NAME_MAX)}… (cut: 3 more characters)`,
+      ]);
+    });
+
+    it('writes out the characters that turn text around, in a card’s title and text', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+
+      // Act
+      void permissions.ask('task-1', {
+        ...REQUEST,
+        title: 'a\u202Eb\u2066c\u200F',
+        detail: 'd\u061Ce\u2069',
+      });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)).toEqual(
+        expect.objectContaining({
+          title: 'a\\u202eb\\u2066c\\u200f',
+          detail: 'd\\u061ce\\u2069',
+        }),
+      );
+    });
+
+    it('does not cut a question, which is read whole', async () => {
+      // Arrange
+      const { journal, permissions } = await working();
+      const title = 'Which? '.repeat(CARD_TITLE_MAX);
+
+      // Act
+      void permissions.ask('task-1', { ...QUESTION, title });
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.title).toBe(title);
+    });
+
+    it.each([
+      [
+        'held to careful mode',
+        {
+          repeat: {
+            instruction: 'Watch',
+            everySeconds: 600,
+            paused: false,
+            runs: 0,
+            quietRuns: 0,
+            onEvent: { sourceId: 's1', types: ['issue.opened'] },
+          },
+        },
+      ],
+      ['set to a mode that asks', { runMode: 'default' as const }],
+    ])('asks before a start in a task %s while the rules were read', async (_, change) => {
+      // Arrange
+      let changing: () => void = () => undefined;
+      const { journal, permissions } = await working(
+        { runMode: 'yolo' },
+        {
+          limits: {
+            broken: async () => undefined,
+            allowed: async () => {
+              changing();
+              return undefined;
+            },
+          },
+        },
+      );
+      changing = () => journal.save({ ...journal.get('task-1')!, ...change });
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect(pendingOf(journal)?.title).toBe('npm test');
+    });
+  });
+
+  describe('a program started in a terminal, in a task that is told', () => {
+    const RUN = {
+      command: 'npm',
+      args: ['test'],
+      cwd: '/work/task',
+      taskFolder: '/work/task',
+      env: {},
+    };
+    const told = { levels: { ...PRESET_LEVELS.careful, run: 'tell', commit: 'tell' } as const };
+
+    async function watched() {
+      const goneAhead = vi.fn();
+      const { permissions } = await desk([aTask({ status: 'working', ...told })], { goneAhead });
+      const listed = () => goneAhead.mock.calls.map(([act]) => [act.kind, act.level, act.title]);
+      const start = async (run: CommandToStart) => {
+        const [level] = await permissions.commandToStart('task-1', run);
+        permissions.commandStarted('task-1', run, level!);
+      };
+      return { permissions, listed, start };
+    }
+
+    it('tells that it went ahead', async () => {
+      // Arrange
+      const { listed, start } = await watched();
+
+      // Act
+      await start(RUN);
+
+      // Assert
+      expect(listed()).toEqual([['run', 'tell', 'npm test']]);
+    });
+
+    it.each([
+      ['a program that does not act as you', RUN, 'run'],
+      ['a program that acts as you', { ...RUN, command: 'git', args: ['push'] }, 'commit'],
+    ])('tells once of %s that a request was just told for', async (_, run, kind) => {
+      // Arrange
+      const { permissions, listed, start } = await watched();
+      const title = [run.command, ...run.args].join(' ');
+      await permissions.ask('task-1', {
+        ...REQUEST,
+        title,
+        starts: { command: run.command, args: run.args },
+      });
+
+      // Act
+      await start(run);
+
+      // Assert
+      expect(listed()).toEqual([[kind, 'tell', title]]);
     });
   });
 });

@@ -28,7 +28,10 @@ const SAFE_KINDS: readonly ToolKind[] = ['read', 'search', 'think'];
 /** How much a task may do alone: the dial's levels and whether it shows its plan first. */
 export type TaskAutonomy = { readonly levels: AutonomyLevels; readonly planFirst: boolean };
 const PULL_REQUEST = /\bpull[- ]request\b|\bmerge[- ]request\b|\b(?:pr|mr)\s+create\b/i;
-const COMMIT = /\bgit\s+(?:-[Cc]\s+\S+\s+|-\S+\s+)*(?:commit|push|tag|merge|rebase|cherry-pick)\b/i;
+// Before the verb, git takes options, some with a value of their own in the next word. A value never starts with "-",
+// so there is one way to read the words and no run of options makes the match slow.
+const COMMIT =
+  /\bgit\s+(?:(?:-c|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source))\s+[^-\s]\S*\s+|-\S+\s+)*(?:commit|push|tag|merge|rebase|cherry-pick)\b/i;
 const NETWORK =
   /\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|ci)\b|\bnpx\s|\bpip3?\s+install\b|\buv\s+(?:add|pip)\b|\bcargo\s+(?:add|install)\b|\bgo\s+(?:get|install)\b|\bgem\s+install\b|\b(?:apt|apt-get|brew|choco|winget)\s+install\b|\bdotnet\s+(?:add|restore)\b|\bcurl\b|\bwget\b|\binvoke-webrequest\b|\bgit\s+(?:clone|fetch|pull)\b/i;
 const DELETE =

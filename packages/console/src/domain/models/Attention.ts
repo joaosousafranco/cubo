@@ -88,9 +88,9 @@ export class Attention {
     private readonly review: Review,
   ) {}
 
-  /** The same request, whoever makes it: its words and its detail, whatever the spacing. */
+  /** The same request, whoever makes it: its title and its detail, exactly, as `Rm a` is not `rm a`. */
   askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
-    return `permission:${this.words(request.title).toLowerCase()}\n${this.words(request.detail ?? '')}`;
+    return `permission:${request.title}\n${request.detail ?? ''}`;
   }
 
   /**

@@ -25,6 +25,7 @@ import { TestTaskRunner } from '../../../../test/TestTaskRunner';
 import { AgentRequestFailure } from '../../models/AgentRequestFailure';
 import type { AgentType } from '../../models/AgentType';
 import { BrowserFailure } from '../../models/BrowserFailure';
+import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 import type { Floor } from '../../models/Floor';
 import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
@@ -692,6 +693,48 @@ describe('TaskRunner', () => {
       expect({ owners, given: runtime.requests[0]?.terminals }).toEqual({
         owners: [],
         given: undefined,
+      });
+    });
+
+    const START = {
+      command: 'npm',
+      args: ['test'],
+      env: {},
+      cwd: '/work/orders-api',
+      taskFolder: '/work/orders-api',
+    };
+
+    it('starts a terminal in the turn after a cancelled one', async () => {
+      // Arrange
+      const { runner, runtime, permissions, journal } = await started();
+      await runner.interrupt('task-1', 'Carry on');
+      await flush();
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect({
+        running: runtime.lastSession.turnRunning,
+        card: journal.get('task-1')!.pendingPermission?.title,
+      }).toEqual({ running: true, card: 'npm test' });
+    });
+
+    it('withdraws the card that still waits when its turn ends', async () => {
+      // Arrange
+      const { runtime, permissions, journal } = await started();
+      let refused: unknown;
+      void permissions.commandToStart('task-1', START).then(([, failure]) => (refused = failure));
+      await flush();
+
+      // Act
+      runtime.lastSession.finishTurn();
+      await flush();
+
+      // Assert
+      expect({ refused, card: journal.get('task-1')!.pendingPermission }).toEqual({
+        refused: new CommandNotAllowedFailure('withdrawn'),
       });
     });
   });

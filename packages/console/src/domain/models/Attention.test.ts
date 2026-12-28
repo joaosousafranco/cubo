@@ -134,13 +134,25 @@ describe('Attention', () => {
 
     // Act
     const facts = [
-      attention.askKey({ title: ' A  b ' }),
+      attention.askKey({ title: ' A  b ', detail: 'c' }),
       attention.minutesSince('2026-12-12T10:00:00.000Z', now),
       attention.minutesSince('2026-12-12T11:00:00.000Z', now),
     ];
 
     // Assert
-    expect(facts).toEqual(['permission:a b\n', 6, 0]);
+    expect(facts).toEqual(['permission: A  b \nc', 6, 0]);
+  });
+
+  it.each([
+    ['upper and lower case', { title: 'rm a' }, { title: 'rm A' }],
+    ['spaces in the title', { title: 'rm "a b"' }, { title: 'rm "a  b"' }],
+    ['spaces in the text', { title: 'Run', detail: 'rm a b' }, { title: 'Run', detail: 'rm a  b' }],
+  ])('keeps apart two requests that differ only in %s', (_, one, other) => {
+    // Act
+    const keys = [attention.askKey(one), attention.askKey(other)];
+
+    // Assert
+    expect(new Set(keys).size).toBe(2);
   });
 
   it('tells health and decisions apart from the other notices', () => {
