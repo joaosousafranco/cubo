@@ -113,11 +113,12 @@ export class ACPAgentRuntime implements AgentRuntime {
           listener.onActivity(activity);
       },
       onPermission: async (params) => {
-        const { toolCall, tooLong } = toolCalls.completed(params.toolCall);
+        const completed = toolCalls.completed(params.toolCall);
+        const { toolCall, tooLong } = completed;
         const input = this.translation.reviewInputFrom({ ...params, toolCall });
         return this.translation.permissionResponseFrom(
           await listener.onPermission(
-            this.translation.permissionRequestFrom(params, toolCall),
+            this.translation.permissionRequestFrom(params, completed),
             tooLong ? { ...input, tooLong } : input,
           ),
           params.options,

@@ -112,7 +112,7 @@ describe('ACPToolCalls', () => {
     it('gives no title to a call that was reported without one', () => {
       // Arrange
       const calls = new ACPToolCalls();
-      calls.note(changed({ rawInput: { a: 1 } }));
+      calls.note(started({ title: '', rawInput: { a: 1 } }));
 
       // Act
       const { toolCall: full } = calls.completed({ toolCallId: 'call-1' });
@@ -310,8 +310,66 @@ describe('ACPToolCalls, a report longer than the reviewer is sent', () => {
     calls.note(changed({ toolCallId: 'call-0', rawInput: { forgotten: true } }));
 
     // Assert
-    expect(calls.completed({ toolCallId: 'call-0' }).toolCall.rawInput).toEqual({
-      forgotten: true,
+    expect(calls.completed({ toolCallId: 'call-0' })).toEqual({
+      toolCall: { toolCallId: 'call-0' },
+    });
+  });
+
+  it('keeps nothing of a report for a call that was never announced', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+
+    // Act
+    calls.note(changed({ title: 'Read a file', rawInput: { late: true } }));
+
+    // Assert
+    expect(calls.completed({ toolCallId: 'call-1' })).toEqual({
+      toolCall: { toolCallId: 'call-1' },
+    });
+  });
+});
+
+describe('ACPToolCalls, the kind a call was reported with', () => {
+  it('gives it apart, never as the kind of the request', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ kind: 'edit' }));
+    calls.note(changed({ status: 'in_progress' }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1' });
+
+    // Assert
+    expect(full).toEqual({
+      toolCall: { toolCallId: 'call-1', title: 'Edit files' },
+      reportedKind: 'edit',
+    });
+  });
+
+  it('takes the kind of a later report', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ kind: 'read' }));
+    calls.note(changed({ kind: 'execute' }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1' });
+
+    // Assert
+    expect(full.reportedKind).toBe('execute');
+  });
+
+  it('gives none for a request that says its own', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ kind: 'read' }));
+
+    // Act
+    const full = calls.completed({ toolCallId: 'call-1', kind: 'edit' });
+
+    // Assert
+    expect(full).toEqual({
+      toolCall: { toolCallId: 'call-1', title: 'Edit files', kind: 'edit' },
     });
   });
 });

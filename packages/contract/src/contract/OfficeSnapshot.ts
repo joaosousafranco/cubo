@@ -321,6 +321,8 @@ export type PermissionRequestView = {
   readonly detail?: string;
   /** How many more characters the whole text has than the one here. */
   readonly detailCut?: number;
+  /** Part of what it would do could not be read, so it is not all here. */
+  readonly partlyUnread?: true;
   readonly options: readonly {
     readonly id: string;
     readonly name: string;

@@ -14,7 +14,7 @@ import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailabl
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
 import type { ReviewInput } from '../../domain/models/ReviewInput';
 import { SkillFiles } from '../../domain/models/SkillFiles';
-import type { PermissionRequest } from '../../domain/models/Task';
+import type { AgentPermissionRequest, PermissionRequest } from '../../domain/models/Task';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
 import { TerminalNotFoundFailure } from '../../domain/models/TerminalNotFoundFailure';
 import type { AgentTerminals, SessionRequest } from '../../domain/ports/AgentRuntime';
@@ -424,12 +424,14 @@ describe('ACPAgentRuntime', () => {
     it('says that a change reported earlier was too long to keep', async () => {
       // Arrange
       const reviewInputs: (ReviewInput | undefined)[] = [];
+      const asked: AgentPermissionRequest[] = [];
       const { sessionRequest } = request(fakeHarness());
       const [session] = await newRuntime().openSession({
         ...sessionRequest,
         listener: {
           ...sessionRequest.listener,
-          onPermission: async (_permission, reviewInput) => {
+          onPermission: async (permission, reviewInput) => {
+            asked.push(permission);
             reviewInputs.push(reviewInput);
             return { outcome: 'cancelled' };
           },
@@ -441,6 +443,7 @@ describe('ACPAgentRuntime', () => {
 
       // Assert
       expect(reviewInputs).toEqual([{ title: 'Edit files', tooLong: true }]);
+      expect(asked).toMatchObject([{ title: 'Edit files', partlyUnread: true }]);
     });
 
     it('lets go of what was reported once the turn ends', async () => {

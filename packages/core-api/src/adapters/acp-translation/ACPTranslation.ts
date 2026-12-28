@@ -20,8 +20,11 @@ import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from '../../domain/models/RuleReviewPo
 import type { AgentPermissionRequest, AskedCommand, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
 import { NestedInput } from '../acp-nested-input/NestedInput';
+import type { CompletedCall } from '../acp-tool-calls/ACPToolCalls';
 
 const MAX_DETAIL = 2000;
+/** A tool's input whose compact writing is shorter than this is indented on the card; a longer one is one line. */
+const INDENTED_BELOW = 20_000;
 
 const count = z.number().nonnegative().catch(0);
 
@@ -259,27 +262,47 @@ export class ACPTranslation {
   }
 
   /**
-   * The request as the office takes it, from `filled` where the call's earlier reports add to what it says itself. A
-   * limit never reads less for it: a request that named no command is read by its title and detail, which stay read.
+   * The request as the office takes it, filled in from the call's earlier reports where they add to what it says itself.
+   * The words it was asked with stay beside the filled ones, and a reported kind is never taken for its own. A limit
+   * never reads less for it: a request that named no command is read by its title and detail, which stay read.
    */
   permissionRequestFrom(
     params: acp.RequestPermissionRequest,
-    filled: acp.ToolCallUpdate = params.toolCall,
+    completed: CompletedCall = { toolCall: params.toolCall },
   ): AgentPermissionRequest {
+    const { toolCall: filled, reportedKind, tooLong } = completed;
     const asked = this.requestFrom(params.toolCall, params.options);
-    if (filled === params.toolCall) return asked;
-    const full = this.requestFrom(filled, params.options);
+    const full = filled === params.toolCall ? asked : this.requestFrom(filled, params.options);
+    const changed = asked.title !== full.title || asked.detail !== full.detail;
     const read = `${asked.title}\n${asked.detail ?? ''}`;
     const unchanged = full.command === undefined && read === `${full.title}\n${full.detail ?? ''}`;
-    if (asked.command !== undefined || unchanged) return full;
-    return { ...full, commandContext: [...(full.commandContext ?? []), read] };
+    const context =
+      asked.command !== undefined || unchanged
+        ? full.commandContext
+        : [...(full.commandContext ?? []), read];
+    const deep = new NestedInput(filled.rawInput).tooDeep();
+    return {
+      ...full,
+      ...(context === undefined ? {} : { commandContext: context }),
+      ...(changed
+        ? {
+            asAsked: {
+              title: asked.title,
+              ...(asked.detail === undefined ? {} : { detail: asked.detail }),
+            },
+          }
+        : {}),
+      ...(reportedKind ? { reportedKind } : {}),
+      ...(tooLong || deep ? { partlyUnread: true as const } : {}),
+    };
   }
 
   private requestFrom(
     toolCall: acp.ToolCallUpdate,
     options: readonly acp.PermissionOption[],
   ): AgentPermissionRequest {
-    const detail = this.detailOf(toolCall);
+    const text = this.textFrom(toolCall);
+    const { detail, detailCut } = this.onCard(text);
     const paths = (toolCall.locations ?? []).map((location) => location.path);
     return {
       id: toolCall.toolCallId,
@@ -291,6 +314,7 @@ export class ACPTranslation {
       })),
       ...(toolCall.kind ? { toolKind: toolCall.kind } : {}),
       ...(detail ? { detail } : {}),
+      ...(detailCut === undefined ? {} : { detailCut }),
       ...(paths.length > 0 ? { paths } : {}),
       ...this.commandWordsOf(toolCall),
       ...this.commandPartsOf(toolCall),
@@ -337,7 +361,7 @@ export class ACPTranslation {
     // nothing else to hide.
     const line = [first, ...rest].join(' ');
     const shown =
-      detail === this.onOneLine(rawInput) ||
+      detail === this.writtenOut(rawInput) ||
       (cwd === undefined &&
         env === undefined &&
         [title ?? '', detail].some((text) => this.unquoted(text) === line));
@@ -512,13 +536,16 @@ export class ACPTranslation {
   }
 
   /**
-   * A tool's input on one line, its parts apart, without indentation: that grows with the square of the nesting. Every
-   * line break of the text is one the writing made, as those of a string are escaped.
+   * A tool's input as text: indented, so that it can be read, while it is small and shallow. Otherwise on one line, its
+   * parts apart: indentation grows with the square of the nesting. Every line break of a written text is one the writing
+   * made, as those of a string are escaped.
    */
-  private onOneLine(value: unknown): string {
+  private writtenOut(value: unknown): string {
     const nested = new NestedInput(value);
     if (nested.tooDeep()) return nested.words().join(' ');
-    return JSON.stringify(value, null, 1).replace(/\n */g, ' ');
+    return JSON.stringify(value).length < INDENTED_BELOW
+      ? JSON.stringify(value, null, 2)
+      : JSON.stringify(value, null, 1).replace(/\n */g, ' ');
   }
 
   /** Whether the shell that runs a command quotes otherwise than a POSIX one: PowerShell, and any on Windows. */
@@ -757,14 +784,21 @@ export class ACPTranslation {
     }
   }
 
-  private detailOf(toolCall: acp.ToolCallUpdate): string {
+  /** All of what a request says it would do: its own text, or its input written out. */
+  private textFrom(toolCall: acp.ToolCallUpdate): string {
     const text = this.joinText(
       (toolCall.content ?? []).map((item) =>
         item.type === 'content' ? this.textOf(item.content) : '',
       ),
     );
-    const raw = text || (toolCall.rawInput === undefined ? '' : this.onOneLine(toolCall.rawInput));
-    return raw.length <= MAX_DETAIL ? raw : `${raw.slice(0, MAX_DETAIL - 1)}…`;
+    return text || (toolCall.rawInput === undefined ? '' : this.writtenOut(toolCall.rawInput));
+  }
+
+  /** A text as its card holds it: a long one cut, with how many of its characters that leaves out. */
+  private onCard(text: string): { readonly detail: string; readonly detailCut?: number } {
+    if (text.length <= MAX_DETAIL) return { detail: text };
+    const kept = MAX_DETAIL - 1;
+    return { detail: `${text.slice(0, kept)}…`, detailCut: text.length - kept };
   }
 
   private severityOf(severity: string): NoticeSeverity {

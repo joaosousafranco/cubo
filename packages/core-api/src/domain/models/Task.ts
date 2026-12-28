@@ -42,9 +42,21 @@ export type PermissionOption = {
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
 export type AgentPermissionRequest = Omit<
   PermissionRequest,
-  'requestedAt' | 'actionKind' | 'titleCut' | 'detailCut'
+  'requestedAt' | 'actionKind' | 'titleCut'
 > &
-  CommandWords & { readonly starts?: AskedCommand };
+  CommandWords &
+  Reported & { readonly starts?: AskedCommand };
+
+/**
+ * Where a request was filled in from its call's earlier reports, what it said itself, for the dial and the limits: a
+ * harness's report never stands for the request's own words or kind unmarked.
+ */
+export type Reported = {
+  /** The title and text as asked, when the reports changed either; `title` and `detail` are the filled ones. */
+  readonly asAsked?: { readonly title: string; readonly detail?: string };
+  /** The kind the reports gave, only when the request names none; `toolKind` stays the request's own. */
+  readonly reportedKind?: ToolKind;
+};
 
 /**
  * The command a permission request names apart from its arguments, folder and environment, to tell it again when the
@@ -96,8 +108,10 @@ export type PermissionRequest = {
    */
   readonly actionKind?: 'outside';
   readonly detail?: string;
-  /** How many characters the text leaves out; set by the office where it cuts it. */
+  /** How many characters the text leaves out, set where it is cut. */
   readonly detailCut?: number;
+  /** Part of what it would do was too long or too deeply nested to read: it is never judged as the whole. */
+  readonly partlyUnread?: true;
   /** The files it would touch, as the agent gave them. */
   readonly paths?: readonly string[];
   readonly options: readonly PermissionOption[];

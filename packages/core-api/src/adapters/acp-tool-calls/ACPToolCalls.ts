@@ -11,13 +11,21 @@ const TOO_LONG = Symbol('too long');
 
 type Reported = {
   readonly title?: string | typeof TOO_LONG;
+  readonly kind?: acp.ToolKind;
   readonly rawInput?: unknown;
   readonly locations?: readonly acp.ToolCallLocation[] | typeof TOO_LONG;
   readonly diffs: readonly acp.ToolCallContent[] | typeof TOO_LONG;
 };
 
-/** A request's tool call as filled from its reports, and whether what it lacks was too long to keep. */
-export type CompletedCall = { readonly toolCall: acp.ToolCallUpdate; readonly tooLong?: true };
+/**
+ * A request's tool call as filled from its reports, and whether what it lacks was too long to keep. A kind the request
+ * does not name is never put on it: what the reports called the call is given apart.
+ */
+export type CompletedCall = {
+  readonly toolCall: acp.ToolCallUpdate;
+  readonly reportedKind?: acp.ToolKind;
+  readonly tooLong?: true;
+};
 
 /**
  * What one session's tool calls were reported with in the turn. Some harnesses show a call's change or input as it starts
@@ -25,27 +33,22 @@ export type CompletedCall = { readonly toolCall: acp.ToolCallUpdate; readonly to
  */
 export class ACPToolCalls {
   private readonly calls = new Map<string, Reported>();
-  /** The calls that ended, or whose turn did: a late report of one brings nothing back. */
-  private readonly ended = new Set<string>();
 
   note(update: acp.SessionUpdate): void {
     if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return;
-    const { toolCallId, status, title, rawInput, content, locations } = update;
-    if (update.sessionUpdate === 'tool_call') {
-      this.calls.delete(toolCallId);
-      this.ended.delete(toolCallId);
-    }
+    const { toolCallId, status, title, kind, rawInput, content, locations } = update;
+    if (update.sessionUpdate === 'tool_call') this.calls.delete(toolCallId);
     if (status === 'completed' || status === 'failed') {
       this.calls.delete(toolCallId);
-      this.ended.add(toolCallId);
-      this.keepNewest(this.ended);
       return;
     }
-    if (this.ended.has(toolCallId)) return;
     const known = this.calls.get(toolCallId);
+    // Only a call that was announced is kept: a late report of one that ended brings nothing back.
+    if (!known && update.sessionUpdate !== 'tool_call') return;
     const diffs = this.diffsOf(content);
     this.calls.set(toolCallId, {
       title: title ? this.keptTitle(title) : known?.title,
+      kind: kind ?? known?.kind,
       rawInput: rawInput === undefined || rawInput === null ? known?.rawInput : this.kept(rawInput),
       diffs: diffs.length > 0 ? this.kept(diffs) : (known?.diffs ?? []),
       locations: locations?.length ? this.kept(locations) : known?.locations,
@@ -53,12 +56,8 @@ export class ACPToolCalls {
     this.keepNewest(this.calls);
   }
 
-  /** Lets go of what was reported: the turn ended. Only the ids are kept, against late reports of them. */
+  /** Lets go of what was reported: the turn ended. */
   clear(): void {
-    for (const toolCallId of this.calls.keys()) {
-      this.ended.add(toolCallId);
-      this.keepNewest(this.ended);
-    }
     this.calls.clear();
   }
 
@@ -86,6 +85,7 @@ export class ACPToolCalls {
         ...(diffs.length > 0 ? { content: [...diffs, ...(toolCall.content ?? [])] } : {}),
         ...(locations ? { locations: [...locations] } : {}),
       },
+      ...(toolCall.kind || !known.kind ? {} : { reportedKind: known.kind }),
       ...(tooLong ? { tooLong } : {}),
     };
   }
@@ -102,7 +102,7 @@ export class ACPToolCalls {
     return title.length > MAX_REVIEW_INPUT ? TOO_LONG : title;
   }
 
-  private keepNewest(kept: Map<string, Reported> | Set<string>): void {
+  private keepNewest(kept: Map<string, Reported>): void {
     const [oldest] = kept.keys();
     if (kept.size > REMEMBERED_CALLS && oldest !== undefined) kept.delete(oldest);
   }
