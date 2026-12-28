@@ -159,12 +159,12 @@ describe('ReviewPage', () => {
 
     // Act
     await act(() => i18n.changeLanguage('pt-PT'));
-    const portuguese = screen.getByText(/recusou-o/).textContent;
+    const portuguese = screen.getByText(/recusou o comando/).textContent;
 
     // Assert
     expect({ english, portuguese, agents: screen.queryByText(/not the user/) }).toEqual({
       english: 'The limit “No releases” refused it, so nothing started.',
-      portuguese: 'O limite “No releases” recusou-o, por isso nada arrancou.',
+      portuguese: 'O limite “No releases” recusou o comando, por isso nada arrancou.',
       agents: null,
     });
   });

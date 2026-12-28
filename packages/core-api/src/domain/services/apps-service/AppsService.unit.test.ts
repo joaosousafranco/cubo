@@ -1,3 +1,4 @@
+import { MAX_APP_RUNS } from '@cubo/contract/kernel/Apps';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, anAgentType, aStaffMember } from '../../../../test/builders';
@@ -8,7 +9,7 @@ import { AppNotFoundFailure } from '../../models/AppNotFoundFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidAppFailure } from '../../models/InvalidAppFailure';
 import { StorageFailure } from '../../models/StorageFailure';
-import { APP_COMMAND_TIMEOUT_MS, REFUSED_PAGE_RUN_QUIET_MS } from './AppsService';
+import { APP_COMMAND_TIMEOUT_MS } from './AppsService';
 
 const FOLDER = '/apps/notes';
 
@@ -231,12 +232,12 @@ describe('AppsService and a run the app’s page asks for', () => {
       expect([run?.refused, made.appCommands.calls]).toEqual([{ kind: 'officeAddress' }, []]);
     });
 
-    it('drops a repeat of a run just refused: the same answer, nothing recorded or announced', async () => {
+    it('drops a repeat while the same refusal is still kept, however long ago: nothing recorded or announced', async () => {
       // Arrange
       const { apps, clock, events, ask } = await limited();
       const [first] = await ask();
       const announced = events.events.length;
-      clock.set(later(REFUSED_PAGE_RUN_QUIET_MS - 1));
+      clock.set(later(24 * 60 * 60_000));
 
       // Act
       const [repeat] = await ask();
@@ -249,21 +250,76 @@ describe('AppsService and a run the app’s page asks for', () => {
       }).toEqual({ repeat: first, recorded: 1, announced: 0 });
     });
 
-    it('records it again once the quiet time passed', async () => {
+    it('records it once when the page asks twice at once', async () => {
       // Arrange
-      const { apps, clock, ask } = await limited();
-      await ask();
-      clock.set(later(REFUSED_PAGE_RUN_QUIET_MS));
+      const { apps, ask } = await limited();
 
       // Act
-      const [again] = await ask();
+      await Promise.all([ask(), ask()]);
 
       // Assert
-      expect([again?.at, apps.list()[0]?.runs.length]).toEqual([
-        later(REFUSED_PAGE_RUN_QUIET_MS),
-        2,
-      ]);
+      expect(apps.list()[0]?.runs.length).toBe(1);
     });
+
+    it('records it again once the runs since pushed it out of those kept', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask } = await limited();
+      await ask();
+      for (let run = 0; run < MAX_APP_RUNS; run += 1) {
+        appCommands.prints('mine');
+        await apps.run(appId, 'refresh', 'you', 'floor-1');
+      }
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(apps.list()[0]?.runs.at(-1)?.command).toBe('publish');
+    });
+
+    it('records it again when the command’s line changed', async () => {
+      // Arrange
+      const { apps, appFolders, appId, ask } = await limited();
+      await ask();
+      appFolders.write(FOLDER, 'APP.md', APP_MD.replace('npm run publish', 'npm run publish --tag'));
+      await apps.reinstall(appId);
+      await apps.grant(appId, ALL);
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(apps.list()[0]?.runs.length).toBe(2);
+    });
+
+    it('records it again for another floor the page is used on', async () => {
+      // Arrange
+      const { apps, appId, ask } = await limited();
+      await apps.setGlobal(appId, true);
+      await ask();
+
+      // Act
+      await apps.run(appId, 'publish', 'page', 'floor-2');
+
+      // Assert
+      expect(apps.list()[0]?.runs.length).toBe(2);
+    });
+
+    it.each(['tool', 'automation'] as const)(
+      'never drops a refused %s run, nor takes it for the page’s',
+      async (by) => {
+        // Arrange
+        const { apps, appId, ask } = await limited();
+
+        // Act
+        await apps.run(appId, 'publish', by, 'floor-1');
+        await apps.run(appId, 'publish', by, 'floor-1');
+        await ask();
+
+        // Assert
+        expect(apps.list()[0]?.runs.map((run) => run.by)).toEqual([by, by, 'page']);
+      },
+    );
 
     it('records it again when another limit is the one that refuses now', async () => {
       // Arrange

@@ -365,7 +365,7 @@ describe('AppPage', () => {
           'The page asked to run “Refresh”. The limit “No releases” refused it, so nothing started.',
         ],
         portuguese: [
-          'A página pediu para correr “Refresh”. O limite “No releases” recusou-o, por isso nada arrancou.',
+          'A página pediu para correr “Refresh”. O limite “No releases” recusou o comando, por isso nada arrancou.',
         ],
       });
     });

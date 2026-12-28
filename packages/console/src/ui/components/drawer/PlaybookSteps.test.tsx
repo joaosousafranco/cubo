@@ -1,9 +1,10 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
-import { screen, within } from '@testing-library/react';
-
+import { act, screen, within } from '@testing-library/react';
 import { anAgentType, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
+import i18n from '../../i18n/i18n';
 import { PlaybookStepActions, PlaybookSteps } from './PlaybookSteps';
 
 const PLAYBOOK: TaskPlaybook = {
@@ -118,6 +119,31 @@ describe('PlaybookSteps', () => {
       output: '✗ Tests\nred',
       sentBack: null,
       sent: ['tasks.playbookSendBack', 'tasks.playbookMoveOn'],
+    });
+  });
+
+  it('says in the reader’s language why a check did not run, above the checks', async () => {
+    // Arrange
+    const refused: TaskPlaybook = {
+      ...PLAYBOOK,
+      state: 'blocked',
+      blockedBy: '✗ Release',
+      refused: { kind: 'limit', limit: 'No publishing' },
+    };
+    renderSteps(aTask({ status: 'idle', playbook: refused }));
+    await settle();
+    const why = () => screen.getByText(/No publishing/).textContent;
+
+    // Act
+    const english = why();
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect({ english, portuguese: why(), checks: screen.getByText(/✗/).textContent }).toEqual({
+      english: 'A check did not run. The limit “No publishing” refused it, so nothing started.',
+      portuguese:
+        'Uma verificação não correu. O limite “No publishing” recusou o comando, por isso nada arrancou.',
+      checks: '✗ Release',
     });
   });
 

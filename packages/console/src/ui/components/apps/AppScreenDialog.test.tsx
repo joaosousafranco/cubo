@@ -518,6 +518,18 @@ describe('AppScreenDialog', () => {
     });
   });
 
+  it('hangs from the top of the window, so what grows inside it moves nothing above', async () => {
+    // Act
+    renderScreen(anApp({ grants: { ...anApp().grants, page: false } }));
+    const dialog = await screen.findByRole('dialog', { name: 'Release notes' });
+
+    // Assert
+    expect(dialog.className.split(' ')).toEqual(
+      expect.arrayContaining(['top-[5dvh]', 'translate-y-0']),
+    );
+    expect(dialog.className.split(' ')).not.toContain('-translate-y-1/2');
+  });
+
   it('shows the state without a page, runs a command, and how each last ran', async () => {
     // Arrange
     const app = anApp({

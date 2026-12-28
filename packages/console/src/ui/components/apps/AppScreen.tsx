@@ -12,6 +12,7 @@ import { useSnapshot } from '../../app/OfficeHooks';
 import { useRefusalText } from '../../pages/rules/refusalText';
 import { Button } from '../primitives/button';
 import { Textarea } from '../primitives/textarea';
+import { cn } from '../primitives/utils';
 import type { AppPlace } from './AppHeights';
 import { AppPage } from './AppPage';
 
@@ -34,15 +35,16 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
             aria-label={command.title}
             className="flex flex-col gap-1 rounded-md border p-2"
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium">{command.title}</span>
-              <code className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                {command.run}
-              </code>
+            {/* Each part keeps its size whatever a run does, so no run moves a Run button from under a click. */}
+            <div className="flex items-start gap-2">
+              <span className="min-w-0 flex-1 text-sm font-medium break-words">
+                {command.title}
+              </span>
               {on ? (
                 <Button
                   size="sm"
                   variant="outline"
+                  className="w-28 shrink-0"
                   disabled={running}
                   onClick={() =>
                     void run('apps.run', {
@@ -57,35 +59,47 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
                   {running ? t('apps.running') : t('apps.run')}
                 </Button>
               ) : (
-                <span className="text-xs text-muted-foreground">{t('apps.off')}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{t('apps.off')}</span>
               )}
             </div>
+            {/* In full: a line cut short would hide what Run starts. */}
+            <code className="block text-xs break-all whitespace-pre-wrap text-muted-foreground">
+              {command.run}
+            </code>
             {last ? (
               <details className="text-xs">
                 <summary className="flex cursor-pointer items-center gap-1.5 text-muted-foreground">
                   {last.ok ? (
-                    <CheckCircle2 className="size-3.5 text-success" aria-label={t('apps.ok')} />
+                    <CheckCircle2
+                      className="size-3.5 shrink-0 text-success"
+                      aria-label={t('apps.ok')}
+                    />
                   ) : (
-                    <XCircle className="size-3.5 text-destructive" aria-label={t('apps.failed')} />
+                    <XCircle
+                      className="size-3.5 shrink-0 text-destructive"
+                      aria-label={t('apps.failed')}
+                    />
                   )}
-                  {t('apps.ran', {
-                    when: new Date(last.at).toLocaleString(i18n.language, {
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    }),
-                    by: t(`apps.by.${last.by}`),
-                  })}
+                  <span className="truncate">
+                    {t('apps.ran', {
+                      when: new Date(last.at).toLocaleString(i18n.language, {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      }),
+                      by: t(`apps.by.${last.by}`),
+                    })}
+                  </span>
                 </summary>
-                <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 font-mono whitespace-pre-wrap">
+                <pre className="mt-1 h-40 overflow-auto rounded bg-muted p-2 font-mono whitespace-pre-wrap">
                   {last.refused ? refusalText(last.refused) : last.output || t('review.noOutput')}
                 </pre>
               </details>
             ) : (
               <span className="text-xs text-muted-foreground">{t('apps.never')}</span>
             )}
-            {note && (
-              <p className="text-xs text-muted-foreground">
-                {t(`apps.note.${note.kind}`, note.params)}
+            {(command.lead || note) && (
+              <p data-note className="h-8 overflow-y-auto text-xs text-muted-foreground">
+                {note && t(`apps.note.${note.kind}`, note.params)}
               </p>
             )}
           </li>
@@ -145,20 +159,32 @@ function AskLead({
 /** The app's state on the floor as text, for an app that shows no page. */
 function AppStateText({ app, floorId }: { app: AppView; floorId: string }) {
   const { t } = useTranslation();
+  // One height with or without a state, so a command printing one moves no Run button under it.
+  const room = app.commands.some((command) => command.state) ? 'h-40' : undefined;
   return (
     <section aria-label={t('apps.state')} className="flex flex-col gap-1">
       <h3 className="text-sm font-medium">{t('apps.state')}</h3>
       {app.stateMark ? (
-        <KeptState appId={app.id} floorId={floorId} at={app.stateMark.at} />
+        <KeptState appId={app.id} floorId={floorId} at={app.stateMark.at} room={room} />
       ) : (
-        <p className="text-sm text-muted-foreground">{t('apps.noState')}</p>
+        <p className={cn('text-sm text-muted-foreground', room)}>{t('apps.noState')}</p>
       )}
     </section>
   );
 }
 
 /** The state the app keeps, read again each time it changes. */
-function KeptState({ appId, floorId, at }: { appId: string; floorId: string; at: string }) {
+function KeptState({
+  appId,
+  floorId,
+  at,
+  room,
+}: {
+  appId: string;
+  floorId: string;
+  at: string;
+  room: string | undefined;
+}) {
   const floorApps = useInjection(Apps);
   const { t } = useTranslation();
   const office = useInjection(OfficeStore);
@@ -171,11 +197,16 @@ function KeptState({ appId, floorId, at }: { appId: string; floorId: string; at:
     [office.run, appId, floorId, at],
   );
   return state ? (
-    <pre className="max-h-64 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+    <pre
+      className={cn(
+        'max-h-64 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap',
+        room,
+      )}
+    >
       {state}
     </pre>
   ) : (
-    <p className="text-sm text-muted-foreground">{t('apps.noState')}</p>
+    <p className={cn('text-sm text-muted-foreground', room)}>{t('apps.noState')}</p>
   );
 }
 

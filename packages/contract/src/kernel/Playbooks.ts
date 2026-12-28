@@ -1,3 +1,5 @@
+import type { CommandRefusal } from './CommandRefusal';
+
 /** Who does a step of a playbook: the people of an agent type, or you. */
 export type PlaybookWho =
   { readonly kind: 'agentType'; readonly agentTypeId: string } | { readonly kind: 'you' };
@@ -67,8 +69,10 @@ export type TaskPlaybook = {
   readonly done: readonly StepRecord[];
   /** What the person before said when they handed the work over, for whoever takes the next step. */
   readonly handover?: string;
-  /** What the gate printed when it kept failing. */
+  /** What the gate printed when it kept failing, or the checks it could not run. */
   readonly blockedBy?: string;
+  /** Why the office would not start one of the step's checks, when that is why the step waits. */
+  readonly refused?: CommandRefusal;
   /** How many times the work needed you beyond the seats meant for you. */
   readonly touches: number;
 };

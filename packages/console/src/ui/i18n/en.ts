@@ -2039,6 +2039,7 @@ export const en = {
     },
   },
   playbookRoom: {
+    refused: 'A check did not run. {{why}}',
     title: 'Playbook: {{title}}',
     steps: 'Steps of {{title}}',
     byYou: 'moved on by you',

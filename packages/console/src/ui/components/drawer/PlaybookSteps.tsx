@@ -4,6 +4,7 @@ import { CircleCheck, CircleDashed, CircleDot, Hand, Route } from 'lucide-react'
 import { useTranslation } from 'react-i18next';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { gateText, useStepWho } from '../../pages/library/PlaybooksTab';
+import { useRefusalText } from '../../pages/rules/refusalText';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 
@@ -61,6 +62,7 @@ export function PlaybookStepActions({ task }: { task: TaskView }) {
 export function PlaybookSteps({ task }: { task: TaskView }) {
   const { t } = useTranslation();
   const who = useStepWho();
+  const refusalText = useRefusalText();
   const { playbook } = task;
   if (!playbook) return null;
   const current = playbook.steps[playbook.step]!;
@@ -131,6 +133,11 @@ export function PlaybookSteps({ task }: { task: TaskView }) {
             <Hand className="size-4 shrink-0 text-destructive" aria-hidden />
             {t('playbookRoom.blocked', { title: current.title })}
           </p>
+          {playbook.refused && (
+            <p className="text-sm">
+              {t('playbookRoom.refused', { why: refusalText(playbook.refused) })}
+            </p>
+          )}
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md border bg-background p-2 font-mono text-xs">
             {playbook.blockedBy}
           </pre>

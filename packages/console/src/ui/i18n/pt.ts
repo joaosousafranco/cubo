@@ -1876,7 +1876,7 @@ export const pt: Dictionary = {
     },
     by: { you: 'si', page: 'a página da app', tool: 'uma pessoa', automation: 'uma automatização' },
     refusal: {
-      limit: 'O limite “{{limit}}” recusou-o, por isso nada arrancou.',
+      limit: 'O limite “{{limit}}” recusou o comando, por isso nada arrancou.',
       officeAddress: 'O comando indica o endereço do próprio escritório, por isso nada arrancou.',
     },
     pageRefused: 'A página pediu para correr “{{command}}”. {{why}}',
@@ -2080,6 +2080,7 @@ export const pt: Dictionary = {
     },
   },
   playbookRoom: {
+    refused: 'Uma verificação não correu. {{why}}',
     title: 'Procedimento: {{title}}',
     steps: 'Passos de {{title}}',
     byYou: 'avançado por si',

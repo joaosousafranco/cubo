@@ -29,8 +29,9 @@ import { HeightHandle } from './HeightHandle';
  * An app's page in a sandbox: its scripts run, but it has no origin of its own and its policy lets it load nothing from the
  * network. It gets the app's state, read on its own when it opens and when it changes, with a "cubo:state" message ({ state, running, language: 'en' | 'pt', theme: 'light' | 'dark' }, sent again when any of them changes, and when a run of the app ends), and asks for a command with "cubo:run"; only the
  * commands the user switched on run, and an input that may not reach a command is refused where the reader sees it. What a
- * page asks for is never marked as the person's click, so the office reads the limits first; a run it refuses is said above
- * the page. The person drags it to the height they want, kept for the app in that place.
+ * page asks for is never marked as the person's click, so the office reads the limits first; a run it refuses is said over
+ * the top of the page, where it moves nothing: a page cannot choose when what is under it shifts beneath a click. The
+ * person drags it to the height they want, kept for the app in that place.
  */
 export function AppPage({
   app,
@@ -137,34 +138,41 @@ export function AppPage({
           if (refusal) return { on: shownOn, command: name, title, refusal };
           return current?.command === name ? undefined : current;
         });
+        // The office records and announces nothing for a repeat of a refusal, so the page is answered from here.
+        if (refusal) send();
       });
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
-  }, [run, app.id, app.grants.commands, app.commands, floorId, shownOn, floorApps, t]);
+  }, [run, app.id, app.grants.commands, app.commands, floorId, shownOn, floorApps, send, t]);
 
-  if (html === undefined) {
-    return <p className="text-sm text-muted-foreground">{t('apps.loadingPage')}</p>;
-  }
   return (
     <div className="relative flex flex-col">
-      {refused?.on === shownOn && (
-        <p
-          role="alert"
-          className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
-        >
-          {t('apps.pageRefused', { command: refused.title, why: refusalText(refused.refusal) })}
-        </p>
-      )}
-      <iframe
-        ref={frame}
-        title={t('apps.page', { title: app.title })}
-        sandbox="allow-scripts"
-        srcDoc={pageDocument.of(html)}
-        onLoad={send}
-        style={{ height }}
-        className="block w-full rounded-md border bg-white"
-      />
+      <div className="relative">
+        {html === undefined ? (
+          <p style={{ height }} className="text-sm text-muted-foreground">
+            {t('apps.loadingPage')}
+          </p>
+        ) : (
+          <iframe
+            ref={frame}
+            title={t('apps.page', { title: app.title })}
+            sandbox="allow-scripts"
+            srcDoc={pageDocument.of(html)}
+            onLoad={send}
+            style={{ height }}
+            className="block w-full rounded-md border bg-white"
+          />
+        )}
+        {refused?.on === shownOn && (
+          <p
+            role="alert"
+            className="absolute inset-x-2 top-2 max-h-[calc(100%-1rem)] overflow-y-auto rounded-md border border-destructive/40 bg-background px-3 py-2 text-sm shadow-md"
+          >
+            {t('apps.pageRefused', { command: refused.title, why: refusalText(refused.refusal) })}
+          </p>
+        )}
+      </div>
       <HeightHandle
         label={t('apps.resize')}
         hint={t('apps.resizeHint')}

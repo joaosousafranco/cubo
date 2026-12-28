@@ -353,7 +353,7 @@ export const docsEn = {
           s1: 'Open {nav.library} and choose {library.tabPlaybooks}.',
           s2: 'Choose {playbooks.add} to write one, or open a built-in.',
           s3: 'When you give a task, choose a playbook or let the office choose.',
-          t1: 'A failing gate sends the work back.',
+          t1: 'A failing gate sends the work back. When your command limits refuse a check and no other check fails, nothing is sent back: the task comes to you and says which limit stopped it.',
         },
         rules: {
           q: 'How do I make agents always do something?',
@@ -363,7 +363,7 @@ export const docsEn = {
           s3: 'Switch it on for every new task, or pick rules when you give a task.',
           t1: 'The autonomy dial ({autonomy.careful}, {autonomy.balanced} or {autonomy.autopilot}) decides what agents may do without asking. Only a paired console can change rules and the dial.',
           t2: 'Two built-in limits catch common install commands (for example a package manager’s install, or a global npm or pip install) and sudo written in a command, even under full trust. They are a nudge, not a guarantee: the proposal card is the way to install a tool. Each pattern has its own switch in {nav.library}, {library.tabRules}.',
-          t3: 'Limits stop a command that is written out in the request. They catch mistakes and keep an honest agent on track. They are not a sandbox: an agent can put the same command in a script and run the script. They also read the values of the environment variables a harness sends with a command for a terminal, so a harmless value holding a limit’s text is refused too. Limits are read for what agents ask permission for, for the commands the office starts for them or on its own (terminals, app commands, the checks of automations, reviews and playbooks) and for what an app’s page asks to run. What you start yourself with a click, or type in a terminal, is not read.',
+          t3: 'Limits stop a command that is written out in the request. They catch mistakes and keep an honest agent on track. They are not a sandbox: an agent can put the same command in a script and run the script. They also read the values of the environment variables a harness sends with a command for a terminal, so a harmless value holding a limit’s text is refused too. Limits are read for what agents ask permission for, for the commands the office starts for them or on its own (terminals, app commands, the checks of automations, reviews and playbooks) and for what an app’s page asks to run. What you start with {apps.run} or the command palette, or type in a terminal, is not read.',
         },
         scripts: {
           q: 'How do agents use scripts and tools?',

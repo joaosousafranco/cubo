@@ -40,7 +40,8 @@ export function AppScreenDialog({ appId }: { appId: string }) {
   const floor = selectors.floorById(snapshot, floorId);
   return (
     <Dialog open onOpenChange={(isOpen) => !isOpen && closeDialog()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+      {/* Hung from the top, not centred: what grows inside it, a run's result for one, moves nothing above it. */}
+      <DialogContent className="top-[5dvh] max-h-[90dvh] translate-y-0 overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{app.title}</DialogTitle>
           <DialogDescription>
