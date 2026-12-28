@@ -11,6 +11,7 @@ import {
   BROWSER_SERVER,
   BROWSER_TOOL,
   COMMAND_KEYS,
+  MAX_REVIEW_INPUT,
   PAGE_ADDRESS,
   PAGE_STEPS,
   UNCHECKED_WEB_TOOLS,
@@ -44,7 +45,10 @@ const PASSWORD_COMMANDS: readonly RegExp[] = [
   new RegExp(`-pass(?:in|out)${BLANK}{1,8}["']?pass:`),
   ...COMMAND_GAPS.flatMap((gap) => [
     String.raw`\bsudo\b${gap}${BLANK}(?:-[A-Za-z]{0,8}S[A-Za-z]{0,8}|--stdin)(?![\w-])`,
-    String.raw`\b(?:docker|podman|helm)\b${gap}\blogin(?![\w-])${gap}${BLANK}-p`,
+    String.raw`\b(?:docker|podman|helm)\b${gap}\blogin(?![\w-])${gap}${BLANK}(?:-p|--password(?![\w-]))`,
+    String.raw`\baws\b${gap}\bconfigure${BLANK}{1,8}set\b${gap}aws_(?:secret_access_key|session_token)(?![\w-])`,
+    String.raw`\bsecurity\b${gap}\badd-generic-password(?![\w-])${gap}${BLANK}-w`,
+    String.raw`\bhtpasswd\b${gap}${BLANK}-[A-Za-z]{0,8}b[A-Za-z]{0,8}(?![\w-])`,
   ]).map((shape) => new RegExp(shape)),
 ];
 
@@ -90,6 +94,8 @@ export class UncheckedRequests {
   private writesAPassword(input: ReviewInput | undefined): boolean {
     if (!input) return false;
     const text = this.commandText(input);
+    // Longer than the reviewer is sent: it goes to the person as too long, so it is not read for this.
+    if (text.length > MAX_REVIEW_INPUT) return false;
     return PASSWORD_COMMANDS.some((shape) => shape.test(text));
   }
 

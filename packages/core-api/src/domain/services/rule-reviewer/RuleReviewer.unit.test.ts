@@ -34,6 +34,7 @@ import {
 } from '../../models/RuleReviewPolicy';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
+import { UncheckedRequests } from '../../models/UncheckedRequests';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { OfficeSecrets } from '../../ports/OfficeSecrets';
 import type { TextDigest } from '../../ports/System';
@@ -898,6 +899,24 @@ describe('RuleReviewer', () => {
         next: expect.objectContaining({ review: expect.objectContaining(JUDGED) }),
         calls: 1,
       });
+    });
+
+    it('says so of a long command written to take a password', async () => {
+      // Arrange
+      const { addRule, check, askMeasured } = await setup();
+      await addRule(ASK_RULE);
+      const long = inputOf(`docker login -p x ${'x'.repeat(MAX_REVIEW_INPUT)}`);
+
+      // Act
+      const cause = new UncheckedRequests(models.browser).causeFor(aHarness(), long);
+      const verdict = await check(aRequest(), undefined, long);
+
+      // Assert
+      expect([cause, verdict, askMeasured.mock.calls]).toEqual([
+        undefined,
+        { kind: 'failed', review: { verdict: 'failed', cause: 'too-long', ms: 0 } },
+        [],
+      ]);
     });
 
     it('says a focused label just under the limit is too long with the rest of the request', async () => {
