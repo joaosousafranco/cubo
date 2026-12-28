@@ -248,7 +248,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra a tarefa, ou {attention.title} na barra de topo.',
           s2: 'Escolha uma das respostas rápidas, ou {needs.other} para escrever a sua.',
           s3: 'Envie as respostas: seguem numa só mensagem.',
-          t1: 'As permissões que um agente pede também esperam aí; o seletor de autonomia decide quais chegam até si. Só uma consola emparelhada lhes pode responder.',
+          t1: 'As permissões que um agente pede também esperam aí, tal como um comando que o seu harness queira iniciar num terminal; o seletor de autonomia decide quais chegam até si. Um comando que acabou de permitir arranca sem uma segunda pergunta, uma vez. Só conta exatamente o mesmo comando. Cada tarefa mostra um cartão de cada vez; o seguinte aparece depois de responder. Só uma consola emparelhada lhes pode responder.',
         },
         palette: {
           q: 'Há uma forma mais rápida de encontrar as coisas?',
@@ -265,6 +265,7 @@ export const docsPt: typeof docsEn = {
           s3: 'Escolha {automations.create}: corre uma vez e depois no seu gatilho.',
           t1: 'Pode limitar uma automatização ao horário de expediente.',
           t2: 'A secretária de uma tarefa repetida conta o tempo até à ronda seguinte.',
+          t3: 'O comando de uma verificação é comparado com os seus limites de comandos antes de cada execução. Se um limite o proibir, ou se o comando indicar o endereço do próprio escritório, não corre e a tarefa é informada do motivo, uma vez.',
         },
       },
     },
@@ -363,7 +364,7 @@ export const docsPt: typeof docsEn = {
           s3: 'Ative-a para toda a nova tarefa, ou escolha regras ao dar uma tarefa.',
           t1: 'O seletor de autonomia ({autonomy.careful}, {autonomy.balanced} ou {autonomy.autopilot}) decide o que os agentes podem fazer sem perguntar. Só uma consola emparelhada pode alterar as regras e o seletor.',
           t2: 'Dois limites integrados apanham comandos de instalação comuns (por exemplo, a instalação de um gestor de pacotes ou uma instalação global com npm ou pip) e o sudo escrito num comando, mesmo em confiança total. São um empurrão, não uma garantia: o cartão de proposta é o caminho para instalar uma ferramenta. Cada padrão tem o seu próprio interruptor em {nav.library}, {library.tabRules}.',
-          t3: 'Os limites travam um comando que venha escrito no pedido. Apanham enganos e mantêm no bom caminho um agente honesto. Não são uma sandbox: um agente pode pôr o mesmo comando num script e executar o script.',
+          t3: 'Os limites travam um comando que venha escrito no pedido. Apanham enganos e mantêm no bom caminho um agente honesto. Não são uma sandbox: um agente pode pôr o mesmo comando num script e executar o script. Leem também os valores das variáveis de ambiente que um harness envia com um comando para um terminal, por isso um valor inofensivo que contenha o texto de um limite também é recusado.',
         },
         scripts: {
           q: 'Como é que os agentes usam scripts e ferramentas?',
@@ -405,6 +406,7 @@ export const docsPt: typeof docsEn = {
           s2: 'Escolha {apps.add} e descreva a app que quer.',
           s3: 'Fixe-a para a pôr na parede do piso.',
           t1: 'A página de uma app corre isolada, sem rede.',
+          t2: 'Os seus limites de comandos também se aplicam quando um agente ou uma automatização corre um comando de uma app: nada arranca e a execução diz que limite o travou. O mesmo acontece com um comando que indique o endereço do próprio escritório. Um comando que corra o próprio utilizador arranca como antes.',
         },
       },
     },

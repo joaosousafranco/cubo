@@ -170,6 +170,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'browser.close': 'plain',
   'rules.add': 'key',
   'rules.update': 'key',
+  'rules.allowCard': 'key',
   'rules.accept': 'key',
   'rules.remove': 'key',
   'connectors.add': 'key',

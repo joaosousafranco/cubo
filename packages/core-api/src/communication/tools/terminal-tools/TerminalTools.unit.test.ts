@@ -23,7 +23,7 @@ const USERS = { kind: 'you' } as const;
 const USERS_TAB = "That tab is the user's; open your own with terminal_open.";
 const OTHERS_TAB = 'That tab was opened by another task; open your own with terminal_open.';
 
-function setup({ seated = true, allow = true, limit = '' } = {}) {
+function setup({ seated = true, allow = true, limit = '', unasked = '' } = {}) {
   const floors = new InMemoryRepository<Floor>([aFloor()]);
   const ptys = new FakePseudoTerminals();
   const terminals = new FloorTerminals(
@@ -41,7 +41,7 @@ function setup({ seated = true, allow = true, limit = '' } = {}) {
     decide: async (taskId: string, title: string, detail: string, action?: LiveAction) => {
       live.push(action);
       asked.push({ taskId, title, detail });
-      return { allowed: allow, ...(limit ? { limit } : {}) };
+      return { allowed: allow, ...(limit ? { limit } : {}), ...(unasked ? { unasked } : {}) };
     },
   });
   const tools = new Map(
@@ -214,6 +214,20 @@ describe('TerminalTools', () => {
       { text: 'Closed tab 1.', isError: false },
       ['\u0003'],
       true,
+    ]);
+  });
+
+  it('says why nobody was asked, when that is why it did not run', async () => {
+    // Arrange
+    const { tool, ptys } = setup({ allow: false, unasked: 'Too many already wait.' });
+
+    // Act
+    const reply = await tool('terminal_open').call(CALLER, {});
+
+    // Assert
+    expect([reply, ptys.spawned.length]).toEqual([
+      { text: 'Too many already wait.', isError: true },
+      0,
     ]);
   });
 

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '../primitives/button';
+import { singlePress } from './singlePress';
 
 /** The office's own answers, by option id, as the reader's language names them. */
 const OPTION_KEYS = {
@@ -39,6 +40,7 @@ export function FolderAccessCard({
   });
   return (
     <section
+      key={request.id}
       aria-label={heading}
       className="flex flex-col gap-3 rounded-xl border-2 border-warning bg-warning/10 p-4"
     >
@@ -73,7 +75,7 @@ export function FolderAccessCard({
             key={option.id}
             size="sm"
             variant={option.id === ACCESS_OPTIONS.retry ? 'default' : 'outline'}
-            onClick={() => onAnswer(option.id)}
+            {...singlePress(() => onAnswer(option.id))}
           >
             {isOfficeOption(option.id) ? t(OPTION_KEYS[option.id]) : option.name}
           </Button>

@@ -43,6 +43,19 @@ function buttons() {
 }
 
 describe('RequestCard', () => {
+  it('answers once for a held Enter', async () => {
+    // Arrange
+    const answers: string[] = [];
+    const { user } = renderCard(aQuestion(['A', 'B']), answers);
+    screen.getByRole('button', { name: 'A' }).focus();
+
+    // Act
+    await user.keyboard('{Enter>3/}');
+
+    // Assert
+    expect(answers).toEqual(['choice:0']);
+  });
+
   it('embedded, drops its heading, keeps its region name and still answers', async () => {
     // Arrange
     const answers: string[] = [];

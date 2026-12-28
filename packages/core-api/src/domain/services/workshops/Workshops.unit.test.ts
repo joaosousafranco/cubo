@@ -266,6 +266,26 @@ describe('Workshops', () => {
       expect(workshops.list()[0]?.question).not.toHaveProperty('otherShell');
     });
 
+    it('takes no answer meant for the question before the one on show', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+      const session = runtime.lastSession;
+      const first = session.requestPermission(question('q'));
+      const earlier = workshops.list()[0]!.question!.id;
+      void session.requestPermission(question('q'));
+      await first;
+
+      // Act
+      const [, stale] = workshops.answer('workshop-1', earlier, 'choice:0');
+
+      // Assert
+      expect({ stale, waits: workshops.list()[0]?.question?.id !== earlier }).toEqual({
+        stale: new WorkshopQuestionFailure('workshop-1', 'choice:0'),
+        waits: true,
+      });
+    });
+
     it('holds a question as a card until the user picks an answer', async () => {
       // Arrange
       const { workshops, runtime } = setup();
@@ -275,10 +295,10 @@ describe('Workshops', () => {
       // Act
       const decision = session.requestPermission(question('q'));
       const shown = workshops.list()[0]?.question;
-      const [, unknown] = workshops.answer('workshop-1', 'choice:7');
-      const [, gone] = workshops.answer('nope', 'choice:0');
-      const answered = workshops.answer('workshop-1', 'choice:0');
-      const [, twice] = workshops.answer('workshop-1', 'choice:0');
+      const [, unknown] = workshops.answer('workshop-1', shown!.id, 'choice:7');
+      const [, gone] = workshops.answer('nope', shown!.id, 'choice:0');
+      const answered = workshops.answer('workshop-1', shown!.id, 'choice:0');
+      const [, twice] = workshops.answer('workshop-1', shown!.id, 'choice:0');
 
       // Assert
       expect({
@@ -290,7 +310,7 @@ describe('Workshops', () => {
         decision: await decision,
         after: workshops.list()[0]?.question,
       }).toEqual({
-        shown: { ...question('q'), requestedAt: TEST_NOW },
+        shown: { ...question('q'), id: 'permission-1', requestedAt: TEST_NOW },
         unknown: new WorkshopQuestionFailure('workshop-1', 'choice:7'),
         gone: new WorkshopNotFoundFailure('nope'),
         answered: Ok(undefined),

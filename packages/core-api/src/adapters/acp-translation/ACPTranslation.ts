@@ -17,7 +17,7 @@ import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
 import type { ReviewInput } from '../../domain/models/ReviewInput';
 import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from '../../domain/models/RuleReviewPolicy';
-import type { AgentPermissionRequest, CommandWords } from '../../domain/models/Task';
+import type { AgentPermissionRequest, AskedCommand, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
 
 const MAX_DETAIL = 2000;
@@ -54,6 +54,26 @@ const commandText = z.string().min(1);
 const commandValue = z
   .union([z.string(), z.array(z.string()).transform((words) => words.join(' '))])
   .pipe(commandText);
+
+const wordList = z.array(z.string());
+const namedValues = z.union([
+  z.record(z.string(), z.string()),
+  z
+    .array(z.object({ name: z.string(), value: z.string() }))
+    .transform((list) => Object.fromEntries(list.map(({ name, value }) => [name, value]))),
+]);
+/** A tool input that names a command a terminal could start: arguments under any other name are not read. */
+const askedInput = z.object({
+  command: z.union([z.string().min(1), z.tuple([z.string().min(1)], z.string())]),
+  args: wordList.optional(),
+  cwd: z.string().optional(),
+  env: namedValues.optional(),
+  arguments: z.undefined().optional(),
+  argv: z.undefined().optional(),
+  flags: z.undefined().optional(),
+  options: z.undefined().optional(),
+  subcommand: z.undefined().optional(),
+});
 
 /** What an editor tool sends as its `command`, and where it carries the text of the file. */
 const EDITOR_VERBS: ReadonlySet<unknown> = new Set([
@@ -253,7 +273,47 @@ export class ACPTranslation {
       ...(detail ? { detail } : {}),
       ...(paths.length > 0 ? { paths } : {}),
       ...this.commandWordsOf(toolCall),
+      ...this.startsOf(toolCall, detail),
     };
+  }
+
+  /**
+   * The command a request names, apart from its arguments, folder and environment, as a terminal would be asked to start
+   * it. Nothing where the input holds any of these in a way that cannot be told apart, or where the card does not show
+   * it all, so that start is asked about.
+   */
+  private startsOf(
+    { rawInput, title }: acp.ToolCallUpdate,
+    detail: string,
+  ): { readonly starts?: AskedCommand } {
+    const parsed = askedInput.safeParse(rawInput);
+    if (!parsed.success) return {};
+    const { command, args, cwd, env } = parsed.data;
+    if (Array.isArray(command) && args) return {};
+    const [first, ...rest] = Array.isArray(command) ? command : [command, ...(args ?? [])];
+    // The input written out uncut shows all of it; otherwise the card's title or its whole text must be the line, with
+    // nothing else to hide.
+    const line = [first, ...rest].join(' ');
+    const shown =
+      detail === JSON.stringify(rawInput, null, 2) ||
+      (cwd === undefined &&
+        env === undefined &&
+        [title ?? '', detail].some((text) => this.unquoted(text) === line));
+    if (!shown) return {};
+    return {
+      starts: {
+        command: first,
+        args: rest,
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(env === undefined ? {} : { env }),
+      },
+    };
+  }
+
+  /** A card's title or text without the backticks a harness may write a command in. */
+  private unquoted(text: string): string {
+    const line = text.trim();
+    return line.length > 1 && line.startsWith('`') && line.endsWith('`') ? line.slice(1, -1) : line;
   }
 
   /** The whole of what a request would do, nothing cut, for the rule reviewer alone. */
@@ -397,8 +457,13 @@ export class ACPTranslation {
     return this.platform === 'win32' || /^(?:powershell|pwsh)$/i.test(tool ?? '');
   }
 
-  permissionResponseFrom(decision: PermissionDecision): acp.RequestPermissionResponse {
-    return decision.outcome === 'selected'
+  /** An id two of the request's options share names neither, so the request is cancelled instead. */
+  permissionResponseFrom(
+    decision: PermissionDecision,
+    offered: readonly acp.PermissionOption[],
+  ): acp.RequestPermissionResponse {
+    return decision.outcome === 'selected' &&
+      offered.filter(({ optionId }) => optionId === decision.optionId).length < 2
       ? { outcome: { outcome: 'selected', optionId: decision.optionId } }
       : { outcome: { outcome: 'cancelled' } };
   }

@@ -22,7 +22,8 @@ export type TerminalOwner = {
 
 /**
  * The terminals agents open through the protocol: each command runs in a tab of its floor, opened by the agent, where the
- * user watches it. An agent reaches only the tabs it opened. A command the office refuses starts nothing.
+ * user watches it. An agent reaches only the tabs it opened. A command the office refuses, or one the
+ * person is asked about and does not allow, starts nothing.
  */
 @Injectable()
 export class TaskTerminals {
@@ -52,17 +53,29 @@ export class TaskTerminals {
         const [, refused] = await this.permissions.checkCommand(owner.taskId, {
           title: [run.command, ...run.args].join(' '),
           ...run.words,
+          env: run.env,
         });
         if (refused) return Fail(refused);
+        const cwd = run.cwd ?? owner.cwd;
+        const toStart = {
+          command: run.command,
+          args: run.args,
+          env: run.env,
+          cwd,
+          taskFolder: owner.cwd,
+        };
+        const [level, notAllowed] = await this.permissions.commandToStart(owner.taskId, toStart);
+        if (notAllowed) return Fail(notAllowed);
         const [tab, failure] = await this.terminals.start(
           owner.floorId,
           { kind: 'agent', taskId: owner.taskId, name: owner.name },
           {
-            cwd: run.cwd ?? owner.cwd,
+            cwd,
             command: { file: run.command, args: run.args, env: run.env },
           },
         );
         if (failure) return Fail(failure);
+        this.permissions.commandStarted(owner.taskId, toStart, level);
         limits.set(tab.id, run.outputByteLimit);
         return Ok(tab.id);
       },

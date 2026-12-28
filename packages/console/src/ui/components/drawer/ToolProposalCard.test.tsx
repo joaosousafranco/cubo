@@ -1,6 +1,6 @@
 import { TOOL_INSTALL_ENDS, type ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aSnapshot, aTask, aToolProposal } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
@@ -1090,5 +1090,59 @@ describe('a failed install that a newer proposal replaced', () => {
     ]);
     expect(onCleared).toHaveBeenCalledTimes(1);
     expect(onDecided).not.toHaveBeenCalled();
+  });
+});
+
+describe('ToolProposalCard: answers once', () => {
+  type Answer = readonly [
+    button: string,
+    command: 'toolProposals.approve' | 'toolProposals.skip' | 'toolProposals.decline',
+    shown: Partial<ToolProposalView>,
+  ];
+  const open: Partial<ToolProposalView> = { approveOffered: true };
+  const answers: readonly Answer[] = [
+    ['Approve install', 'toolProposals.approve', open],
+    ['Use what’s installed', 'toolProposals.skip', open],
+    ['Decline', 'toolProposals.decline', open],
+    ['Remove from the list', 'toolProposals.skip', { state: 'failed', replaced: true }],
+  ];
+
+  // A refusal keeps the button on screen and focused, where a second press would send again.
+  function refusing([, command, shown]: Answer) {
+    const client = new FakeOfficeClient();
+    client.commandResults[command] = Fail(
+      new OfficeFailure({ name: 'ProposalRefusal', why: 'digest', message: 'x' }),
+    );
+    return render(aToolProposal(shown), client);
+  }
+
+  // Each press is its own event, so the office's refusal lands between the two, as it can in a browser.
+  it.each(answers)('sends %s once for a double-click', async (...answer) => {
+    const [name, command] = answer;
+    // Arrange
+    const { client } = refusing(answer);
+    const button = screen.getByRole('button', { name });
+
+    // Act
+    await act(async () => void fireEvent.click(button, { detail: 1 }));
+    await act(async () => void fireEvent.click(button, { detail: 2 }));
+
+    // Assert
+    expect(client.commands.map((sentOne) => sentOne.name)).toEqual([command]);
+  });
+
+  it.each(answers)('lets a held key press %s only once', (...answer) => {
+    const [name] = answer;
+    // Arrange
+    refusing(answer);
+    const button = screen.getByRole('button', { name });
+
+    // Act
+    const allowed = [false, true].map((repeat) =>
+      fireEvent.keyDown(button, { key: 'Enter', repeat }),
+    );
+
+    // Assert: a browser presses the button for a keydown that is not prevented.
+    expect(allowed).toEqual([true, false]);
   });
 });

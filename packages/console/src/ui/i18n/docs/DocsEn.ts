@@ -246,7 +246,7 @@ export const docsEn = {
           s1: 'Open the task, or {attention.title} in the top bar.',
           s2: 'Pick one of the quick answers, or {needs.other} to write your own.',
           s3: 'Send the answers: they go back as one message.',
-          t1: 'Permissions an agent asks for also wait there; the autonomy dial decides which reach you. Only a paired console can answer them.',
+          t1: 'Permissions an agent asks for also wait there, and so does a command its harness wants to start in a terminal; the autonomy dial decides which reach you. A command you have just allowed starts without a second question, once. Only the very same command counts. A task shows one card at a time, and the next appears once you answer. Only a paired console can answer them.',
         },
         palette: {
           q: 'Is there a quicker way to find things?',
@@ -263,6 +263,7 @@ export const docsEn = {
           s3: 'Choose {automations.create}: it runs once, then on its trigger.',
           t1: 'You can keep an automation to office hours.',
           t2: 'A repeating task’s desk counts down to its next round.',
+          t3: 'A check’s command is read against your command limits before every run. If a limit denies it, or it names the office’s own address, it does not run and the task is told why, once.',
         },
       },
     },
@@ -361,7 +362,7 @@ export const docsEn = {
           s3: 'Switch it on for every new task, or pick rules when you give a task.',
           t1: 'The autonomy dial ({autonomy.careful}, {autonomy.balanced} or {autonomy.autopilot}) decides what agents may do without asking. Only a paired console can change rules and the dial.',
           t2: 'Two built-in limits catch common install commands (for example a package manager’s install, or a global npm or pip install) and sudo written in a command, even under full trust. They are a nudge, not a guarantee: the proposal card is the way to install a tool. Each pattern has its own switch in {nav.library}, {library.tabRules}.',
-          t3: 'Limits stop a command that is written out in the request. They catch mistakes and keep an honest agent on track. They are not a sandbox: an agent can put the same command in a script and run the script.',
+          t3: 'Limits stop a command that is written out in the request. They catch mistakes and keep an honest agent on track. They are not a sandbox: an agent can put the same command in a script and run the script. They also read the values of the environment variables a harness sends with a command for a terminal, so a harmless value holding a limit’s text is refused too.',
         },
         scripts: {
           q: 'How do agents use scripts and tools?',
@@ -403,6 +404,7 @@ export const docsEn = {
           s2: 'Choose {apps.add} and describe the app you want.',
           s3: 'Pin it to put it on the floor’s wall.',
           t1: 'An app’s page runs sandboxed, with no network.',
+          t2: 'Your command limits also apply when an agent or an automation runs an app’s command: nothing starts, and the run says which limit stopped it. The same goes for a command that names the office’s own address. A command you run yourself starts as before.',
         },
       },
     },

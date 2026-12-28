@@ -538,7 +538,13 @@ export const COMMANDS = {
     index: z.number().int().min(0),
     text: z.string().max(100000),
   }),
-  'tasks.answer': z.object({ taskId: id, optionId: id, note: z.string().max(4000).optional() }),
+  /** `cardId` is the card being answered: an answer settles that card and no other. */
+  'tasks.answer': z.object({
+    taskId: id,
+    cardId: id,
+    optionId: id,
+    note: z.string().max(4000).optional(),
+  }),
   'tasks.stop': z.object({ taskId: id }),
   'tasks.repeatPause': z.object({ taskId: id, paused: z.boolean() }),
   'tasks.repeatStop': z.object({ taskId: id }),
@@ -647,6 +653,8 @@ export const COMMANDS = {
     agentTypeId: id.nullable().optional(),
     off: z.boolean().optional(),
   }),
+  /** "Always" on a card: the office makes the floor's allow rule from the request it holds under `cardId`. */
+  'rules.allowCard': z.object({ taskId: id, cardId: id, title: z.string().max(80) }),
   'rules.accept': z.object({ ruleId: id }),
   'rules.remove': z.object({ ruleId: id }),
   'eventSources.create': z.object({
@@ -719,7 +727,7 @@ export const COMMANDS = {
   }),
   'workshops.send': z.object({ workshopId: id, text: z.string().max(20_000) }),
   'workshops.stop': z.object({ workshopId: id }),
-  'workshops.answer': z.object({ workshopId: id, optionId: id }),
+  'workshops.answer': z.object({ workshopId: id, cardId: id, optionId: id }),
   /**
    * Saves a workshop's draft. `secrets` are the values the user typed for its secret fields (a connection's sign-in, a
    * harness's environment), by field name: they go to the office's secret store, never to the workshop.

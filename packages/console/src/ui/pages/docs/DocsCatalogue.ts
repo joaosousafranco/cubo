@@ -73,7 +73,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'interruptSteer', steps: 3, tips: 1 },
       { id: 'needsReply', steps: 3, tips: 1 },
       { id: 'palette', steps: 2, tips: 1 },
-      { id: 'repeating', steps: 3, tips: 2 },
+      { id: 'repeating', steps: 3, tips: 3 },
     ],
   },
   {
@@ -105,7 +105,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'scripts', steps: 3, tips: 3 },
       { id: 'installTools', steps: 7, tips: 4 },
       { id: 'connections', steps: 2, tips: 2 },
-      { id: 'apps', steps: 3, tips: 1 },
+      { id: 'apps', steps: 3, tips: 2 },
     ],
   },
   {

@@ -98,9 +98,9 @@ export class Attention {
     private readonly review: Review,
   ) {}
 
-  /** The same request, whoever makes it: its words and its detail, whatever the spacing. */
+  /** The same request, whoever makes it: its title and its detail, exactly, as `Rm a` is not `rm a`. */
   askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
-    return `permission:${this.words(request.title).toLowerCase()}\n${this.words(request.detail ?? '')}`;
+    return `permission:${request.title}\n${request.detail ?? ''}`;
   }
 
   /** Whether a tool proposal waits for you: a failed install does not once a newer proposal replaced it. */
@@ -271,9 +271,5 @@ export class Attention {
   /** The one order the bell and the rail list decisions in: the newest first. */
   private newestFirst(decisions: readonly Decision[]): readonly Decision[] {
     return [...decisions].sort((a, b) => b.since.localeCompare(a.since));
-  }
-
-  private words(text: string): string {
-    return text.trim().replace(/\s+/g, ' ');
   }
 }

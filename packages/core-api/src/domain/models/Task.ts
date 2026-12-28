@@ -41,7 +41,20 @@ export type PermissionOption = {
 
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
 export type AgentPermissionRequest = Omit<PermissionRequest, 'requestedAt' | 'actionKind'> &
-  CommandWords;
+  CommandWords & { readonly starts?: AskedCommand };
+
+/**
+ * The command a permission request names apart from its arguments, folder and environment, to tell it again when the
+ * harness starts it in a terminal. Like the command's words, it is never stored or sent anywhere: it may hold secrets.
+ */
+export type AskedCommand = {
+  readonly command: string;
+  readonly args: readonly string[];
+  /** Left out when the request names no folder. */
+  readonly cwd?: string;
+  /** Left out when the request names no environment. */
+  readonly env?: Readonly<Record<string, string>>;
+};
 
 /**
  * What a request would run, as its harness says it. It is for matching against limits only: it is never stored, sent to

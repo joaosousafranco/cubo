@@ -33,6 +33,8 @@ import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RulesService } from '../rules-service/RulesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TasksService } from '../tasks-service/TasksService';
 
 /** The longest an app's command may run. */
@@ -77,6 +79,7 @@ export class AppsService {
     private readonly ids: IdGenerator,
     dataFolder: OfficeDataFolder,
     private readonly appRules: AppRules,
+    private readonly rules: RulesService,
   ) {
     this.appsHome = dataFolder.globalPath('apps');
   }
@@ -333,7 +336,9 @@ export class AppsService {
    * automation, each only as far as the user let it. What a state command printed becomes the app's state. A page's
    * `input` reaches the command only as the env var `CUBO_INPUT`. When a command that starts its lead succeeds and prints
    * something, a task for its lead starts with what it printed, if the user lets the app hand work to its lead; the run
-   * notes whether it started and why not.
+   * notes whether it started and why not. A command you did not run yourself starts only if its line does not name the
+   * office's own address and no limit of the floor, or of the agent type that asks, denies it as the limits are now; one
+   * that may not start is a run that failed, saying why.
    */
   async run(
     appId: string,
@@ -341,6 +346,7 @@ export class AppsService {
     by: AppRunner,
     on?: string,
     input?: string,
+    agentTypeId = '',
   ): Promise<
     Result<AppRun, AppNotFoundFailure | InvalidAppFailure | FloorNotFoundFailure | StorageFailure>
   > {
@@ -370,7 +376,11 @@ export class AppsService {
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
     this.running.add(key);
     this.events.publish({ type: 'office.changed' });
-    const [printed, failed] = await this.runCommand(key, command.run, floor.path, input);
+    const refusal =
+      by === 'you' ? undefined : this.rules.lineRefusal({ floorId, agentTypeId }, command.run);
+    const [printed, failed] = refusal
+      ? this.refused(key, refusal.explanation)
+      : await this.runCommand(key, command.run, floor.path, input);
     const note = command.lead && !failed ? await this.handOff(app.id, printed, floorId) : undefined;
     const run: AppRun = {
       command: command.name,
@@ -391,6 +401,12 @@ export class AppsService {
     );
     if (saveFailure) return Fail(saveFailure);
     return Ok(run);
+  }
+
+  /** A run the office refused: nothing started, so it is no longer running. */
+  private refused(key: string, why: string): Result<string, CheckFailure> {
+    this.running.delete(key);
+    return Fail(new CheckFailure(why));
   }
 
   /**
@@ -421,8 +437,16 @@ export class AppsService {
     commandName: string,
     floorId?: string,
     input?: string,
+    agentTypeId?: string,
   ): Promise<Result<string, Failure>> {
-    const [run, failure] = await this.run(appId, commandName, 'automation', floorId, input);
+    const [run, failure] = await this.run(
+      appId,
+      commandName,
+      'automation',
+      floorId,
+      input,
+      agentTypeId,
+    );
     if (failure) return Fail(failure);
     const looked = run.ok ? run.output : `The command did not succeed:\n${run.output}`;
     return Ok(run.note ? `${looked}\n\n${this.appRules.noteText(run.note)}` : looked);

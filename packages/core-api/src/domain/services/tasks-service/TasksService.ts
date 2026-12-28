@@ -706,11 +706,12 @@ export class TasksService {
   /** Answers what a task's person asked; a note with the answer reaches them as their next message. */
   answer(
     taskId: string,
+    cardId: string,
     optionId: string,
     note?: string,
   ): Result<void, NoPendingPermissionFailure | UnknownPermissionOptionFailure> {
     const asked = this.journal.get(taskId)?.pendingPermission?.title;
-    const [, failure] = this.permissions.answer(taskId, optionId);
+    const [, failure] = this.permissions.answer(taskId, cardId, optionId);
     if (failure) return Fail(failure);
     const words = note?.trim();
     if (words) void this.send(taskId, `[A note with my answer to “${asked}”] ${words}`);

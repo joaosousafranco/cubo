@@ -25,7 +25,7 @@ describe('Attention', () => {
         aTask({
           id: 't1',
           status: 'waiting',
-          pendingPermission: request('Run  npm test', '2026-12-12T10:05:00.000Z'),
+          pendingPermission: request('run npm test', '2026-12-12T10:05:00.000Z'),
         }),
         aTask({
           id: 't2',
@@ -85,7 +85,7 @@ describe('Attention', () => {
       ]),
     ).toEqual([
       ['question', 'question:t5', '2026-12-12T10:04:00.000Z', undefined],
-      ['permission', 'permission:edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
+      ['permission', 'permission:Edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
       ['rule', 'rule:r1', '2026-12-12T10:02:00.000Z', undefined],
       ['permission', 'permission:run npm test\n', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
       ['failed', 'failed:t4', '2026-12-12T10:00:00.000Z', undefined],
@@ -134,13 +134,25 @@ describe('Attention', () => {
 
     // Act
     const facts = [
-      attention.askKey({ title: ' A  b ' }),
+      attention.askKey({ title: ' A  b ', detail: 'c' }),
       attention.minutesSince('2026-12-12T10:00:00.000Z', now),
       attention.minutesSince('2026-12-12T11:00:00.000Z', now),
     ];
 
     // Assert
-    expect(facts).toEqual(['permission:a b\n', 6, 0]);
+    expect(facts).toEqual(['permission: A  b \nc', 6, 0]);
+  });
+
+  it.each([
+    ['upper and lower case', { title: 'rm a' }, { title: 'rm A' }],
+    ['spaces in the title', { title: 'rm "a b"' }, { title: 'rm "a  b"' }],
+    ['spaces in the text', { title: 'Run', detail: 'rm a b' }, { title: 'Run', detail: 'rm a  b' }],
+  ])('keeps apart two requests that differ only in %s', (_, one, other) => {
+    // Act
+    const keys = [attention.askKey(one), attention.askKey(other)];
+
+    // Assert
+    expect(new Set(keys).size).toBe(2);
   });
 
   it('tells health and decisions apart from the other notices', () => {
@@ -330,7 +342,7 @@ describe('Attention', () => {
 
     // Assert
     expect(shown).toEqual({
-      keys: ['permission:run tests?\n', 'question:desk-replied'],
+      keys: ['permission:Run tests?\n', 'question:desk-replied'],
       bell: { decisions: 2, tone: 'warning' },
     });
   });
@@ -557,7 +569,7 @@ describe('Attention', () => {
       ),
     ).toEqual([
       'question:here-question',
-      'permission:run npm test\n:here-ask@2026-12-12T10:04:00.000Z',
+      'permission:Run npm test\n:here-ask@2026-12-12T10:04:00.000Z',
       'failed:here-failed',
     ]);
   });

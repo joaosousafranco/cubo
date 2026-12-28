@@ -649,13 +649,38 @@ describe('ACPTranslation', () => {
       expect(request).toEqual({ id: 't1', title: 'Permission requested', options: [] });
     });
 
+    const answers = [
+      { optionId: 'ok', name: 'Allow', kind: 'allow_once' as const },
+      { optionId: 'no', name: 'Reject', kind: 'reject_once' as const },
+    ];
+
     it('turns decisions into permission responses', () => {
-      expect(translation.permissionResponseFrom({ outcome: 'selected', optionId: 'ok' })).toEqual({
-        outcome: { outcome: 'selected', optionId: 'ok' },
-      });
-      expect(translation.permissionResponseFrom({ outcome: 'cancelled' })).toEqual({
+      expect(
+        translation.permissionResponseFrom({ outcome: 'selected', optionId: 'ok' }, answers),
+      ).toEqual({ outcome: { outcome: 'selected', optionId: 'ok' } });
+      expect(translation.permissionResponseFrom({ outcome: 'cancelled' }, answers)).toEqual({
         outcome: { outcome: 'cancelled' },
       });
+    });
+
+    it('sends no answer id that two options share, and still one that is an option’s own', () => {
+      // Arrange
+      const shared = [
+        { optionId: 'same', name: 'Allow', kind: 'allow_once' as const },
+        { optionId: 'same', name: 'Reject', kind: 'reject_once' as const },
+        { optionId: 'own', name: 'Skip', kind: 'reject_once' as const },
+      ];
+
+      // Act
+      const sent = ['same', 'own'].map((optionId) =>
+        translation.permissionResponseFrom({ outcome: 'selected', optionId }, shared),
+      );
+
+      // Assert
+      expect(sent).toEqual([
+        { outcome: { outcome: 'cancelled' } },
+        { outcome: { outcome: 'selected', optionId: 'own' } },
+      ]);
     });
   });
 
@@ -1125,6 +1150,117 @@ describe('ACPTranslation', () => {
 
       // Assert
       expect(question).toBeUndefined();
+    });
+  });
+
+  describe('the command a permission request would start', () => {
+    const startsOf = (rawInput: unknown) =>
+      translation.permissionRequestFrom({
+        sessionId: 's',
+        toolCall: { toolCallId: 't', title: 'Run', kind: 'execute', rawInput },
+        options: [],
+      }).starts;
+
+    it.each([
+      ['a line', { command: 'npm test', description: 'Tests' }, { command: 'npm test', args: [] }],
+      [
+        'a command and its arguments',
+        { command: 'npm', args: ['test'] },
+        { command: 'npm', args: ['test'] },
+      ],
+      [
+        'a list of words',
+        { command: ['bash', '-lc', 'ls'] },
+        { command: 'bash', args: ['-lc', 'ls'] },
+      ],
+      [
+        'a folder and an environment',
+        { command: 'ls', cwd: '/tmp', env: { CI: '1' } },
+        { command: 'ls', args: [], cwd: '/tmp', env: { CI: '1' } },
+      ],
+      [
+        'an environment as a list',
+        { command: 'ls', env: [{ name: 'CI', value: '1' }] },
+        { command: 'ls', args: [], env: { CI: '1' } },
+      ],
+    ])('reads it from %s', (_, rawInput, starts) => {
+      // Act
+      const read = startsOf(rawInput);
+
+      // Assert
+      expect(read).toEqual(starts);
+    });
+
+    it.each([
+      ['no input', undefined],
+      ['no command', { path: '/tmp/a' }],
+      ['an empty list of words', { command: [] }],
+      ['arguments that are not a list of words', { command: 'npm', args: 'test' }],
+      ['arguments under another name', { command: 'npm', flags: ['--force'] }],
+      ['arguments beside a list of words', { command: ['npm'], args: ['test'] }],
+      ['a folder that is not text', { command: 'ls', cwd: 3 }],
+      ['an environment that is not names and values', { command: 'ls', env: 'CI=1' }],
+    ])('reads none from %s', (_, rawInput) => {
+      // Act
+      const read = startsOf(rawInput);
+
+      // Assert
+      expect(read).toBeUndefined();
+    });
+
+    const shownAs = (title: string, rawInput: unknown, said = 'Runs the tests') =>
+      translation.permissionRequestFrom({
+        sessionId: 's',
+        toolCall: {
+          toolCallId: 't',
+          title,
+          kind: 'execute',
+          rawInput,
+          content: [{ type: 'content', content: { type: 'text', text: said } }],
+        },
+        options: [],
+      }).starts;
+
+    it('reads it where the card’s title, or its whole text, is the line', () => {
+      // Act
+      const read = [
+        shownAs('npm run test', { command: 'npm', args: ['run', 'test'] }),
+        shownAs('`npm test`', { command: 'npm test' }),
+        shownAs('Run', { command: 'npm test' }, 'npm test'),
+      ].map((starts) => starts?.command);
+
+      // Assert
+      expect(read).toEqual(['npm', 'npm test', 'npm test']);
+    });
+
+    it('reads none where the line is only one of several in the card’s text', () => {
+      // Act
+      const read = shownAs('Run', { command: 'npm test' }, 'Do not run:\nnpm test');
+
+      // Assert
+      expect(read).toBeUndefined();
+    });
+
+    it.each([
+      ['the card shows more than the command', 'git push --dry-run', { command: 'git push' }],
+      ['the command is not on the card', 'Run tests', { command: 'npm test' }],
+      ['an argument is not on the card', 'npm', { command: 'npm', args: ['publish'] }],
+      ['the folder is not on the card', 'ls', { command: 'ls', cwd: '/tmp' }],
+      ['the environment is not on the card', 'ls', { command: 'ls', env: { CI: '1' } }],
+    ])('reads none where %s', (_, title, rawInput) => {
+      // Act
+      const read = shownAs(title, rawInput);
+
+      // Assert
+      expect(read).toBeUndefined();
+    });
+
+    it('reads none from an input the card cuts short', () => {
+      // Act
+      const read = startsOf({ command: `echo ${'x'.repeat(100_000)}` });
+
+      // Assert
+      expect(read).toBeUndefined();
     });
   });
 

@@ -215,11 +215,10 @@ export class ConnectorsService {
         ),
       );
     }
-    if (known.write && !(await this.allowed(taskId, connector, operation, input))) {
-      return Fail(
-        new ConnectorCallFailure(`The user did not allow "${operation}" on "${connector.name}".`),
-      );
-    }
+    const refused = known.write
+      ? await this.refusalOfWrite(taskId, connector, operation, input)
+      : undefined;
+    if (refused !== undefined) return Fail(new ConnectorCallFailure(refused));
     const [secret, secretFailure] = await this.secrets.get(connector.id);
     if (secretFailure) return Fail(secretFailure);
     const [answer, callFailure] = await this.clients.call(
@@ -237,12 +236,13 @@ export class ConnectorsService {
     );
   }
 
-  private async allowed(
+  /** Why the user, or the office for them, did not allow an operation that changes something. */
+  private async refusalOfWrite(
     taskId: string,
     connector: Connector,
     operation: string,
     input: Readonly<Record<string, unknown>>,
-  ): Promise<boolean> {
+  ): Promise<string | undefined> {
     const title = `${connector.name}: ${operation}`;
     const decision = await this.permissions.ask(
       taskId,
@@ -256,7 +256,8 @@ export class ConnectorsService {
       },
       { title, input: { connection: connector.name, operation, arguments: input } },
     );
-    return decision.outcome === 'selected' && decision.optionId === 'allow';
+    if (decision.outcome === 'selected' && decision.optionId === 'allow') return undefined;
+    return decision.unasked ?? `The user did not allow "${operation}" on "${connector.name}".`;
   }
 
   private async describe(connector: Connector): Promise<Result<Connector, StorageFailure>> {

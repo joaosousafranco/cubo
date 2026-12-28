@@ -15,6 +15,8 @@
  *   fake: write-file <path> and lock      … and takes every permission off the folder, until a test gives them back
  *   fake: elicit <one|default|two|stray|request>   asks the office a form question and answers with what came back
  *   fake: term <npm script>               runs `npm run <script>` in an office terminal, kills it, answers with the result
+ *   fake: ask-run <npm script>            asks permission to run `npm run <script>`, and starts nothing
+ *   fake: ask-term <npm script>           the same, then does as `term` when allowed
  *   fake: grow-context [<steps>]          works in steps (10 by default), each a tool call that fills 10% of the context
  *   fake: crash                           the agent process exits
  *   fake: subagent                        announces a subagent's session
@@ -555,7 +557,34 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
-    const term = command?.name === 'term' ? /^(\w+)$/.exec(command.args) : null;
+    if (command?.name === 'ask-run' || command?.name === 'ask-term') {
+      const script = command.args;
+      const answer = await client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: {
+          toolCallId: `ask-${turn}`,
+          title: `npm run ${script}`,
+          kind: 'execute',
+          rawInput: { command: 'npm', args: ['run', script] },
+        },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+        ],
+      });
+      const allowed = answer.outcome.outcome === 'selected' && answer.outcome.optionId === 'allow';
+      if (!allowed || command.name === 'ask-run') {
+        await say({
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: allowed ? 'Allowed.' : 'Skipped.' },
+        });
+        return { stopReason: 'end_turn' };
+      }
+    }
+    const term =
+      command?.name === 'term' || command?.name === 'ask-term'
+        ? /^(\w+)$/.exec(command.args)
+        : null;
     if (term) {
       const reply = await (async () => {
         try {
