@@ -205,7 +205,7 @@ describe('ACPToolCalls, an id used again', () => {
     ]);
   });
 
-  it('forgets every call, ended ones too, when the turn ends', () => {
+  it('forgets what every call was reported with when the turn ends', () => {
     // Arrange
     const calls = new ACPToolCalls();
     calls.note(started({ rawInput: { a: 1 } }));
@@ -215,12 +215,11 @@ describe('ACPToolCalls, an id used again', () => {
     // Act
     calls.clear();
     const cleared = calls.completed({ toolCallId: 'call-2' });
-    calls.note(changed({ rawInput: { a: 3 } }));
 
     // Assert
-    expect([cleared, calls.completed({ toolCallId: 'call-1' }).toolCall.rawInput]).toEqual([
+    expect([cleared, calls.completed({ toolCallId: 'call-1' })]).toEqual([
       { toolCall: { toolCallId: 'call-2' } },
-      { a: 3 },
+      { toolCall: { toolCallId: 'call-1' } },
     ]);
   });
 });
@@ -281,5 +280,38 @@ describe('ACPToolCalls, a report longer than the reviewer is sent', () => {
       { toolCall: { toolCallId: 'call-1' }, tooLong: true },
       { toolCall: { toolCallId: 'call-1', title: 'Own' } },
     ]);
+  });
+
+  it('keeps nothing of a late report that comes after the turn ended, only of a new call', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    calls.note(started({ rawInput: { command: 'ls' } }));
+    calls.clear();
+
+    // Act
+    calls.note(changed({ rawInput: { late: true } }));
+    const late = calls.completed({ toolCallId: 'call-1' });
+    calls.note(started({ rawInput: { command: 'pwd' } }));
+    const again = calls.completed({ toolCallId: 'call-1' }).toolCall.rawInput;
+
+    // Assert
+    expect([late, again]).toEqual([{ toolCall: { toolCallId: 'call-1' } }, { command: 'pwd' }]);
+  });
+
+  it('remembers no more calls of past turns than it keeps', () => {
+    // Arrange
+    const calls = new ACPToolCalls();
+    for (let turn = 0; turn <= REMEMBERED_CALLS; turn += 1) {
+      calls.note(started({}, `call-${turn}`));
+      calls.clear();
+    }
+
+    // Act
+    calls.note(changed({ toolCallId: 'call-0', rawInput: { forgotten: true } }));
+
+    // Assert
+    expect(calls.completed({ toolCallId: 'call-0' }).toolCall.rawInput).toEqual({
+      forgotten: true,
+    });
   });
 });

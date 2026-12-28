@@ -24,7 +24,7 @@ export type CompletedCall = { readonly toolCall: acp.ToolCallUpdate; readonly to
  */
 export class ACPToolCalls {
   private readonly calls = new Map<string, Reported>();
-  /** The calls that ended: a late report of one brings nothing back. */
+  /** The calls that ended, or whose turn did: a late report of one brings nothing back. */
   private readonly ended = new Set<string>();
 
   note(update: acp.SessionUpdate): void {
@@ -52,10 +52,13 @@ export class ACPToolCalls {
     this.keepNewest(this.calls);
   }
 
-  /** Lets go of everything: the turn ended. */
+  /** Lets go of what was reported: the turn ended. Only the ids are kept, against late reports of them. */
   clear(): void {
+    for (const toolCallId of this.calls.keys()) {
+      this.ended.add(toolCallId);
+      this.keepNewest(this.ended);
+    }
     this.calls.clear();
-    this.ended.clear();
   }
 
   /** The request's tool call, with what it leaves out taken from the call's reports. What it says itself stands. */
