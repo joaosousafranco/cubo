@@ -1778,6 +1778,13 @@ describe('WebTools, a page’s dialogs', () => {
       'The browser could not do it: Target closed. Enter was not pressed.',
     ],
     [
+      'the reason ends with a mark of its own',
+      (page) => {
+        page.input = async () => Fail(new BrowserFailure('Stop!'));
+      },
+      'The browser could not do it: Stop! Enter was not pressed.',
+    ],
+    [
       'the tab cannot be given the focus',
       (page) => {
         page.holdFocus = async () => Fail(new BrowserFailure('Target closed'));
@@ -1795,6 +1802,39 @@ describe('WebTools, a page’s dialogs', () => {
 
     // Assert
     expect(reply).toEqual(refused(said));
+  });
+
+  const UNHELD = 'A frame of the page could not be held.';
+
+  it('sends nothing once a frame of the page is no longer held', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: SEARCH, focus: { found: true, editable: true } });
+    page.intact = () => false;
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, page.inputs]).toEqual([
+      refused(`Nothing was sent to the page. ${UNHELD} Try again.`),
+      [],
+    ]);
+  });
+
+  it('brings a key up though a frame stopped being held once it was down', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: SEARCH, focus: { found: true, editable: true } });
+    page.intact = () => page.inputs.length === 0;
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.isError, page.inputs.map((input) => input.kind === 'key' && input.type)]).toEqual(
+      [false, ['keyDown', 'keyUp']],
+    );
   });
 
   it('says it waits 120 s at most for a script', () => {
@@ -4139,6 +4179,8 @@ describe('WebTools, a key reaches only what was approved', () => {
     ['no words of a data: address with no media type', 'data:,Approved by the user', 'data:'],
     ['no words where a media type should be', 'data:Approved by the user,x', 'data:'],
     ['no words written as a media type', 'data:approved/by-the-user;base64,eA==', 'data:'],
+    ['no words written as a media subtype', 'data:text/approved-by-the-user,x', 'data:'],
+    ['a known media type however it is written', 'data:Image/PNG;base64,eA==', 'data:Image/PNG'],
   ])('says of a frame %s', async (_case, shown, address) => {
     // Arrange
     const { call, asked, userTab } = setup();

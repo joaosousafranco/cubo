@@ -40,6 +40,8 @@ export class FakeBrowserPage implements BrowserPage {
   readonly holds: FrameScripts[] = [];
   says: readonly ('got' | 'held')[] = ['got'];
   unholdable: string | undefined;
+  /** Whether the hold under way still holds every frame. */
+  intact: () => boolean = () => true;
   private tell: ((input: BrowserInput) => void) | undefined;
 
   constructor(
@@ -104,6 +106,7 @@ export class FakeBrowserPage implements BrowserPage {
       for (const kind of this.says) said(JSON.stringify({ hold: id, kind }));
     };
     return Ok({
+      intact: () => this.intact(),
       release: async () => {
         this.tell = undefined;
         this.calls.push('release');

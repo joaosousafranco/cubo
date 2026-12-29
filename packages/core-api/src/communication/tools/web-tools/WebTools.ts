@@ -9,6 +9,7 @@ import {
   type BrowserInput,
   type BrowserTab,
   type PageDialog,
+  type PageHold,
 } from '../../../domain/models/Browser';
 import { BrowserFailure } from '../../../domain/models/BrowserFailure';
 import type { BrowserTabNotFoundFailure } from '../../../domain/models/BrowserTabNotFoundFailure';
@@ -55,6 +56,8 @@ const NOT_COMPLETED =
   'was not completed. What the page does on a press alone may already have happened.';
 /** What is said of a field that, after typing, does not hold what was approved. */
 const DIFFERS = 'the field holds something different from the text';
+/** Why a key or a text is not sent once the hold is no longer intact. */
+const UNHELD = new BrowserFailure('A frame of the page could not be held.');
 /** Who a key was held for, in words that fit an element, a frame and the page itself. */
 const APPROVED = 'what was approved';
 /** The most of a dialog's words that are passed on. */
@@ -65,12 +68,30 @@ const CLICK = { click: true } as const;
 const AWAY = { x: -100_000, y: -100_000 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
 const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
-/**
- * A `data:` address, and its media type when it has one of a known kind: the rest of it is the page's own words, which a
- * card does not show.
- */
-const DATA_ADDRESS =
-  /^data:((?:application|audio|font|image|message|model|multipart|text|video)\/[\w.+-]{1,40}(?=[;,]))?/i;
+/** A `data:` address, and what stands where its media type goes. */
+const DATA_ADDRESS = /^data:(?:([^;,]*)[;,])?/i;
+/** The media types a card names: the rest of a `data:` address is the page's own words, which it does not show. */
+const DATA_TYPES: readonly string[] = [
+  'application/javascript',
+  'application/json',
+  'application/octet-stream',
+  'application/pdf',
+  'application/xhtml+xml',
+  'application/xml',
+  'audio/mpeg',
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/svg+xml',
+  'image/webp',
+  'text/css',
+  'text/csv',
+  'text/html',
+  'text/javascript',
+  'text/plain',
+  'text/xml',
+  'video/mp4',
+];
 /** What runs, or is read as written, and names no host: a card shows it whole. */
 const AS_WRITTEN = /^(?:javascript|data|mailto|tel|facetime|npm|node|blob|about|file):/i;
 /** `user:password@host`, typed with no scheme. */
@@ -1275,9 +1296,14 @@ export class WebTools extends ToolFamily {
       const cause = 'The page did not answer as expected and may still be loading.';
       return Fail(this.unsent(`Nothing was sent to the page. ${cause} Try again.`, cause));
     }
-    const { lost, delivered } = await this.through(open, sent);
+    const { lost, delivered } = await this.through(open, sent, held);
     await held.release();
     if (!lost) return Ok(hold.seen());
+    // Said before anything went: what is sent is one text, or a key going down and coming up, which it does whatever.
+    if (lost === UNHELD) {
+      const { message } = UNHELD;
+      return Fail(this.unsent(`Nothing was sent to the page. ${message} Try again.`, message));
+    }
     const why = this.refused(lost);
     // What went in and was not held back reached the page, whether or not it said so before the rest failed. A dialog
     // that opens on an input, and a page that stops answering with it, may have it already.
@@ -1399,7 +1425,9 @@ export class WebTools extends ToolFamily {
   /** A frame's address as a card says it: with no login, and of a `data:` address only its media type. */
   private onCard(address: string | undefined): string | undefined {
     const data = address === undefined ? null : DATA_ADDRESS.exec(address);
-    return data ? `data:${data[1] ?? ''}` : address?.replace(LOGIN, '$1');
+    if (!data) return address?.replace(LOGIN, '$1');
+    const type = data[1] ?? '';
+    return `data:${DATA_TYPES.includes(type.toLowerCase()) ? type : ''}`;
   }
 
   private async seated(taskId: string): Promise<Result<TerminalSeat, ToolRefusal>> {
@@ -1589,7 +1617,7 @@ export class WebTools extends ToolFamily {
   private unentered(why: ToolRefusal, submit: boolean | undefined): ToolRefusal {
     const { message } = why;
     return submit
-      ? new ToolRefusal(`${message}${message.endsWith('.') ? '' : '.'} Enter was not pressed.`)
+      ? new ToolRefusal(`${message}${/[.!?]$/.test(message) ? '' : '.'} Enter was not pressed.`)
       : why;
   }
 
@@ -1608,9 +1636,14 @@ export class WebTools extends ToolFamily {
   private async through(
     open: BrowserTab,
     sent: readonly BrowserInput[],
+    held?: PageHold,
   ): Promise<{ delivered: boolean; lost?: BrowserFailure | BrowserTabNotFoundFailure }> {
     let delivered = false;
     for (const input of sent) {
+      // A key that went down comes up whatever became of the hold: withheld, what its press did would be read as not
+      // sent, and asked for again.
+      const owed = input.kind === 'key' && input.type === 'keyUp' && delivered;
+      if (held && !owed && !held.intact()) return { delivered, lost: UNHELD };
       const [, lost] = await this.browsers.input(open.id, input);
       if (lost) return { delivered, lost };
       delivered = true;

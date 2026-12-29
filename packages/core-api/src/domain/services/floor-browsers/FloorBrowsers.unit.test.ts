@@ -334,6 +334,22 @@ describe('FloorBrowsers', () => {
       ]);
     });
 
+    it('says of a hold what its page says of it', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+      const [tab] = await browsers.start('floor-1', YOU);
+      const [held] = await browsers.hold(tab!.id, SCRIPTS, () => undefined);
+      const whole = held!.intact();
+      engines.page().intact = () => false;
+
+      // Act
+      const after = held!.intact();
+      await held!.release();
+
+      // Assert
+      expect([whole, after]).toEqual([true, false]);
+    });
+
     it('lets the next one in after a hold that could not be made, and holds no tab that is gone', async () => {
       // Arrange
       const { browsers, engines } = setup();

@@ -45,6 +45,8 @@ export class ChromeFrameHold {
   private readonly registered = new Map<string, string>();
   /** The sessions that did not take the script for new documents. */
   private readonly unregistered = new Set<string>();
+  /** The sessions whose registering is not answered yet. */
+  private readonly unanswered = new Set<string>();
   /** The sessions a look has set up. */
   private readonly swept = new Set<string>();
   private over = false;
@@ -61,7 +63,7 @@ export class ChromeFrameHold {
       await this.release();
       return Fail(failure);
     }
-    return Ok({ release: () => this.release() });
+    return Ok({ release: () => this.release(), intact: () => this.intact() });
   }
 
   /** A frame of another site that appeared: held, like any new document, before it runs. */
@@ -69,14 +71,18 @@ export class ChromeFrameHold {
     if (this.over) return;
     // Kept at once, so the same session is not registered again while Chrome answers.
     this.registered.set(sessionId, '');
+    // Until everything here is answered, the hold is not intact.
+    this.unanswered.add(sessionId);
     // In a followed browser a frame's document may load before the script is registered. With the page's events on, the
-    // script reaches the documents made from here on, and runs at once in the one there is. Not waited for: Chrome takes
-    // a session's calls in the order they are made.
+    // script reaches the documents made from here on, and runs at once in the one there is. Chrome takes a session's
+    // calls in the order they are made.
     // Its own frames of further sites are attached to in turn, whenever it makes them.
-    if (this.host.followed) {
-      void this.attaching(sessionId, this.releasing);
-      void this.host.send('Page.enable', {}, sessionId);
-    }
+    const following = this.host.followed
+      ? this.answered(sessionId, [
+          this.attaching(sessionId, this.releasing),
+          this.host.send('Page.enable', {}, sessionId),
+        ])
+      : Promise.resolve();
     const [added, failure] = await this.host.send(
       'Page.addScriptToEvaluateOnNewDocument',
       {
@@ -89,14 +95,34 @@ export class ChromeFrameHold {
     if (failure) this.unregistered.add(sessionId);
     const identifier = this.fields.text(added ?? {}, 'identifier');
     this.registered.set(sessionId, identifier);
+    // Not waited for: a page's events may be long in coming on.
+    void following.then(() => this.unanswered.delete(sessionId));
     // Answered once released: taken back here, for the release has gone by.
     if (this.over) await this.unregister(sessionId, identifier);
+  }
+
+  /** Notes a session that would not do what the hold asked of it. */
+  private async answered(
+    sessionId: string,
+    calls: readonly Promise<Result<unknown, BrowserFailure>>[],
+  ): Promise<void> {
+    const answers = await Promise.all(calls);
+    if (answers.some(([, failure]) => failure)) this.unregistered.add(sessionId);
   }
 
   private async release(): Promise<void> {
     if (this.over) return;
     this.over = true;
     await this.inTime(this.released());
+  }
+
+  private intact(): boolean {
+    return !this.over && !this.failedIn(this.unregistered, this.unanswered);
+  }
+
+  /** Whether a session there still is, is among those that failed: one that has gone needs nothing. */
+  private failedIn(...failed: ReadonlySet<string>[]): boolean {
+    return this.host.sessions().some((sessionId) => failed.some((each) => each.has(sessionId)));
   }
 
   private async armed(): Promise<Result<void, BrowserFailure>> {
@@ -120,8 +146,7 @@ export class ChromeFrameHold {
     if (listed.some(({ id }) => !held.has(id)) && (await this.leftUnheld(held, within, listed)))
       return Fail(UNHELD);
     // One that has gone since needs no script.
-    if (this.host.sessions().some((sessionId) => this.unregistered.has(sessionId)))
-      return Fail(UNHELD);
+    if (this.failedIn(this.unregistered)) return Fail(UNHELD);
     await this.closed(this.arming);
     return Ok(undefined);
   }
@@ -207,13 +232,14 @@ export class ChromeFrameHold {
 
   /** Registers for new documents before the frames there are now, once for each session. */
   private async opened(sessionId: string): Promise<void> {
-    if (this.host.followed) await this.attaching(sessionId, this.arming);
+    if (this.host.followed)
+      await this.answered(sessionId, [this.attaching(sessionId, this.arming)]);
     if (!this.registered.has(sessionId)) await this.join(sessionId);
     await this.listening(sessionId, this.arming);
   }
 
-  private async attaching(sessionId: string, send: Send): Promise<void> {
-    await send(
+  private attaching(sessionId: string, send: Send): ReturnType<Send> {
+    return send(
       'Target.setAutoAttach',
       { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
       sessionId,

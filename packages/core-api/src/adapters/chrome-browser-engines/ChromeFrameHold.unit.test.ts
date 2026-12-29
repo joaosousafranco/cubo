@@ -727,3 +727,95 @@ describe('ChromeFrameHold', () => {
     expect(failure).toEqual(NOT_HELD);
   });
 });
+
+describe('ChromeFrameHold, whether it is still intact', () => {
+  /** A followed page with a frame of another site, held, and one more of them about to join. */
+  async function held(followed = true) {
+    const host = new FakeHost();
+    host.followed = followed;
+    host.trees = { main: [{ id: 'page' }], other: [{ id: 'other', parentId: 'page' }] };
+    const hold = holding(host);
+    const [page] = await hold.arm();
+    const join = () => {
+      host.trees = { ...host.trees, late: [{ id: 'late', parentId: 'page' }] };
+      return hold.join('late');
+    };
+    return { host, hold, page: page!, join };
+  }
+
+  it('is intact once every frame there is has been registered', async () => {
+    // Arrange
+    const { page, join } = await held();
+
+    // Act
+    await join();
+    await Promise.resolve();
+
+    // Assert
+    expect(page.intact()).toBe(true);
+  });
+
+  it.each(['Target.setAutoAttach', 'Page.enable', 'Page.addScriptToEvaluateOnNewDocument'])(
+    'is not intact while %s is unanswered for a frame that joins',
+    async (waiting) => {
+      // Arrange
+      vi.useFakeTimers();
+      const { host, page, join } = await held();
+      host.reply = ({ method, sessionId }) =>
+        method === waiting && sessionId === 'late' ? 'never' : undefined;
+
+      // Act
+      void join();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Assert
+      expect(page.intact()).toBe(false);
+    },
+  );
+
+  it.each(['Target.setAutoAttach', 'Page.enable', 'Page.addScriptToEvaluateOnNewDocument'])(
+    'is not intact while a frame that would not take %s is there',
+    async (failing) => {
+      // Arrange
+      const { host, page, join } = await held();
+      host.reply = ({ method, sessionId }) =>
+        method === failing && sessionId === 'late' ? Fail(new BrowserFailure('no')) : undefined;
+
+      // Act
+      await join();
+      const there = page.intact();
+      delete host.trees.late;
+
+      // Assert
+      expect([there, page.intact()]).toEqual([false, true]);
+    },
+  );
+
+  it('is not intact once released', async () => {
+    // Arrange
+    const { page } = await held(false);
+
+    // Act
+    await page.release();
+
+    // Assert
+    expect(page.intact()).toBe(false);
+  });
+
+  it('fails when a frame there is will not attach to its own frames', async () => {
+    // Arrange
+    const host = new FakeHost();
+    host.followed = true;
+    host.trees = { main: [{ id: 'page' }], other: [{ id: 'other', parentId: 'page' }] };
+    host.reply = ({ method, sessionId }) =>
+      method === 'Target.setAutoAttach' && sessionId === 'other'
+        ? Fail(new BrowserFailure('no'))
+        : undefined;
+
+    // Act
+    const [, failure] = await holding(host).arm();
+
+    // Assert
+    expect(failure).toEqual(NOT_REGISTERED);
+  });
+});

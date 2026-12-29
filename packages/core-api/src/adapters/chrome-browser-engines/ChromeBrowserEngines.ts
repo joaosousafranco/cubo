@@ -442,6 +442,7 @@ class ChromePage implements BrowserPage {
         this.holds.delete(hold);
         if (this.holding?.hold === hold) this.holding = undefined;
       },
+      intact: () => held.intact(),
     });
   }
 

@@ -185,6 +185,7 @@ export class FloorBrowsers {
         await held.release();
         done();
       },
+      intact: () => held.intact(),
     });
   }
 

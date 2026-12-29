@@ -2033,6 +2033,49 @@ describe('ChromeBrowserEngines', () => {
       );
     });
 
+    it('in a followed browser, is not intact after a frame attached while a dialog was open', async () => {
+      // Arrange
+      const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        if (call.method === 'Target.getTargets')
+          return { targetInfos: [{ targetId: 'theirs', type: 'page' }] };
+        if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
+        if (call.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'theirs' } } };
+        if (call.method === 'Runtime.enable')
+          socket.emit(
+            'Runtime.executionContextCreated',
+            {
+              context: {
+                id: 1,
+                uniqueId: 'unique-theirs',
+                name: 'cubo',
+                auxData: { type: 'isolated', frameId: 'theirs' },
+              },
+            },
+            'session-1',
+          );
+        return {};
+      });
+      let followed: BrowserPage | undefined;
+      const engines = enginesWith({ connect: async () => Ok(socket) });
+      await engines.connect('ws://127.0.0.1:9/x', {
+        ...listener(),
+        opened: (page) => {
+          followed = page;
+        },
+      });
+      const [held] = await followed!.hold(SCRIPTS, () => undefined);
+      const dialog = { type: 'alert', message: 'x' };
+
+      // Act
+      socket.emit('Page.javascriptDialogOpening', dialog, 'session-1');
+      attached(socket, 'late', 'iframe', 'session-1');
+      await flush();
+      socket.emit('Page.javascriptDialogClosed', {}, 'session-1');
+
+      // Assert
+      expect(held!.intact()).toBe(false);
+    });
+
     it.each<[string, boolean]>([
       ['one hold', false],
       ['another hold still under way', true],
