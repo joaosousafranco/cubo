@@ -556,6 +556,14 @@ export class WebTools extends ToolFamily {
               );
             }
             sight = await this.lookedFor(open, at, field, text, !append);
+            // Some of it got there and some was held back: what the field lacks went nowhere.
+            if (seen.received && seen.heldBack && sight.seen !== 'held') {
+              return Ok(
+                `Sent the text to ${field.label}: it received some of it, then the focus moved, so the rest was ` +
+                  `dropped.${await this.focusedNow(open)}${submit ? ' Enter was not pressed.' : ''} ` +
+                  'Take a web_snapshot.',
+              );
+            }
           }
           const unseen = sight && sight.seen !== 'held' ? UNSEEN[sight.seen] : undefined;
           // Different only when it was read so: text added that was there already may be seen to change nothing.

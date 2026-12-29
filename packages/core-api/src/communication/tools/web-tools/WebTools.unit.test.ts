@@ -4001,6 +4001,49 @@ describe('WebTools, a key reaches only what was approved', () => {
     ]);
   });
 
+  it.each<[boolean, string]>([
+    [false, ''],
+    [true, ' Enter was not pressed.'],
+  ])(
+    'says the rest was dropped when an editor got some of the text and lost the focus (submit %s)',
+    async (submit, said) => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({
+        point: (command: { typed?: unknown }) =>
+          command.typed ? { ...FIELD, holds: false } : FIELD,
+        focus: { found: true, editable: true },
+        focused: { label: '- button "Delete" [ref=4]' },
+      });
+      page.says = ['got', 'held'];
+
+      // Act
+      const reply = await call('web_type', { ref: 3, text: 'shoes', submit });
+
+      // Assert
+      expect([reply, page.holds.length, asked.length]).toEqual([
+        ok(
+          `Sent the text to - textbox "Note" [ref=3]: it received some of it, then the focus moved, so the rest was dropped. ${ELSEWHERE}${said} Take a web_snapshot.`,
+        ),
+        1,
+        1,
+      ]);
+    },
+  );
+
+  it('says only that it typed when the editor holds the text, though the focus moved after', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: FIELD, focus: { found: true, editable: true } });
+    page.says = ['got', 'held'];
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect(reply).toEqual(ok('Typed into - textbox "Note" [ref=3].'));
+  });
+
   it('says nothing of where the focus is when the page does not tell', async () => {
     // Arrange
     const { call, userTab } = setup();
