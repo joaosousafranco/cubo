@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { HOLD_MS, HOLD_STEPS, UNSTEPPED_MS, KeyGuard, type KeyTarget } from './KeyGuard';
+import { HOLD_MS, HOLD_STEPS, KeyGuard, type KeyTarget } from './KeyGuard';
 
 const guard = new KeyGuard();
 
@@ -316,7 +316,7 @@ describe('KeyGuard', () => {
   it('holds text handled after the keys’ time, until released', () => {
     // Arrange
     const hold = armed(known(inner(), 'one'));
-    const late = { at: performance.now() + HOLD_MS + 1 };
+    const late = { at: performance.now() + HOLD_MS * 100 };
 
     // Act
     const held = key('beforeinput', dialog(), late);
@@ -353,32 +353,5 @@ describe('KeyGuard', () => {
 
     // Assert
     expect(key('beforeinput', dialog())).toBe('held');
-  });
-
-  it('gives up on text after a long while where no step runs, as in a frame without scripts', () => {
-    // Arrange: the timers are never advanced.
-    armed(known(inner(), 'one'));
-    const until = performance.now() + HOLD_MS;
-
-    // Act
-    const held = key('beforeinput', dialog(), { at: until + UNSTEPPED_MS - 1 });
-    const given = key('beforeinput', dialog(), { at: until + UNSTEPPED_MS + 1 });
-
-    // Assert
-    expect([held, given]).toEqual(['held', 'passed']);
-  });
-
-  it('keeps holding text past that where the steps do run', () => {
-    // Arrange
-    armed(known(inner(), 'one'));
-    vi.advanceTimersByTime(HOLD_MS / HOLD_STEPS);
-
-    // Act
-    const event = key('beforeinput', dialog(), {
-      at: performance.now() + HOLD_MS + UNSTEPPED_MS + 1,
-    });
-
-    // Assert
-    expect(event).toBe('held');
   });
 });
