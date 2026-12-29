@@ -4170,7 +4170,10 @@ describe('WebTools, a key reaches only what was approved', () => {
     let looks = 0;
     const { call, asked, userTab } = setup();
     const { page } = await userTab({
-      point: () => ({ ...FIELD, holder: (looks += 1) > 2 ? 'other' : 'inner' }),
+      point: () => {
+        looks += 1;
+        return { ...FIELD, holder: looks > 2 ? 'other' : 'inner' };
+      },
       focus: { found: true, editable: true },
     });
 
