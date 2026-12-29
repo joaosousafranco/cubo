@@ -1339,9 +1339,9 @@ describe('CommandPalette', () => {
     const MORE = 'More below: scroll, or press Page Down';
     /** The words as the footer shows them, and as the live region of their own says them. */
     const hint = () => screen.queryByText(MORE, { ignore: '[role="status"]' });
-    const [question, more] = [0, 1].map(
-      (region) => () => screen.getAllByRole('status')[region]?.textContent,
-    ) as [() => string, () => string];
+    const status = (region: number) => () => screen.getAllByRole('status')[region]?.textContent;
+    const question = status(0);
+    const more = status(1);
 
     it('says there is more below, and takes no answer until the end of the line was shown', async () => {
       // Arrange
