@@ -60,7 +60,8 @@ const ITS_NODE = `let node = this;
 
 /**
  * The plain elements a page can give a shadow root of its own, beside its custom elements. Chrome has roots of its own on
- * others, as <details>, and reading the mode of one of those ends the page.
+ * others, as <details>, and reading the mode of one of those ends the page. `PageScripts.ts` has its own `SHADOW_HOSTS`,
+ * which differs from this one only by `body`.
  */
 const SHADOW_HOSTS = [
   'article',

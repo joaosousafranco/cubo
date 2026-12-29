@@ -948,8 +948,9 @@ export class WebTools extends ToolFamily {
         if (now?.strayed)
           return Fail(
             new ToolRefusal(
-              `The press landed on something other than the element, so ${what} did not happen. What the page does ` +
-                'on a press alone may already have happened there. Take a new web_snapshot.',
+              'The press did not stay on the element: it landed on something else, or the page replaced what was ' +
+                `pressed. So ${what} did not happen. What the page does on a press alone may already have happened ` +
+                'there. Take a new web_snapshot.',
             ),
           );
         if (shifted) return Fail(this.zoomed(`So ${what} ${NOT_COMPLETED}`));

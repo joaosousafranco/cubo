@@ -3317,8 +3317,9 @@ describe('WebTools, what a click lands on', () => {
     // Assert
     expect([reply, presses(page)]).toEqual([
       refused(
-        'The press landed on something other than the element, so the click did not happen. What the page does on a ' +
-          'press alone may already have happened there. Take a new web_snapshot.',
+        'The press did not stay on the element: it landed on something else, or the page replaced what was pressed. ' +
+          'So the click did not happen. What the page does on a press alone may already have happened there. Take a ' +
+          'new web_snapshot.',
       ),
       AWAY,
     ]);

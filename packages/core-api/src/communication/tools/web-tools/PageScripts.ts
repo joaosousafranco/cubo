@@ -80,7 +80,10 @@ export class PageScripts {
       'treeitem',
     ];
     const SKIPPED = ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'svg'];
-    /** The plain elements a page can give a shadow of their own; none of them takes focus by itself. */
+    /**
+     * The plain elements a page can give a shadow of their own; none of them takes focus by itself.
+     * `ChromeBrowserEngines.ts` has its own `SHADOW_HOSTS`, which differs from this one only by `body`.
+     */
     const SHADOW_HOSTS = [
       'article',
       'aside',
