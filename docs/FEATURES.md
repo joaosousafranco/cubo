@@ -260,7 +260,7 @@ Skills-only tasks (temporary types) are in L16, guard rails in New task in M2, t
 
 ## Q. Harnesses, transcripts and the local server
 
-- **Harnesses.** Built-in Claude Code (bundled), Gemini CLI, Codex, OpenCode and Goose, plus custom commands. Probe (name, version, modes, models, resume, sign-in); sign in, including terminal methods; environment variables (for example an LLM gateway); a run mode → agent mode map. Each agent type picks its harness or runs on the office's (`server/domain/models/harness`, `web/ui/pages/catalog/HarnessesPage.tsx`).
+- **Harnesses.** Built-in Claude Code (bundled), Gemini CLI, Codex, OpenCode and Goose, plus custom commands. Probe (name, version, modes, models, resume, sign-in); sign in, including terminal methods; environment variables (for example an LLM gateway); a run mode → agent mode map. A probe and a terminal sign-in each run in a new, empty scratch folder under the office’s data folder, removed afterwards, and Claude Code is probed with the person’s own and the managed settings only. Each agent type picks its harness or runs on the office's (`server/domain/models/harness`, `web/ui/pages/catalog/HarnessesPage.tsx`).
 - **Model per task**, switched live from the session's ACP config options.
 - **A fuller transcript.** Tool calls with status, output and line diffs; thoughts; permission outcomes; context size and cost.
 - **A secured local web server.** Bearer token, loopback `Host` check, `--host` for remote use; runs anywhere Node runs.

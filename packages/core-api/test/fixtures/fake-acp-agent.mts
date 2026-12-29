@@ -41,7 +41,15 @@
  * FAKE_ACP_ASK_ON_MODEL=1 it asks permission as its model is set, without holding up the answer to that.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 
@@ -83,7 +91,21 @@ const GROW_STEP = 100_000;
 // With FAKE_ACP_PID_FILE, the agent says which process it is, for a test to see when it stops.
 if (env.FAKE_ACP_PID_FILE) writeFileSync(env.FAKE_ACP_PID_FILE, String(process.pid));
 
+/** With FAKE_ACP_FOLDER_LOG, the agent says what each folder it is asked to work in is like, a line of JSON each. */
+function logFolder(event: 'login' | 'session', folder: string, meta?: unknown): void {
+  if (!env.FAKE_ACP_FOLDER_LOG) return;
+  const entry = {
+    event,
+    folder,
+    entries: readdirSync(folder),
+    permissions: statSync(folder).mode & 0o777,
+    meta: meta ?? null,
+  };
+  appendFileSync(env.FAKE_ACP_FOLDER_LOG, `${JSON.stringify(entry)}\n`);
+}
+
 if (process.argv.includes('--login')) {
+  logFolder('login', process.cwd());
   process.stdout.write('Signed in.\n');
   process.exit(env.FAKE_ACP_LOGIN_FAILS === '1' ? 1 : 0);
 }
@@ -367,6 +389,7 @@ acp
   })
   .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
     requireSignIn();
+    logFolder('session', params.cwd, params._meta);
     // FAKE_ACP_NEW_FAILS=1 fails every new session; `first` fails only the first one asked for.
     if (
       env.FAKE_ACP_NEW_FAILS === '1' ||

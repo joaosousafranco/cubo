@@ -49,6 +49,7 @@ function wired(
     new ACPToolServers(mock<McpShimLocator>({ shim: () => undefined })),
     translation,
     errors,
+    new FakeScratchSpace(),
   );
   runtimes.push(agents);
   const harness = aHarness({
