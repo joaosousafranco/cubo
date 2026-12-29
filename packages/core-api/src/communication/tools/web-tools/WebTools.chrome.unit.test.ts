@@ -2177,6 +2177,68 @@ onmessage = ({ data }) => data === 'got' && seen('frame:' + data);
       await new Promise((resolve) => site.close(resolve));
     });
 
+    /** Has the page's frame load an address, and waits until it has. */
+    const load = (address: string) =>
+      change(`new Promise((done) => {
+  const frame = document.querySelector('iframe');
+  frame.onload = () => done(true);
+  frame.src = '${address}';
+})`)();
+
+    it.each<[string, (path: string) => string, string]>([
+      ['the page’s site moves to another page', here, '/other'],
+      ['the page’s site loads its address again', here, '/frame'],
+      ['another site moves to another page', there, '/other'],
+      ['another site loads its address again', there, '/frame'],
+    ])('sends no key when a frame of %s after it was last read', async (_case, at, next) => {
+      // Arrange
+      served.set('/other', FRAME);
+      await open(`<input id="free"><iframe src="${at('/frame')}"></iframe>${RECORD}`);
+      await change(ask('focus'))();
+      const hold = browsers.hold.bind(browsers);
+      vi.spyOn(browsers, 'hold').mockImplementationOnce(async (...held) => {
+        await load(at(next));
+        await change(ask('focus'))();
+        return hold(...held);
+      });
+
+      // Act
+      const pressed = await call('web_press', { key: 'Enter' });
+      const reached = await out();
+
+      // Assert
+      expect([pressed, reached]).toEqual([
+        expect.stringContaining('no longer in a frame showing what was approved'),
+        '',
+      ]);
+    });
+
+    it.each<[string, (path: string) => string]>([
+      ['the page’s site', here],
+      ['another site', there],
+    ])(
+      'keeps a key from the page a frame of %s moves to once the page is held',
+      async (_case, at) => {
+        // Arrange
+        served.set('/other', FRAME);
+        await open(`<input id="free"><iframe src="${at('/frame')}"></iframe>${RECORD}`);
+        await change(ask('focus'))();
+        const input = browsers.input.bind(browsers);
+        vi.spyOn(browsers, 'input').mockImplementationOnce(async (id, sent) => {
+          await load(at('/other'));
+          await change(ask('focus'))();
+          return input(id, sent);
+        });
+
+        // Act
+        await call('web_press', { key: 'Enter' });
+        const reached = await out();
+
+        // Assert
+        expect(reached).toBe('');
+      },
+    );
+
     it.each<[string, string]>([
       ['another button', `document.getElementById('b').focus()`],
       ['nothing', `document.activeElement.blur()`],

@@ -4250,6 +4250,94 @@ describe('WebTools, a key reaches only what was approved', () => {
     ]);
   });
 
+  const SHOWN = { address: 'https://help.example/one', loader: 'first' };
+  type Shown = FakeBrowserPage['framed'];
+
+  it('asks again when the frame loaded its address again by the time the key is sent', async () => {
+    // Arrange
+    const tools = setup({
+      approve: () => {
+        tools.engines.page().framed = { ...SHOWN, loader: 'second' };
+        return true;
+      },
+    });
+    const { page } = await tools.userTab({ focused: FRAME });
+    page.framed = SHOWN;
+
+    // Act
+    await tools.call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(tools.asked).toHaveLength(2);
+  });
+
+  /** A page whose frame shows `then` once it is held. */
+  const movesAsHeld = async (first: Shown, then: Shown) => {
+    const tools = setup();
+    const { page } = await tools.userTab({ focused: FRAME });
+    page.framed = first;
+    const hold = page.hold.bind(page);
+    page.hold = async (scripts, said) => {
+      page.framed = then;
+      return hold(scripts, said);
+    };
+    return { ...tools, page };
+  };
+
+  it.each<[string, Shown]>([
+    ['another address', { ...SHOWN, address: 'https://help.example/two' }],
+    ['its address loaded again', { ...SHOWN, loader: 'second' }],
+    ['no document that can be named', { address: SHOWN.address }],
+    ['no frame', undefined],
+  ])('sends a frame nothing when it shows %s once the page is held', async (_case, then) => {
+    // Arrange
+    const { call, page } = await movesAsHeld(SHOWN, then);
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, page.inputs, page.calls.filter((made) => made === 'release')]).toEqual([
+      {
+        isError: true,
+        text:
+          'Nothing was sent to the page. The focus is no longer in a frame showing what was approved. ' +
+          'Take a web_snapshot before trying again.',
+      },
+      [],
+      ['release'],
+    ]);
+  });
+
+  it('sends a frame nothing when what it shows cannot be read once the page is held', async () => {
+    // Arrange
+    const { call, page } = await movesAsHeld(SHOWN, new BrowserFailure('The frame is gone.'));
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.text, page.inputs]).toEqual([
+      'Nothing was sent to the page. The browser could not do it: The frame is gone. Try again.',
+      [],
+    ]);
+  });
+
+  it.each<[string, Shown, Shown]>([
+    ['the document that was approved', SHOWN, SHOWN],
+    ['the address approved, when no document was named then', { address: SHOWN.address }, SHOWN],
+    ['an address that could not be read either time', undefined, undefined],
+  ])('sends the key to a frame that shows %s', async (_case, first, then) => {
+    // Arrange
+    const { call, page } = await movesAsHeld(first, then);
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(page.inputs).not.toEqual([]);
+  });
+
   it.each<[string, object | undefined, string]>([
     ['the focus could not be read', undefined, 'Cubo could not read what has the focus'],
     [

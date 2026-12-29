@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import type {
   BrowserFrame,
   BrowserInput,
+  Framed,
   FrameScripts,
   PageBeneath,
   PageDialog,
@@ -374,7 +375,7 @@ class ChromePage implements BrowserPage {
     return failure ? Fail(failure) : this.run(expression, { uniqueContextId });
   }
 
-  async framedAddress(expression: string): Promise<Result<string | undefined, BrowserFailure>> {
+  async framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>> {
     const [uniqueContextId, failure] = await this.inTurn(() => this.officeWorld());
     if (failure) return Fail(failure);
     this.looks += 1;
@@ -397,19 +398,22 @@ class ChromePage implements BrowserPage {
   /** What a frame shows: from the frame trees, or, for one of another site not attached to, from its target. */
   private async addressOfFrame(
     frameId: string,
-  ): Promise<Result<string | undefined, BrowserFailure>> {
+  ): Promise<Result<Framed | undefined, BrowserFailure>> {
     for (const sessionId of [this.sessionId, ...this.frameSessions()]) {
       const [tree] = await this.send('Page.getFrameTree', {}, sessionId);
       const frame = this.frameIn(this.fields.record(tree ?? {}, 'frameTree'), frameId);
-      if (frame)
-        return Ok(`${this.fields.text(frame, 'url')}${this.fields.text(frame, 'urlFragment')}`);
+      if (frame) {
+        const address = `${this.fields.text(frame, 'url')}${this.fields.text(frame, 'urlFragment')}`;
+        const loader = this.fields.text(frame, 'loaderId');
+        return Ok(loader ? { address, loader } : { address });
+      }
     }
     const [all, failure] = await this.cdp.send('Target.getTargets', {});
     if (failure) return Fail(failure);
     const target = this.fields
       .list(all, 'targetInfos')
       .find((each) => this.fields.text(each, 'targetId') === frameId);
-    return Ok(target && this.fields.text(target, 'url'));
+    return Ok(target && { address: this.fields.text(target, 'url') });
   }
 
   private frameIn(tree: Fields, frameId: string): Fields | undefined {

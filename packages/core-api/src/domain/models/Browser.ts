@@ -138,3 +138,6 @@ export type PageHold = {
   /** Whether every frame there is, those that joined since among them, is still held as asked. */
   intact(): boolean;
 };
+
+/** What a frame shows: its address, and the name of the document loaded there, when the browser gives one. */
+export type Framed = { readonly address: string; readonly loader?: string };

@@ -3,6 +3,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import type {
   BrowserFrame,
   BrowserInput,
+  Framed,
   FrameScripts,
   PageBeneath,
   PageDialog,
@@ -35,7 +36,7 @@ export class FakeBrowserPage implements BrowserPage {
   readonly looked: [number, number][] = [];
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
   /** What the frame tree says the frame asked about shows, or why it cannot say. */
-  framed: string | BrowserFailure | undefined;
+  framed: string | Framed | BrowserFailure | undefined;
   /** The holds asked for, and what each says of a key or text sent while it lasts. */
   readonly holds: FrameScripts[] = [];
   says: readonly ('got' | 'held')[] = ['got'];
@@ -129,9 +130,10 @@ export class FakeBrowserPage implements BrowserPage {
     return Ok(this.answer ? this.answer(expression) : this.evaluated);
   }
 
-  async framedAddress(expression: string): Promise<Result<string | undefined, BrowserFailure>> {
+  async framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>> {
     this.calls.push(`framedAddress ${expression}`);
-    return this.framed instanceof BrowserFailure ? Fail(this.framed) : Ok(this.framed);
+    if (this.framed instanceof BrowserFailure) return Fail(this.framed);
+    return Ok(typeof this.framed === 'string' ? { address: this.framed } : this.framed);
   }
 
   async holdFocus() {

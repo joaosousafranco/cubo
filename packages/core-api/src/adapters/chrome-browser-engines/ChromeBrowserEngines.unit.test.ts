@@ -2222,7 +2222,14 @@ describe('ChromeBrowserEngines', () => {
                 {
                   frame: { id: 'child', url: 'https://child.example/' },
                   childFrames: [
-                    { frame: { id: 'deep', url: 'https://deep.example/', urlFragment: '#now' } },
+                    {
+                      frame: {
+                        id: 'deep',
+                        url: 'https://deep.example/',
+                        urlFragment: '#now',
+                        loaderId: 'loaded-1',
+                      },
+                    },
                   ],
                 },
               ],
@@ -2238,8 +2245,19 @@ describe('ChromeBrowserEngines', () => {
       return page.framedAddress('ELEMENT');
     };
 
-    it.each<[string, Replies, string | undefined]>([
-      ['the frame tree’s', {}, 'https://deep.example/#now'],
+    it.each<[string, Replies, object | undefined]>([
+      [
+        'the frame tree’s, with the document loaded there',
+        {},
+        { address: 'https://deep.example/#now', loader: 'loaded-1' },
+      ],
+      [
+        'the frame tree’s, which names no document',
+        {
+          'DOM.describeNode': { node: { frameId: 'other' } },
+        },
+        { address: 'https://other.example/' },
+      ],
       [
         'its target’s, for a frame in no tree',
         {
@@ -2248,7 +2266,7 @@ describe('ChromeBrowserEngines', () => {
             targetInfos: [{ targetId: 'apart', url: 'https://apart.example/' }],
           },
         },
-        'https://apart.example/',
+        { address: 'https://apart.example/' },
       ],
       [
         'none, for a frame nobody lists',

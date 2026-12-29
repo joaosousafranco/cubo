@@ -240,8 +240,9 @@ type Choice = Chosen | { readonly read: Point; readonly done?: never };
 type Clicked = 'clicked' | 'came-over' | 'covered';
 
 type Focused = z.output<typeof focusedShape> & {
-  /** A frame's whole address, as the browser gave it. */
+  /** A frame's whole address, as the browser gave it, and the name of the document loaded there. */
   readonly shows?: string;
+  readonly loader?: string;
 };
 
 /**
@@ -639,6 +640,7 @@ export class WebTools extends ToolFamily {
               on.focused?.identity === now.focused?.identity &&
               // A frame's whole address, of which the card may say only a part.
               on.focused?.shows === now.focused?.shows &&
+              on.focused?.loader === now.focused?.loader &&
               this.judge.sameRead(on.focused ?? {}, now.focused ?? {}),
             (on) => card(on, CHANGED),
           );
@@ -1282,6 +1284,8 @@ export class WebTools extends ToolFamily {
     open: BrowserTab,
     target: KeyTarget,
     sent: readonly BrowserInput[],
+    /** Looks once more at what was approved, when the page is held: why nothing is to be sent, if so. */
+    changed?: () => Promise<SendFailure | undefined>,
   ): Promise<Result<KeySeen, SendFailure>> {
     const hold = this.guard.hold(target);
     const [held, failure] = await this.browsers.hold(
@@ -1290,6 +1294,11 @@ export class WebTools extends ToolFamily {
       (said) => hold.heard(said),
     );
     if (failure) return Fail(this.unheld(failure));
+    const moved = await changed?.();
+    if (moved) {
+      await held.release();
+      return Fail(moved);
+    }
     // A page slow to take the hold leaves it too little time: nothing is sent that it might not hold.
     if (!hold.lasting()) {
       await held.release();
@@ -1356,7 +1365,13 @@ export class WebTools extends ToolFamily {
     focused: Focused | undefined,
     strokes: readonly BrowserInput[],
   ): Promise<Result<string, ToolRefusal>> {
-    const [seen, failure] = await this.guarded(open, this.targetOf(focused), strokes);
+    const frame = focused?.frame ? focused : undefined;
+    const [seen, failure] = await this.guarded(
+      open,
+      this.targetOf(focused),
+      strokes,
+      frame && (() => this.movedOn(open, frame)),
+    );
     if (failure) return Fail(failure.why);
     if (!seen.received) {
       const where = await this.focusedNow(open);
@@ -1409,17 +1424,39 @@ export class WebTools extends ToolFamily {
 
   /** A frame that has the focus, named with what it shows now: the key may go to anything in it. */
   private async framing(open: BrowserTab, focused: Focused): Promise<Focused> {
-    const [address] = await this.browsers.framedAddress(
-      open.id,
-      this.scripts.script({ do: 'frame', identity: focused.identity ?? '' }),
-    );
+    const [framed] = await this.framedBy(open, focused);
+    const address = framed?.address;
     const read = this.onCard(address) || 'an address that could not be read';
     const shown = read.length > MAX_REVIEW_INPUT ? `${read.slice(0, MAX_REVIEW_INPUT)}…` : read;
     return {
       ...focused,
       label: `${focused.label}, anything inside this frame, now showing ${shown}`,
       ...(address === undefined ? {} : { shows: address }),
+      ...(framed?.loader === undefined ? {} : { loader: framed.loader }),
     };
+  }
+
+  private framedBy(open: BrowserTab, { identity }: Focused) {
+    return this.browsers.framedAddress(
+      open.id,
+      this.scripts.script({ do: 'frame', identity: identity ?? '' }),
+    );
+  }
+
+  /**
+   * Why a frame is sent nothing: it no longer shows the document that was approved, or lost the focus. Read with the page
+   * held, when a document loaded from then on is held back from the key by its own guard.
+   */
+  private async movedOn(open: BrowserTab, approved: Focused): Promise<SendFailure | undefined> {
+    const [framed, failure] = await this.framedBy(open, approved);
+    if (failure) return this.unheld(failure);
+    const { shows, loader } = approved;
+    if (framed?.address === shows && (loader === undefined || framed?.loader === loader)) return;
+    const cause = 'The focus is no longer in a frame showing what was approved.';
+    return this.unsent(
+      `Nothing was sent to the page. ${cause} Take a web_snapshot before trying again.`,
+      cause,
+    );
   }
 
   /** A frame's address as a card says it: with no login, and of a `data:` address only its media type. */

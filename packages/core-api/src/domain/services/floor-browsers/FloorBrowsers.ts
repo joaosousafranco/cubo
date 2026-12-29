@@ -11,6 +11,7 @@ import {
   type BrowserOpener,
   type BrowserSource,
   type BrowserTab,
+  type Framed,
   type FrameScripts,
   type FrameWatcher,
   type PageBeneath,
@@ -200,7 +201,7 @@ export class FloorBrowsers {
   framedAddress(
     tabId: string,
     expression: string,
-  ): Promise<Result<string | undefined, TabFailure>> {
+  ): Promise<Result<Framed | undefined, TabFailure>> {
     return this.onPage(tabId, (page) => page.framedAddress(expression));
   }
 
