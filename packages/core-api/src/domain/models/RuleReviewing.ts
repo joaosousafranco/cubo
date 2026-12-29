@@ -151,6 +151,30 @@ export class RuleReviewing {
     return this.holdsAValue([...given, ...changed]);
   }
 
+  /**
+   * Whether a request gives more than which files it is about: a change to show, or any field of its input besides paths
+   * and what is about the call, whatever it holds. One not read in full is taken to.
+   */
+  holdsMoreThanPaths({ input, content, locations, unread, tooLong }: ReviewInput): boolean {
+    if (unread || tooLong) return true;
+    const changes = (content ?? []).some((item) => this.isRecord(item) && this.isDiff(item));
+    if (changes) return true;
+    if (!this.isRecord(input)) return this.saysWhatChanges(input, locations);
+    return Object.entries(input).some(([name, value]) => this.isMoreThanAPath(name, value));
+  }
+
+  /**
+   * A field with something in it that is neither about the call nor paths under a path's name. A field about the call
+   * counts as that only while it holds a text.
+   */
+  private isMoreThanAPath(name: string, value: unknown): boolean {
+    const words = [...DESCRIPTION_KEYS, ...PLACE_KEYS, ...SERVER_KEYS];
+    if (value === null || value === undefined) return false;
+    if (words.includes(name) && typeof value === 'string') return false;
+    if (REACH_KEYS.includes(name) || this.isSetting(name, value)) return false;
+    return !(PATH_KEYS.includes(name) && [value].flat().every((path) => typeof path === 'string'));
+  }
+
   /** A command, under its own key or as the whole input. */
   private namesACommand(input: unknown): boolean {
     if (!this.isRecord(input)) return this.holdsAValue([input]);

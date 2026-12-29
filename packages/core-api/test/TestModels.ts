@@ -219,10 +219,15 @@ export class TestModels {
   readonly review = new Review();
   readonly rewind = new Rewind();
   readonly commandReadings = new CommandReadings();
+  readonly ruleReviewing = new RuleReviewing(
+    this.payloadSecrets,
+    new ReviewRedaction(this.payloadSecrets, new WrittenOutTexts()),
+  );
   readonly ruleMatching = new RuleMatching(
     new CommandLine(),
     this.commandReadings,
     this.requestKinds,
+    this.ruleReviewing,
   );
   readonly settingsRules = new SettingsRules();
   readonly skillAdvice = new SkillAdvice();
@@ -243,10 +248,6 @@ export class TestModels {
   readonly wav = new Wav();
   readonly workshopRules = new WorkshopRules(this.permissionPolicy, this.skillFiles);
   readonly worktreeNames = new WorktreeNames();
-  readonly ruleReviewing = new RuleReviewing(
-    this.payloadSecrets,
-    new ReviewRedaction(this.payloadSecrets, new WrittenOutTexts()),
-  );
   readonly exactRequests = new ExactRequests(
     this.ruleReviewing,
     this.payloadSecrets,

@@ -491,11 +491,11 @@ describe('RequestCard, a request part of which was not read', () => {
   it.each([
     [
       'en',
-      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
+      'Part of this request was not read: it was too long, nested too deeply or held too many values. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
     ],
     [
       'pt-PT',
-      'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
+      'Parte deste pedido não foi lida: era demasiado longa, tinha demasiados níveis ou tinha demasiados valores. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
     ],
   ])('says so plainly in %s', async (language, note) => {
     // Arrange

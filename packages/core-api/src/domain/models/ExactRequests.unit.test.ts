@@ -151,11 +151,6 @@ describe('ExactRequests', () => {
       ['another location', { ...REQUEST, locations: ['a.ts'] }, INPUT],
       ['another tool', REQUEST, { ...INPUT, tool: 'Bash' }],
       ['another one-time allow', { ...REQUEST, options: allow('Allow the whole folder') }, INPUT],
-      [
-        'other words about it',
-        REQUEST,
-        { ...INPUT, input: { command: 'npm test', description: 'x' } },
-      ],
     ])('differs for %s', (_, request, input) => {
       // Act
       const digest = exactRequests.ofRequest(request, input, FOLDER);
@@ -555,5 +550,207 @@ describe('ExactRequests, a request its call’s earlier reports filled in', () =
 
     // Assert
     expect(row).toBe('card');
+  });
+});
+
+describe('ExactRequests, a command whose description or timeout changed', () => {
+  type Given = {
+    readonly input?: Record<string, unknown>;
+    readonly title?: string;
+    readonly description?: unknown;
+    readonly toolKind?: 'execute' | 'other';
+    readonly content?: readonly unknown[];
+    readonly option?: string;
+  };
+
+  const textBlock = (text: string) => ({ type: 'content', content: { type: 'text', text } });
+
+  /** A command as a harness sends it, its description repeated as the card's text. */
+  function digestOf({
+    input = {},
+    title = 'npm test',
+    description,
+    toolKind = 'execute',
+    content = [],
+    option = 'Allow',
+  }: Given = {}) {
+    const given = {
+      command: 'npm test',
+      ...input,
+      ...(description === undefined ? {} : { description }),
+    };
+    const said = typeof description === 'string' ? [textBlock(description)] : [];
+    const blocks = [...said, ...content];
+    return exactRequests.ofRequest(
+      {
+        title,
+        toolKind,
+        ...(typeof description === 'string' ? { detail: description } : {}),
+        options: [{ id: 'ok', name: option, kind: 'allow_once' }],
+      },
+      { title, input: given, ...(blocks.length > 0 ? { content: blocks } : {}) },
+      FOLDER,
+    );
+  }
+
+  it.each<[string, Given]>([
+    ['another description', { description: 'Runs every test' }],
+    ['no description', {}],
+    ['a timeout', { description: 'Runs the tests', input: { timeout: 1000 } }],
+    ['another timeout', { input: { timeoutMs: 5 } }],
+    ['a timeout under its other name', { input: { timeout_ms: 5 } }],
+    ['a description under its other name', { input: { command_description: 'Tests' } }],
+  ])('is the very same request with %s', (_, given) => {
+    // Act
+    const digests = [{ description: 'Runs the tests' }, given].map(digestOf);
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).toBe(digests[0]);
+  });
+
+  it('is the very same request when its title is the description', () => {
+    // Act
+    const digests = ['Runs the tests', 'Runs every test'].map((description) =>
+      exactRequests.ofRequest(
+        { ...REQUEST, title: description, detail: 'npm test' },
+        { title: description, input: { command: 'npm test', description } },
+        FOLDER,
+      ),
+    );
+    const written = ['Runs the tests', 'Runs every test'].map((description) => {
+      const input = { command: 'npm test', description };
+      const detail = JSON.stringify(input);
+      return exactRequests.ofRequest(
+        { ...REQUEST, title: description, detail, asAsked: { title: description, detail } },
+        { title: description, input },
+        FOLDER,
+      );
+    });
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).toBe(digests[0]);
+    expect(written[0]).toBeDefined();
+    expect(written[1]).toBe(written[0]);
+  });
+
+  it('keeps words of its own that a filled in request was asked with', () => {
+    // Act
+    const digests = ['Why', 'Why else'].map((detail) =>
+      exactRequests.ofRequest(
+        { ...REQUEST, asAsked: { title: detail, detail } },
+        { title: REQUEST.title, input: { command: 'npm test', description: 'Tests' } },
+        FOLDER,
+      ),
+    );
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).not.toBe(digests[0]);
+  });
+
+  it.each<[string, Given]>([
+    ['the command in another case', { input: { command: 'npm Test' } }],
+    ['the command spaced otherwise', { input: { command: 'npm  test' } }],
+    ['arguments', { input: { args: ['--watch'] } }],
+    ['another folder', { input: { cwd: '/elsewhere' } }],
+    ['variables', { input: { env: { NODE_OPTIONS: '--require x' } } }],
+    ['a description among its variables', { input: { env: { description: 'x' } } }],
+    ['the background switch', { input: { run_in_background: true } }],
+    ['the sandbox switch', { input: { dangerouslyDisableSandbox: true } }],
+    ['more permissions', { input: { additional_permissions: ['network'] } }],
+    ['a server', { input: { serverName: 'x' } }],
+    ['an unknown field', { input: { retries: 2 } }],
+    ['a description that is not a text', { description: 7 }],
+    ['a timeout that is not a number', { input: { timeout: '5' } }],
+    ['another title', { title: 'run the tests' }],
+    ['another option', { option: 'Allow this folder' }],
+    ['another text it would show', { content: [textBlock('and then deploy')] }],
+  ])('asks again with %s', (_, given) => {
+    // Act
+    const digests = [digestOf(), digestOf(given)];
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).not.toBe(digests[0]);
+  });
+
+  it.each(['script', 'code'])('keeps the description beside a %s to run', (key) => {
+    // Act
+    const digests = ['Tests', 'Deploys'].map((description) =>
+      exactRequests.ofRequest(
+        { ...REQUEST, title: 'npm test', detail: description },
+        { title: 'npm test', input: { [key]: 'npm test', description } },
+        FOLDER,
+      ),
+    );
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).not.toBe(digests[0]);
+  });
+
+  it('asks again with a change that holds the description as its text', () => {
+    // Arrange
+    const change = {
+      type: 'diff',
+      path: null,
+      content: { type: 'text', text: 'Runs the tests' },
+    };
+
+    // Act
+    const digests = [[], [change]].map((content) =>
+      digestOf({ description: 'Runs the tests', content }),
+    );
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).toBeDefined();
+    expect(digests[1]).not.toBe(digests[0]);
+  });
+
+  it('keeps the description of a request that runs no command', () => {
+    // Act
+    const digests = ['Tests', 'Deploys'].map((description) =>
+      digestOf({ toolKind: 'other', description }),
+    );
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).not.toBe(digests[0]);
+  });
+
+  it('never matches a rule saved for a command before this was left out', () => {
+    // Act
+    const digest = digestOf();
+
+    // Assert
+    expect(digest).not.toBe('f9eea7260964d1d6200f173e05c44dcd1d1463893244301baaeba128778db282');
+  });
+
+  it.each([
+    [
+      'a request that runs no command',
+      'other' as const,
+      { command: 'npm test' },
+      '62a9bd6f0f952cd890de133f0987d9b8e7a26af37bcb1ace064fd70936219238',
+    ],
+    [
+      'a command that is the whole input',
+      'execute' as const,
+      'npm test',
+      'a156790d6245fbc4268784c44899a1540c2d65a981b7a3bf4ebee16a484f6451',
+    ],
+  ])('still matches a rule saved before for %s', (_, toolKind, input, saved) => {
+    // Act
+    const digest = exactRequests.ofRequest(
+      { ...REQUEST, toolKind },
+      { title: REQUEST.title, input },
+      FOLDER,
+    );
+
+    // Assert
+    expect(digest).toBe(saved);
   });
 });

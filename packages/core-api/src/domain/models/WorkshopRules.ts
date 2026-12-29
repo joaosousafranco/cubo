@@ -191,34 +191,34 @@ export class WorkshopRules {
     );
   }
 
-  /** As `isInside`, for a path a request names; of the relative ones, only the workshop's own draft. */
-  private writesInside(path: string, folder: string, kind: WorkshopKind): boolean {
-    // Rooted or on a drive: not relative.
-    if (/^(?:[/\\]|[A-Za-z]:[/\\])/.test(path)) return this.isInside(path, folder);
-    return path === DRAFT_FILES[kind] || path === `./${DRAFT_FILES[kind]}`;
+  /** Whether a path names the workshop's draft: by its name, or by its whole path in the folder. */
+  private isDraft(path: string, folder: string, kind: WorkshopKind): boolean {
+    const draft = DRAFT_FILES[kind];
+    if (path === draft || path === `./${draft}`) return true;
+    return this.isInside(path, folder) && path.slice(folder.length + 1) === draft;
   }
 
-  /** Every file a request names, as a write of them would have to be allowed. */
-  private allInside(
-    request: Pick<PermissionRequest, 'paths'> & NamedFiles,
+  /** Whether everything a request names may be written: its draft alone, and never by a move. */
+  private namesOnlyDraft(
+    request: Pick<PermissionRequest, 'toolKind' | 'paths'> & NamedFiles,
     folder: string,
     kind: WorkshopKind,
   ): boolean {
     const named = [...(request.paths ?? []), ...(request.destinations ?? [])];
-    return named.every((path) => this.writesInside(path, folder, kind));
+    return request.toolKind !== 'move' && named.every((path) => this.isDraft(path, folder, kind));
   }
 
   /** Whether part of a request was not read and nothing that was read is a reason to refuse it. */
   unreadOnly(
-    request: Pick<PermissionRequest, 'paths' | 'partlyUnread'> & NamedFiles,
+    request: Pick<PermissionRequest, 'toolKind' | 'paths' | 'partlyUnread'> & NamedFiles,
     folder: string,
     kind: WorkshopKind,
   ): boolean {
-    return request.partlyUnread === true && this.allInside(request, folder, kind);
+    return request.partlyUnread === true && this.namesOnlyDraft(request, folder, kind);
   }
 
   /**
-   * A workshop agent's answer to a request: reading and searching go ahead, and so does writing inside its own folder;
+   * A workshop agent's answer to a request: reading and searching go ahead, and so does writing its draft file;
    * anything else, or a write part of which was not read, is refused, so it changes nothing of the office or the user's
    * work.
    */
@@ -232,8 +232,8 @@ export class WorkshopRules {
     if (request.options.filter((option) => option.kind === 'allow_once').length > 1) {
       return this.permissionPolicy.readOnlyDecision({ options: request.options });
     }
-    const inside = (request.paths?.length ?? 0) > 0 && this.allInside(request, folder, kind);
-    if (!this.writes(request) || request.partlyUnread || request.unlocated || !inside) {
+    const drafting = (request.paths?.length ?? 0) > 0 && this.namesOnlyDraft(request, folder, kind);
+    if (!this.writes(request) || request.partlyUnread || request.unlocated || !drafting) {
       return this.permissionPolicy.readOnlyDecision(request);
     }
     return this.permissionPolicy.readOnlyDecision({ ...request, toolKind: 'read' });

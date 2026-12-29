@@ -446,7 +446,7 @@ export const en = {
       worktreeInPlace:
         'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
       workshopWriteRefused:
-        'Cubo refused a change the agent asked for: a workshop only lets it write a file that Cubo can see is in the workshop’s own folder.',
+        'Cubo refused a change the agent asked for: a workshop only lets it write its draft file, and never move a file.',
       workshopWriteRefusedSize:
         'Cubo refused a change the agent asked for: it was too large for Cubo to read in full.',
       accessCancelled:
@@ -3146,12 +3146,12 @@ export const en = {
       '{{count}} of these requests are too long to show in full, so they cannot be allowed.',
     allow: 'Allow',
     partlyUnread:
-      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
+      'Part of this request was not read: it was too long, nested too deeply or held too many values. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
     otherTitle:
       'One of your rules has this title, but the agent asked under another one, so the rule does not cover this request.',
     always: 'Always on this floor',
     alwaysHint:
-      'Allows this very request from now on: the same title, text, kind, tool input and files. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
+      'Allows this very request from now on: the same title, text, kind, tool input and files. A command’s description and time limit may differ. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
     denyAll: 'Deny all',
     chooseOnCard: 'There is more than one way to allow this: open the task and choose.',
     deny: 'Deny',
