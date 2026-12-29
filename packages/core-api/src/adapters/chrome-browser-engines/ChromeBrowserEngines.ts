@@ -173,8 +173,8 @@ class ChromePage implements BrowserPage {
 
   /**
    * A dialog holds its page, and the calls made to it, until it is answered: where the office does not answer, a call
-   * fails at once instead. Turning page logs off, and no longer attaching to what the page makes, are sent all the same,
-   * to be done when the page goes on.
+   * fails at once instead. Turning page logs off, no longer attaching to what the page makes and taking a script back
+   * are sent all the same, to be done when the page goes on.
    */
   private send(
     method: string,
@@ -185,8 +185,10 @@ class ChromePage implements BrowserPage {
     const held = this.shown !== undefined || this.unanswering;
     // Held with no dialog heard of: the page has only not answered.
     const unheard = () => (this.shown ? new PageHeldByDialogFailure() : new PageSilentFailure());
+    // A script left registered would run in every document the person's page shows from then on.
     const undoes =
       method === 'Runtime.disable' ||
+      method === 'Page.removeScriptToEvaluateOnNewDocument' ||
       (method === 'Target.setAutoAttach' && params.autoAttach === false);
     if (held && !undoes) return Promise.resolve(Fail(unheard()));
     return new Promise((resolve) => {

@@ -2242,6 +2242,21 @@ describe('ChromeBrowserEngines', () => {
       ]);
     });
 
+    it('in a followed browser, takes back the script for new documents though a dialog is open at the release', async () => {
+      // Arrange
+      const { socket, page } = await theirs();
+      const [held] = await page.hold(SCRIPTS, () => undefined);
+      socket.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'hi' }, 'session-1');
+
+      // Act
+      await held!.release();
+
+      // Assert
+      expect(sentOn(socket, 'session-1').map(([method]) => method)).toContain(
+        'Page.removeScriptToEvaluateOnNewDocument',
+      );
+    });
+
     /** A followed browser with one page, on `session-1`. */
     async function theirs(
       unanswered: (call: { method: string; sessionId?: string }) => boolean = () => false,
