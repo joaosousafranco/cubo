@@ -1243,9 +1243,9 @@ describe('onPage, the element with focus', () => {
   });
 
   it.each<[string, string]>([
-    ['title="Payment" src="about:blank"', 'a frame: "Payment" about:blank'],
-    ['name="pay"', 'a frame: "pay" '],
-    ['', 'a frame: "" '],
+    ['title="Payment" src="about:blank"', 'a frame: "Payment"'],
+    ['name="pay"', 'a frame: "pay"'],
+    ['', 'a frame: ""'],
   ])('cannot tell what has focus inside a frame written with %s', (attributes, label) => {
     // Arrange
     show(`<iframe tabindex="0" ${attributes}></iframe>`);
@@ -1477,7 +1477,7 @@ describe('onPage, focus where it cannot be read', () => {
     // Assert
     expect(answer).toEqual({
       url: 'http://localhost:3000/',
-      label: 'a frame: "Pay" ',
+      label: 'a frame: "Pay"',
       unread: ['frame'],
     });
   });
@@ -1911,7 +1911,7 @@ describe('onPage, a page’s words in quotes', () => {
     // Assert
     expect([found.lines, answer.label]).toEqual([
       ['- p "say \\"hi\\"" [ref=1]'],
-      'a frame: "a \\"b\\"" ',
+      'a frame: "a \\"b\\""',
     ]);
   });
 });
@@ -2183,18 +2183,6 @@ describe('onPage, what a page writes where the office puts its own words', () =>
     // Assert
     expect(answer.text).toBe('- heading "A" [level=2]\n- heading "B" [level=2]');
   });
-
-  it('encodes a frame’s address', () => {
-    // Arrange
-    show('<iframe tabindex="0" src=\'/a" → b\'></iframe>');
-    document.querySelector('iframe')!.focus();
-
-    // Act
-    const answer = Object(focused());
-
-    // Assert
-    expect(answer.label).toBe('a frame: "" http://localhost:3000/a%22%20%E2%86%92%20b');
-  });
 });
 
 describe('onPage, the link and the control a click really reaches', () => {
@@ -2282,7 +2270,7 @@ describe('onPage, a username or password in an address', () => {
     },
   );
 
-  it('leaves them out of the control a label acts on, and of a frame’s address', () => {
+  it('leaves them out of the control a label acts on, and says no address of a frame', () => {
     // Arrange
     show(
       '<label data-xpo-ref="1" for="d">Go</label><button id="d" aria-label="https://ada:x@example.com">d</button>' +
@@ -2297,7 +2285,7 @@ describe('onPage, a username or password in an address', () => {
     // Assert
     expect([pointed.control, answer.label]).toEqual([
       '- button "https://example.com"',
-      'a frame: "Pay" https://example.com/pay',
+      'a frame: "Pay"',
     ]);
   });
 });
@@ -2764,5 +2752,58 @@ describe('PageScripts, which element a key is for', () => {
       expect.objectContaining({ identity: Object(read).identity }),
       expect.objectContaining({ frame: true, identity: expect.any(String) }),
     ]);
+  });
+});
+
+describe('onPage, the element of the frame with focus', () => {
+  it('gives the element itself while it has the name asked for, and no other', () => {
+    // Arrange
+    show('<iframe tabindex="0"></iframe><input>');
+    const frame = document.querySelector('iframe')!;
+    frame.focus();
+    const { identity } = Object(atFocus());
+
+    // Act
+    const named = onPage({ do: 'frame', identity });
+    const another = onPage({ do: 'frame', identity: 'another' });
+    document.querySelector('input')!.focus();
+    const gone = onPage({ do: 'frame', identity });
+
+    // Assert
+    expect([named === frame, another, gone]).toEqual([true, null, null]);
+  });
+});
+
+describe('onPage, what has the focus inside a field read to type in', () => {
+  it.each<[string, string, string, boolean]>([
+    [
+      'names another element in it',
+      '<div data-xpo-ref="1" role="textbox"><textarea></textarea></div>',
+      'textarea',
+      true,
+    ],
+    [
+      'names none when the field has it',
+      '<textarea data-xpo-ref="1"></textarea>',
+      'textarea',
+      false,
+    ],
+    [
+      'names none when it is elsewhere',
+      '<textarea data-xpo-ref="1"></textarea><input>',
+      'input',
+      false,
+    ],
+  ])('%s', (_case, html, focusedOn, named) => {
+    // Arrange
+    show(html);
+    document.querySelector<HTMLElement>(focusedOn)!.focus();
+
+    // Act
+    const read = Object(onPage({ do: 'point', ref: 1, act: true }));
+    const has = Object(atFocus()).identity;
+
+    // Assert
+    expect(read.holder).toBe(named ? has : undefined);
   });
 });

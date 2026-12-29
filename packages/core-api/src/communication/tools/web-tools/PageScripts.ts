@@ -41,6 +41,8 @@ export type PageCommand =
     }
   | { readonly do: 'contains'; readonly text: string }
   | { readonly do: 'focused'; readonly limit: number }
+  /** Gives the element with the focus itself, when it is still the one of this name. */
+  | { readonly do: 'frame'; readonly identity: string }
   | { readonly do: 'ready' };
 
 /** The scripts the web tools send the floor browser's pages. */
@@ -787,6 +789,10 @@ export class PageScripts {
               fingerprint: fingerprint(element, read),
               identity: known(element),
               content: contentOf(element),
+              // What has the focus in it, when that is not the element: text goes there.
+              ...(focused && focused !== element && chainOf(focused).includes(element)
+                ? { holder: known(focused) }
+                : {}),
             }
           : {}),
         ...(how.act && fillable(element) ? { fillable: true } : {}),
@@ -983,14 +989,11 @@ export class PageScripts {
         const kind = element.localName;
         if (kind === 'iframe' || kind === 'frame') {
           const name = squash(element.getAttribute('title') ?? element.getAttribute('name'));
-          const source = element.getAttribute('src');
           return {
             url: page.url,
             identity: known(element),
             frame: true,
-            ...labelled(
-              unsigned(`a frame: ${quoted(name)} ${source === null ? '' : addressOf(source)}`),
-            ),
+            ...labelled(unsigned(`a frame: ${quoted(name)}`)),
             unread: ['frame'],
           };
         }
@@ -1001,6 +1004,8 @@ export class PageScripts {
           identity: known(element),
           ...labelled(described(element, role, mark(element))),
           ...fields,
+          // What is typed in its own document is not typed in it.
+          ...(kind === 'object' || kind === 'embed' ? { embedded: true } : {}),
         };
         const why = [
           ...(read.unread ?? []),
@@ -1009,6 +1014,10 @@ export class PageScripts {
           ...(shadowed(element) || holdsFocusUnseen(element) ? ['shadow'] : []),
         ];
         return why.length > 0 ? { ...read, unread: [...new Set(why)] } : read;
+      }
+      case 'frame': {
+        const element = deepFocus();
+        return element && known(element) === command.identity ? element : null;
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());

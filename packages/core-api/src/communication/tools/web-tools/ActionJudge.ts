@@ -38,6 +38,8 @@ export type Point = Read & {
   readonly fingerprint?: string | undefined;
   readonly fillable?: boolean | undefined;
   readonly identity?: string | undefined;
+  /** What has the focus inside the element, when that is not the element. */
+  readonly holder?: string | undefined;
   readonly content?: string | undefined;
   readonly holds?: boolean | undefined;
 };

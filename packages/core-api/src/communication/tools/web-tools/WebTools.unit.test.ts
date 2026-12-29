@@ -1112,7 +1112,12 @@ describe('WebTools', () => {
         reply: ok(
           'Pressed Control+a. Now at tab 1: http://localhost:3000/orders — http://localhost:3000/orders',
         ),
-        asked: [{ title: 'Press a key in browser tab 1', detail: 'Control+a' }],
+        asked: [
+          {
+            title: 'Press a key in browser tab 1',
+            detail: 'Control+a → what has the focus could not be read',
+          },
+        ],
         keys: ['keyDown a 2', 'keyUp a 2'],
       });
     });
@@ -2922,7 +2927,7 @@ describe('WebTools, what an action lands on', () => {
     expect([reply.isError, asked, page.inputs]).toEqual([
       true,
       [
-        { title: 'Press a key in browser tab 1', detail: 'Enter' },
+        { title: 'Press a key in browser tab 1', detail: `Enter → ${DRAFT.label}` },
         { title: `Press a key in browser tab 1${CHANGED}`, detail },
       ],
       [],
@@ -2935,7 +2940,7 @@ describe('WebTools, what an action lands on', () => {
     ['the move to where it went', 'web_click', { ref: 3 }, 3, { x: 90 }],
     ['the typing', 'web_type', { ref: 3, text: 'a' }, 2, {}],
     ['Enter', 'web_type', { ref: 3, text: 'a', submit: true }, 4, {}],
-  ])('says why the browser could not do %s', async (_case, name, input, last, change) => {
+  ])('says why the browser could not do %s', async (what, name, input, last, change) => {
     // Arrange: the browser is lost as the element is read for the `last` time.
     const { call, userTab } = setup();
     let count = 0;
@@ -2948,12 +2953,21 @@ describe('WebTools, what an action lands on', () => {
       },
       focus: FOCUS,
     });
+    // A browser that is lost takes no key, so the page sees none.
+    page.says = [];
 
     // Act
     const reply = await call(name, input);
 
     // Assert
-    expect(reply).toEqual(refused('The browser could not do it: Target closed'));
+    const why = 'The browser could not do it: Target closed';
+    expect(reply).toEqual(
+      refused(
+        what === 'Enter'
+          ? `Typed, but Enter was not pressed. ${why}. Do not type it again: press Enter with web_press if it is still wanted.`
+          : why,
+      ),
+    );
   });
 
   it.each<[string, unknown]>([
@@ -3746,7 +3760,9 @@ describe('WebTools, a key reaches only what was approved', () => {
 
     // Assert
     expect([reply, page.inputs]).toEqual([
-      refused('The browser could not do it: The page did not answer.'),
+      refused(
+        'Nothing was sent to the page. The browser could not do it: The page did not answer. Try again.',
+      ),
       [],
     ]);
   });
@@ -3870,5 +3886,282 @@ describe('WebTools, a key reaches only what was approved', () => {
     expect(reply.text).toBe(
       'Sent Enter, but what was approved was not seen to receive it. Take a web_snapshot.',
     );
+  });
+
+  /** A page whose hold for Enter, the one that follows a script's typing, goes as `then` says. */
+  async function typed(then: (page: FakeBrowserPage) => void, answers: Answers = {}) {
+    const tools = setup();
+    const opened = await tools.userTab({
+      point: { ...FIELD, fillable: true },
+      fill: { outcome: 'done' },
+      ...answers,
+    });
+    then(opened.page);
+    return { ...tools, ...opened };
+  }
+
+  const AGAIN = 'Do not type it again: press Enter with web_press if it is still wanted.';
+
+  it.each<[string, BrowserFailure, string]>([
+    [
+      'a frame did not answer the hold',
+      new PageNotAnsweringFailure(),
+      'The page, or one of its frames, did not answer in time.',
+    ],
+    [
+      'a frame could not be held',
+      new BrowserFailure('A frame of the page could not be held.'),
+      'The browser could not do it: A frame of the page could not be held.',
+    ],
+  ])('says the text is in and Enter was not pressed when %s', async (_case, failure, why) => {
+    // Arrange
+    const { call } = await typed((page) => {
+      page.hold = async () => Fail(failure);
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect(reply).toEqual(refused(`Typed, but Enter was not pressed. ${why} ${AGAIN}`));
+  });
+
+  it('says so of text the browser typed and that was not seen there', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: (command: { typed?: unknown }) => (command.typed ? { ...FIELD, holds: false } : FIELD),
+      focus: { found: true, editable: true },
+    });
+    const hold = page.hold.bind(page);
+    let holds = 0;
+    page.hold = async (scripts, said) => {
+      holds += 1;
+      return holds > 1 ? Fail(new PageNotAnsweringFailure()) : hold(scripts, said);
+    };
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect(reply.text).toMatch(/^Sent the text, but Enter was not pressed\./);
+  });
+
+  it('says Enter was not pressed when the hold for it took too long', async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const { call } = await typed((page) => {
+      const hold = page.hold.bind(page);
+      page.hold = async (scripts, said) => {
+        vi.advanceTimersByTime(HOLD_MS);
+        return hold(scripts, said);
+      };
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect(reply.text).toBe(
+      `Typed, but Enter was not pressed. The page did not answer as expected and may still be loading. ${AGAIN}`,
+    );
+  });
+
+  it.each<[string, BrowserFailure, boolean, string]>([
+    [
+      'the key could not be sent',
+      new BrowserFailure('Target closed'),
+      false,
+      `Typed, but Enter was not pressed. The browser could not do it: Target closed. ${AGAIN}`,
+    ],
+    [
+      'a dialog opened on it',
+      new PageHeldByDialogFailure('input'),
+      false,
+      'Typed, and sent Enter. Sent, and a dialog then opened on the page, left to whoever drives this browser to answer. Do not send it again.',
+    ],
+    [
+      'the page stopped answering with it sent',
+      new PageNotAnsweringFailure(),
+      false,
+      `Typed, and sent Enter. The browser could not do it: ${new PageNotAnsweringFailure().message}`,
+    ],
+    [
+      'it arrived and its release could not be sent',
+      new BrowserFailure('Target closed'),
+      true,
+      'Typed, and sent Enter. The browser could not do it: Target closed',
+    ],
+  ])('says what became of Enter when %s', async (_case, failure, arrives, said) => {
+    // Arrange
+    const { call } = await typed((page) => {
+      const input = page.input.bind(page);
+      page.input = async (sent) => {
+        if (sent.kind !== 'key') return input(sent);
+        if (arrives && sent.type === 'keyDown') return input(sent);
+        return Fail(failure);
+      };
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect(reply).toEqual(refused(said));
+  });
+
+  it('asks for no new typing when the page does not answer as Enter is looked for', async () => {
+    // Arrange
+    let looks = 0;
+    const { call } = await typed(() => undefined, {
+      point: () => (++looks > 1 ? undefined : { ...FIELD, fillable: true }),
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect(reply.text).toBe(
+      'Typed, but Enter was not pressed. The page did not answer as expected; it may still be loading. Do not type it again.',
+    );
+  });
+
+  it.each<[string, boolean]>([
+    ['types into', false],
+    ['types and presses Enter in', true],
+  ])('%s the element that had the focus inside the field', async (_case, submit) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: { ...FIELD, holder: 'inner' },
+      focus: { found: true, editable: true },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit });
+
+    // Assert
+    expect([
+      reply.isError,
+      page.holds.map(({ top }) => /"identity":"(\w+)"/.exec(top)![1]),
+    ]).toEqual([false, submit ? ['inner', 'inner'] : ['inner']]);
+  });
+
+  it.each<[string, object | undefined, string]>([
+    ['an element', PAY, 'Enter → - button "Pay" [ref=3]'],
+    [
+      'the page itself',
+      { label: 'the page itself: nothing has focus', page: true },
+      'Enter → the page itself: nothing has focus',
+    ],
+    ['what could not be read', undefined, 'Enter → what has the focus could not be read'],
+  ])('names %s on the first card of a key', async (_case, focused, detail) => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    await userTab({ focused });
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(asked[0]?.detail).toBe(detail);
+  });
+
+  const FRAME = { label: 'a frame: "Help"', frame: true, identity: 'f1' };
+
+  it.each<[string, string | BrowserFailure | undefined, string]>([
+    ['the address it shows now', 'https://help.example/two', 'https://help.example/two'],
+    ['no login of it', 'https://ada:secret@help.example/', 'https://help.example/'],
+    ['that none was read', undefined, 'an address that could not be read'],
+    ['that none could be read', new BrowserFailure('gone'), 'an address that could not be read'],
+    [
+      'no more of one than a card takes',
+      `data:,${'a'.repeat(MAX_REVIEW_INPUT)}`,
+      `data:,${'a'.repeat(MAX_REVIEW_INPUT - 'data:,'.length)}…`,
+    ],
+  ])('says of a frame %s', async (_case, shown, address) => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ focused: FRAME });
+    page.framed = shown;
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([asked[0]?.detail, page.calls.some((made) => made.includes('"identity":"f1"'))]).toEqual(
+      [`Enter → a frame: "Help", anything inside this frame, now showing ${address}`, true],
+    );
+  });
+
+  it('looks for no element’s address when the page names none for the frame', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ focused: { label: 'a frame: ""', frame: true } });
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(page.calls.some((made) => made.includes('{"do":"frame","identity":""}'))).toBe(true);
+  });
+
+  it('asks again when the frame shows another address by the time the key is sent', async () => {
+    // Arrange
+    const tools = setup({
+      approve: () => {
+        tools.engines.page().framed = 'https://help.example/two';
+        return true;
+      },
+    });
+    const { page } = await tools.userTab({ focused: FRAME });
+    page.framed = 'https://help.example/one';
+
+    // Act
+    await tools.call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(tools.asked.map(({ detail }) => detail.split(' now showing ')[1])).toEqual([
+      'https://help.example/one',
+      'https://help.example/two',
+    ]);
+  });
+
+  it.each<[string, object | undefined, string]>([
+    ['the focus could not be read', undefined, 'Cubo could not read what has the focus'],
+    [
+      'the focus is in an embedded object',
+      { label: '- object [ref=3]', identity: 'o', embedded: true },
+      'the focus is in an embedded object with a document of its own, or left it',
+    ],
+  ])('says why a key was held back when %s', async (_case, focused, why) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ focused });
+    page.says = ['held'];
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(reply.text.startsWith(`Enter was not pressed: ${why}, so Cubo held the key back.`)).toBe(
+      true,
+    );
+  });
+
+  it('says a dialog held the page, and nothing was sent', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ focused: PAY });
+    page.hold = async () => Fail(new PageHeldByDialogFailure());
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.text.startsWith('The browser could not do it: A dialog'), page.inputs]).toEqual([
+      true,
+      [],
+    ]);
   });
 });
