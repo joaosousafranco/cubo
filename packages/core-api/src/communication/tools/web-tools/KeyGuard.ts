@@ -8,6 +8,12 @@ import { PageStartScript } from '../../../domain/ports/PageStartScript';
 /** How long a hold lasts at most: a tab takes keys again whatever became of its release. */
 export const HOLD_MS = 5000;
 
+/**
+ * The steps text is held for, one after another, `HOLD_MS` in all. Text is stamped when the page handles it, not when it
+ * was sent, so it is held until the release, and a page too busy to handle it uses up one step, not the time.
+ */
+export const HOLD_STEPS = 20;
+
 /** The name the guard calls to tell the office what became of a key; only the office's world has it. */
 const SAYS = 'cuboSaid';
 
@@ -35,6 +41,9 @@ type Command =
       readonly id: string;
       /** When the hold ends, on the clock: a document made later is not held. */
       readonly deadline: number;
+      /** How long each step of the text's hold takes, and how many there are. */
+      readonly step: number;
+      readonly steps: number;
       readonly identity?: string;
       readonly page?: true;
       readonly all?: true;
@@ -72,7 +81,13 @@ export class KeyGuard extends PageStartScript {
   }
 
   private held(id: string, deadline: number, target: KeyTarget): FrameScripts {
-    const arm = { do: 'arm', id, deadline } as const;
+    const arm = {
+      do: 'arm',
+      id,
+      deadline,
+      step: HOLD_MS / HOLD_STEPS,
+      steps: HOLD_STEPS,
+    } as const;
     const owner = (name: string) =>
       `function () { return globalThis.cuboKnown?.get(this) === ${JSON.stringify(name)}; }`;
     return {
@@ -104,6 +119,8 @@ export class KeyGuard extends PageStartScript {
       readonly until: number;
       readonly told: Set<string>;
       pressed: boolean;
+      /** The steps the text is still held for. */
+      left: number;
     };
     type World = { hold: Hold | undefined; readonly listen: () => void };
 
@@ -127,8 +144,9 @@ export class KeyGuard extends PageStartScript {
       };
       const hear = (event: Event) => {
         const { hold } = world;
-        // By the event's own time: one made within the hold is held however late the page gets to it.
-        if (!event.isTrusted || !hold || event.timeStamp > hold.until) return;
+        if (!event.isTrusted || !hold) return;
+        // A key by its own time: one made within the hold is held however late the page gets to it. Text by the steps.
+        if (event.type === 'beforeinput' ? hold.left === 0 : event.timeStamp > hold.until) return;
         // A key comes up where its press passed, wherever the press took the focus.
         if (event.type === 'keyup' && hold.pressed) return;
         // Exactly the element: inside an approved dialog is not the dialog.
@@ -152,17 +170,33 @@ export class KeyGuard extends PageStartScript {
       return { hold: undefined, listen };
     };
 
-    const kept: World | undefined = Reflect.get(globalThis, 'cuboKeys');
+    // Its own property alone: an element of the page named so is answered for too, from the window's prototype.
+    const kept: World | undefined = Object.hasOwn(globalThis, 'cuboKeys')
+      ? Reflect.get(globalThis, 'cuboKeys')
+      : undefined;
     const world = kept ?? make();
     Reflect.set(globalThis, 'cuboKeys', world);
     // Added again each time: the same listener stays where it was, and one that was dropped comes back.
     world.listen();
     if (command.do === 'arm') {
       const left = command.deadline - Date.now();
-      world.hold =
+      const hold: Hold | undefined =
         left > 0
-          ? { ...command, until: performance.now() + left, told: new Set(), pressed: false }
+          ? {
+              ...command,
+              until: performance.now() + left,
+              told: new Set(),
+              pressed: false,
+              left: command.steps,
+            }
           : undefined;
+      world.hold = hold;
+      const step = () => {
+        if (!hold || world.hold !== hold) return;
+        hold.left -= 1;
+        if (hold.left > 0) setTimeout(step, command.step);
+      };
+      setTimeout(step, command.step);
     }
     if (command.do === 'release' && world.hold?.id === command.id) world.hold = undefined;
   };

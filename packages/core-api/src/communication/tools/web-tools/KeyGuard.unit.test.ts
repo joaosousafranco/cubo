@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { HOLD_MS, KeyGuard, type KeyTarget } from './KeyGuard';
+import { HOLD_MS, HOLD_STEPS, KeyGuard, type KeyTarget } from './KeyGuard';
 
 const guard = new KeyGuard();
 
@@ -297,5 +297,61 @@ describe('KeyGuard', () => {
 
     // Assert
     expect([event, said]).toEqual(['held', []]);
+  });
+
+  it('keeps its own world where an element of the page goes by the same name', () => {
+    // Arrange: a window answers an element by its id, from its prototype and not as a property of its own.
+    const prototype: object = Object.getPrototypeOf(globalThis);
+    Object.defineProperty(prototype, 'cuboKeys', { value: inner(), configurable: true });
+
+    // Act
+    armed({ page: true });
+    const event = key('keydown', inner());
+    Reflect.deleteProperty(prototype, 'cuboKeys');
+
+    // Assert
+    expect(event).toBe('held');
+  });
+
+  it('holds text handled after the keys’ time, until released', () => {
+    // Arrange
+    const hold = armed(known(inner(), 'one'));
+    const late = { at: performance.now() + HOLD_MS + 1 };
+
+    // Act
+    const held = key('beforeinput', dialog(), late);
+    run(hold.frames.release);
+    const released = key('beforeinput', dialog(), late);
+
+    // Assert
+    expect([held, released]).toEqual(['held', 'passed']);
+  });
+
+  it('gives up on text once its steps have run, however long each was late', () => {
+    // Arrange
+    armed(known(inner(), 'one'));
+    const step = HOLD_MS / HOLD_STEPS;
+
+    // Act: the clock jumps, as under a page that was busy, and runs one step.
+    vi.setSystemTime(Date.now() + HOLD_MS * 2);
+    vi.advanceTimersByTime(step * (HOLD_STEPS - 1));
+    const before = key('beforeinput', dialog());
+    vi.advanceTimersByTime(step);
+
+    // Assert
+    expect([before, key('beforeinput', dialog())]).toEqual(['held', 'passed']);
+  });
+
+  it('counts the steps of the hold there is, not of one before it', () => {
+    // Arrange
+    armed(known(inner(), 'one'));
+    vi.advanceTimersByTime(HOLD_MS / 2);
+    armed({ identity: 'one' });
+
+    // Act
+    vi.advanceTimersByTime(HOLD_MS / 2);
+
+    // Assert
+    expect(key('beforeinput', dialog())).toBe('held');
   });
 });
