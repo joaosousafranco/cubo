@@ -105,6 +105,8 @@ function Option({
       tabIndex={-1}
       aria-selected={active}
       onMouseMove={onHover}
+      // The search field keeps the focus through a click, so the keys still answer.
+      onMouseDown={(event) => event.preventDefault()}
       // The second click of a double click is no answer to what the first one showed.
       onClick={(event) => {
         if (line === undefined || event.detail < 2) onPick();
@@ -128,7 +130,9 @@ function Option({
         {line === undefined ? (
           detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>
         ) : (
-          <code className="mt-1 block text-xs break-all whitespace-pre-wrap">{line}</code>
+          <code data-asked-line className="mt-1 block text-xs break-all whitespace-pre-wrap">
+            {line}
+          </code>
         )}
       </span>
       {children}
@@ -236,9 +240,15 @@ function PalettePanel({
     : listed;
   const count = picks.length;
 
+  // The asked line's end: whether it has been shown, and which question's is still out of sight below.
+  const readToEnd = useRef<string>(undefined);
+  const [unread, setUnread] = useState<string>();
+
   const select = (index: number) => {
     setActive(index);
     setConfirming(undefined);
+    readToEnd.current = undefined;
+    setUnread(undefined);
   };
 
   // The line is part of it: a command changed since it was shown is asked about again.
@@ -247,6 +257,27 @@ function PalettePanel({
   const shownPick = picks[active];
   const askedLine = shownPick && asking(shownPick) ? shownPick.action.line : undefined;
 
+  const askedKey = askedLine === undefined ? undefined : askKey(shownPick!);
+  const moreBelow = askedKey !== undefined && unread === askedKey;
+
+  const endInSight = () => {
+    const list = listbox.current!;
+    const line = list.querySelector('[data-asked-line]');
+    // A pixel of rounding is no line out of sight.
+    return !line || line.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1;
+  };
+
+  const lookForEnd = () => {
+    if (askedKey === undefined) return;
+    if (endInSight()) {
+      readToEnd.current = askedKey;
+      setUnread(undefined);
+    } else if (readToEnd.current !== askedKey) setUnread(askedKey);
+  };
+
+  // After the chosen option has scrolled into view: its own effects run before this one.
+  useEffect(lookForEnd);
+
   const perform = (pick: Pick) => {
     const { item, action } = pick;
     const key = askKey(pick);
@@ -254,6 +285,8 @@ function PalettePanel({
       setConfirming(key);
       return;
     }
+    // A line not yet shown to its end has not been read.
+    if (action.line !== undefined && readToEnd.current !== key && !endInSight()) return;
     action.run();
     if (action.stay) return;
     if (item.kind !== 'newTask') keep(palette.remember(memory, item.key));
@@ -284,6 +317,7 @@ function PalettePanel({
       event.preventDefault();
       const list = listbox.current!;
       list.scrollTop += (event.key === 'PageDown' ? 1 : -1) * list.clientHeight * 0.8;
+      lookForEnd();
     } else if (event.key === 'Tab') {
       event.preventDefault();
       if (acting && event.shiftKey) back(acting);
@@ -349,6 +383,7 @@ function PalettePanel({
       </div>
       <div
         ref={listbox}
+        onScroll={lookForEnd}
         id="palette-list"
         role="listbox"
         aria-label={
@@ -422,13 +457,19 @@ function PalettePanel({
       <p role="status" className="sr-only">
         {shownPick &&
           askedLine !== undefined &&
-          `${t('palette.confirm', { action: acting ? shownPick.action.label : view(shownPick.item).title })} ${askedLine}`}
+          `${t('palette.confirm', { action: view(shownPick.item).title })}. ${askedLine}${moreBelow ? ` ${t('palette.moreBelow')}` : ''}`}
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Key>Enter</Key>
           {t('palette.keys.go')}
         </span>
+        {moreBelow && (
+          <span className="flex items-center gap-1.5 font-medium text-warning">
+            <Key>Page Down</Key>
+            {t('palette.keys.more')}
+          </span>
+        )}
         {!acting && (
           <span className="flex items-center gap-1.5">
             <Key>Tab</Key>

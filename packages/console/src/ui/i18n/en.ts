@@ -1463,7 +1463,8 @@ export const en = {
       results: 'Results',
       files: 'Files on {{floor}}',
     },
-    keys: { go: 'go', actions: 'actions', close: 'close', back: 'back' },
+    keys: { go: 'go', actions: 'actions', close: 'close', back: 'back', more: 'more below' },
+    moreBelow: 'More below: press Page Down.',
     kind: {
       command: 'Command',
       task: 'Task',

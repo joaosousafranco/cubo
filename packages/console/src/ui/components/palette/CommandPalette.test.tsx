@@ -1276,6 +1276,101 @@ describe('CommandPalette', () => {
       // Assert
       expect([before, list.scrollTop]).toEqual([0, 80]);
     });
+
+    it('keeps the focus in the search field when clicked, so Enter answers', async () => {
+      // Arrange
+      const { client, user } = await openOnCommand();
+
+      // Act
+      await user.click(chosen());
+      const kept = document.activeElement === searchBox();
+      press('Enter');
+
+      // Assert
+      expect({ kept, sent: client.commands }).toEqual({
+        kept: true,
+        sent: [RUN_SENT],
+      });
+    });
+
+    /** A list 100 high, over a command line whose end is where `end` puts it. */
+    function tallLine() {
+      let bottom = 300;
+      const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: Element,
+      ) {
+        if (this.matches('[data-asked-line]')) return new DOMRect(0, 0, 10, bottom);
+        return new DOMRect(0, 0, 10, this.matches('[role="listbox"]') ? 100 : 0);
+      });
+      onTestFinished(() => spy.mockRestore());
+      return (next: number) => {
+        bottom = next;
+      };
+    }
+    const MORE = 'More below: press Page Down.';
+
+    it('says there is more below, and takes no answer until the end of the line was shown', async () => {
+      // Arrange
+      const end = tallLine();
+      const { client } = await openOnCommand();
+
+      // Act
+      press('Enter');
+      press('Enter');
+      fireEvent.click(chosen(), { detail: 1 });
+      const unread = {
+        sent: [...client.commands],
+        hint: screen.queryByText('more below') !== null,
+        said: screen.getByRole('status').textContent?.endsWith(MORE),
+      };
+      end(100);
+      fireEvent.scroll(screen.getByRole('listbox'));
+      const read = {
+        hint: screen.queryByText('more below'),
+        said: screen.getByRole('status').textContent?.includes(MORE),
+      };
+      // Scrolled back up, it has still been shown.
+      end(300);
+      fireEvent.scroll(screen.getByRole('listbox'));
+      press('Enter');
+
+      // Assert
+      expect({ unread, read, sent: client.commands }).toEqual({
+        unread: { sent: [], hint: true, said: true },
+        read: { hint: null, said: false },
+        sent: [RUN_SENT],
+      });
+    });
+
+    it('takes the answer once Page Down has shown the end', async () => {
+      // Arrange
+      const end = tallLine();
+      const { client } = await openOnCommand();
+      press('Enter');
+
+      // Act
+      end(90);
+      press('PageDown');
+      const hint = screen.queryByText('more below');
+      press('Enter');
+
+      // Assert
+      expect({ hint, sent: client.commands }).toEqual({ hint: null, sent: [RUN_SENT] });
+    });
+
+    it('names the command in what it says, apart from its line, among its actions too', async () => {
+      // Arrange
+      await openOnCommand('make notes');
+      press('Tab');
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect(screen.getByRole('status').textContent).toBe(
+        'Press Enter again to confirm: Run Release notes: Refresh. make notes',
+      );
+    });
   });
 
   describe('an office without floors', () => {
