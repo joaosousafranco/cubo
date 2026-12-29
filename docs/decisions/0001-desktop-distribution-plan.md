@@ -136,6 +136,8 @@ winget and Scoop (follow-ups), and Windows and Linux on arm64. The Homebrew tap 
   and gives it to the server.
 - **Intel Mac built on an Intel runner** (`macos-15-intel`). A local build showed that an x64 DMG made on Apple
   silicon contains the arm64 binary of the bundled agent's CLI (installed for the build machine's CPU).
+- **Apple silicon package built on the Intel runner too**, with the arm64 dependencies installed between the build and
+  the packaging: see [the decision](0001-desktop-distribution.md).
 - **onnxruntime-node 1.30 has no Intel-macOS binary.** Speech loads lazily, so on Intel Macs only voice input is
   unavailable. Each package also leaves out the other OSs' ONNX binaries.
 - **Linux terminals.** node-pty has no Linux prebuild, so its own install script compiles it with `node-gyp` during
