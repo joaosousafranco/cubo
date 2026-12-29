@@ -143,6 +143,8 @@ class ChromePage implements BrowserPage {
     | undefined;
   /** The holds of the page under way. */
   private readonly holds = new Set<ChromeFrameHold>();
+  /** How many times the tab has shown another document, one brought back from its history included. */
+  private documents = 0;
   /** The last look for the office's world; the next one waits for it. */
   private looking: Promise<unknown> = Promise.resolve();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
@@ -271,6 +273,11 @@ class ChromePage implements BrowserPage {
     this.frameWorlds.set(frameId, this.fields.text(context, 'uniqueId'));
     if (frameId === this.id)
       this.worlds.set(this.fields.number(context, 'id'), this.fields.text(context, 'uniqueId'));
+  }
+
+  /** The tab shows another document: its main frame navigated, which a move within the document is not. */
+  navigated(): void {
+    this.documents += 1;
   }
 
   worldsGone(): void {
@@ -453,6 +460,8 @@ class ChromePage implements BrowserPage {
     this.holding = { hold, says: scripts.says, said };
     this.holds.add(hold);
     this.frameWorlds.clear();
+    // One brought back from the history is not new: nothing of the hold runs in it.
+    const shown = this.documents;
     const [held, failure] = await this.inTurn(() => hold.arm());
     if (failure) {
       this.holds.delete(hold);
@@ -465,7 +474,7 @@ class ChromePage implements BrowserPage {
         this.holds.delete(hold);
         if (this.holding?.hold === hold) this.holding = undefined;
       },
-      intact: () => held.intact(),
+      intact: () => this.documents === shown && held.intact(),
     });
   }
 
@@ -968,6 +977,12 @@ class ChromeEngine implements BrowserEngine {
     }
     if (method === 'Page.screencastFrame') {
       this.pageOn(sessionId)?.framed(params);
+      return;
+    }
+    if (method === 'Page.frameNavigated') {
+      // The page's own session tells of its main frame, which alone has no parent.
+      if (!this.fields.text(this.fields.record(params, 'frame'), 'parentId'))
+        this.pageOn(sessionId)?.navigated();
       return;
     }
     if (method === 'Page.javascriptDialogOpening') {

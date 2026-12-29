@@ -2165,7 +2165,7 @@ onmessage = ({ data }) => data === 'got' && seen('frame:' + data);
           response
             .writeHead(200, { 'content-type': 'text/html' })
             .end(served.get((request.url ?? '').split('?')[0]!) ?? '');
-        if (request.url === '/hang') return hung(answer);
+        if (request.url === '/hang' || request.url === '/restored') return hung(answer);
         return answer();
       });
       await new Promise<void>((resolve) => site.listen(0, resolve));
@@ -2211,6 +2211,62 @@ onmessage = ({ data }) => data === 'got' && seen('frame:' + data);
         expect.stringContaining('no longer in a frame showing what was approved'),
         '',
       ]);
+    });
+
+    /**
+     * A page with a field that keeps the focus, and says when the browser’s history brings it back: in its title, as it
+     * was kept or loaded anew. Its icon is in it, so that it asks for none once left.
+     */
+    const LEFT = `<title>Left</title><link rel="icon" href="data:,"><input id="i"><script>
+i.focus();
+addEventListener('pageshow', ({ persisted }) => {
+  if (!persisted && performance.getEntriesByType('navigation')[0].type !== 'back_forward') return;
+  document.title = persisted ? 'Kept' : 'Loaded anew';
+  fetch('/restored');
+});
+</script>`;
+
+    /** Chrome drops a page from its history’s cache when something of it is still under way as it is left. */
+    const PAINTED =
+      'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))';
+
+    /** Brings the page before back through `run` once the page is held, and waits until it is there. */
+    const restoredOnceHeld = (run: (script: string) => Promise<unknown>) => {
+      const restored = new Promise<void>((resolve) => {
+        hung = (answer) => {
+          answer();
+          resolve();
+        };
+      });
+      const hold = browsers.hold.bind(browsers);
+      vi.spyOn(browsers, 'hold').mockImplementationOnce(async (...args) => {
+        const held = await hold(...args);
+        await run('history.back()');
+        await restored;
+        // Answered after what Chrome told of the restore, which the request to the site may overtake.
+        await run('0');
+        return held;
+      });
+    };
+
+    const NOT_SENT =
+      'ERROR Nothing was sent to the page. The page navigated, or a frame of it could not be held. Try again.';
+
+    it('sends no key to a page the history brings back once the page is held', async () => {
+      // Arrange
+      served.set('/left', LEFT);
+      await call('web_go', { url: here('/left') });
+      await change(PAINTED)();
+      await open('<button id="a">Pay</button>');
+      await change(`document.getElementById('a').focus()`)();
+      restoredOnceHeld((script) => change(script)());
+
+      // Act
+      const pressed = await call('web_press', { key: 'x' });
+      const [there] = await change('[document.title, i.value]')();
+
+      // Assert
+      expect([pressed, there]).toEqual([NOT_SENT, ['Kept', '']]);
     });
 
     it.each<[string, (path: string) => string]>([
@@ -2757,6 +2813,23 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
         await browsers.release('loading');
         launch.stop();
         await launch.exited;
+      });
+
+      it('sends no key to a page the history brings back once the page is held', async () => {
+        // Arrange
+        served.set('/left', LEFT);
+        await call('web_go', { url: here('/left'), tab: tab.number });
+        await inTab(PAINTED);
+        await openThere('<button id="a">Pay</button>');
+        await inTab(`document.getElementById('a').focus()`);
+        restoredOnceHeld(inTab);
+
+        // Act
+        const pressed = await call('web_press', { key: 'x', tab: tab.number });
+        const there = await inTab('[document.title, i.value]');
+
+        // Assert
+        expect([pressed, there]).toEqual([NOT_SENT, ['Kept', '']]);
       });
 
       type Load = {

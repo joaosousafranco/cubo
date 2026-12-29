@@ -1804,7 +1804,7 @@ describe('WebTools, a page’s dialogs', () => {
     expect(reply).toEqual(refused(said));
   });
 
-  const UNHELD = 'A frame of the page could not be held.';
+  const UNHELD = 'The page navigated, or a frame of it could not be held.';
 
   it('sends nothing once a frame of the page is no longer held', async () => {
     // Arrange

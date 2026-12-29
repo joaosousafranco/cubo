@@ -57,7 +57,7 @@ const NOT_COMPLETED =
 /** What is said of a field that, after typing, does not hold what was approved. */
 const DIFFERS = 'the field holds something different from the text';
 /** Why a key or a text is not sent once the hold is no longer intact. */
-const UNHELD = new BrowserFailure('A frame of the page could not be held.');
+const UNHELD = new BrowserFailure('The page navigated, or a frame of it could not be held.');
 /** Who a key was held for, in words that fit an element, a frame and the page itself. */
 const APPROVED = 'what was approved';
 /** The most of a dialog's words that are passed on. */

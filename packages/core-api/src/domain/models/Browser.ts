@@ -135,7 +135,10 @@ export type FrameScripts = {
 /** A page held as `FrameScripts` say. */
 export type PageHold = {
   release(): Promise<void>;
-  /** Whether every frame there is, those that joined since among them, is still held as asked. */
+  /**
+   * Whether the tab still shows the document that was held, and every frame there is, those that joined since among them,
+   * is still held as asked.
+   */
   intact(): boolean;
 };
 

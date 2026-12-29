@@ -1958,6 +1958,74 @@ describe('ChromeBrowserEngines', () => {
       ]);
     });
 
+    it.each<[string, string, Record<string, unknown>, string, boolean]>([
+      [
+        'its document changed',
+        'Page.frameNavigated',
+        { frame: { id: 'target-1' } },
+        'session-1',
+        false,
+      ],
+      [
+        'one of its frames changed document',
+        'Page.frameNavigated',
+        { frame: { id: 'inner', parentId: 'target-1' } },
+        'session-1',
+        true,
+      ],
+      [
+        'a frame of another site changed document',
+        'Page.frameNavigated',
+        { frame: { id: 'frame-1' } },
+        'frame-1',
+        true,
+      ],
+      [
+        'it moved within its document',
+        'Page.navigatedWithinDocument',
+        { frameId: 'target-1' },
+        'session-1',
+        true,
+      ],
+    ])(
+      'says whether a held page is intact once %s',
+      async (_case, method, params, session, intact) => {
+        // Arrange
+        const socket = framing();
+        const { page } = await aPage(socket);
+        attached(socket, 'guard-1', 'page');
+        attached(socket, 'frame-1', 'iframe', 'guard-1');
+        await flush();
+        const [held] = await page.hold(SCRIPTS, () => undefined);
+
+        // Act
+        socket.emit(method, params, session);
+
+        // Assert
+        expect(held!.intact()).toBe(intact);
+      },
+    );
+
+    it.each<[string, 'before' | 'during', boolean]>([
+      ['before it was held', 'before', true],
+      ['as it was being held', 'during', false],
+    ])('says whether a page is intact that changed document %s', async (_case, when, intact) => {
+      // Arrange
+      const socket = framing();
+      const { page } = await aPage(socket);
+      const navigated = () =>
+        socket.emit('Page.frameNavigated', { frame: { id: 'target-1' } }, 'session-1');
+      if (when === 'before') navigated();
+
+      // Act
+      const holding = page.hold(SCRIPTS, () => undefined);
+      if (when === 'during') navigated();
+      const [held] = await holding;
+
+      // Assert
+      expect(held!.intact()).toBe(intact);
+    });
+
     it('passes on what the guard says, while the page is held', async () => {
       // Arrange
       const socket = framing();
@@ -2125,8 +2193,11 @@ describe('ChromeBrowserEngines', () => {
     });
 
     /** A followed browser with one page, on `session-1`. */
-    async function theirs() {
+    async function theirs(
+      unanswered: (call: { method: string; sessionId?: string }) => boolean = () => false,
+    ) {
       const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        if (unanswered(call)) return undefined;
         if (call.method === 'Target.getTargets')
           return { targetInfos: [{ targetId: 'theirs', type: 'page' }] };
         if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
@@ -2174,6 +2245,40 @@ describe('ChromeBrowserEngines', () => {
         'Page.addScriptToEvaluateOnNewDocument',
         'Runtime.runIfWaitingForDebugger',
       ]);
+    });
+
+    it('in a followed browser, lets a frame go on though what was asked of it is not answered', async () => {
+      // Arrange
+      const { socket, page } = await theirs(
+        (call) => call.sessionId === 'late' && call.method !== 'Runtime.runIfWaitingForDebugger',
+      );
+      await page.hold(SCRIPTS, () => undefined);
+
+      // Act
+      attached(socket, 'late', 'iframe', 'session-1');
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'late').map(([method]) => method)).toContain(
+        'Runtime.runIfWaitingForDebugger',
+      );
+    });
+
+    it('in a followed browser, lets what attached from a frame’s session go on', async () => {
+      // Arrange
+      const { socket, page } = await theirs();
+      await page.hold(SCRIPTS, () => undefined);
+      attached(socket, 'frame-1', 'iframe', 'session-1');
+      await flush();
+
+      // Act
+      attached(socket, 'deeper', 'iframe', 'frame-1');
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'deeper').map(([method]) => method)).toContain(
+        'Runtime.runIfWaitingForDebugger',
+      );
     });
 
     it.each(['iframe', 'worker', 'service_worker'])(
