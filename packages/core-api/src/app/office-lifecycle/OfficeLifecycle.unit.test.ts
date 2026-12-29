@@ -10,6 +10,7 @@ import type { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import type { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import type { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
+import type { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import type { ConsolePairing } from '../../domain/services/console-pairing/ConsolePairing';
 import type { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 import type { FloorChats } from '../../domain/services/floor-chats/FloorChats';
@@ -78,7 +79,12 @@ function lifecycle({
   const pairing = mock<ConsolePairing>({ mintCode: vi.fn(() => `code-${++minted}`) });
   const office = new OfficeLifecycle(
     new ConfigService({ [OFFICE_CONFIG_TOKEN]: officeConfig }),
-    mock<OfficeLoading>({ load: vi.fn(load) }),
+    mock<OfficeLoading>({
+      load: vi.fn(() => {
+        calls.push('load');
+        return load();
+      }),
+    }),
     routines,
     mock<AccessTokenFile>({ token: vi.fn(token) }),
     launcher,
@@ -91,13 +97,17 @@ function lifecycle({
     mock<TaskRunner>({ shutdown: vi.fn(asyncStep('runner')) }),
     mock<OfficeOracle>({ shutdown: vi.fn(asyncStep('oracle')) }),
     mock<TaskTurns>({ settle: vi.fn(asyncStep('turns')) }),
-    mock<AgentRuntime>({ shutdown: vi.fn(asyncStep('runtime')) }),
+    mock<AgentRuntime>({
+      shutdown: vi.fn(asyncStep('runtime')),
+      stopChecks: vi.fn(asyncStep('stop checks')),
+    }),
     mock<TaskJournal>({ flush: vi.fn(asyncStep('journal')) }),
     mock<OfficeEventHub>({ flush: vi.fn(asyncStep('hub')) }),
     addresses,
     channel,
     origins,
     pairing,
+    mock<ScratchSpace>({ clear: vi.fn(asyncStep('scratch.clear')) }),
   );
   return {
     office,
@@ -118,6 +128,17 @@ function lifecycle({
 
 describe('OfficeLifecycle', () => {
   describe('happy path', () => {
+    it('stops the checks under way when it is about to stop', async () => {
+      // Arrange
+      const { office, calls } = lifecycle();
+
+      // Act
+      await office.interrupt();
+
+      // Assert
+      expect(calls).toEqual(['stop checks']);
+    });
+
     it('loads the office, reads its token and starts its routines', async () => {
       // Arrange
       const { office, calls } = lifecycle();
@@ -126,7 +147,10 @@ describe('OfficeLifecycle', () => {
       const result = await office.start();
 
       // Assert
-      expect({ result, calls }).toEqual({ result: Ok(undefined), calls: ['routines.start'] });
+      expect({ result, calls }).toEqual({
+        result: Ok(undefined),
+        calls: ['scratch.clear', 'load', 'routines.start'],
+      });
     });
 
     it('tells the person what to do about the data folder, for this platform', () => {

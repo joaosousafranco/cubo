@@ -146,6 +146,12 @@ export class ACPConnection {
     this.process.stop();
   }
 
+  /** Stops the agent and waits until its process is gone. */
+  end(): Promise<void> {
+    this.stopping = true;
+    return this.process.end();
+  }
+
   private async call<T>(request: () => Promise<T>): Call<T> {
     const outcome = await request().then(
       (value) => ({ value }),

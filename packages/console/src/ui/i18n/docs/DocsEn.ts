@@ -454,6 +454,7 @@ export const docsEn = {
           s3: 'Choose {harnesses.probe} to check it and list its models.',
           s4: 'Sign in if it asks.',
           t1: 'You can mix harnesses on one floor.',
+          t2: 'A check gives up after 3 minutes and says why. The first one can take longer than the next ones, while the agent downloads.',
         },
         officeQuestions: {
           q: 'Can the office’s own questions use tools?',
@@ -526,6 +527,7 @@ export const docsEn = {
           s1: 'Open {nav.harnesses} and choose the sign-in the harness offers.',
           s2: 'Finish in the window or terminal that opens.',
           t1: 'Open {profile.open} to see who each harness is signed in as.',
+          t2: 'After a check, a card says {harnesses.needsSignIn} when its agent refuses to work, or says that nobody is signed in. A key or gateway token in the harness’s variables or your own settings counts as a sign-in.',
         },
         restart: {
           q: 'Cubo stopped while agents were working.',

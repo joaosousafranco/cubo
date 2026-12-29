@@ -88,8 +88,28 @@ const contextUsed = new Map<string, number>();
 const CONTEXT_WINDOW = 1_000_000;
 const GROW_STEP = 100_000;
 
+// With FAKE_ACP_IGNORE_TERM=1, the agent does not stop when it is asked to: only killing it ends it, or its input closing.
+if (env.FAKE_ACP_IGNORE_TERM === '1') {
+  process.on('SIGTERM', () => undefined);
+  process.stdin.on('end', () => process.exit(0));
+  setInterval(() => undefined, 60_000);
+}
+
 // With FAKE_ACP_PID_FILE, the agent says which process it is, for a test to see when it stops.
 if (env.FAKE_ACP_PID_FILE) writeFileSync(env.FAKE_ACP_PID_FILE, String(process.pid));
+
+/** What the agent was told about reading projects' settings. */
+function projectSettings(): { projectSettings?: string } {
+  return env.OPENCODE_DISABLE_PROJECT_CONFIG
+    ? { projectSettings: env.OPENCODE_DISABLE_PROJECT_CONFIG }
+    : {};
+}
+
+/** With FAKE_ACP_FOLDER_LOG, the agent says in the same log what it was told when asked about the sign-in. */
+function logAsked(event: 'authenticate' | 'status' | 'logout'): void {
+  if (!env.FAKE_ACP_FOLDER_LOG) return;
+  appendFileSync(env.FAKE_ACP_FOLDER_LOG, `${JSON.stringify({ event, ...projectSettings() })}\n`);
+}
 
 /** With FAKE_ACP_FOLDER_LOG, the agent says what each folder it is asked to work in is like, a line of JSON each. */
 function logFolder(event: 'login' | 'session', folder: string, meta?: unknown): void {
@@ -100,12 +120,18 @@ function logFolder(event: 'login' | 'session', folder: string, meta?: unknown): 
     entries: readdirSync(folder),
     permissions: statSync(folder).mode & 0o777,
     meta: meta ?? null,
+    ...projectSettings(),
   };
   appendFileSync(env.FAKE_ACP_FOLDER_LOG, `${JSON.stringify(entry)}\n`);
 }
 
 if (process.argv.includes('--login')) {
   logFolder('login', process.cwd());
+  // With FAKE_ACP_LOGIN_HANGS=1, the sign-in never finishes.
+  if (env.FAKE_ACP_LOGIN_HANGS === '1') {
+    process.stdin.on('end', () => process.exit(0));
+    await new Promise<never>(() => setInterval(() => 0, 1000));
+  }
   process.stdout.write('Signed in.\n');
   process.exit(env.FAKE_ACP_LOGIN_FAILS === '1' ? 1 : 0);
 }
@@ -333,46 +359,58 @@ async function streamUpdates(turn: number, say: (update: acp.SessionUpdate) => P
 
 acp
   .agent({ name: 'fake-acp-agent' })
-  .onRequest(acp.methods.agent.initialize, () => ({
-    protocolVersion: acp.PROTOCOL_VERSION,
-    agentInfo: { name: 'fake-acp-agent', title: 'Fake ACP agent', version: '1.0.0' },
-    agentCapabilities: bare
-      ? undefined
-      : {
-          loadSession: loadable,
-          mcpCapabilities: { http: reachesHttpTools },
-          promptCapabilities: { image: env.FAKE_ACP_IMAGES !== '0' },
-          sessionCapabilities: {
-            close: {},
-            ...(env.FAKE_ACP_LIST === '0' ? {} : { list: {} }),
-            ...(resumable ? { resume: {} } : {}),
-            ...(withSystemPrompt ? { systemPrompt: {} } : {}),
+  .onRequest(acp.methods.agent.initialize, async () => {
+    // With FAKE_ACP_SILENT=1, the agent never answers.
+    if (env.FAKE_ACP_SILENT === '1') await new Promise<never>(() => undefined);
+    return {
+      protocolVersion: acp.PROTOCOL_VERSION,
+      agentInfo: { name: 'fake-acp-agent', title: 'Fake ACP agent', version: '1.0.0' },
+      agentCapabilities: bare
+        ? undefined
+        : {
+            loadSession: loadable,
+            mcpCapabilities: { http: reachesHttpTools },
+            promptCapabilities: { image: env.FAKE_ACP_IMAGES !== '0' },
+            sessionCapabilities: {
+              close: {},
+              ...(env.FAKE_ACP_LIST === '0' ? {} : { list: {} }),
+              ...(resumable ? { resume: {} } : {}),
+              ...(withSystemPrompt ? { systemPrompt: {} } : {}),
+            },
+            ...(env.FAKE_ACP_ACCOUNTS === '1' ? { auth: { status: {}, logout: {} } } : {}),
           },
-          ...(env.FAKE_ACP_ACCOUNTS === '1' ? { auth: { status: {}, logout: {} } } : {}),
+      authMethods: [
+        {
+          id: 'fake-login',
+          name: 'Fake login',
+          description: 'Signs in from a terminal',
+          type: 'terminal',
+          args: ['--login'],
         },
-    authMethods: [
-      {
-        id: 'fake-login',
-        name: 'Fake login',
-        description: 'Signs in from a terminal',
-        type: 'terminal',
-        args: ['--login'],
-      },
-      { id: 'fake-token', name: 'Fake token' },
-      { id: 'fake-bare-login', name: 'Bare login', type: 'terminal' },
-    ],
-  }))
+        { id: 'fake-token', name: 'Fake token' },
+        { id: 'fake-bare-login', name: 'Bare login', type: 'terminal' },
+      ],
+    };
+  })
   .onRequest(acp.methods.agent.authenticate, ({ params }) => {
+    logAsked('authenticate');
     if (params.methodId !== 'fake-token')
       throw acp.RequestError.invalidParams({}, 'Unknown sign-in method');
     signedIn = true;
     return {};
   })
-  .onRequest(acp.methods.agent.auth.status, () => {
+  .onRequest(acp.methods.agent.auth.status, async () => {
+    logAsked('status');
+    // With FAKE_ACP_STATUS_SILENT_FILE, the agent says in that file that it was asked, and never answers.
+    if (env.FAKE_ACP_STATUS_SILENT_FILE) {
+      writeFileSync(env.FAKE_ACP_STATUS_SILENT_FILE, '');
+      await new Promise<never>(() => undefined);
+    }
     if (env.FAKE_ACP_STATUS_FAILS === '1')
       throw acp.RequestError.internalError({}, 'No status today');
     return {
-      state: signedIn ? 'authenticated' : 'unauthenticated',
+      // With FAKE_ACP_STATUS=<state>, it says that state, whether or not it opens sessions.
+      state: env.FAKE_ACP_STATUS ?? (signedIn ? 'authenticated' : 'unauthenticated'),
       accounts: signedIn
         ? [
             { label: 'Fake plan', name: 'Ada', email: 'ada@example.com', active: true },
@@ -382,6 +420,7 @@ acp
     };
   })
   .onRequest(acp.methods.agent.logout, () => {
+    logAsked('logout');
     if (env.FAKE_ACP_LOGOUT_FAILS === '1')
       throw acp.RequestError.internalError({}, 'Cannot sign out now');
     signedIn = false;

@@ -73,6 +73,10 @@ export class CompactingRuntime implements AgentRuntime {
     return this.inner.signOut(harness);
   }
 
+  stopChecks(): Promise<void> {
+    return this.inner.stopChecks();
+  }
+
   shutdown(): Promise<void> {
     return this.inner.shutdown();
   }

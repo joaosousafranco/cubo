@@ -10,6 +10,8 @@ export class FakeScratchSpace implements ScratchSpace {
     return path;
   }
 
+  async clear(): Promise<void> {}
+
   async remove(path: string): Promise<void> {
     this.removed.push(path);
   }

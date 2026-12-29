@@ -156,5 +156,7 @@ export abstract class AgentRuntime {
     harness: Harness,
     cwd: string,
   ): Promise<Result<SessionListing, ConnectionFailure>>;
+  /** Stops the harness checks and terminal sign-ins under way, and starts no other. */
+  abstract stopChecks(): Promise<void>;
   abstract shutdown(): Promise<void>;
 }
