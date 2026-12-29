@@ -14,6 +14,7 @@ import { ACPToolServers } from '../../adapters/acp-tool-servers/ACPToolServers';
 import { ACPTranslation } from '../../adapters/acp-translation/ACPTranslation';
 import type { McpShimLocator } from '../../adapters/mcp-shim-locator/McpShimLocator';
 import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
+import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import type { Floor } from '../../domain/models/Floor';
 import type { Harness } from '../../domain/models/Harness';
 import { OracleFailure } from '../../domain/models/OracleFailure';
@@ -49,6 +50,7 @@ function wired(
     new ACPToolServers(mock<McpShimLocator>({ shim: () => undefined })),
     translation,
     errors,
+    new QuietRemover(),
   );
   runtimes.push(agents);
   const harness = aHarness({

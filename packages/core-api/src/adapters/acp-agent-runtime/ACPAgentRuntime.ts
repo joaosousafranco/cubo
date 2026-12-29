@@ -1,4 +1,6 @@
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type * as acp from '@agentclientprotocol/sdk';
 import type { SessionCommand } from '@cubo/contract/kernel/Compaction';
@@ -30,6 +32,8 @@ import { ACPToolServers } from '../acp-tool-servers/ACPToolServers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ACPTranslation } from '../acp-translation/ACPTranslation';
 import { AgentProcess } from '../agent-process/AgentProcess';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { QuietRemover } from '../quiet-remover/QuietRemover';
 import { ACPAgentSession } from './ACPAgentSession';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { LaunchResolver } from './LaunchResolver';
@@ -59,6 +63,12 @@ const COMMANDS_WAIT_MS = 500;
  */
 const OWN_SETTINGS_OPTIONS = { settingSources: ['user'] };
 
+/** What it reads for a harness check: the person's own settings alone, and no record of the session in their history. */
+const CHECK_OPTIONS = { ...OWN_SETTINGS_OPTIONS, persistSession: false };
+
+/** Starts the name of the folder a harness check or a terminal sign-in runs in. */
+const PRIVATE_FOLDER_PREFIX = 'cubo-harness-';
+
 /** What it reads to open a session without tools, kept out of the person's history. */
 const TOOLLESS_OPTIONS = {
   tools: [],
@@ -80,6 +90,7 @@ export class ACPAgentRuntime implements AgentRuntime {
     private readonly toolServers: ACPToolServers,
     private readonly translation: ACPTranslation,
     private readonly errors: ACPErrors,
+    private readonly remover: QuietRemover,
   ) {}
 
   async openSession(request: SessionRequest): Promise<Result<AgentSession, ConnectionFailure>> {
@@ -165,24 +176,25 @@ export class ACPAgentRuntime implements AgentRuntime {
     return Ok(session);
   }
 
-  async probe(
-    harness: Harness,
-  ): Promise<Result<Omit<HarnessProbe, 'probedAt'>, ConnectionFailure>> {
-    const [connection, failure] = await this.connect(harness);
-    if (failure) return Fail(failure);
-    const [session, sessionFailure] = await connection.newSession({
-      cwd: tmpdir(),
-      mcpServers: [],
+  probe(harness: Harness): Promise<Result<Omit<HarnessProbe, 'probedAt'>, ConnectionFailure>> {
+    return this.inPrivateFolder(harness, async (folder) => {
+      const [connection, failure] = await this.connect(harness);
+      if (failure) return Fail(failure);
+      const [session, sessionFailure] = await connection.newSession({
+        cwd: folder,
+        mcpServers: [],
+        ...this.adapterOptions(harness, CHECK_OPTIONS),
+      });
+      const commands = session ? await this.offeredCommands(connection, session.sessionId) : [];
+      if (session) await connection.closeSession(session.sessionId);
+      connection.stop();
+      if (sessionFailure && !this.errors.isAuthRequired(sessionFailure.error)) {
+        return Fail(this.connectionFailure(harness, sessionFailure));
+      }
+      return Ok(
+        this.translation.probeFrom(connection.init, session, Boolean(sessionFailure), commands),
+      );
     });
-    const commands = session ? await this.offeredCommands(connection, session.sessionId) : [];
-    if (session) await connection.closeSession(session.sessionId);
-    connection.stop();
-    if (sessionFailure && !this.errors.isAuthRequired(sessionFailure.error)) {
-      return Fail(this.connectionFailure(harness, sessionFailure));
-    }
-    return Ok(
-      this.translation.probeFrom(connection.init, session, Boolean(sessionFailure), commands),
-    );
   }
 
   async authenticate(harness: Harness, methodId: string): Promise<Result<void, ConnectionFailure>> {
@@ -310,17 +322,50 @@ export class ACPAgentRuntime implements AgentRuntime {
       : Ok({ sessionId: response.sessionId, response, resumed: false });
   }
 
-  /** How a session's limits are asked for: only the bundled adapter has a way. */
+  /** How a session's limits are asked for. */
   private limitsOf({
     harness,
     toolless,
     ownSettingsOnly,
   }: SessionRequest): Pick<acp.NewSessionRequest, '_meta'> {
+    if (!(toolless || ownSettingsOnly)) return {};
+    return this.adapterOptions(harness, {
+      ...OWN_SETTINGS_OPTIONS,
+      ...(toolless ? TOOLLESS_OPTIONS : {}),
+    });
+  }
+
+  /** The options of a new session: only the bundled adapter reads any. */
+  private adapterOptions(harness: Harness, options: object): Pick<acp.NewSessionRequest, '_meta'> {
     const bundled =
       harness.launch.kind === 'bundled' && harness.launch.entry === 'claude-agent-acp';
-    if (!bundled || !(toolless || ownSettingsOnly)) return {};
-    const options = { ...OWN_SETTINGS_OPTIONS, ...(toolless ? TOOLLESS_OPTIONS : {}) };
-    return { _meta: { claudeCode: { options } } };
+    return bundled ? { _meta: { claudeCode: { options } } } : {};
+  }
+
+  /**
+   * Runs `work` in a new, empty folder of its own, which on macOS and Linux only this user can open, and removes it.
+   * A harness reads settings from the folder it starts in, so it is never one other programs share.
+   */
+  private async inPrivateFolder<T>(
+    harness: Harness,
+    work: (folder: string) => Promise<Result<T, ConnectionFailure>>,
+  ): Promise<Result<T, ConnectionFailure>> {
+    let folder: string;
+    try {
+      folder = await mkdtemp(join(tmpdir(), PRIVATE_FOLDER_PREFIX));
+    } catch (error) {
+      return Fail(
+        new HarnessUnavailableFailure(
+          harness.id,
+          `No private folder could be made to run it in: ${String(error)}`,
+        ),
+      );
+    }
+    try {
+      return await work(folder);
+    } finally {
+      await this.remover.remove(folder);
+    }
   }
 
   /** What a harness without system prompts is told before its next prompt: the instructions of a new session, or the changed ones of a resumed one. */
@@ -352,20 +397,22 @@ export class ACPAgentRuntime implements AgentRuntime {
     method: acp.AuthMethodTerminal,
   ): Promise<Result<void, ConnectionFailure>> {
     const launch = this.launches.resolve(harness);
-    const login = AgentProcess.start(
-      {
-        command: launch.command,
-        args: [...launch.args, ...(method.args ?? [])],
-        env: { ...launch.env, ...method.env },
-      },
-      tmpdir(),
-    );
-    const timeout = setTimeout(() => login.stop(), this.loginTimeoutMs);
-    const exit = await login.exited;
-    clearTimeout(timeout);
-    return exit.code === 0
-      ? Ok(undefined)
-      : Fail(new HarnessAuthenticationFailure(harness.id, this.errors.describeExit(exit)));
+    return this.inPrivateFolder(harness, async (folder) => {
+      const login = AgentProcess.start(
+        {
+          command: launch.command,
+          args: [...launch.args, ...(method.args ?? [])],
+          env: { ...launch.env, ...method.env },
+        },
+        folder,
+      );
+      const timeout = setTimeout(() => login.stop(), this.loginTimeoutMs);
+      const exit = await login.exited;
+      clearTimeout(timeout);
+      return exit.code === 0
+        ? Ok(undefined)
+        : Fail(new HarnessAuthenticationFailure(harness.id, this.errors.describeExit(exit)));
+    });
   }
 
   private poolKey(harness: Harness): string {

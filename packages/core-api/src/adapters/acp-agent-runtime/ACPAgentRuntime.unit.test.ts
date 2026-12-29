@@ -1,4 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +34,7 @@ import { ACPToolServers, type ToolShim } from '../acp-tool-servers/ACPToolServer
 import { ACPTranslation } from '../acp-translation/ACPTranslation';
 import type { McpShimLocator } from '../mcp-shim-locator/McpShimLocator';
 import { NodeRuntime } from '../node-runtime/NodeRuntime';
+import { QuietRemover } from '../quiet-remover/QuietRemover';
 import { ACPAgentRuntime, REPLACED_INSTRUCTIONS_HEADER } from './ACPAgentRuntime';
 import { LaunchResolver } from './LaunchResolver';
 
@@ -88,6 +98,7 @@ function newRuntime(
     new ACPToolServers(mock<McpShimLocator>({ shim: () => shim })),
     translation,
     errors,
+    new QuietRemover(),
   );
   runtimes.push(runtime);
   return runtime;
@@ -1408,6 +1419,142 @@ describe('ACPAgentRuntime', () => {
       expect(failure).toEqual(
         new HarnessUnavailableFailure('harness-1', 'Internal error: No sessions today'),
       );
+    });
+  });
+
+  describe('the folder a check or a terminal sign-in runs in', () => {
+    type Logged = {
+      readonly event: 'login' | 'session';
+      readonly folder: string;
+      readonly entries: readonly string[];
+      readonly permissions: number;
+      readonly meta: unknown;
+    };
+
+    /** The temp folder every program of the computer shares, standing in with a settings file in it. */
+    let shared: string;
+    let logs: string;
+
+    beforeEach(() => {
+      shared = realpathSync(mkdtempSync(join(tmpdir(), 'cubo-acp-shared-')));
+      logs = mkdtempSync(join(tmpdir(), 'cubo-acp-logs-'));
+      mkdirSync(join(shared, '.claude'));
+      writeFileSync(join(shared, '.claude', 'settings.json'), '{}');
+      vi.stubEnv('TMPDIR', shared);
+      vi.stubEnv('TEMP', shared);
+      vi.stubEnv('TMP', shared);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      rmSync(shared, { recursive: true, force: true });
+      rmSync(logs, { recursive: true, force: true });
+    });
+
+    const logging = (env: Record<string, string> = {}) =>
+      fakeHarness({ FAKE_ACP_FOLDER_LOG: join(logs, 'folders.jsonl'), ...env });
+
+    const logged = (): Logged[] =>
+      readFileSync(join(logs, 'folders.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+
+    /** Windows has no such permissions: there the folder has those of the person's temp folder. */
+    const onlyThisUser = process.platform === 'win32' ? expect.any(Number) : 0o700;
+
+    const privateFolder = () => ({
+      folder: expect.stringContaining(join(shared, 'cubo-harness-')),
+      entries: [],
+      permissions: onlyThisUser,
+    });
+
+    it('opens a check’s session in a new, empty folder that only this user can read', async () => {
+      // Arrange
+      const runtime = newRuntime();
+
+      // Act
+      await runtime.probe(logging());
+      await runtime.probe(logging());
+
+      // Assert
+      const [first, second] = logged();
+      expect(first).toEqual({ event: 'session', meta: null, ...privateFolder() });
+      expect(second?.folder).not.toBe(first?.folder);
+    });
+
+    it.each<[string, Record<string, string>]>([
+      ['a check', {}],
+      ['a check of a harness that needs a sign-in', { FAKE_ACP_AUTH: 'required' }],
+      ['a check whose session fails', { FAKE_ACP_NEW_FAILS: '1' }],
+      ['a check whose agent cannot start', { FAKE_ACP_CRASH_ON_START: '1' }],
+    ])('removes the folder of %s', async (_case, env) => {
+      // Act
+      await newRuntime().probe(logging(env));
+
+      // Assert
+      expect(readdirSync(shared)).toEqual(['.claude']);
+    });
+
+    it('asks the bundled adapter for the person’s own settings alone, keeping no record of the session', async () => {
+      // Arrange
+      const launches = mock<LaunchResolver>({
+        resolve: () => ({
+          command: process.execPath,
+          args: [FIXTURE],
+          env: { FAKE_ACP_FOLDER_LOG: join(logs, 'folders.jsonl') },
+        }),
+      });
+      const harness = aHarness({ launch: { kind: 'bundled', entry: 'claude-agent-acp' } });
+
+      // Act
+      await newRuntime(undefined, ACPAgentRuntime, launches).probe(harness);
+
+      // Assert
+      expect(logged()[0]?.meta).toEqual({
+        claudeCode: { options: { settingSources: ['user'], persistSession: false } },
+      });
+    });
+
+    it.each<[string, string, Record<string, string>]>([
+      ['a terminal sign-in', 'fake-login', {}],
+      ['a failed terminal sign-in', 'fake-login', { FAKE_ACP_LOGIN_FAILS: '1' }],
+    ])('runs %s in a private folder and removes it', async (_case, method, env) => {
+      // Act
+      await newRuntime().authenticate(logging(env), method);
+
+      // Assert
+      expect(logged()).toEqual([{ event: 'login', meta: null, ...privateFolder() }]);
+      expect(readdirSync(shared)).toEqual(['.claude']);
+    });
+
+    it('removes the folder of a terminal sign-in that is given up', async () => {
+      // Act
+      await newRuntime(undefined, ImpatientRuntime).authenticate(logging(), 'fake-bare-login');
+
+      // Assert
+      expect(readdirSync(shared)).toEqual(['.claude']);
+    });
+
+    it('fails a check and a terminal sign-in when no private folder can be made', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      const missing = join(shared, 'missing');
+      vi.stubEnv('TMPDIR', missing);
+      vi.stubEnv('TEMP', missing);
+      vi.stubEnv('TMP', missing);
+
+      // Act
+      const [, probe] = await runtime.probe(logging());
+      const [, login] = await runtime.authenticate(logging(), 'fake-login');
+
+      // Assert
+      const failure = new HarnessUnavailableFailure(
+        'harness-1',
+        expect.stringContaining('No private folder could be made to run it in: Error: ENOENT'),
+      );
+      expect([probe, login]).toEqual([failure, failure]);
+      expect(existsSync(join(logs, 'folders.jsonl'))).toBe(false);
     });
   });
 
