@@ -35,7 +35,7 @@ const PASSWORD_WORDS =
 /** Words ordinary output holds too: the line must also end as a prompt does. A name may join them with underscores. */
 const SECRET_PROMPT = /(?:(?<![a-z])(?:token|secret)(?![a-z])|api[ _-]?key)[^\n]{0,200}[:?>]$/i;
 /** A line with nothing but what a prompt is drawn with: the line that asks is above it. */
-const PROMPT_DECORATION = /^[\s\u2500-\u257F>_]*$/;
+const PROMPT_DECORATION = /^[\s\u2500-\u257F>_❯›]*$/;
 /** The space and box sides that close a line. The look behind keeps a long run of them from being read over and over. */
 const CLOSING_BOX = /(?<![\s\u2500-\u257F])[\s\u2500-\u257F]+$/;
 
