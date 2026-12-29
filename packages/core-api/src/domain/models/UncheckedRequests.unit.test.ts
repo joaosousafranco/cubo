@@ -225,6 +225,13 @@ describe('UncheckedRequests', () => {
       ['a prompt that is only the name of a token', typed('access_token:')],
       ['a prompt for a variable that holds a token', typed('Enter GITHUB_TOKEN:')],
       ['a prompt for a variable named in Portuguese', typed('db_senha:')],
+      ['a prompt for my password in Portuguese', typed('minhasenha:')],
+      ['a prompt for a new password in Portuguese', typed('NovaSenha:')],
+      ['a prompt for an old password in Portuguese', typed('oldsenha:')],
+      ['a token question with a drawn field under it', typed('◆  Enter your token\n│  _\n└')],
+      ['a token question with a prompt sign under it', typed('Paste your token\n> ')],
+      ['a token prompt inside a box', typed('│ token: │')],
+      ['a token question inside a box', typed('│ Enter your token │\n│ > │\n└──┘')],
     ])('does not check what is typed at %s', (_case, input) => {
       // Act
       const cause = unchecked.causeFor(aHarness(), input);
@@ -236,6 +243,7 @@ describe('UncheckedRequests', () => {
     it.each<[string, ReviewInput]>([
       ['a shell prompt', typed('$ ', { keys: 'ls' })],
       ['a folder whose name only holds a word for password', typed('~/desenhar $', { keys: 'ls' })],
+      ['a folder of drawings, in Portuguese', typed('~/desenho $', { keys: 'ls' })],
       ['a screen of nothing but the marks of a prompt', typed('> ', { keys: 'ls' })],
       ['a password asked for earlier', typed('Password: \nWelcome\n$ ', { keys: 'ls' })],
       ['a screen with nothing typed', typed('Password: ', {})],

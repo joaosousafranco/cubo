@@ -31,11 +31,13 @@ const OWN_WEB_TOOL = /(?:^|[_.:/-])(web_[a-z]+)$/;
 
 /** A password, passphrase, PIN or code named on a prompt's line: a prompt for one, however the line ends. */
 const PASSWORD_WORDS =
-  /pass(?:word|wort|code)|pass ?phrase|passwd|kennwort|contrase(?:ñ|n\u0303|n)a|mot\sde\spasse|palavra[- ](?:passe|chave)|(?<![a-z])senha|c(?:ó|o)digo de (?:verifica|seguran)|\bPIN\b|(?:verification|mfa|2fa|two-factor|authentication|security) code|one[- ]time (?:pass(?:word|code)|code)|\bT?OTP\b/i;
+  /pass(?:word|wort|code)|pass ?phrase|passwd|kennwort|contrase(?:ñ|n\u0303|n)a|mot\sde\spasse|palavra[- ](?:passe|chave)|(?<!de)senha|c(?:ó|o)digo de (?:verifica|seguran)|\bPIN\b|(?:verification|mfa|2fa|two-factor|authentication|security) code|one[- ]time (?:pass(?:word|code)|code)|\bT?OTP\b/i;
 /** Words ordinary output holds too: the line must also end as a prompt does. A name may join them with underscores. */
 const SECRET_PROMPT = /(?:(?<![a-z])(?:token|secret)(?![a-z])|api[ _-]?key)[^\n]{0,200}[:?>]$/i;
 /** A line with nothing but what a prompt is drawn with: the line that asks is above it. */
 const PROMPT_DECORATION = /^[\s\u2500-\u257F>_]*$/;
+/** The space and box sides that close a line. The look behind keeps a long run of them from being read over and over. */
+const CLOSING_BOX = /(?<![\s\u2500-\u257F])[\s\u2500-\u257F]+$/;
 
 /** What holds more words of a command than the command itself: its arguments, and keys typed into a tab. */
 const MORE_WORD_KEYS: readonly string[] = [...ARGUMENT_KEYS, 'keys'];
@@ -94,12 +96,22 @@ export class UncheckedRequests {
     return screen !== undefined && typed !== undefined && this.asksForASecret(screen);
   }
 
-  /** Whether the last line a tab shows, under which only a prompt may be drawn, asks for something secret. */
+  /**
+   * Whether the last line a tab shows, under which only a prompt may be drawn, asks for something secret. A field drawn
+   * under it ends the line as a prompt does.
+   */
   private asksForASecret(screen: string): boolean {
-    const asked = screen.split('\n').findLast((line) => !PROMPT_DECORATION.test(line));
+    const lines = screen.split('\n');
+    const at = lines.findLastIndex((line) => !PROMPT_DECORATION.test(line));
+    const asked = lines[at];
     if (asked === undefined) return false;
-    const line = asked.trimEnd();
-    return PASSWORD_WORDS.test(line) || SECRET_PROMPT.test(line);
+    const line = asked.replace(CLOSING_BOX, '');
+    const fieldBelow = lines.slice(at + 1).some((below) => below.trim() !== '');
+    return (
+      PASSWORD_WORDS.test(line) ||
+      SECRET_PROMPT.test(line) ||
+      (fieldBelow && SECRET_PROMPT.test(`${line}:`))
+    );
   }
 
   /** Whether a command of the request, by the words in it, takes a password or keeps one. */
