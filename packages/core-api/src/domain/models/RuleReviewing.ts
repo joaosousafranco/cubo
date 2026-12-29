@@ -163,11 +163,15 @@ export class RuleReviewing {
     return Object.entries(input).some(([name, value]) => this.isMoreThanAPath(name, value));
   }
 
-  /** A field with something in it that is neither about the call nor paths under a path's name. */
+  /**
+   * A field with something in it that is neither about the call nor paths under a path's name. A field about the call
+   * counts as that only while it holds a text.
+   */
   private isMoreThanAPath(name: string, value: unknown): boolean {
-    const around = [...DESCRIPTION_KEYS, ...PLACE_KEYS, ...REACH_KEYS, ...SERVER_KEYS];
+    const words = [...DESCRIPTION_KEYS, ...PLACE_KEYS, ...SERVER_KEYS];
     if (value === null || value === undefined) return false;
-    if (around.includes(name) || this.isSetting(name, value)) return false;
+    if (words.includes(name) && typeof value === 'string') return false;
+    if (REACH_KEYS.includes(name) || this.isSetting(name, value)) return false;
     return !(PATH_KEYS.includes(name) && [value].flat().every((path) => typeof path === 'string'));
   }
 

@@ -466,6 +466,10 @@ describe('RuleMatching', () => {
       ],
       ['text under a file field', other({ file: { path: '.env', content: 'x' } })],
       ['text in a list of paths', other({ paths: [{ path: '.env', content: 'x' }] })],
+      ['an object as a description', other({ path: '.env', description: { content: 'x' } })],
+      ['a list as a command’s description', other({ path: '.env', command_description: ['x'] })],
+      ['an object as a folder to run in', other({ path: '.env', cwd: { content: 'x' } })],
+      ['a list as a server name', other({ path: '.env', serverName: ['x'] })],
     ])('holds a path limit for a request of no particular kind with %s', (_, request) => {
       // Act
       const broken = models.ruleMatching.brokenLimit(rules, request, '/work/app');
