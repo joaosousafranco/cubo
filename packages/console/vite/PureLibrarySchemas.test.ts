@@ -13,16 +13,14 @@ const SCHEMAS = [
   '});',
 ].join('\n');
 
+const context = {
+  error: (message: string): never => {
+    throw new Error(message);
+  },
+};
+
 const transform = (code: string, id: string) =>
-  new PureLibrarySchemas().transform.call(
-    {
-      error: (message: string): never => {
-        throw new Error(message);
-      },
-    },
-    code,
-    id,
-  );
+  new PureLibrarySchemas().transform.call(context, code, id);
 
 describe('PureLibrarySchemas', () => {
   it('marks the schemas the library builds on load as droppable when unused', () => {
@@ -63,6 +61,38 @@ describe('PureLibrarySchemas', () => {
 
     // Assert
     expect(act).toThrow('EmptyResponse');
+  });
+
+  it('fails the build when the library’s file was never seen', () => {
+    // Arrange
+    const plugin = new PureLibrarySchemas();
+    plugin.transform.call(context, SCHEMAS, '/repo/node_modules/zod/v4/classic/schemas.js');
+
+    // Act
+    const act = () => plugin.buildEnd.call(context);
+
+    // Assert
+    expect(act).toThrow('ts-crossplatform/dist/index.mjs was never loaded');
+  });
+
+  it('lets the build end once the library’s file was seen', () => {
+    // Arrange
+    const plugin = new PureLibrarySchemas();
+    plugin.transform.call(context, SCHEMAS, LIBRARY);
+
+    // Act
+    const act = () => plugin.buildEnd.call(context);
+
+    // Assert
+    expect(act).not.toThrow();
+  });
+
+  it('leaves a build that already failed to its own error', () => {
+    // Act
+    const act = () => new PureLibrarySchemas().buildEnd.call(context, new Error('broken'));
+
+    // Assert
+    expect(act).not.toThrow();
   });
 
   it('matches the installed library', () => {
