@@ -2374,6 +2374,74 @@ describe('WebTools, what an action lands on', () => {
     ]);
   });
 
+  it.each<[string, object[], boolean, string[]]>([
+    [
+      'the field holds something else by then',
+      [{}, { content: 'later' }],
+      true,
+      ['Type in browser tab 1', `Press Enter in browser tab 1${CHANGED}`],
+    ],
+    [
+      'it changed again after the card that said it differs',
+      [{}, { content: 'shown' }, { content: 'later' }],
+      false,
+      ['Type in browser tab 1', PARTLY, `${PARTLY}${CHANGED}`],
+    ],
+  ])('asks again before Enter when %s', async (_case, reads, held, titles) => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({
+      point: looks(...reads.map((read) => ({ ...HELD_PLAIN, content: 'typed', ...read }))),
+      fill: { outcome: 'done', held, content: 'typed' },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply.isError, asked.map(({ title }) => title), keys(page)]).toEqual([
+      true,
+      titles,
+      [],
+    ]);
+  });
+
+  it('presses Enter on the text the card that said it differs showed', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const shown = { ...HELD_PLAIN, content: 'shown' };
+    const { page } = await userTab({
+      point: looks({ ...HELD_PLAIN, content: 'before' }, shown),
+      fill: { outcome: 'done', held: false, content: 'typed' },
+    });
+
+    // Act
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([asked.length, keys(page)]).toEqual([2, ['keyDown Enter', 'keyUp Enter']]);
+  });
+
+  it('asks again before Enter when an editor changed after the browser typed in it', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({
+      point: looks(
+        { ...FORM, content: 'before' },
+        { ...FORM, content: 'before' },
+        { ...FORM, content: 'typed' },
+        { ...FORM, content: 'later' },
+      ),
+      focus: FOCUS,
+    });
+
+    // Act
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([asked.length, keys(page)]).toEqual([2, ['text']]);
+  });
+
   const DRAFT = { url: URL_NOW, label: '- textbox "Draft" [ref=2]' };
 
   it.each<[string, unknown, string]>([
@@ -2407,7 +2475,7 @@ describe('WebTools, what an action lands on', () => {
     ['the release', 'web_click', { ref: 3 }, 4, {}],
     ['the move to where it went', 'web_click', { ref: 3 }, 3, { x: 90 }],
     ['the typing', 'web_type', { ref: 3, text: 'a' }, 2, {}],
-    ['Enter', 'web_type', { ref: 3, text: 'a', submit: true }, 3, {}],
+    ['Enter', 'web_type', { ref: 3, text: 'a', submit: true }, 4, {}],
   ])('says why the browser could not do %s', async (_case, name, input, last, change) => {
     // Arrange: the browser is lost as the element is read for the `last` time.
     const { call, userTab } = setup();

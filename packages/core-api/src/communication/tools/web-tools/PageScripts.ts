@@ -624,6 +624,26 @@ export class PageScripts {
       return JSON.stringify([known(element), kind, owner && known(owner), options, read]);
     };
 
+    /**
+     * A name for what a field or an editor holds, the same while it holds the same: it says whether that changed between
+     * two looks, and nothing of it leaves the page.
+     */
+    const contentOf = (element: Element): string => {
+      const field =
+        element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+          ? element.value
+          : `${element.textContent}`;
+      const kept: unknown = Reflect.get(globalThis, 'cuboContent');
+      const marks = kept instanceof WeakMap ? kept : new WeakMap();
+      Reflect.set(globalThis, 'cuboContent', marks);
+      const last: unknown = marks.get(element);
+      if (typeof last === 'object' && last && Reflect.get(last, 'field') === field)
+        return `${Reflect.get(last, 'mark')}`;
+      const mark = Math.random().toString(36).slice(2);
+      marks.set(element, { field, mark });
+      return mark;
+    };
+
     /** What the element with a number is now, where it is and what an action on it would reach. */
     const point = (
       ref: number,
@@ -675,7 +695,13 @@ export class PageScripts {
       return {
         found: true as const,
         ...read,
-        ...(how.act ? { fingerprint: fingerprint(element, read), identity: known(element) } : {}),
+        ...(how.act
+          ? {
+              fingerprint: fingerprint(element, read),
+              identity: known(element),
+              content: contentOf(element),
+            }
+          : {}),
         ...(how.act && fillable(element) ? { fillable: true } : {}),
         ...(blocked ? { blocked: true } : {}),
         ...(landed ? { landed: true } : {}),
@@ -790,8 +816,9 @@ export class PageScripts {
             : !taken && field.value !== '';
         }
         if (nothing) return { outcome: 'nothing', ...(numeric ? { number: true } : {}) };
-        if (holds(field.value, wanted, exact)) return { outcome: 'done' };
-        return { outcome: 'done', held: false };
+        const content = contentOf(field);
+        if (holds(field.value, wanted, exact)) return { outcome: 'done', content };
+        return { outcome: 'done', held: false, content };
       }
       case 'select': {
         const element = byRef(command.ref);

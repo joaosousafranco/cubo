@@ -108,6 +108,8 @@ const pointShape = z.union([
     fillable: z.boolean().optional(),
     /** Given with the fingerprint: the same element answers the same, and no other does. */
     identity: z.string().optional(),
+    /** Given with the fingerprint: the same while the element holds the same. */
+    content: z.string().optional(),
     ...seenShape,
   }),
 ]);
@@ -134,6 +136,8 @@ const actedShape = z.discriminatedUnion('outcome', [
     unconfirmed: z.boolean().optional(),
     /** After typing: the field holds the text asked for. */
     held: z.boolean().default(true),
+    /** After typing: as a read's `content`, of what the field holds now. */
+    content: z.string().optional(),
   }),
   z.object({ outcome: z.literal('nothing'), number: z.boolean().optional() }),
   z.object({ outcome: z.literal('changed'), now: pointShape }),
@@ -160,6 +164,7 @@ type Point = Read & {
   readonly fingerprint?: string | undefined;
   readonly fillable?: boolean | undefined;
   readonly identity?: string | undefined;
+  readonly content?: string | undefined;
 };
 
 /**
@@ -472,16 +477,20 @@ export class WebTools extends ToolFamily {
           if (unready) return Fail(unready);
           const { read: field, how, differs } = typing;
           // What a script cannot fill takes the text from the browser, wherever its focus is by then.
+          let holding = field;
           if (how === 'focused') {
             const typed: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
             const [, failure] = await this.inputs(open, typed);
             if (failure) return Fail(failure);
+            // What the field holds now is what Enter would send.
+            const [after] = submit ? await this.pointed(open, at, { act: true }) : [];
+            holding = { ...field, content: after?.content };
           }
           if (!submit)
             return Ok(
               differs ? `Typed into ${field.label}, but ${DIFFERS}.` : `Typed into ${field.label}.`,
             );
-          const [, unsent] = await this.entered(open, at, field, card, differs);
+          const [, unsent] = await this.entered(open, at, holding, card, differs);
           if (unsent) return Fail(unsent);
           const [, failed] = await this.inputs(open, this.keys.enter);
           return failed
@@ -969,8 +978,9 @@ export class WebTools extends ToolFamily {
     );
     if (failure) return Fail(failure);
     if (answer.outcome === 'done') {
-      if (answer.held) return Ok({ read, how: 'typed' });
-      return Ok({ read, how: 'typed', differs: true });
+      const typed = { ...read, content: answer.content };
+      if (answer.held) return Ok({ read: typed, how: 'typed' });
+      return Ok({ read: typed, how: 'typed', differs: true });
     }
     if (answer.outcome === 'nothing') return Fail(this.nothingTyped(read.label, answer.number));
     if (answer.outcome === 'unfocused') return Fail(this.unfocused(read.label));
@@ -1028,9 +1038,9 @@ export class WebTools extends ToolFamily {
   }
 
   /**
-   * Asks what Enter after typing needs: it is an action of its own, on the same element, going where it did; the field
-   * holds something else by now. A field that holds something different from the text is asked about before anything
-   * else.
+   * Asks what Enter after typing needs: it is an action of its own, on the same element, going where it did and holding
+   * what the text left in it. A field that holds something different from the text is asked about before anything else,
+   * and is then compared with what that card showed.
    */
   private async entered(
     open: BrowserTab,
@@ -1057,7 +1067,8 @@ export class WebTools extends ToolFamily {
     const [, held] = await this.landed(
       approved,
       () => this.stillHolding(open, at),
-      (on, now) => on.identity === now.identity && this.sameRoute(on, now),
+      (on, now) =>
+        on.identity === now.identity && on.content === now.content && this.sameRoute(on, now),
       (on) => card(on, `${title}${CHANGED}`),
     );
     return held ? notPressed(held) : Ok(undefined);

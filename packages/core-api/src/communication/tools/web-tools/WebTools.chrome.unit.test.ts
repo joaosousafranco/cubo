@@ -97,6 +97,22 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
     });
   };
 
+  /** Runs `script` in the page right after the text went in, before anything else is read. */
+  const justAfter = (script: string) => {
+    unrun = script;
+    let pending = true;
+    const inspect = browsers.inspect.bind(browsers);
+    vi.spyOn(browsers, 'inspect').mockImplementation(async (id, expression) => {
+      const answer = await inspect(id, expression);
+      if (pending && /\{"do":"fill"/.test(expression)) {
+        pending = false;
+        const [, failure] = await change(script)();
+        if (!failure) unrun = undefined;
+      }
+      return answer;
+    });
+  };
+
   const call = async (name: string, input: unknown = {}) => {
     const reply = await tools.get(name)?.call({ taskId: 'task-1' }, input);
     return reply?.isError ? `ERROR ${reply.text}` : reply;
@@ -1205,6 +1221,49 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
       ]);
     },
   );
+
+  const SENDS = `<form onsubmit="out.textContent = 'sent ' + f.value; return false">
+<input id="f" aria-label="Field"></form><p id="out"></p>`;
+
+  it('asks again before Enter when the field holds something else by then', async () => {
+    // Arrange
+    await show(SENDS);
+    const ref = await refOf('Field');
+    justAfter(`f.value = 'everything'`);
+    refusing = / \(the page changed\)$/;
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'shoes', submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out, asked.map(({ detail }) => detail)]).toEqual([
+      expect.stringContaining('Enter was not pressed'),
+      '',
+      [`- textbox "Field" [ref=${ref}]: shoes`, `- textbox "Field" [ref=${ref}] value="everything": shoes`],
+    ]);
+  });
+
+  it('asks again before Enter when the field changed after the card that said it differs', async () => {
+    // Arrange
+    await show(SENDS.replace('id="f"', 'id="f" maxlength="3"'));
+    const ref = await refOf('Field');
+    whileAsked = async () => {
+      whileAsked = change(`f.value = 'all'`);
+    };
+    refusing = / \(the page changed\)$/;
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'shoes', submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out, asked.length]).toEqual([
+      expect.stringContaining('Enter was not pressed'),
+      '',
+      3,
+    ]);
+  });
 
   it('pictures the page', async () => {
     // Act

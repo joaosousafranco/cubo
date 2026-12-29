@@ -608,14 +608,14 @@ describe('onPage', () => {
       const answer = fill(1, '', false);
 
       // Assert
-      expect([answer, commands]).toEqual([{ outcome: 'done' }, []]);
+      expect([answer, commands]).toEqual([{ outcome: 'done', content: expect.any(String) }, []]);
     });
 
     it.each<[string, boolean, string, string, object]>([
       ['the browser refuses the text', false, '', 'shoes', { outcome: 'nothing' }],
       ['the browser says it typed and nothing changed', true, 'ab', 'c', { outcome: 'nothing' }],
       ['the browser refuses to empty it', false, 'ab', '', { outcome: 'nothing' }],
-      ['there was nothing to empty', false, '', '', { outcome: 'done' }],
+      ['there was nothing to empty', false, '', '', { outcome: 'done', content: expect.any(String) }],
     ])('tells apart when %s', (_case, taken, held, text, expected) => {
       // Arrange
       marked(`<input value="${held}">`);
@@ -696,7 +696,7 @@ describe('onPage', () => {
       const answer = fill(1, text);
 
       // Assert
-      expect(answer).toEqual(expected);
+      expect(answer).toEqual({ content: expect.any(String), ...expected });
     });
 
     it.each<[string, string, string, boolean, object]>([
@@ -725,9 +725,27 @@ describe('onPage', () => {
         const answer = fill(1, text, clear);
 
         // Assert
-        expect(answer).toEqual(expected);
+        expect(answer).toEqual({ content: expect.any(String), ...expected });
       },
     );
+
+    it('names what a field holds the same while it holds the same, and nothing of it', () => {
+      // Arrange
+      marked('<input type="password">');
+
+      // Act
+      const typed = fill(1, 'hunter2');
+      const read = () => onPage({ do: 'point', ref: 1, act: true });
+      const [same, again] = [read(), read()];
+      document.querySelector('input')!.value = 'other';
+      const changed = read();
+
+      // Assert
+      const content = (answer: unknown) => Reflect.get(Object(answer), 'content');
+      expect([content(same), content(again)]).toEqual([content(typed), content(typed)]);
+      expect(content(changed)).not.toBe(content(typed));
+      expect(content(typed)).not.toContain('hunter');
+    });
 
     it('tells that a number field took none of the text', () => {
       // Arrange
@@ -768,7 +786,7 @@ describe('onPage', () => {
       const answer = fill(1, '');
 
       // Assert
-      expect(answer).toEqual(expected);
+      expect(answer).toEqual({ content: expect.any(String), ...expected });
     });
 
     it.each<[string, (field: HTMLInputElement) => void, object]>([
