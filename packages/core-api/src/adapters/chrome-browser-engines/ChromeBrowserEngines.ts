@@ -128,6 +128,19 @@ const FOCUS_IN_ROOT = `function () {
   while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
   return at ?? this.host.getRootNode().activeElement === this.host;
 }`;
+/** Run on an element: whether it still has the focus, up through every root that holds it. */
+const STILL_FOCUSED = `function () {
+  let at = this;
+  let root = Node.prototype.getRootNode.call(at);
+  while (root instanceof ShadowRoot) {
+    if (root.activeElement !== at) return false;
+    at = root.host;
+    root = Node.prototype.getRootNode.call(at);
+  }
+  return root === document && (document.activeElement ?? document.body ?? document.documentElement) === at;
+}`;
+/** The kinds of shadow root Chrome tells of. */
+const ROOT_TYPES = ['open', 'closed', 'user-agent'];
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
 /** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
@@ -423,6 +436,8 @@ class ChromePage implements BrowserPage {
       objectGroup,
     });
     if (unfound) return Fail(unfound);
+    // A script that threw gives the error as its object, which is not the element asked for.
+    if ('exceptionDetails' in found) return Fail(this.unseenFocus());
     const result = this.fields.record(found, 'result');
     const objectId = this.fields.text(result, 'objectId');
     if (!objectId)
@@ -435,26 +450,38 @@ class ChromePage implements BrowserPage {
 
   /**
    * What has the focus at an element a key would go through. Only a closed shadow root of its own can keep that from the
-   * office's scripts, so the browser is asked for the root, and the root for its focused element, and so on inward.
+   * office's scripts, so the browser is asked for the root, and the root for its focused element, and so on inward. An
+   * element with none is asked, along with that, whether it still has the focus: it may have moved since it was found.
    */
   private async focusFrom(
     objectId: string,
     objectGroup: string,
     depth: number,
   ): Promise<Result<PageFocus, BrowserFailure>> {
-    const [about, gone] = await this.send('DOM.describeNode', { objectId });
+    // Sent together: the answer about the focus is the later of the two, and costs no wait of its own.
+    const [[about, gone], [still, unsaid]] = await Promise.all([
+      this.send('DOM.describeNode', { objectId }),
+      this.send('Runtime.callFunctionOn', {
+        objectId,
+        functionDeclaration: STILL_FOCUSED,
+        returnByValue: true,
+        objectGroup,
+      }),
+    ]);
     if (gone) return Fail(gone);
     const node = this.fields.record(about, 'node');
+    const roots = this.rootsOf(node);
+    if (!roots || (still && 'exceptionDetails' in still)) return Fail(this.unseenFocus());
     // The first element is one the script has judged.
     if (depth > 0 && FRAMING.includes(this.fields.text(node, 'localName'))) return Ok('inside');
-    const root = this.fields
-      .list(node, 'shadowRoots')
-      .find((each) => this.fields.text(each, 'shadowRootType') === 'closed');
-    if (!root) return Ok('there');
-    const unseen = new BrowserFailure(
-      'Cubo could not see where the focus is in a part of the page that it keeps to itself.',
-    );
-    if (depth === CLOSED_DEPTH) return Fail(unseen);
+    const root = roots.find((each) => this.fields.text(each, 'shadowRootType') === 'closed');
+    if (!root) {
+      if (unsaid) return Fail(unsaid);
+      const { value } = this.fields.record(still, 'result');
+      if (typeof value !== 'boolean') return Fail(this.unseenFocus());
+      return Ok(value ? 'there' : 'elsewhere');
+    }
+    if (depth === CLOSED_DEPTH) return Fail(this.unseenFocus());
     const [world, unmade] = await this.createWorld();
     if (unmade) return Fail(unmade);
     const [resolved, unresolved] = await this.send('DOM.resolveNode', {
@@ -469,13 +496,38 @@ class ChromePage implements BrowserPage {
       objectGroup,
     });
     if (unasked) return Fail(unasked);
+    if ('exceptionDetails' in answer) return Fail(this.unseenFocus());
     const result = this.fields.record(answer, 'result');
     const inner = this.fields.text(result, 'objectId');
-    if (inner) return this.focusFrom(inner, objectGroup, depth + 1);
+    if (inner) {
+      const [sight, unseeable] = await this.focusFrom(inner, objectGroup, depth + 1);
+      if (unseeable) return Fail(unseeable);
+      return Ok(sight === 'there' ? 'within' : sight);
+    }
     // Nothing in the root has the focus: it is on the root's host, or has left it.
     const value = result.value;
-    if (typeof value !== 'boolean') return Fail(unseen);
+    if (typeof value !== 'boolean') return Fail(this.unseenFocus());
     return Ok(value ? 'there' : 'elsewhere');
+  }
+
+  private unseenFocus(): BrowserFailure {
+    return new BrowserFailure(
+      'Cubo could not see where the focus is in a part of the page that it keeps to itself.',
+    );
+  }
+
+  /** The shadow roots of a node Chrome described; nothing when the answer is not one of a node Cubo knows. */
+  private rootsOf(node: Fields): readonly Fields[] | undefined {
+    const { shadowRoots } = node;
+    if (!this.fields.text(node, 'localName')) return undefined;
+    // An element with no root has no list of them.
+    if (shadowRoots === undefined) return [];
+    const roots = this.fields.list(node, 'shadowRoots');
+    const known = (root: Fields) => ROOT_TYPES.includes(this.fields.text(root, 'shadowRootType'));
+    // What is no list, or holds what is no root, gives fewer roots than it says it has.
+    return Array.isArray(shadowRoots) && shadowRoots.length === roots.length && roots.every(known)
+      ? roots
+      : undefined;
   }
 
   /** What the browser says of the element a script gives in the office's world; nothing when it gives none. */

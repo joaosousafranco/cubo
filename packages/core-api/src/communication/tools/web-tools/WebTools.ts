@@ -71,6 +71,10 @@ const NO_ADDRESS =
 /** Named when the focus is inside the page's body and no element of it can be. */
 const BODY_PART = 'a part of the page that it keeps to itself';
 
+/** What has the focus where only the browser can look, as a card names it, and when the browser does not say. */
+const WITHIN = "something inside a part of this page that Cubo can't read";
+const PAGE_OR_HIDDEN = "the page itself, or something in a part of it that Cubo can't read";
+
 /** The most of a dialog's words that are passed on. */
 const DIALOG_WORDS = 500;
 /** A click's reads: a form's address is said only when what is clicked sends it. */
@@ -256,6 +260,13 @@ type Choice = Chosen | { readonly read: Point; readonly done?: never };
 type Clicked = 'clicked' | 'came-over' | 'covered';
 
 type Focused = z.output<typeof focusedShape> & {
+  /**
+   * Of the page's own focus, what the browser says has it in a part the office's scripts cannot look into: something
+   * there, something in a frame there, or nothing it says. Absent when it says nothing has it.
+   */
+  readonly part?: 'within' | 'inside' | 'unseen';
+  /** Why the browser could not be asked, when the part is `unseen` for that. */
+  readonly unlooked?: ToolRefusal;
   /** A frame's whole address, as the browser gave it, and the name of the document loaded there. */
   readonly shows?: string;
   readonly loader?: string;
@@ -680,13 +691,13 @@ export class WebTools extends ToolFamily {
                 ...(focused.unread ? { unread: true } : {}),
               },
             );
-          const [keyTarget, gone] = await this.keyable(open);
+          const [keyTarget, gone] = await this.keyable(open, key);
           if (gone) return Fail(gone);
           const [, denied] = await card(keyTarget, '');
           if (denied) return Fail(denied);
           const [approved, moved] = await this.judge.landed(
             keyTarget,
-            () => this.keyable(open),
+            () => this.keyable(open, key),
             (on, now) =>
               on.focused.identity === now.focused.identity &&
               // A frame's whole address, of which the card may say only a part.
@@ -1443,12 +1454,16 @@ export class WebTools extends ToolFamily {
     const look = () =>
       'frame' in target
         ? this.movedOn(open, focused)
-        : this.focusLeft(open, target, (unseen, where) =>
-            this.unsent(
-              `${key} was not pressed: ${unseen ?? `the focus moved off ${APPROVED}`}, so Cubo sent no key.` +
-                `${where} Take a new web_snapshot.`,
-              MOVED,
-            ),
+        : this.focusLeft(
+            open,
+            target,
+            (unseen, where) =>
+              this.unsent(
+                `${key} was not pressed: ${unseen ?? `the focus moved off ${APPROVED}`}, so Cubo sent no key.` +
+                  `${where} Take a new web_snapshot.`,
+                MOVED,
+              ),
+            focused,
           );
     const [seen, failure] = await this.guarded(open, target, strokes, look);
     if (failure) return Fail(failure.why);
@@ -1483,11 +1498,19 @@ export class WebTools extends ToolFamily {
     open: BrowserTab,
     target: ElementTarget | { readonly page: true },
     lost: (unseen: string | undefined, where: string) => SendFailure,
+    /** What was approved, as it was read for the card. */
+    approved?: Focused,
   ): Promise<SendFailure | undefined> {
     const [sight, failure] = await this.lookAt(open, target);
     if (failure) return this.unheld(failure);
-    if (sight === 'there') return undefined;
-    if (sight === 'elsewhere') return lost(undefined, await this.focusedNow(open));
+    // The page's own focus is as it was approved, or nothing is sent. An element's may be in a part of it.
+    if ('page' in target) {
+      if (sight === (approved?.part ?? 'there')) return undefined;
+      if (sight !== 'inside') return lost(undefined, await this.focusedNow(open));
+    } else {
+      if (sight === 'there' || sight === 'within') return undefined;
+      if (sight === 'elsewhere') return lost(undefined, await this.focusedNow(open));
+    }
     const [now] = await this.keyTarget(open);
     // Read as on nothing, what has it is inside the page's own body.
     const within = now ? (now.focused.page ? BODY_PART : now.focused.label) : APPROVED;
@@ -1523,13 +1546,50 @@ export class WebTools extends ToolFamily {
     if (failure) return Fail(this.refused(failure));
     const focused = focusedShape.safeParse(answer).data;
     if (!focused) return Fail(new ToolRefusal(UNREAD));
+    if (focused.page) return Ok({ focused: await this.lookedInto(open, focused) });
     return Ok({ focused: focused.frame ? await this.framing(open, focused) : focused });
   }
 
-  /** As `keyTarget`, refusing a frame Cubo cannot say anything of: there is nothing to approve. */
-  private async keyable(open: BrowserTab): Promise<Result<{ focused: Focused }, ToolRefusal>> {
+  /**
+   * The page's own focus, as read, with what the browser says of the parts of the page the office's scripts cannot look
+   * into: nothing there has it, something there does, or it gives no answer.
+   */
+  private async lookedInto(open: BrowserTab, focused: Focused): Promise<Focused> {
+    const [sight, failure] = await this.lookAt(open, { page: true });
+    if (sight === 'there') return focused;
+    const part = failure || sight === 'elsewhere' ? 'unseen' : sight;
+    const label = part === 'unseen' ? PAGE_OR_HIDDEN : WITHIN;
+    const unlooked = failure ? { unlooked: this.refused(failure) } : {};
+    return { ...focused, label, unread: ['shadow'], part, ...unlooked };
+  }
+
+  /**
+   * As `keyTarget`, refusing what no key would be sent to whatever the answer to a card: the browser's failure to say
+   * where the focus is, a focus that moved between two looks, and what Cubo cannot say anything of.
+   */
+  private async keyable(
+    open: BrowserTab,
+    key: string,
+  ): Promise<Result<{ focused: Focused }, ToolRefusal>> {
     const [target, failure] = await this.keyTarget(open);
     if (failure) return Fail(failure);
+    const { part, unlooked } = target.focused;
+    if (unlooked) return Fail(unlooked);
+    if (part === 'unseen') {
+      return Fail(
+        new ToolRefusal(
+          `${key} was not pressed: the focus moved while Cubo was looking for it, so Cubo sent no key. Try again.`,
+        ),
+      );
+    }
+    if (part === 'inside') {
+      return Fail(
+        new ToolRefusal(
+          `${key} was not pressed: the focus is inside ${BODY_PART}, where Cubo can't see, so Cubo sent no key. ` +
+            'Take a new web_snapshot.',
+        ),
+      );
+    }
     return target.focused.frame && !target.focused.shows
       ? Fail(new ToolRefusal(`${NO_ADDRESS} Take a web_snapshot.`))
       : Ok(target);

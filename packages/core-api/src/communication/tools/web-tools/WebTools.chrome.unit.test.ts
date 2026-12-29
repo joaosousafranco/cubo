@@ -73,6 +73,8 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   let unrun: string | undefined;
   /** Told each script the engine is about to have a page run; a promise holds it back until it settles. */
   let sending: ((expression: string) => Promise<unknown> | undefined) | undefined;
+  /** Gives, once, a script for the page to run just ahead of a call of the engine’s. */
+  let ahead: ((method: string) => string | undefined) | undefined;
   /** Zooms the page as a pinch does, over the socket the engine uses. */
   let zoom: (scale: number) => void = () => undefined;
   /** Told each message of a browser once the engine has had it. */
@@ -201,6 +203,18 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
                 params: { pageScaleFactor: scale },
               }),
             );
+        }
+        const run = ahead?.(method);
+        if (run) {
+          ahead = undefined;
+          send(
+            JSON.stringify({
+              id: --id,
+              sessionId,
+              method: 'Runtime.evaluate',
+              params: { expression: run },
+            }),
+          );
         }
         const first = sending?.(params?.expression ?? '');
         if (first) void first.then(() => send(text));
@@ -2212,7 +2226,9 @@ onmessage = ({ data }) => data === 'got' && seen('frame:' + data);
       site = createServer((request, response) => {
         const answer = () =>
           response
-            .writeHead(200, { 'content-type': 'text/html' })
+            .writeHead(200, {
+              'content-type': request.url?.endsWith('.svg') ? 'image/svg+xml' : 'text/html',
+            })
             .end(served.get((request.url ?? '').split('?')[0]!) ?? '');
         if (request.url === '/hang' || request.url === '/restored') return hung(answer);
         return answer();
@@ -3386,6 +3402,188 @@ root.innerHTML = '${framed(src)}';
           } finally {
             for (const close of closing.reverse()) await close();
           }
+        },
+      );
+
+      /** A page whose body keeps a field in a closed root, opened in the office’s own tab or the followed one. */
+      const hiddenField = async (browser: string) => {
+        const open = browser === 'the office’s' ? browsers.list('floor-1')[0]! : tab;
+        served.set(
+          '/page',
+          `<title>Keys</title><p>hi</p>${inRoot('document.body', '<slot></slot><input>')}`,
+        );
+        await call('web_go', { url: here('/page'), tab: open.number });
+        await call('web_snapshot', { tab: open.number });
+        asked = [];
+        whileAsked = undefined;
+        const run = async (script: string) => (await browsers.evaluate(open.id, script))[0];
+        return {
+          press: () => call('web_press', { key: 'x', tab: open.number }),
+          focus: () => run(`root.querySelector('input').focus()`),
+          blur: () => run(`root.querySelector('input').blur()`),
+          typed: () => run(`root.querySelector('input').value`),
+        };
+      };
+      const card = () => asked.map(({ detail, live }) => [detail, live?.unread]);
+      const BROWSERS = ['the office’s', 'a followed'];
+      const NOTHING_CARD = ['x → the page itself: nothing has focus', undefined];
+      const WITHIN_CARD = ["x → something inside a part of this page that Cubo can't read", true];
+      const PRESSED = { isError: false, text: expect.stringMatching(/^Pressed x/) };
+
+      /** Notes each key the page hears. */
+      const HEARS = `window.heard = ''; addEventListener('keydown', ({ key }) => (window.heard += key));`;
+      const BODILESS: readonly [string, string, string, string][] = [
+        [
+          'an SVG file',
+          '/page.svg',
+          `<svg xmlns="http://www.w3.org/2000/svg"><script>${HEARS.replace('=>', '=&gt;')}</script></svg>`,
+          '1',
+        ],
+        [
+          'a page whose body was removed',
+          '/page',
+          `<p>hi</p><script>${HEARS}</script>`,
+          'document.body.remove()',
+        ],
+      ];
+
+      it.each(BROWSERS.flatMap((browser) => BODILESS.map((page) => [browser, ...page] as const)))(
+        'in %s browser, sends the key approved for %s with nothing focused',
+        async (browser, _case, path, html, then) => {
+          // Arrange
+          const open = browser === 'the office’s' ? browsers.list('floor-1')[0]! : tab;
+          served.set(path, html);
+          await call('web_go', { url: here(path), tab: open.number });
+          await browsers.evaluate(open.id, then);
+          asked = [];
+          whileAsked = undefined;
+
+          // Act
+          const pressed = await call('web_press', { key: 'x', tab: open.number });
+          const [heard] = await browsers.evaluate(open.id, 'window.heard');
+
+          // Assert
+          expect([pressed, card(), heard]).toEqual([PRESSED, [NOTHING_CARD], 'x']);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'says something has the focus in a closed root of the body, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+          await page.focus();
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, card(), await page.typed()]).toEqual([PRESSED, [WITHIN_CARD], 'x']);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'says nothing has the focus when Chrome confirms it, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, card(), await page.typed()]).toEqual([PRESSED, [NOTHING_CARD], '']);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'asks again when a hidden field is focused while asked about nothing, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+          whileAsked = page.focus;
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, card(), await page.typed()]).toEqual([
+            PRESSED,
+            [NOTHING_CARD, WITHIN_CARD],
+            'x',
+          ]);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'sends no key approved for nothing to a hidden field focused before the last look, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+          onceHeld(page.focus);
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, await page.typed()]).toEqual([
+            expect.stringMatching(/Cubo sent no key\. Focus is now on something inside/),
+            '',
+          ]);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'sends no key approved for a hidden field once it has lost the focus, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+          await page.focus();
+          onceHeld(page.blur);
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, await page.typed()]).toEqual([
+            expect.stringMatching(/Cubo sent no key\. Focus is now on the page itself/),
+            '',
+          ]);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'sends no key to a frame that takes the focus while a field is being looked at, in %s browser',
+        async (browser) => {
+          // Arrange
+          const open = browser === 'the office’s' ? browsers.list('floor-1')[0]! : tab;
+          served.set('/rewriting', rewriting(false));
+          served.set(
+            '/page',
+            `<title>Keys</title><input id="a"><iframe src="${there('/rewriting')}"></iframe>${TELLS('window[0]')}`,
+          );
+          await call('web_go', { url: here('/page'), tab: open.number });
+          await call('web_snapshot', { tab: open.number });
+          const run = async (script: string) => (await browsers.evaluate(open.id, script))[0];
+          await run('rewritten');
+          await run(`told('focus')`);
+          await run(`a.focus()`);
+          onceHeld(async () => {
+            ahead = (method) =>
+              method === 'DOM.describeNode'
+                ? `document.querySelector('iframe').focus()`
+                : undefined;
+          });
+
+          // Act
+          const pressed = await call('web_press', { key: 'x', tab: open.number });
+
+          // Assert
+          expect([pressed, await run(`told('holds')`), await run('a.value')]).toEqual([
+            expect.stringMatching(/Cubo sent no key\. Focus is now on a frame/),
+            'holds:x',
+            '',
+          ]);
         },
       );
 

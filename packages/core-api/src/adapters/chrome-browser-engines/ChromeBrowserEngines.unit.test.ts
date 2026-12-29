@@ -2557,6 +2557,8 @@ describe('ChromeBrowserEngines', () => {
           );
         if (call.method === 'Runtime.evaluate') return { result: { objectId: 'element' } };
         if (call.method === 'DOM.describeNode') return { node: { frameId: 'deep' } };
+        // The element still has the focus, as the last question of a look finds.
+        if (call.method === 'Runtime.callFunctionOn') return { result: { value: true } };
         if (call.method === 'Page.getFrameTree')
           return {
             frameTree: {
@@ -2651,7 +2653,10 @@ describe('ChromeBrowserEngines', () => {
           return depth < inside.length ? ROOTED : { node: { localName: 'input' } };
         },
         'DOM.resolveNode': { object: { objectId: 'root' } },
-        'Runtime.callFunctionOn': () => ({ result: inside[asked++]?.result }),
+        // Asked for a value, it is the element asked whether it still has the focus; else a root for its own.
+        'Runtime.callFunctionOn': ({ returnByValue }) => ({
+          result: returnByValue ? { value: true } : inside[asked++]?.result,
+        }),
       };
     };
     const found = (depth: number) => ({ result: { type: 'object', objectId: `at-${depth}` } });
@@ -2663,12 +2668,21 @@ describe('ChromeBrowserEngines', () => {
         {
           'Runtime.evaluate': { result: { objectId: 'at-0' } },
           'DOM.describeNode': {
-            node: { shadowRoots: [{ shadowRootType: 'user-agent' }, { shadowRootType: 'open' }] },
+            node: {
+              localName: 'div',
+              shadowRoots: [{ shadowRootType: 'user-agent' }, { shadowRootType: 'open' }],
+            },
           },
         },
         'there',
       ],
-      ['there, on a field in its closed root', roots([found(1)]), 'there'],
+      ['within, on a field in its closed root', roots([found(1)]), 'within'],
+      ['within, on a field two closed roots deep', roots([found(1), found(2)]), 'within'],
+      [
+        'elsewhere, once it left a root inside its closed root',
+        roots([found(1), { result: { value: false } }]),
+        'elsewhere',
+      ],
       [
         'there, on the element with nothing in its closed root focused',
         roots([{ result: { value: true } }]),
@@ -2748,6 +2762,108 @@ describe('ChromeBrowserEngines', () => {
             ++worlds > 1 ? { error: 'gone' } : { executionContextId: 1 },
         }),
       );
+
+      // Act
+      const [sight, failure] = await page.focusSight('ELEMENT');
+
+      // Assert
+      expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    /** An element with no root, which answers `last` when asked whether it still has the focus. */
+    const plain = (last: Scripted): Replies => ({
+      ...roots([]),
+      'Runtime.callFunctionOn': () => last,
+    });
+
+    it.each<[string, Scripted, string]>([
+      ['there, while the element still has it', { result: { value: true } }, 'there'],
+      ['elsewhere, once it moved off the element', { result: { value: false } }, 'elsewhere'],
+    ])(
+      'asks last, of an ordinary field, and says the focus is %s',
+      async (_case, last, expected) => {
+        // Arrange
+        const { page } = await aPage(framed(plain(last)));
+
+        // Act
+        const [sight, failure] = await page.focusSight('ELEMENT');
+
+        // Assert
+        expect([sight, failure]).toEqual([expected, undefined]);
+      },
+    );
+
+    it.each<[string, Scripted]>([
+      ['fails', { error: 'gone' }],
+      ['gives no value', { result: {} }],
+    ])('does not say where the focus is when the last question %s', async (_case, last) => {
+      // Arrange
+      const { page } = await aPage(framed(plain(last)));
+
+      // Act
+      const [sight, failure] = await page.focusSight('ELEMENT');
+
+      // Assert
+      expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    it('asks whether the element has the focus without waiting for its description', async () => {
+      // Arrange: the description is held back.
+      const socket = framed(roots([]));
+      const send = socket.send.bind(socket);
+      let description = '';
+      let described: () => void = () => undefined;
+      const asking = new Promise<void>((resolve) => (described = resolve));
+      socket.send = (text) => {
+        if (JSON.parse(text).method !== 'DOM.describeNode') return send(text);
+        description = text;
+        described();
+      };
+      const { page } = await aPage(socket);
+
+      // Act
+      const looking = page.focusSight('ELEMENT');
+      // What is sent along with it has gone by the time this goes on.
+      await asking;
+      const asked = onSession(socket, 'Runtime.callFunctionOn').map(({ params }) => params);
+      send(description);
+      await looking;
+
+      // Assert
+      expect(asked).toEqual([expect.objectContaining({ objectId: 'at-0', returnByValue: true })]);
+    });
+
+    const thrown = { exceptionDetails: { text: 'Uncaught' } };
+    const described = (node: unknown): Replies => ({
+      ...roots([]),
+      'DOM.describeNode': { node },
+    });
+
+    it.each<[string, Replies]>([
+      ['the script throws', { 'Runtime.evaluate': { result: { objectId: 'at-0' }, ...thrown } }],
+      ['there is no node', { ...roots([]), 'DOM.describeNode': {} }],
+      ['the node is not one', described(null)],
+      ['the node has no name', described({})],
+      ['the node’s name is empty', described({ localName: '' })],
+      ['the roots are no list', described({ localName: 'div', shadowRoots: null })],
+      ['a root is not one', described({ localName: 'div', shadowRoots: [null] })],
+      ['a root has no type', described({ localName: 'div', shadowRoots: [{}] })],
+      [
+        'a root is of a type not known',
+        described({ localName: 'div', shadowRoots: [{ shadowRootType: 'sealed' }] }),
+      ],
+      ['the last question throws', plain({ result: { value: true }, ...thrown })],
+      [
+        'asking a root throws',
+        {
+          ...roots([found(1)]),
+          'Runtime.callFunctionOn': ({ returnByValue }) =>
+            returnByValue ? { result: { value: true } } : { result: { value: true }, ...thrown },
+        },
+      ],
+    ])('does not say where the focus is when %s', async (_case, replies) => {
+      // Arrange
+      const { page } = await aPage(framed(replies));
 
       // Act
       const [sight, failure] = await page.focusSight('ELEMENT');
