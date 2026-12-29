@@ -146,7 +146,7 @@ export type PageHold = {
 export type Framed = { readonly address: string; readonly loader?: string };
 
 /**
- * Where the focus is, for what a key was approved for: on it, elsewhere, or inside it where nothing may be sent, as in a
- * frame or embedded content.
+ * Where the focus is, for what a key was approved for: on it; within it, on something in a part of it that only the
+ * browser can look into; elsewhere; or inside it where nothing may be sent, as in a frame or embedded content.
  */
-export type PageFocus = 'there' | 'elsewhere' | 'inside';
+export type PageFocus = 'there' | 'within' | 'elsewhere' | 'inside';

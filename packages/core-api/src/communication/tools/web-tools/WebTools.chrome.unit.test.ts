@@ -3389,6 +3389,116 @@ root.innerHTML = '${framed(src)}';
         },
       );
 
+      /** A page whose body keeps a field in a closed root, opened in the office’s own tab or the followed one. */
+      const hiddenField = async (browser: string) => {
+        const open = browser === 'the office’s' ? browsers.list('floor-1')[0]! : tab;
+        served.set(
+          '/page',
+          `<title>Keys</title><p>hi</p>${inRoot('document.body', '<slot></slot><input>')}`,
+        );
+        await call('web_go', { url: here('/page'), tab: open.number });
+        await call('web_snapshot', { tab: open.number });
+        asked = [];
+        whileAsked = undefined;
+        const run = async (script: string) => (await browsers.evaluate(open.id, script))[0];
+        return {
+          press: () => call('web_press', { key: 'x', tab: open.number }),
+          focus: () => run(`root.querySelector('input').focus()`),
+          blur: () => run(`root.querySelector('input').blur()`),
+          typed: () => run(`root.querySelector('input').value`),
+        };
+      };
+      const card = () => asked.map(({ detail, live }) => [detail, live?.unread]);
+      const BROWSERS = ['the office’s', 'a followed'];
+      const NOTHING_CARD = ['x → the page itself: nothing has focus', undefined];
+      const WITHIN_CARD = ["x → something inside a part of this page that Cubo can't read", true];
+      const PRESSED = { isError: false, text: expect.stringMatching(/^Pressed x/) };
+
+      it.each(BROWSERS)(
+        'says something has the focus in a closed root of the body, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+          await page.focus();
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, card(), await page.typed()]).toEqual([PRESSED, [WITHIN_CARD], 'x']);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'says nothing has the focus when Chrome confirms it, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, card(), await page.typed()]).toEqual([PRESSED, [NOTHING_CARD], '']);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'sends no key approved for nothing to a hidden field focused while asked, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+          whileAsked = page.focus;
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, card(), await page.typed()]).toEqual([
+            expect.stringMatching(/changed after it was approved, so Cubo sent no key\./),
+            [NOTHING_CARD],
+            '',
+          ]);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'sends no key approved for nothing to a hidden field focused before the last look, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+          onceHeld(page.focus);
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, await page.typed()]).toEqual([
+            expect.stringMatching(/Cubo sent no key\. Focus is now on something inside/),
+            '',
+          ]);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'sends no key approved for a hidden field once it has lost the focus, in %s browser',
+        async (browser) => {
+          // Arrange
+          const page = await hiddenField(browser);
+          await page.focus();
+          onceHeld(page.blur);
+
+          // Act
+          const pressed = await page.press();
+
+          // Assert
+          expect([pressed, await page.typed()]).toEqual([
+            expect.stringMatching(/Cubo sent no key\. Focus is now on the page itself/),
+            '',
+          ]);
+        },
+      );
+
       it('sends no key once the focus moved, and says where it is', async () => {
         // Arrange
         await openThere(`<button id="a">Pay</button><button id="o">Other</button>`);

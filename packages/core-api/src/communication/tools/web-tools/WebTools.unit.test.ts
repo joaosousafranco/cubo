@@ -4134,7 +4134,9 @@ describe('WebTools, a key reaches only what was approved', () => {
     await call('web_press', { key: 'Enter' });
 
     // Assert
-    expect(asked).toEqual([{ do: 'focusOn', ...target }]);
+    // Once before sending; the page's own focus is looked at for each read of it too.
+    const looks = 'page' in target ? 3 : 1;
+    expect(asked).toEqual(Array.from({ length: looks }, () => ({ do: 'focusOn', ...target })));
   });
 
   const BODY_PART = 'a part of the page that it keeps to itself';
@@ -4142,9 +4144,11 @@ describe('WebTools, a key reaches only what was approved', () => {
   it('says the focus is inside a part of the page when nothing can be named as having it', async () => {
     // Arrange
     const { call, userTab } = setup();
+    let looks = 0;
     const { page } = await userTab({
       focused: { label: 'the page itself: nothing has focus', page: true },
-      focusOn: 'inside',
+      // The two reads find nothing; the frame has the focus by the last look.
+      focusOn: () => (++looks > 2 ? 'inside' : true),
     });
 
     // Act
@@ -4159,6 +4163,173 @@ describe('WebTools, a key reaches only what was approved', () => {
       'release',
     ]);
   });
+
+  const NOTHING = { label: 'the page itself: nothing has focus', page: true };
+  const WITHIN = "something inside a part of this page that Cubo can't read";
+  const UNSEEN = "the page itself, or something in a part of it that Cubo can't read";
+  const CHANGED_SINCE =
+    'x was not pressed: what has the focus, or the page, changed after it was approved, so Cubo sent no key.';
+  const UNSEEING =
+    'Cubo could not see where the focus is in a part of the page that it keeps to itself.';
+  type Sight = true | false | 'within' | 'inside' | 'none';
+
+  /** A page on its own focus, whose closed parts answer each look in turn with the next of `sights`, then the last. */
+  const onThePage = async (sights: readonly Sight[]) => {
+    const made = setup();
+    let looks = 0;
+    const { page } = await made.userTab({ focused: NOTHING });
+    const look = page.focusSight.bind(page);
+    page.focusSight = async (expression) => {
+      const sight = sights[Math.min(looks++, sights.length - 1)]!;
+      if (sight === 'none') return Fail(new BrowserFailure(UNSEEING));
+      page.answer = (
+        (answer) => (asked: string) =>
+          asked === expression ? sight : answer?.(asked)
+      )(page.answer);
+      return look(expression);
+    };
+    return { ...made, page };
+  };
+
+  it.each<[Sight, string, boolean | undefined]>([
+    [true, 'x → the page itself: nothing has focus', undefined],
+    ['within', `x → ${WITHIN}`, true],
+    ['none', `x → ${UNSEEN}`, true],
+    [false, `x → ${UNSEEN}`, true],
+  ])('says on the card, when the page’s own look answers %s', async (sight, detail, unread) => {
+    // Arrange
+    const { call, asked, live } = await onThePage([sight]);
+
+    // Act
+    await call('web_press', { key: 'x' });
+
+    // Assert
+    expect([asked[0]?.detail, live[0]?.unread]).toEqual([detail, unread]);
+  });
+
+  it('asks nothing for a key the focus of which is inside a frame a closed part holds', async () => {
+    // Arrange
+    const { call, asked, page } = await onThePage(['inside']);
+
+    // Act
+    const reply = await call('web_press', { key: 'x' });
+
+    // Assert
+    expect([reply, asked, page.inputs]).toEqual([
+      refused(
+        `x was not pressed: the focus is inside ${BODY_PART}, where Cubo can't see, so Cubo sent no key. Take a new web_snapshot.`,
+      ),
+      [],
+      [],
+    ]);
+  });
+
+  it.each<[Sight, Sight]>([
+    [true, 'within'],
+    [true, 'none'],
+    ['within', true],
+    ['within', 'none'],
+    ['none', true],
+    ['none', 'within'],
+  ])('sends no key approved on %s that answers %s once approved', async (first, then) => {
+    // Arrange
+    const { call, asked, page } = await onThePage([first, then]);
+
+    // Act
+    const reply = await call('web_press', { key: 'x' });
+
+    // Assert
+    expect([
+      reply.isError,
+      reply.text.startsWith(CHANGED_SINCE),
+      asked.length,
+      page.inputs,
+    ]).toEqual([true, true, 1, []]);
+  });
+
+  it('sends no key approved on the page that a frame a closed part holds has once approved', async () => {
+    // Arrange
+    const { call, asked, page } = await onThePage([true, 'inside']);
+
+    // Act
+    const reply = await call('web_press', { key: 'x' });
+
+    // Assert
+    expect([
+      reply.text.includes(`the focus is inside ${BODY_PART}`),
+      asked.length,
+      page.inputs,
+    ]).toEqual([true, 1, []]);
+  });
+
+  it('says where the focus is once it is not what was approved', async () => {
+    // Arrange
+    const { call } = await onThePage([true, 'within']);
+
+    // Act
+    const reply = await call('web_press', { key: 'x' });
+
+    // Assert
+    expect(reply).toEqual(
+      refused(`${CHANGED_SINCE} Focus is now on ${WITHIN}. Take a new web_snapshot.`),
+    );
+  });
+
+  it.each<[Sight, Sight]>([
+    [true, 'within'],
+    [true, 'inside'],
+    [true, false],
+    ['within', true],
+    ['within', false],
+    ['none', true],
+    ['none', 'within'],
+  ])('sends no key approved on %s that answers %s at the last look', async (first, then) => {
+    // Arrange
+    const { call, page } = await onThePage([first, first, then, first]);
+
+    // Act
+    const reply = await call('web_press', { key: 'x' });
+
+    // Assert
+    expect([reply.isError, reply.text.includes('so Cubo sent no key.'), page.inputs]).toEqual([
+      true,
+      true,
+      [],
+    ]);
+  });
+
+  it.each<[Sight]>([['within'], ['none']])(
+    'sends no key approved on %s when the last look has no answer',
+    async (first) => {
+      // Arrange
+      const { call, page } = await onThePage([first, first, 'none']);
+
+      // Act
+      const reply = await call('web_press', { key: 'x' });
+
+      // Assert
+      expect([reply, page.inputs]).toEqual([
+        refused(
+          `Nothing was sent to the page. The browser could not do it: ${UNSEEING} Try again.`,
+        ),
+        [],
+      ]);
+    },
+  );
+
+  it.each<[Sight]>([[true], ['within']])(
+    'sends the key approved on %s that answers the same throughout',
+    async (sight) => {
+      // Arrange
+      const { call, page } = await onThePage([sight]);
+
+      // Act
+      const reply = await call('web_press', { key: 'x' });
+
+      // Assert
+      expect([reply.isError, page.inputs.length]).toEqual([false, 2]);
+    },
+  );
 
   it('asks where a frame approved for a key has the focus as a frame', async () => {
     // Arrange

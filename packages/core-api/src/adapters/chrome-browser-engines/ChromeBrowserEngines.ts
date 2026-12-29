@@ -471,7 +471,11 @@ class ChromePage implements BrowserPage {
     if (unasked) return Fail(unasked);
     const result = this.fields.record(answer, 'result');
     const inner = this.fields.text(result, 'objectId');
-    if (inner) return this.focusFrom(inner, objectGroup, depth + 1);
+    if (inner) {
+      const [sight, unseeable] = await this.focusFrom(inner, objectGroup, depth + 1);
+      if (unseeable) return Fail(unseeable);
+      return Ok(sight === 'there' ? 'within' : sight);
+    }
     // Nothing in the root has the focus: it is on the root's host, or has left it.
     const value = result.value;
     if (typeof value !== 'boolean') return Fail(unseen);

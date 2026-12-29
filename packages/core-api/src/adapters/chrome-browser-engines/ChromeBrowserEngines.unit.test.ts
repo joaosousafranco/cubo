@@ -2668,7 +2668,13 @@ describe('ChromeBrowserEngines', () => {
         },
         'there',
       ],
-      ['there, on a field in its closed root', roots([found(1)]), 'there'],
+      ['within, on a field in its closed root', roots([found(1)]), 'within'],
+      ['within, on a field two closed roots deep', roots([found(1), found(2)]), 'within'],
+      [
+        'elsewhere, once it left a root inside its closed root',
+        roots([found(1), { result: { value: false } }]),
+        'elsewhere',
+      ],
       [
         'there, on the element with nothing in its closed root focused',
         roots([{ result: { value: true } }]),

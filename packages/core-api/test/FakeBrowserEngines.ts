@@ -137,11 +137,12 @@ export class FakeBrowserPage implements BrowserPage {
     return Ok(typeof this.framed === 'string' ? { address: this.framed } : this.framed);
   }
 
-  /** As the page answers a look at its focus: true is on it, 'inside' inside it, anything else elsewhere. */
+  /** As the page answers a look at its focus: true is on it, 'within' and 'inside' inside it, anything else elsewhere. */
   async focusSight(expression: string): Promise<Result<PageFocus, BrowserFailure>> {
     const [seen, failure] = await this.ran('focusSight', expression);
     if (failure) return Fail(failure);
-    return Ok(seen === true ? 'there' : seen === 'inside' ? 'inside' : 'elsewhere');
+    if (seen === 'within' || seen === 'inside') return Ok(seen);
+    return Ok(seen === true ? 'there' : 'elsewhere');
   }
 
   async holdFocus() {
