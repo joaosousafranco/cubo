@@ -5,7 +5,11 @@ import { Injectable } from '@nestjs/common';
 import type { FrameScripts } from '../../../domain/models/Browser';
 import { PageStartScript } from '../../../domain/ports/PageStartScript';
 
-/** How long a hold lasts at most: a tab takes keys again whatever became of its release. */
+/**
+ * How long a hold lasts at most. A key is held by its own time, so a tab takes keys again whatever became of its release.
+ * Text is counted off by timers, which do not run in a frame that runs no script: one whose release was lost takes no
+ * text until it is loaded again.
+ */
 export const HOLD_MS = 5000;
 
 /**

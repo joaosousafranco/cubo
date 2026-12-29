@@ -20,6 +20,7 @@ import { ProfileHolders } from '../../../adapters/chrome-process/ProfileHolders'
 import { NodeProcesses } from '../../../adapters/node-processes/NodeProcesses';
 import { QuietRemover } from '../../../adapters/quiet-remover/QuietRemover';
 import type { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
+import type { BrowserTab } from '../../../domain/models/Browser';
 import type { Floor } from '../../../domain/models/Floor';
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
 import type {
@@ -48,6 +49,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   let folder: string;
   let browsers: FloorBrowsers;
   let tools: Map<string, OfficeTool>;
+  const events = new RecordingEvents();
   /** What the person was asked, and what the page does while they read it. */
   let asked: { title: string; detail: string; live: LiveAction | undefined }[] = [];
   let whileAsked: (() => Promise<unknown>) | undefined;
@@ -119,6 +121,28 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
     });
   };
 
+  /** Follows a running browser, and waits until the office says it shows its page. */
+  const followed = async (key: string, endpoint: string): Promise<BrowserTab> => {
+    const before = browsers.list('floor-1').length;
+    let show: (tab: BrowserTab) => void = () => undefined;
+    const shown = new Promise<BrowserTab>((resolve) => (show = resolve));
+    const publish = vi.spyOn(events, 'publish').mockImplementation(() => {
+      const tab = browsers.list('floor-1')[before];
+      if (tab) show(tab);
+    });
+    const [, unfollowed] = await browsers.follow(
+      'floor-1',
+      key,
+      endpoint,
+      { kind: 'agent', taskId: 'task-1', name: 'Ada' },
+      'testRun',
+    );
+    if (unfollowed) throw new Error(unfollowed.message);
+    const tab = await shown;
+    publish.mockRestore();
+    return tab;
+  };
+
   const call = async (name: string, input: unknown = {}) => {
     const reply = await tools.get(name)?.call({ taskId: 'task-1' }, input);
     return reply?.isError ? `ERROR ${reply.text}` : reply;
@@ -165,7 +189,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         listeningOffice(),
         new KeyGuard(),
       ),
-      new RecordingEvents(),
+      events,
       new SequentialIds(),
       new FixedClock(),
       mock<OfficeDataFolder>({
@@ -2641,23 +2665,7 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
         const [launched, unlaunched] = await processes.launch(chrome!, join(folder, 'loading'));
         if (unlaunched) throw new Error(unlaunched.message);
         launch = launched;
-        const before = browsers.list('floor-1').length;
-        const [, unfollowed] = await browsers.follow(
-          'floor-1',
-          'loading',
-          launch.endpoint,
-          { kind: 'agent', taskId: 'task-1', name: 'Ada' },
-          'testRun',
-        );
-        if (unfollowed) throw new Error(unfollowed.message);
-        tab = await vi.waitFor(
-          () => {
-            const followed = browsers.list('floor-1')[before];
-            if (!followed) throw new Error('no page yet');
-            return followed;
-          },
-          { timeout: 4_000, interval: 10 },
-        );
+        tab = await followed('loading', launch.endpoint);
       });
 
       afterAll(async () => {
@@ -2907,46 +2915,37 @@ onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent 
       const process = new ChromeProcess(new ProfileHolders(new NodeProcesses()));
       const [launch, unlaunched] = await process.launch(chrome!, join(folder, 'followed'));
       if (unlaunched) throw new Error(unlaunched.message);
-      const [, unfollowed] = await browsers.follow(
-        'floor-1',
-        'followed',
-        launch.endpoint,
-        { kind: 'agent', taskId: 'task-1', name: 'Ada' },
-        'testRun',
-      );
-      if (unfollowed) throw new Error(unfollowed.message);
-      const tab = await vi.waitFor(
-        () => {
-          const [, second] = browsers.list('floor-1');
-          if (!second) throw new Error('no page yet');
-          return second;
-        },
-        { timeout: 4_000, interval: 10 },
-      );
-      await browsers.evaluate(
-        tab.id,
-        `document.body.innerHTML = '<a id="cuboKeys"></a><button id="a">Pay</button><button id="b">Delete</button>';
+      try {
+        const tab = await followed('followed', launch.endpoint);
+        await browsers.evaluate(
+          tab.id,
+          `document.body.innerHTML = '<a id="cuboKeys"></a><button id="a">Pay</button><button id="b">Delete</button>';
 window.heard = [];
 addEventListener('click', (event) => heard.push(event.target.id), true);
 document.getElementById('a').focus()`,
-      );
-      const input = browsers.input.bind(browsers);
-      let moved = false;
-      vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
-        if (!moved) await browsers.evaluate(tab.id, `document.getElementById('b').focus()`);
-        moved = true;
-        return input(id, sent);
-      });
+        );
+        const input = browsers.input.bind(browsers);
+        let moved = false;
+        vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
+          if (!moved) await browsers.evaluate(tab.id, `document.getElementById('b').focus()`);
+          moved = true;
+          return input(id, sent);
+        });
 
-      // Act
-      const pressed = await call('web_press', { key: 'Enter', tab: tab.number });
-      const [heard] = await browsers.evaluate(tab.id, 'heard');
-      await browsers.release('followed');
-      launch.stop();
-      await launch.exited;
+        // Act
+        const pressed = await call('web_press', { key: 'Enter', tab: tab.number });
+        const [heard] = await browsers.evaluate(tab.id, 'heard');
 
-      // Assert
-      expect([pressed, heard]).toEqual([expect.stringMatching(/^ERROR Enter was not pressed/), []]);
+        // Assert
+        expect([pressed, heard]).toEqual([
+          expect.stringMatching(/^ERROR Enter was not pressed/),
+          [],
+        ]);
+      } finally {
+        await browsers.release('followed');
+        launch.stop();
+        await launch.exited;
+      }
     });
 
     const DELEGATING = `<div id="w" role="textbox" tabindex="0" aria-label="Note"><textarea></textarea><input></div>
