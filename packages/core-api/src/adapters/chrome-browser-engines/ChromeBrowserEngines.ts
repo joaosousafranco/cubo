@@ -413,7 +413,22 @@ class ChromePage implements BrowserPage {
     const target = this.fields
       .list(all, 'targetInfos')
       .find((each) => this.fields.text(each, 'targetId') === frameId);
-    return Ok(target && { address: this.fields.text(target, 'url') });
+    if (!target) return Ok(undefined);
+    const address = this.fields.text(target, 'url');
+    // Cubo's own browser is attached to its frames already, so only a followed one leaves one out of every tree.
+    const loader = this.followed ? await this.loaderOf(frameId) : '';
+    return Ok(loader ? { address, loader } : { address });
+  }
+
+  /** The document a frame of another site has loaded, attached to for the length of this one look. */
+  private async loaderOf(targetId: string): Promise<string> {
+    const [attached] = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const sessionId = this.fields.text(attached ?? {}, 'sessionId');
+    if (!sessionId) return '';
+    const [tree] = await this.send('Page.getFrameTree', {}, sessionId);
+    await this.cdp.send('Target.detachFromTarget', { sessionId });
+    const frame = this.fields.record(this.fields.record(tree ?? {}, 'frameTree'), 'frame');
+    return this.fields.text(frame, 'loaderId');
   }
 
   private frameIn(tree: Fields, frameId: string): Fields | undefined {

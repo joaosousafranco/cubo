@@ -2240,6 +2240,8 @@ describe('ChromeBrowserEngines', () => {
       return socket;
     }
 
+    const PAGE = { sessionId: 'session-1' };
+
     const addressIn = async (socket: FakeCdpSocket) => {
       const { page } = await aPage(socket);
       return page.framedAddress('ELEMENT');
@@ -2285,6 +2287,73 @@ describe('ChromeBrowserEngines', () => {
       // Assert
       expect([shown, failure]).toEqual([address, undefined]);
     });
+
+    it.each<[string, Replies, object]>([
+      [
+        'with the document its own tree names',
+        {},
+        { address: 'https://apart.example/', loader: 'loaded-2' },
+      ],
+      [
+        'by its address alone, when it cannot be attached to',
+        { 'Target.attachToTarget': (params) => (params.targetId === 'apart' ? {} : PAGE) },
+        { address: 'https://apart.example/' },
+      ],
+    ])(
+      'is read in a followed browser, for a frame in no tree of the page, %s',
+      async (_case, replies, expected) => {
+        // Arrange
+        const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+          const scripted = replies[call.method];
+          if (scripted) return typeof scripted === 'function' ? scripted(call.params) : scripted;
+          if (call.method === 'Target.getTargets')
+            return {
+              targetInfos: [
+                { targetId: 'theirs', type: 'page' },
+                { targetId: 'apart', type: 'iframe', url: 'https://apart.example/' },
+              ],
+            };
+          if (call.method === 'Target.attachToTarget')
+            return call.params.targetId === 'apart' ? { sessionId: 'look' } : PAGE;
+          if (call.method === 'Page.createIsolatedWorld') return { executionContextId: 1 };
+          if (call.method === 'Runtime.enable')
+            socket.emit(
+              'Runtime.executionContextCreated',
+              {
+                context: {
+                  id: 1,
+                  uniqueId: 'unique',
+                  name: 'cubo',
+                  auxData: { type: 'isolated', frameId: 'theirs' },
+                },
+              },
+              'session-1',
+            );
+          if (call.method === 'Runtime.evaluate') return { result: { objectId: 'element' } };
+          if (call.method === 'DOM.describeNode') return { node: { frameId: 'apart' } };
+          if (call.method === 'Page.getFrameTree' && call.sessionId === 'look')
+            return { frameTree: { frame: { id: 'apart', loaderId: 'loaded-2' } } };
+          return {};
+        });
+        let followed: BrowserPage | undefined;
+        const engines = enginesWith({ connect: async () => Ok(socket) });
+        await engines.connect('ws://127.0.0.1:9/x', {
+          ...listener(),
+          opened: (page) => {
+            followed = page;
+          },
+        });
+
+        // Act
+        const [shown] = await followed!.framedAddress('ELEMENT');
+
+        // Assert
+        expect([shown, onSession(socket, 'Target.detachFromTarget')]).toEqual([
+          expected,
+          'loader' in expected ? [{ params: { sessionId: 'look' }, sessionId: undefined }] : [],
+        ]);
+      },
+    );
 
     it.each<[string, Replies]>([
       ['the page has no world of the office’s', { 'Page.createIsolatedWorld': { error: 'gone' } }],

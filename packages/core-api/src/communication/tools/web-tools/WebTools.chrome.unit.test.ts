@@ -2970,6 +2970,45 @@ onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent 
         },
       );
 
+      it('sends no key when a frame of another site loads its address again after it was last read', async () => {
+        // Arrange
+        served.set(
+          '/again',
+          `<input id="i"><script>
+addEventListener('keydown', () => top.postMessage('reached', '*'), true);
+onmessage = ({ data }) => data === 'focus' && (focus(), i.focus(), top.postMessage('ready', '*'));
+</script>`,
+        );
+        await openThere(`<iframe src="${at('a.localhost', '/again')}"></iframe>${SITE}`);
+        const focused = `new Promise((done) => {
+  addEventListener('message', ({ data }) => data === 'ready' && done());
+  window[0].postMessage('focus', '*');
+})`;
+        await inTab(focused);
+        const hold = browsers.hold.bind(browsers);
+        vi.spyOn(browsers, 'hold').mockImplementationOnce(async (...held) => {
+          await inTab(`new Promise((done) => {
+  const frame = document.querySelector('iframe');
+  frame.onload = () => done(true);
+  frame.src = frame.src;
+})`);
+          await inTab(focused);
+          return hold(...held);
+        });
+
+        // Act
+        const pressed = await call('web_press', { key: 'Enter', tab: tab.number });
+        const reached = await inTab(
+          'new Promise((done) => setTimeout(() => done(out.textContent)))',
+        );
+
+        // Assert
+        expect([pressed, reached]).toEqual([
+          expect.stringContaining('no longer in a frame showing what was approved'),
+          '',
+        ]);
+      });
+
       it.each([3, 4])(
         'does not refuse a key on a page with frames %i sites deep',
         async (depth) => {
