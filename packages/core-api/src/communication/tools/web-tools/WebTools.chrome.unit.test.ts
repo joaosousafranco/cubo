@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { build } from 'vite';
 import { aFloor } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -51,6 +51,8 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   let refusing: RegExp | undefined;
   /** A script a test asked to run before the act, that has not run. */
   let unrun: string | undefined;
+  /** Zooms the page as a pinch does, over the socket the engine uses. */
+  let zoom: (scale: number) => void = () => undefined;
 
   /** Opens a page in the file's one tab, outlines it, and forgets what was asked on the way. */
   const show = async (html: string) => {
@@ -120,12 +122,40 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
 
   beforeAll(async () => {
     folder = mkdtempSync(join(tmpdir(), 'xpo-web-tools-'));
+    const sockets = new CdpSockets();
+    const open = sockets.open.bind(sockets);
+    sockets.open = async (endpoint) => {
+      const [socket, failure] = await open(endpoint);
+      if (failure) return Fail(failure);
+      const send = socket.send.bind(socket);
+      // Numbers no call of the engine's has.
+      let id = 0;
+      let tab: string | undefined;
+      socket.send = (text) => {
+        const { method, sessionId } = JSON.parse(text) as { method: string; sessionId?: string };
+        // The session of the file's one tab: the first page the engine turns on.
+        if (method === 'Page.enable' && !tab) {
+          tab = sessionId;
+          zoom = (scale) =>
+            send(
+              JSON.stringify({
+                id: --id,
+                sessionId,
+                method: 'Emulation.setPageScaleFactor',
+                params: { pageScaleFactor: scale },
+              }),
+            );
+        }
+        send(text);
+      };
+      return Ok(socket);
+    };
     browsers = new FloorBrowsers(
       new InMemoryRepository<Floor>([aFloor()]),
       new ChromeBrowserEngines(
         new ChromeLocations(),
         new ChromeProcess(new ProfileHolders(new NodeProcesses())),
-        new CdpSockets(),
+        sockets,
         new QuietRemover(),
         new CdpFields(),
         listeningOffice(),
@@ -1433,6 +1463,100 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
     expect(ran).toMatchObject({
       isError: false,
       text: expect.stringMatching(/^false\n\n.*"Sure\?"$/s),
+    });
+  });
+
+  describe('in a page zoomed by a pinch', () => {
+    /** A button to click and, where a press meant for it lands once the page is moved aside, another. */
+    const FAR = `<meta name="viewport" content="width=device-width"><body style="margin:0">
+<button style="position:absolute;left:500px;top:400px;width:100px;height:40px" onclick="document.title='SAVED'">Save</button>
+<button id="delete" style="position:absolute;left:700px;top:450px;width:200px;height:200px" onclick="document.title='DELETED'">Delete</button>`;
+    const painted =
+      'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))';
+    /** Zooms in and moves what is seen aside, as a person looking closer does. */
+    const zoomAside = async () => {
+      zoom(2);
+      await change(painted)();
+      await change(
+        `document.getElementById('delete').scrollIntoView({ block: 'center', inline: 'center' })`,
+      )();
+      await change(painted)();
+    };
+    const state = async () =>
+      (
+        await change(
+          '[document.title, visualViewport.offsetLeft > 0 || visualViewport.offsetTop > 0]',
+        )()
+      )[0];
+
+    afterEach(async () => {
+      zoom(1);
+      await change(painted)();
+    });
+
+    it.each<[string, string]>([
+      ['web_click', 'Nothing was clicked'],
+      ['web_hover', 'The pointer was not moved'],
+    ])('%s refuses before the pointer moves', async (tool, said) => {
+      // Arrange
+      await show(FAR);
+      const ref = await refOf('Save');
+      await zoomAside();
+      const input = vi.spyOn(browsers, 'input');
+
+      // Act
+      const reply = await call(tool, { ref });
+
+      // Assert
+      expect([reply, asked, input.mock.calls, await state()]).toEqual([
+        expect.stringContaining(said),
+        [],
+        [],
+        ['', true],
+      ]);
+    });
+
+    it('refuses a click when the page is zoomed while the person is asked', async () => {
+      // Arrange
+      await show(FAR);
+      const ref = await refOf('Save');
+      const input = vi.spyOn(browsers, 'input');
+      let moved = 0;
+      whileAsked = async () => {
+        await zoomAside();
+        moved = input.mock.calls.length;
+      };
+
+      // Act
+      const reply = await call('web_click', { ref });
+
+      // Assert
+      expect([reply, input.mock.calls.length - moved, await state()]).toEqual([
+        expect.stringContaining('Nothing was clicked'),
+        0,
+        ['', true],
+      ]);
+    });
+
+    it('lets go off the page when the press lands on something else', async () => {
+      // Arrange
+      await show(FAR);
+      const ref = await refOf('Save');
+      const input = browsers.input.bind(browsers);
+      vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
+        // Zoomed with no time left to look: between the last look and the press.
+        if (sent.kind === 'mouse' && sent.type === 'mousePressed') await zoomAside();
+        return input(id, sent);
+      });
+
+      // Act
+      const reply = await call('web_click', { ref });
+
+      // Assert
+      expect([reply, await state()]).toEqual([
+        expect.stringContaining('the click did not happen'),
+        ['', true],
+      ]);
     });
   });
 

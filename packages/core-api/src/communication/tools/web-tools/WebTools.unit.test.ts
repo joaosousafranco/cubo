@@ -84,7 +84,7 @@ function answering(page: FakeBrowserPage, answers: Answers) {
     const answer =
       command.do in answers
         ? answers[command.do]
-        : ['ready', 'arm'].includes(command.do)
+        : ['ready', 'arm', 'placed'].includes(command.do)
           ? true
           : undefined;
     const said = typeof answer === 'function' ? answer(command) : answer;
@@ -3113,6 +3113,84 @@ describe('WebTools, what a click lands on', () => {
 
     // Assert
     expect([reply.isError, presses(page)]).toEqual([true, []]);
+  });
+
+  const ZOOMED = (done: string) =>
+    refused(
+      `The page is zoomed in and moved aside on the screen, so the pointer would not land on the element. ${done} ` +
+        'Ask the user to zoom the page back out, then try again.',
+    );
+
+  it.each<[string, string]>([
+    ['web_click', 'Nothing was clicked.'],
+    ['web_hover', 'The pointer was not moved.'],
+  ])('%s does not move the pointer on a page zoomed and moved aside', async (tool, done) => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: { ...PAY, shifted: true } });
+
+    // Act
+    const reply = await call(tool, { ref: 3 });
+
+    // Assert
+    expect([reply, asked, mouse(page)]).toEqual([ZOOMED(done), [], []]);
+  });
+
+  it('presses nothing when the page is zoomed while the person is asked', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: PAY, placed: false });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, presses(page)]).toEqual([ZOOMED('Nothing was clicked.'), []]);
+  });
+
+  it('presses nothing when the page cannot say where it is once the person has answered', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: PAY, placed: 'no' });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.isError, presses(page)]).toEqual([true, []]);
+  });
+
+  it.each<[string, boolean[], boolean, string, number]>([
+    ['the press', [false], false, 'Nothing was clicked.', 0],
+    ['the second press', [true, false], true, 'The second click was not made.', 2],
+  ])('looks again right before %s', async (_case, placed, double, done, made) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: PAY, arm: looks(...placed) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3, double });
+
+    // Assert
+    expect([reply, presses(page).length]).toEqual([ZOOMED(done), made]);
+  });
+
+  it('releases away, and says it did not click, when the press landed on something else', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: whileDown({ ...PAY, strayed: true }) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, presses(page)]).toEqual([
+      refused(
+        'The press landed on something other than the element, so the click did not happen. What the page does on a ' +
+          'press alone may already have happened there. Take a new web_snapshot.',
+      ),
+      AWAY,
+    ]);
   });
 
   it('says why the browser could not press the button', async () => {

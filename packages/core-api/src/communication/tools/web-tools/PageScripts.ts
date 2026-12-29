@@ -19,8 +19,10 @@ export type PageCommand =
       /** After the browser typed: what it was asked to put there, to say whether the element holds it. */
       readonly typed?: { readonly text: string; readonly clear: boolean };
     }
-  /** Forgets where the last press landed, so the next one is recorded. */
+  /** Forgets where the last press landed, so the next one is recorded; says whether the page is still `placed`. */
   | { readonly do: 'arm' }
+  /** Whether what is seen of the page starts where the page does, so the pointer lands where it is sent. */
+  | { readonly do: 'placed' }
   | { readonly do: 'focus'; readonly ref: number; readonly clear: boolean }
   /** Focuses a plain or date-like field and puts the text in it, when it still is what `fingerprint` was taken from. */
   | {
@@ -713,6 +715,15 @@ export class PageScripts {
       return mark;
     };
 
+    /**
+     * Whether a pinch zoomed the page and moved what is seen aside: the pointer is sent to a place on the screen, and
+     * elements are read where they are in the page.
+     */
+    const shifted = (): boolean => {
+      const view = window.visualViewport;
+      return !!view && (view.offsetLeft !== 0 || view.offsetTop !== 0);
+    };
+
     /** What the element with a number is now, where it is and what an action on it would reach. */
     const point = (
       ref: number,
@@ -776,6 +787,9 @@ export class PageScripts {
         ...(how.typed ? { holds: typedIn(element, how.typed) } : {}),
         ...(blocked ? { blocked: true } : {}),
         ...(landed ? { landed: true } : {}),
+        // Pressed, and not on the element, though nothing lies over it: the press went elsewhere than it was sent.
+        ...(pressed instanceof Element && !landed && !covered ? { strayed: true } : {}),
+        ...(shifted() ? { shifted: true } : {}),
         ...(focused && chainOf(focused).includes(element) ? { focused: true } : {}),
         x,
         y,
@@ -788,7 +802,9 @@ export class PageScripts {
       case 'arm':
         listen();
         Reflect.set(globalThis, 'cuboPressed', undefined);
-        return true;
+        return !shifted();
+      case 'placed':
+        return !shifted();
       case 'snapshot': {
         for (const element of marked()) element.removeAttribute(REF);
         next = 1;

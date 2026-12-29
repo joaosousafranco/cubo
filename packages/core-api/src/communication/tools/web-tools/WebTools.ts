@@ -110,6 +110,10 @@ const pointShape = z.union([
     blocked: z.boolean().optional(),
     /** The press made just before landed on the element. */
     landed: z.boolean().optional(),
+    /** The press made just before landed on something else, with nothing over the element. */
+    strayed: z.boolean().optional(),
+    /** The page is zoomed and moved aside, so the pointer would not land where it is sent. */
+    shifted: z.boolean().optional(),
     focused: z.boolean().optional(),
     /** Given to a read made before typing or choosing. */
     fingerprint: z.string().optional(),
@@ -174,6 +178,8 @@ type Point = Read & {
   readonly focused?: boolean | undefined;
   readonly blocked?: boolean | undefined;
   readonly landed?: boolean | undefined;
+  readonly strayed?: boolean | undefined;
+  readonly shifted?: boolean | undefined;
   readonly fingerprint?: string | undefined;
   readonly fillable?: boolean | undefined;
   readonly identity?: string | undefined;
@@ -403,15 +409,17 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const [point, missing] = await this.pointed(open, at, CLICK);
           if (missing) return Fail(missing);
+          if (point.shifted) return Fail(this.zoomed('Nothing was clicked.'));
           // Before the pointer moves: in a tab behind another, without the focus, the first move takes seconds.
           const [, unheld] = await this.focusHeld(open);
           if (unheld) return Fail(unheld);
           // Read under the pointer before the first question, so a button that changes on hover is asked about once.
           const [hovered, adrift] = await this.clickable(open, at, point);
           if (adrift) return Fail(adrift);
-          const card = (on: Point, again: string) => {
+          const card = async (on: Point, again: string) => {
             const { label } = this.named(on, point);
-            return this.allowed(taskId, `Click in browser tab ${open.number}${again}`, label, {
+            const title = `Click in browser tab ${open.number}${again}`;
+            const [, denied] = await this.allowed(taskId, title, label, {
               tool: 'web_click',
               input: {
                 address: on.url ?? open.url,
@@ -421,6 +429,8 @@ export class WebTools extends ToolFamily {
               },
               ...this.pageOf(on, open),
             });
+            // The person may have zoomed the page while they were asked.
+            return denied ? Fail(denied) : this.placed(open);
           };
           const [, denied] = await card(hovered, '');
           if (denied) return Fail(denied);
@@ -454,6 +464,7 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const [point, missing] = await this.pointed(open, at);
           if (missing) return Fail(missing);
+          if (point.shifted) return Fail(this.zoomed('The pointer was not moved.'));
           const [, failure] = await this.inputs(open, [this.move(point)]);
           return failure ? Fail(failure) : Ok(`The pointer is over ${point.label}.`);
         },
@@ -889,14 +900,19 @@ export class WebTools extends ToolFamily {
             'The page changed after the first click, so the second click was not made. Take a new web_snapshot.',
           ),
         );
-      const [, unarmed] = await this.ask(open, { do: 'arm' }, z.boolean());
+      const [placed, unarmed] = await this.ask(open, { do: 'arm' }, z.boolean());
       if (unarmed) return Fail(unarmed);
+      if (!placed) {
+        const unmade = clickCount > 1 ? 'The second click was not made.' : 'Nothing was clicked.';
+        return Fail(this.zoomed(unmade));
+      }
       const [, unpressed] = await this.inputs(open, [
         this.button('mousePressed', target, clickCount),
       ]);
       if (unpressed) return Fail(unpressed);
       const now = await this.underPress(open, at, target);
-      const reaches = now !== undefined && !now.blocked && this.sameRoute(target, now);
+      const reaches =
+        now !== undefined && !now.strayed && !now.blocked && this.sameRoute(target, now);
       const under = now !== undefined && this.covered(now);
       const cameOver =
         !reaches &&
@@ -913,6 +929,13 @@ export class WebTools extends ToolFamily {
       if (failure) return Fail(failure);
       if (!reaches && !cameOver) {
         const what = clickCount > 1 ? 'the second click' : 'the click';
+        if (now?.strayed)
+          return Fail(
+            new ToolRefusal(
+              `The press landed on something other than the element, so ${what} did not happen. What the page does ` +
+                'on a press alone may already have happened there. Take a new web_snapshot.',
+            ),
+          );
         return Fail(
           new ToolRefusal(
             now !== undefined && target.link !== undefined && now.link !== target.link
@@ -1009,6 +1032,20 @@ export class WebTools extends ToolFamily {
     const route = ({ url, link, form, control, unread }: Read) =>
       JSON.stringify([url, link, form, control, unread ?? []]);
     return route(approved) === route(now);
+  }
+
+  /** Refuses a pointer that would land elsewhere than the element it is meant for. */
+  private zoomed(done: string): ToolRefusal {
+    return new ToolRefusal(
+      `The page is zoomed in and moved aside on the screen, so the pointer would not land on the element. ${done} ` +
+        'Ask the user to zoom the page back out, then try again.',
+    );
+  }
+
+  private async placed(open: BrowserTab): Promise<Result<void, ToolRefusal>> {
+    const [placed, failure] = await this.ask(open, { do: 'placed' }, z.boolean());
+    if (failure) return Fail(failure);
+    return placed ? Ok(undefined) : Fail(this.zoomed('Nothing was clicked.'));
   }
 
   /** Puts the pointer over an element and reads it as it then is; a page may move it, or change it, under the pointer. */

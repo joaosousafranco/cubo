@@ -2337,6 +2337,43 @@ describe('onPage, where a press lands', () => {
     expect(read().landed).toBeUndefined();
   });
 
+  it.each<[string, string, string, boolean | undefined]>([
+    ['on something else, nothing lying over the element', 'p', 'button', true],
+    ['on the element', 'button', 'button', undefined],
+    ['on what lies over the element', 'p', 'p', undefined],
+  ])('says whether a press went elsewhere: %s', (_case, on, at, strayed) => {
+    // Arrange
+    show(PAGE);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => document.querySelector(at),
+    });
+    const { press } = armed();
+
+    // Act
+    press(on);
+
+    // Assert
+    expect(read().strayed).toBe(strayed);
+  });
+
+  it.each<[string, number, number, boolean | undefined]>([
+    ['starts where the page does', 0, 0, undefined],
+    ['is moved aside to the right', 230, 0, true],
+    ['is moved down', 0, 242.5, true],
+  ])('says whether the pointer lands where sent: what is seen %s', (_case, left, top, shifted) => {
+    // Arrange
+    show(PAGE);
+    vi.stubGlobal('visualViewport', { offsetLeft: left, offsetTop: top });
+
+    // Act
+    const answers = [onPage({ do: 'arm' }), onPage({ do: 'placed' }), read().shifted];
+    vi.unstubAllGlobals();
+
+    // Assert
+    expect(answers).toEqual([!shifted, !shifted, shifted]);
+  });
+
   it('keeps a button in sight that a menu hides from screen readers as the press opens it', () => {
     // Arrange
     show('<button data-xpo-ref="1">Actions</button>');
