@@ -21,6 +21,7 @@ src/
     pages/<page>/                  routed pages
     i18n/ styles/ theme/
 test/                              app-bindings-overrides.ts, renderWithOffice.tsx, fakes, setup
+vite/                              the build's own plugins, each a class with its test
 ```
 
 Folders are kebab-case, files PascalCase after the class or component they hold, no barrels.
