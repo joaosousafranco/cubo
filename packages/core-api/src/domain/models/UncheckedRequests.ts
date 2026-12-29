@@ -29,11 +29,13 @@ const MCP_TITLE = /^mcp(?:__|\.)\S+$/;
 /** One of the office's web tools, with or without its server's name in front. */
 const OWN_WEB_TOOL = /(?:^|[_.:/-])(web_[a-z]+)$/;
 
-/** A password, passphrase, PIN or code named on a screen's last line: a prompt for one, however the line ends. */
+/** A password, passphrase, PIN or code named on a prompt's line: a prompt for one, however the line ends. */
 const PASSWORD_WORDS =
-  /pass(?:word|wort|phrase|code)|kennwort|contrase(?:ñ|n\u0303|n)a|mot\sde\spasse|palavra-(?:passe|chave)|senha|c(?:ó|o)digo de (?:verifica|seguran)|\bPIN\b|verification code|one-time (?:password|code)|\bOTP\b/i;
-/** Words ordinary output holds too: the line must also end as a prompt does. */
-const SECRET_PROMPT = /(?:\btoken\b|\bsecret\b|api[ _-]?key)[^\n]{0,200}[:?>]$/i;
+  /pass(?:word|wort|code)|pass ?phrase|passwd|kennwort|contrase(?:ñ|n\u0303|n)a|mot\sde\spasse|palavra[- ](?:passe|chave)|(?<![a-z])senha|c(?:ó|o)digo de (?:verifica|seguran)|\bPIN\b|(?:verification|mfa|2fa|two-factor|authentication|security) code|one[- ]time (?:pass(?:word|code)|code)|\bT?OTP\b/i;
+/** Words ordinary output holds too: the line must also end as a prompt does. A name may join them with underscores. */
+const SECRET_PROMPT = /(?:(?<![a-z])(?:token|secret)(?![a-z])|api[ _-]?key)[^\n]{0,200}[:?>]$/i;
+/** A line with nothing but what a prompt is drawn with: the line that asks is above it. */
+const PROMPT_DECORATION = /^[\s\u2500-\u257F>_]*$/;
 
 /** What holds more words of a command than the command itself: its arguments, and keys typed into a tab. */
 const MORE_WORD_KEYS: readonly string[] = [...ARGUMENT_KEYS, 'keys'];
@@ -92,11 +94,12 @@ export class UncheckedRequests {
     return screen !== undefined && typed !== undefined && this.asksForASecret(screen);
   }
 
-  /** Whether the last line a tab shows asks for something secret. */
+  /** Whether the last line a tab shows, under which only a prompt may be drawn, asks for something secret. */
   private asksForASecret(screen: string): boolean {
-    const shown = screen.trimEnd();
-    const last = shown.slice(shown.lastIndexOf('\n') + 1);
-    return PASSWORD_WORDS.test(last) || SECRET_PROMPT.test(last);
+    const asked = screen.split('\n').findLast((line) => !PROMPT_DECORATION.test(line));
+    if (asked === undefined) return false;
+    const line = asked.trimEnd();
+    return PASSWORD_WORDS.test(line) || SECRET_PROMPT.test(line);
   }
 
   /** Whether a command of the request, by the words in it, takes a password or keeps one. */

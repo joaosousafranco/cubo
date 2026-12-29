@@ -205,6 +205,26 @@ describe('UncheckedRequests', () => {
       ['a token prompt that ends in an arrow', typed('token>')],
       ['a secret prompt that ends in an arrow', typed('Client secret >')],
       ['a key prompt that ends in an arrow', typed('Paste your API key > ')],
+      ['a prompt for the pass phrase of a PEM file', typed('Enter PEM pass phrase:')],
+      ['a prompt for the pass phrase of a key', typed('Enter pass phrase for key.pem:')],
+      ['a prompt that shortens password', typed('Enter passwd:')],
+      [
+        'a prompt for the code of a device',
+        typed('Enter MFA code for arn:aws:iam::123456789012:mfa/me:'),
+      ],
+      ['a prompt for a timed code', typed('Enter TOTP:')],
+      ['a prompt for an authentication code', typed('Enter authentication code:')],
+      ['a prompt for a second factor', typed('Two-factor code:')],
+      ['a prompt for a second factor in short', typed('2FA code:')],
+      ['a prompt for a security code', typed('Enter your security code:')],
+      ['a prompt for a code used once', typed('Enter the one time code:')],
+      ['a prompt in Portuguese written as two words', typed('Palavra passe:')],
+      ['a question with the answer on the next line', typed('? Enter your password\n> ')],
+      ['a prompt drawn in a box', typed('◆  Enter your password\n│  _\n└')],
+      ['a prompt for a secret named with underscores', typed('Enter client_secret:')],
+      ['a prompt that is only the name of a token', typed('access_token:')],
+      ['a prompt for a variable that holds a token', typed('Enter GITHUB_TOKEN:')],
+      ['a prompt for a variable named in Portuguese', typed('db_senha:')],
     ])('does not check what is typed at %s', (_case, input) => {
       // Act
       const cause = unchecked.causeFor(aHarness(), input);
@@ -215,6 +235,8 @@ describe('UncheckedRequests', () => {
 
     it.each<[string, ReviewInput]>([
       ['a shell prompt', typed('$ ', { keys: 'ls' })],
+      ['a folder whose name only holds a word for password', typed('~/desenhar $', { keys: 'ls' })],
+      ['a screen of nothing but the marks of a prompt', typed('> ', { keys: 'ls' })],
       ['a password asked for earlier', typed('Password: \nWelcome\n$ ', { keys: 'ls' })],
       ['a screen with nothing typed', typed('Password: ', {})],
       ['output that names a token', typed('Refreshed the token', { keys: 'ls' })],
