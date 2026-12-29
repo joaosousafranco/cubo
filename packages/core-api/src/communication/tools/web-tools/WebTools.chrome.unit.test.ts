@@ -2472,5 +2472,163 @@ addEventListener('keydown', (event) => { heard += 1; event.stopImmediatePropagat
         ['old', ''],
       ]);
     });
+
+    /** A frame that runs no script of its own, with a field in it, named as `named` says. */
+    const still = (named: string) => `new Promise((done) => {
+  const frame = document.createElement('iframe');
+  frame.sandbox = 'allow-same-origin';
+  frame.srcdoc = '${named}<input>';
+  frame.onload = () => {
+    frame.contentWindow.focus();
+    frame.contentDocument.querySelector('input').focus();
+    done();
+  };
+  document.body.append(frame);
+})`;
+    const inFrame = async () =>
+      (
+        await change(
+          "document.querySelector('iframe').contentDocument.querySelector('input').value",
+        )()
+      )[0];
+
+    it.each<[string, string]>([
+      ['made while the key is on its way', ''],
+      ['holding an element named as the guard’s world', '<a id=cuboKeys></a>'],
+    ])('presses nothing into a frame without scripts %s', async (_case, named) => {
+      // Arrange
+      await open(`<button id="a">Pay</button>${RECORD}`);
+      await change(`document.getElementById('a').focus()`)();
+      justBefore(still(named));
+
+      // Act
+      const pressed = await call('web_press', { key: 'x' });
+
+      // Assert
+      expect([JSON.stringify(pressed), await inFrame()]).toEqual([
+        expect.stringMatching(/(x was not pressed|Sent x, but)/),
+        '',
+      ]);
+    });
+
+    it('presses nothing elsewhere on a followed page with an element named as the guard’s world', async () => {
+      // Arrange: a followed browser has no script of the office’s at the start of its documents.
+      const process = new ChromeProcess(new ProfileHolders(new NodeProcesses()));
+      const [launch, unlaunched] = await process.launch(chrome!, join(folder, 'followed'));
+      if (unlaunched) throw new Error(unlaunched.message);
+      const [, unfollowed] = await browsers.follow(
+        'floor-1',
+        'followed',
+        launch.endpoint,
+        { kind: 'agent', taskId: 'task-1', name: 'Ada' },
+        'testRun',
+      );
+      if (unfollowed) throw new Error(unfollowed.message);
+      const tab = await vi.waitFor(
+        () => {
+          const [, second] = browsers.list('floor-1');
+          if (!second) throw new Error('no page yet');
+          return second;
+        },
+        { timeout: 4_000, interval: 10 },
+      );
+      await browsers.evaluate(
+        tab.id,
+        `document.body.innerHTML = '<a id="cuboKeys"></a><button id="a">Pay</button><button id="b">Delete</button>';
+window.heard = [];
+addEventListener('click', (event) => heard.push(event.target.id), true);
+document.getElementById('a').focus()`,
+      );
+      const input = browsers.input.bind(browsers);
+      let moved = false;
+      vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
+        if (!moved) await browsers.evaluate(tab.id, `document.getElementById('b').focus()`);
+        moved = true;
+        return input(id, sent);
+      });
+
+      // Act
+      const pressed = await call('web_press', { key: 'Enter', tab: tab.number });
+      const [heard] = await browsers.evaluate(tab.id, 'heard');
+      await browsers.release('followed');
+      launch.stop();
+      await launch.exited;
+
+      // Assert
+      expect([pressed, heard]).toEqual([expect.stringMatching(/^ERROR Enter was not pressed/), []]);
+    });
+
+    const DELEGATING = `<div id="w" role="textbox" tabindex="0" aria-label="Note"><textarea></textarea><input></div>
+<notes-box aria-label="Own"></notes-box>
+<script>
+w.addEventListener('focus', () => w.querySelector('textarea').focus());
+customElements.define('notes-box', class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open', delegatesFocus: true }).innerHTML = '<textarea></textarea>';
+    this.setAttribute('role', 'textbox');
+  }
+});
+</script>`;
+
+    it.each<[string, string, string]>([
+      ['a box that passes the focus to a field in it', 'Note', "w.querySelector('textarea').value"],
+      [
+        'an element that delegates its focus',
+        'Own',
+        "document.querySelector('notes-box').shadowRoot.firstChild.value",
+      ],
+    ])('types into %s, and presses Enter there', async (_case, name, held) => {
+      // Arrange
+      await open(DELEGATING);
+      const ref = await refOf(name);
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'today', submit: true });
+      const [value] = await change(held)();
+
+      // Assert
+      expect([typed, value]).toEqual([
+        { isError: false, text: expect.stringMatching(/pressed Enter/) },
+        'today\n',
+      ]);
+    });
+
+    it('types nothing once the focus moved to another field inside the box it was read in', async () => {
+      // Arrange
+      await open(DELEGATING);
+      const ref = await refOf('Note');
+      justBefore("w.querySelector('input').focus()");
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'secret' });
+      const [held] = await change("[...w.children].map((each) => each.value).join('')")();
+
+      // Assert
+      expect([typed, held]).toEqual([
+        expect.stringMatching(/^ERROR Nothing was typed into .*so Cubo held the text back/),
+        '',
+      ]);
+    });
+
+    it('names a frame of another site by the address it shows now', async () => {
+      // Arrange: the frame has left the address its element was written with.
+      served.set('/moved', FRAME);
+      await open(`<iframe title="Help" src="${here('/frame')}"></iframe>${RECORD}`);
+      await change(`new Promise((done) => {
+  const frame = document.querySelector('iframe');
+  frame.onload = done;
+  frame.contentWindow.location = '${there('/moved')}';
+})`)();
+      await change(ask('focus'))();
+
+      // Act
+      await call('web_press', { key: 'b' });
+
+      // Assert
+      expect(asked[0]?.detail).toBe(
+        `b → a frame: "Help", anything inside this frame, now showing ${there('/moved')}`,
+      );
+    });
   });
 });
