@@ -26,6 +26,11 @@ export abstract class BrowserPage {
    * change what they read.
    */
   abstract inspect(expression: string): Promise<Result<unknown, BrowserFailure>>;
+  /**
+   * From now on the page has the focus, as one a person is using does: a page without it hears of no field getting the
+   * focus from a script. Nothing changes in a browser that is only followed.
+   */
+  abstract holdFocus(): Promise<Result<void, BrowserFailure>>;
   /** A PNG of what the page shows, in base64. */
   abstract screenshot(): Promise<Result<string, BrowserFailure>>;
   abstract close(): Promise<void>;

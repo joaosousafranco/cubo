@@ -160,6 +160,10 @@ export class FloorBrowsers {
     return this.onPage(tabId, (page) => page.inspect(expression));
   }
 
+  holdFocus(tabId: string): Promise<Result<void, TabFailure>> {
+    return this.onPage(tabId, (page) => page.holdFocus());
+  }
+
   screenshot(tabId: string): Promise<Result<string, TabFailure>> {
     return this.onPage(tabId, (page) => page.screenshot());
   }

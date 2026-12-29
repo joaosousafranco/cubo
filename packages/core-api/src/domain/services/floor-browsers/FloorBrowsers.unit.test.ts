@@ -186,11 +186,22 @@ describe('FloorBrowsers', () => {
         await browsers.evaluate('web-1', 'document.title'),
         await browsers.inspect('web-1', 'location.href'),
         await browsers.screenshot('web-1'),
+        await browsers.holdFocus('web-1'),
       ];
 
       // Assert
       expect({ results: results.map(([value]) => value), calls: engines.page().calls }).toEqual({
-        results: [undefined, undefined, undefined, undefined, undefined, 'value', 'value', 'cG5n'],
+        results: [
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'value',
+          'value',
+          'cG5n',
+          undefined,
+        ],
         calls: [
           'navigate https://example.com',
           'back',
@@ -200,6 +211,7 @@ describe('FloorBrowsers', () => {
           'evaluate document.title',
           'inspect location.href',
           'screenshot',
+          'holdFocus',
         ],
       });
     });
@@ -213,6 +225,7 @@ describe('FloorBrowsers', () => {
       ['evaluate', (b: FloorBrowsers) => b.evaluate('nope', '1')],
       ['inspect', (b: FloorBrowsers) => b.inspect('nope', '1')],
       ['screenshot', (b: FloorBrowsers) => b.screenshot('nope')],
+      ['holdFocus', (b: FloorBrowsers) => b.holdFocus('nope')],
       ['watch', (b: FloorBrowsers) => b.watch('nope', 1, 1, 1, noWatcher)],
       ['close', (b: FloorBrowsers) => b.close('nope')],
     ])('refuses %s for a tab it does not know', async (_name, act) => {

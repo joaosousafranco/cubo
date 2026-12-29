@@ -152,6 +152,34 @@ describe('ChromeBrowserEngines', () => {
     ]);
   });
 
+  it('keeps the focus in a page once asked to, turning it on one time only', async () => {
+    // Arrange
+    const { socket, page } = await aPage();
+
+    // Act
+    const results = [await page.holdFocus(), await page.holdFocus()];
+
+    // Assert
+    expect([results, onSession(socket, 'Emulation.setFocusEmulationEnabled')]).toEqual([
+      [Ok(undefined), Ok(undefined)],
+      [{ params: { enabled: true }, sessionId: 'session-1' }],
+    ]);
+  });
+
+  it('says why a page could not be given the focus, and tries again when asked', async () => {
+    // Arrange
+    const { socket, page } = await aPage(
+      fakeChrome({ 'Emulation.setFocusEmulationEnabled': { error: 'No room' } }),
+    );
+
+    // Act
+    const results = [await page.holdFocus(), await page.holdFocus()];
+
+    // Assert
+    expect(results).toEqual(Array(2).fill(Fail(new BrowserFailure('No room'))));
+    expect(onSession(socket, 'Emulation.setFocusEmulationEnabled')).toHaveLength(2);
+  });
+
   it.each(['Target.createTarget', 'Target.attachToTarget'])(
     'says when %s fails',
     async (method) => {
@@ -1197,6 +1225,21 @@ describe('ChromeBrowserEngines', () => {
         opened: ['app from ? http://localhost:3000/', 'cart from ? http://x/cart'],
         closedPages: [],
       });
+    });
+
+    it('leaves where the focus is in the pages of a browser it only follows', async () => {
+      // Arrange
+      const { engine, socket } = await following();
+      const [page] = await engine!.newPage('http://x/');
+
+      // Act
+      const held = await page?.holdFocus();
+
+      // Assert
+      expect([held, socket.methods()]).toEqual([
+        Ok(undefined),
+        expect.not.arrayContaining(['Emulation.setFocusEmulationEnabled']),
+      ]);
     });
 
     it('leaves a browser it only follows unguarded: it is not the office’s to hold back', async () => {

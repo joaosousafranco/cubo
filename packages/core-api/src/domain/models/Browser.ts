@@ -77,14 +77,15 @@ export const BLANK_PAGE = 'about:blank';
 /** Reads an address typed into a floor's browser as a browser would. */
 @Injectable()
 export class Browser {
-  /**
-   * An address as the reader typed it, as a browser would take it: `example.com` gets https, `localhost:3000` http, and
-   * words that are not an address are searched for.
-   */
+  /** Whether what was typed is searched for, not gone to. */
   searches(typed: string): boolean {
     return this.addressOf(typed) === this.searchFor(typed.trim());
   }
 
+  /**
+   * An address as the reader typed it, as a browser would take it: `example.com` gets https, `localhost:3000` http, and
+   * words that are not an address are searched for.
+   */
   addressOf(typed: string): string {
     const text = typed.trim();
     if (!text) return BLANK_PAGE;

@@ -46,14 +46,14 @@ const NOT_COMPLETED =
 const COVERED = 'covered:';
 const KEPT_CHANGING =
   'The page kept changing what this would act on, so it was not done. Do not try this action again; tell the user.';
+/** What is said of a field that, after typing, does not hold what was approved. */
+const DIFFERS = 'the field holds something different from the text';
 /** A click's reads: a form's address is said only when what is clicked sends it. */
 const CLICK = { click: true } as const;
 /** Off the page: the button let go there clicks nothing. */
 const AWAY = { x: -1, y: -1 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
 const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
-/** The addresses whose login the browser takes apart from the rest: only that of these is left out of a typed one. */
-const WEB_SCHEMES = ['http:', 'https:', 'ftp:', 'ws:', 'wss:'];
 /** What runs, or is read as written, and names no host: a card shows it whole. */
 const AS_WRITTEN = /^(?:javascript|data|mailto|tel|facetime|npm|node|blob|about|file):/i;
 /** `user:password@host`, typed with no scheme. */
@@ -102,6 +102,12 @@ const pointShape = z.union([
     /** The press made just before landed on the element. */
     landed: z.boolean().optional(),
     focused: z.boolean().optional(),
+    /** Given to a read made before typing or choosing. */
+    fingerprint: z.string().optional(),
+    /** A plain field: one script can put the text in it. */
+    fillable: z.boolean().optional(),
+    /** Given with the fingerprint: the same element answers the same, and no other does. */
+    identity: z.string().optional(),
     ...seenShape,
   }),
 ]);
@@ -112,13 +118,28 @@ const focusedShape = z.object({
   unread: unreadShape,
   ...seenShape,
 });
-const selectShape = z.object({
-  found: z.boolean(),
-  chosen: z.array(z.string()),
-  missing: z.array(z.string()),
-  /** Choices that show as one option and are the value of another. */
-  split: z.array(z.string()).optional(),
-});
+/** How a script that compares and acts in one go ended. */
+const actedShape = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.literal('done'),
+    chosen: z.array(z.string()).default([]),
+    missing: z.array(z.string()).default([]),
+    /** Choices that show as one option and are the value of another. */
+    split: z.array(z.string()).optional(),
+    /** Choices that are disabled options. */
+    disabled: z.array(z.string()).optional(),
+    /** The page changed the choice as it was made. */
+    undone: z.boolean().optional(),
+    /** The page replaced or removed the list, so what is chosen could not be read. */
+    unconfirmed: z.boolean().optional(),
+    /** After typing: the field holds the text asked for. */
+    held: z.boolean().default(true),
+  }),
+  z.object({ outcome: z.literal('nothing'), number: z.boolean().optional() }),
+  z.object({ outcome: z.literal('changed'), now: pointShape }),
+  z.object({ outcome: z.literal('unfocused') }),
+  z.object({ outcome: z.literal('uneditable') }),
+]);
 
 type Seen = { readonly [Field in keyof typeof seenShape]?: string | undefined };
 
@@ -136,7 +157,28 @@ type Point = Read & {
   readonly focused?: boolean | undefined;
   readonly blocked?: boolean | undefined;
   readonly landed?: boolean | undefined;
+  readonly fingerprint?: string | undefined;
+  readonly fillable?: boolean | undefined;
+  readonly identity?: string | undefined;
 };
+
+/**
+ * How far typing got with a field: its text is in, it has the focus and waits for the text the browser's way, or it is not
+ * what was approved. `differs` marks a field that holds something different from the text.
+ */
+type Typing = {
+  readonly read: Point;
+  readonly how: 'approved' | 'typed' | 'focused' | 'changed';
+  readonly differs?: boolean;
+};
+
+/** A drop-down as last read, and what was chosen in it. */
+type Chosen = {
+  readonly read: Point;
+  readonly done: Extract<z.output<typeof actedShape>, { outcome: 'done' }>;
+};
+/** A drop-down with nothing chosen in it: it is not what was approved, or not asked yet. */
+type Choice = Chosen | { readonly read: Point; readonly done?: never };
 
 /**
  * How a click ended: as usual, with something over the element that came there as it was pressed, or with something over
@@ -329,6 +371,9 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const [point, missing] = await this.pointed(open, at, CLICK);
           if (missing) return Fail(missing);
+          // Before the pointer moves: in a tab behind another, without the focus, the first move takes seconds.
+          const [, unheld] = await this.focusHeld(open);
+          if (unheld) return Fail(unheld);
           // Read under the pointer before the first question, so a button that changes on hover is asked about once.
           const [hovered, adrift] = await this.clickable(open, at, point);
           if (adrift) return Fail(adrift);
@@ -396,7 +441,7 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { ref: at, text, append, submit, tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
-          const [point, missing] = await this.pointed(open, at);
+          const [point, missing] = await this.pointed(open, at, { act: true });
           if (missing) return Fail(missing);
           const card = (on: Point, title: string) =>
             this.allowed(taskId, title, `${on.label}: ${text}`, {
@@ -413,30 +458,38 @@ export class WebTools extends ToolFamily {
             });
           const [, denied] = await card(point, `Type in browser tab ${open.number}`);
           if (denied) return Fail(denied);
-          const [field, unready] = await this.landed(
-            point,
-            () => this.focusedField(open, at, point.label, !append),
-            (on, now) => this.sameRead(on, now),
-            (on) => card(on, `Type in browser tab ${open.number}${CHANGED}`),
+          const [, unheld] = await this.focusHeld(open);
+          if (unheld) return Fail(unheld);
+          const [typing, unready] = await this.landed<Typing>(
+            { read: point, how: 'approved' },
+            ({ read }) =>
+              read.fillable
+                ? this.filled(open, at, read, text, !append)
+                : this.focusedFor(open, at, read, !append),
+            (_, { how }) => how !== 'changed',
+            ({ read }) => card(read, `Type in browser tab ${open.number}${CHANGED}`),
           );
           if (unready) return Fail(unready);
-          const typing: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
-          const [, failure] = await this.inputs(open, typing);
-          if (failure) return Fail(failure);
-          if (!submit) return Ok(`Typed into ${field.label}.`);
-          // Enter is an action of its own: what the field now holds has changed, but not where it may send it.
-          const [, held] = await this.landed(
-            field,
-            () => this.stillHolding(open, at),
-            (on, now) => this.sameRoute(on, now),
-            (on) => card(on, `Press Enter in browser tab ${open.number}${CHANGED}`),
-          );
-          if (held)
-            return Fail(new ToolRefusal(`Typed, but Enter was not pressed. ${held.message}`));
-          const [, unsent] = await this.inputs(open, this.keys.enter);
-          return unsent
-            ? Fail(unsent)
-            : Ok(`Typed into ${field.label} and pressed Enter. ${await this.settled(open)}`);
+          const { read: field, how, differs } = typing;
+          // What a script cannot fill takes the text from the browser, wherever its focus is by then.
+          if (how === 'focused') {
+            const typed: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
+            const [, failure] = await this.inputs(open, typed);
+            if (failure) return Fail(failure);
+          }
+          if (!submit)
+            return Ok(
+              differs ? `Typed into ${field.label}, but ${DIFFERS}.` : `Typed into ${field.label}.`,
+            );
+          const [, unsent] = await this.entered(open, at, field, card, differs);
+          if (unsent) return Fail(unsent);
+          const [, failed] = await this.inputs(open, this.keys.enter);
+          return failed
+            ? Fail(failed)
+            : Ok(
+                `Typed into ${field.label} and pressed Enter.${differs ? ` Note that ${DIFFERS}.` : ''} ` +
+                  (await this.settled(open)),
+              );
         },
       }),
       this.define({
@@ -498,7 +551,7 @@ export class WebTools extends ToolFamily {
         run: async ({ taskId }, { ref: at, values, tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
-          const [point, missing] = await this.pointed(open, at);
+          const [point, missing] = await this.pointed(open, at, { act: true });
           if (missing) return Fail(missing);
           const card = (on: Point, again: string) =>
             this.allowed(
@@ -518,34 +571,49 @@ export class WebTools extends ToolFamily {
             );
           const [, denied] = await card(point, '');
           if (denied) return Fail(denied);
-          const [, moved] = await this.landed(
-            point,
-            () => this.pointed(open, at),
-            (on, now) => this.sameRead(on, now),
-            (on) => card(on, CHANGED),
+          const [, unheld] = await this.focusHeld(open);
+          if (unheld) return Fail(unheld);
+          const [choice, moved] = await this.landed<Choice, Chosen>(
+            { read: point },
+            ({ read }) => this.choose(open, at, read, values),
+            (_, now): now is Chosen => now.done !== undefined,
+            ({ read }) => card(read, CHANGED),
           );
           if (moved) return Fail(moved);
-          const [chosen, failure] = await this.ask(
-            open,
-            { do: 'select', ref: at, values },
-            selectShape,
-          );
-          if (failure) return Fail(failure);
+          const { done: chosen, read } = choice;
+          if (chosen.disabled?.length) {
+            return Fail(
+              new ToolRefusal(
+                `${chosen.disabled.join(', ')} is disabled in ${read.label}, so nothing was chosen.`,
+              ),
+            );
+          }
           if (chosen.split?.length) {
             return Fail(
               new ToolRefusal(
-                `${chosen.split.join(', ')} shows as one option of ${point.label} and is the value of another, so ` +
+                `${chosen.split.join(', ')} shows as one option of ${read.label} and is the value of another, so ` +
                   'nothing was chosen. Give the value of the option you mean.',
               ),
             );
           }
           if (chosen.chosen.length === 0 && chosen.missing.length === values.length) {
             return Fail(
-              new ToolRefusal(`${point.label} has none of those options, or is not a drop-down.`),
+              new ToolRefusal(`${read.label} has none of those options, or is not a drop-down.`),
             );
           }
           const left = chosen.missing.length > 0 ? ` Not found: ${chosen.missing.join(', ')}.` : '';
-          return Ok(`Chosen in ${point.label}: ${chosen.chosen.join(', ')}.${left}`);
+          if (chosen.unconfirmed) {
+            return Ok(
+              `The page replaced or removed ${read.label} as the choice was made, so the choice could not be confirmed. ` +
+                `Take a new web_snapshot.${left}`,
+            );
+          }
+          const now = chosen.chosen.join(', ') || 'nothing';
+          return Ok(
+            chosen.undone
+              ? `The page changed the choice in ${read.label} as it was made; chosen now: ${now}.${left}`
+              : `Chosen in ${read.label}: ${now}.${left}`,
+          );
         },
       }),
       this.define({
@@ -677,7 +745,8 @@ export class WebTools extends ToolFamily {
     const rest = typed.replace(/^\s*(?:view-source:\s*)*/i, '');
     const viewed = typed.slice(0, typed.length - rest.length);
     const url = URL.parse(this.browser.addressOf(rest));
-    if (url && WEB_SCHEMES.includes(url.protocol) && (url.username || url.password)) {
+    // A login the browser takes apart from the rest is left out however it is written.
+    if (url && !AS_WRITTEN.test(url.protocol) && (url.username || url.password)) {
       url.username = '';
       url.password = '';
       return `${viewed}${url.href}`;
@@ -799,6 +868,18 @@ export class WebTools extends ToolFamily {
    * An approved action is judged again as it lands: what it acts on is read once more and, when that is not what was
    * approved, asked about again, a few times at most. Answers what it was last read to be, to act on.
    */
+  private landed<T, S extends T>(
+    approved: T,
+    read: (on: T) => Promise<Result<T, ToolRefusal>>,
+    same: (on: T, now: T) => now is S,
+    askAgain: (now: T) => Promise<Result<void, ToolRefusal>>,
+  ): Promise<Result<S, ToolRefusal>>;
+  private landed<T>(
+    approved: T,
+    read: (on: T) => Promise<Result<T, ToolRefusal>>,
+    same: (on: T, now: T) => boolean,
+    askAgain: (now: T) => Promise<Result<void, ToolRefusal>>,
+  ): Promise<Result<T, ToolRefusal>>;
   private async landed<T>(
     approved: T,
     read: (on: T) => Promise<Result<T, ToolRefusal>>,
@@ -873,24 +954,143 @@ export class WebTools extends ToolFamily {
       : { ...now, label: now.label.replace(NAMELESS, (start) => `${start} ${name}`) };
   }
 
+  /** Puts the text in a plain field with one script, which compares and types with nothing in between. */
+  private async filled(
+    open: BrowserTab,
+    at: number,
+    read: Point,
+    text: string,
+    clear: boolean,
+  ): Promise<Result<Typing, ToolRefusal>> {
+    const [answer, failure] = await this.ask(
+      open,
+      { do: 'fill', ref: at, text, clear, fingerprint: read.fingerprint },
+      actedShape,
+    );
+    if (failure) return Fail(failure);
+    if (answer.outcome === 'done') {
+      if (answer.held) return Ok({ read, how: 'typed' });
+      return Ok({ read, how: 'typed', differs: true });
+    }
+    if (answer.outcome === 'nothing') return Fail(this.nothingTyped(read.label, answer.number));
+    if (answer.outcome === 'unfocused') return Fail(this.unfocused(read.label));
+    if (answer.outcome === 'uneditable') return Fail(this.notAField(read.label));
+    const [now, unusable] = this.usable(answer.now, at);
+    return unusable ? Fail(unusable) : Ok({ read: now, how: 'changed' });
+  }
+
+  /** Focuses what no script can fill, an editor or a date field among them, and reads it again. */
+  private async focusedFor(
+    open: BrowserTab,
+    at: number,
+    read: Point,
+    clear: boolean,
+  ): Promise<Result<Typing, ToolRefusal>> {
+    const [field, failure] = await this.focusedField(open, at, read.label, clear);
+    if (failure) return Fail(failure);
+    return Ok({ read: field, how: this.sameRead(read, field) ? 'focused' : 'changed' });
+  }
+
+  /** Chooses with one script, which compares and chooses with nothing in between. */
+  private async choose(
+    open: BrowserTab,
+    at: number,
+    read: Point,
+    values: readonly string[],
+  ): Promise<Result<Choice, ToolRefusal>> {
+    const [answer, failure] = await this.ask(
+      open,
+      { do: 'select', ref: at, values, fingerprint: read.fingerprint },
+      actedShape,
+    );
+    if (failure) return Fail(failure);
+    if (answer.outcome === 'done') return Ok({ read, done: answer });
+    if (answer.outcome === 'uneditable')
+      return Fail(new ToolRefusal(`${read.label} is disabled, so nothing was chosen.`));
+    if (answer.outcome !== 'changed') return Fail(this.pageSilent());
+    const [now, unusable] = this.usable(answer.now, at);
+    return unusable ? Fail(unusable) : Ok({ read: now });
+  }
+
+  /** A tab an agent clicks, types or chooses in has the focus from then on; one it only reads is left as it is. */
+  private async focusHeld(open: BrowserTab): Promise<Result<void, ToolRefusal>> {
+    const [, failure] = await this.browsers.holdFocus(open.id);
+    return failure ? Fail(this.refused(failure)) : Ok(undefined);
+  }
+
+  private nothingTyped(label: string, number: boolean | undefined): ToolRefusal {
+    const why = number
+      ? 'It is a number field, which takes numbers only.'
+      : 'It may already be as full as it allows.';
+    return new ToolRefusal(
+      `Nothing was typed into ${label}: the browser did not take the text. ${why}`,
+    );
+  }
+
+  /**
+   * Asks what Enter after typing needs: it is an action of its own, on the same element, going where it did; the field
+   * holds something else by now. A field that holds something different from the text is asked about before anything
+   * else.
+   */
+  private async entered(
+    open: BrowserTab,
+    at: number,
+    field: Point,
+    card: (on: Point, title: string) => Promise<Result<void, ToolRefusal>>,
+    differs: boolean | undefined,
+  ): Promise<Result<void, ToolRefusal>> {
+    const notPressed = (why: ToolRefusal) =>
+      Fail(
+        new ToolRefusal(
+          `Typed, but Enter was not pressed. ${differs ? `Also, ${DIFFERS}. ` : ''}${why.message}`,
+        ),
+      );
+    const title = `Press Enter in browser tab ${open.number}${differs ? `: ${DIFFERS}` : ''}`;
+    let approved = field;
+    if (differs) {
+      const [now, gone] = await this.stillHolding(open, at);
+      if (gone) return notPressed(gone);
+      const [, denied] = await card(now, title);
+      if (denied) return notPressed(denied);
+      approved = now;
+    }
+    const [, held] = await this.landed(
+      approved,
+      () => this.stillHolding(open, at),
+      (on, now) => on.identity === now.identity && this.sameRoute(on, now),
+      (on) => card(on, `${title}${CHANGED}`),
+    );
+    return held ? notPressed(held) : Ok(undefined);
+  }
+
+  private unfocused(label: string): ToolRefusal {
+    return new ToolRefusal(
+      `The focus is not in ${label}, so nothing was typed there: the page moved it, or the element cannot take ` +
+        'it. If it is an editor that passes the focus on, click it with web_click and then type with web_press, ' +
+        'one key at a time; otherwise take a new web_snapshot and type into the field that does.',
+    );
+  }
+
+  private notAField(label: string): ToolRefusal {
+    return new ToolRefusal(`${label} is not a field to type in.`);
+  }
+
+  private pageSilent(): ToolRefusal {
+    return new ToolRefusal(
+      'The page did not answer as expected; it may still be loading. Try again.',
+    );
+  }
+
   /** An element that holds the focus, so what is typed goes to it. */
   private async holding(open: BrowserTab, at: number): Promise<Result<Point, ToolRefusal>> {
-    const [now, missing] = await this.pointed(open, at);
+    const [now, missing] = await this.pointed(open, at, { act: true });
     if (missing) return Fail(missing);
-    return now.focused
-      ? Ok(now)
-      : Fail(
-          new ToolRefusal(
-            `The focus is not in ${now.label}, so nothing was typed there: the page moved it, or the element cannot take ` +
-              'it. If it is an editor that passes the focus on, click it with web_click and then type with web_press, ' +
-              'one key at a time; otherwise take a new web_snapshot and type into the field that does.',
-          ),
-        );
+    return now.focused ? Ok(now) : Fail(this.unfocused(now.label));
   }
 
   /** As `holding`, once the text is in: what is left to say is about Enter. */
   private async stillHolding(open: BrowserTab, at: number): Promise<Result<Point, ToolRefusal>> {
-    const [now, missing] = await this.pointed(open, at);
+    const [now, missing] = await this.pointed(open, at, { act: true });
     if (missing) return Fail(missing);
     return now.focused
       ? Ok(now)
@@ -909,8 +1109,7 @@ export class WebTools extends ToolFamily {
   ): Promise<Result<Point, ToolRefusal>> {
     const [focus, unfocused] = await this.ask(open, { do: 'focus', ref: at, clear }, focusShape);
     if (unfocused) return Fail(unfocused);
-    if (!focus.found || !focus.editable)
-      return Fail(new ToolRefusal(`${label} is not a field to type in.`));
+    if (!focus.found || !focus.editable) return Fail(this.notAField(label));
     return this.holding(open, at);
   }
 
@@ -1004,13 +1203,7 @@ export class WebTools extends ToolFamily {
     const [answer, failure] = await this.browsers.inspect(open.id, this.scripts.script(command));
     if (failure) return Fail(this.refused(failure));
     const parsed = shape.safeParse(answer);
-    return parsed.success
-      ? Ok(parsed.data)
-      : Fail(
-          new ToolRefusal(
-            'The page did not answer as expected; it may still be loading. Try again.',
-          ),
-        );
+    return parsed.success ? Ok(parsed.data) : Fail(this.pageSilent());
   }
 
   /** Waits a little for the page to finish loading, then says where the tab is now. */
@@ -1027,10 +1220,18 @@ export class WebTools extends ToolFamily {
   private async pointed(
     open: BrowserTab,
     at: number,
-    how: { readonly click?: true; readonly at?: { readonly x: number; readonly y: number } } = {},
+    how: {
+      readonly click?: true;
+      readonly act?: true;
+      readonly at?: { readonly x: number; readonly y: number };
+    } = {},
   ): Promise<Result<Point, ToolRefusal>> {
     const [point, refusal] = await this.ask(open, { do: 'point', ref: at, ...how }, pointShape);
-    if (refusal) return Fail(refusal);
+    return refusal ? Fail(refusal) : this.usable(point, at);
+  }
+
+  /** A read of an element that is there and in sight. */
+  private usable(point: z.output<typeof pointShape>, at: number): Result<Point, ToolRefusal> {
     if (!point.found) {
       return Fail(
         new ToolRefusal(`There is no [ref=${at}] on the page now. Take a new web_snapshot.`),

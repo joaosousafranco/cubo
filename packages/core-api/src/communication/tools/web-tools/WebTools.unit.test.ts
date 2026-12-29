@@ -1,4 +1,4 @@
-import { mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
 import { aFloor, aTask } from '../../../../test/builders';
 import { FakeBrowserEngines, type FakeBrowserPage } from '../../../../test/FakeBrowserEngines';
@@ -14,6 +14,7 @@ import {
 } from '../../../../test/TestSystem';
 import type { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
 import type { BrowserOpener } from '../../../domain/models/Browser';
+import { BrowserFailure } from '../../../domain/models/BrowserFailure';
 import type { Floor } from '../../../domain/models/Floor';
 import {
   FILE_ADDRESS_REFUSAL,
@@ -385,7 +386,8 @@ describe('WebTools', () => {
       ['data:text/plain,a@b.com', 'data:text/plain,a@b.com'],
       ['mailto:ada@example.com', 'mailto:ada@example.com'],
       ['postgres://ada:secret@db.example.com/a', 'postgres://db.example.com/a'],
-      ['SSH://ada:secret@example.com/x', 'SSH://example.com/x'],
+      ['SSH://ada:secret@example.com/x', 'ssh://example.com/x'],
+      ['ssh://ada:se\\cret@example.com/x', 'ssh://example.com/x'],
       ['ada:se=cr(e)t;@example.com', 'example.com'],
       ['ada:p@ss@example.com:8080/a', 'example.com:8080/a'],
       ['find https://ada:secret@example.com', 'find https://example.com'],
@@ -969,6 +971,110 @@ describe('WebTools', () => {
     });
   });
 
+  describe('click, when the pointer cannot be moved', () => {
+    it('asks nothing for web_click when the pointer cannot be moved', async () => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({ point: BUTTON });
+      vi.spyOn(page, 'input').mockResolvedValue(Fail(new BrowserFailure('Target closed')));
+
+      // Act
+      const reply = await call('web_click', { ref: 3 });
+
+      // Assert
+      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
+    });
+  });
+
+  describe('focus', () => {
+    it('keeps the focus in a tab from the first click, typing or choosing in it, not for reading', async () => {
+      // Arrange
+      const { call, userTab } = setup();
+      const { page } = await userTab({ point: BUTTON, snapshot: { ...PAGE, text: '' } });
+      const held = () => page.calls.filter((made) => made === 'holdFocus').length;
+
+      // Act
+      await call('web_snapshot');
+      const read = held();
+      await call('web_click', { ref: 3 });
+      const clicked = held();
+      await call('web_type', { ref: 3, text: 'a' });
+      const typing = held();
+      await call('web_select', { ref: 3, values: ['a'] });
+
+      // Assert
+      expect([read, clicked, typing, held()]).toEqual([0, 1, 2, 3]);
+    });
+
+    it('gives a tab the focus before the pointer first moves over what is to be clicked', async () => {
+      // Arrange
+      const { call, userTab } = setup({ approve: () => false });
+      const { page } = await userTab({ point: BUTTON });
+
+      // Act
+      await call('web_click', { ref: 3 });
+
+      // Assert
+      const acts = page.calls.filter((made) => made === 'holdFocus' || made.startsWith('input'));
+      expect(acts).toEqual(['holdFocus', 'input mouse']);
+    });
+
+    it('asks nothing for web_click when the tab cannot be given the focus', async () => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({
+        point: () => {
+          page.failing = 'Target closed';
+          return BUTTON;
+        },
+      });
+
+      // Act
+      const reply = await call('web_click', { ref: 3 });
+
+      // Assert
+      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
+    });
+
+    it.each<[string, object]>([
+      ['web_type', { ref: 3, text: 'a' }],
+      ['web_select', { ref: 3, values: ['a'] }],
+    ])('gives a tab no focus for %s that the user refuses', async (name, input) => {
+      // Arrange
+      const { call, userTab } = setup({ approve: () => false });
+      const { page } = await userTab({ point: BUTTON });
+
+      // Act
+      await call(name, input);
+
+      // Assert
+      expect(page.calls).not.toContain('holdFocus');
+    });
+
+    it.each<[string, object]>([
+      ['web_type', { ref: 3, text: 'a' }],
+      ['web_select', { ref: 3, values: ['a'] }],
+    ])('does nothing for %s when the tab cannot be given the focus', async (name, input) => {
+      // Arrange
+      const { call, userTab } = setup();
+      let reads = 0;
+      const { page } = await userTab({
+        point: () => {
+          // The tab is lost once the element has been read, before it is given the focus.
+          reads += 1;
+          page.failing = 'Target closed';
+          return BUTTON;
+        },
+      });
+
+      // Act
+      const reply = await call(name, input);
+
+      // Assert
+      expect([reply, reads]).toEqual([refused('The browser could not do it: Target closed'), 1]);
+    });
+  });
+
   describe('press', () => {
     it('asks first, then presses the key where the page has its focus', async () => {
       // Arrange
@@ -1086,8 +1192,8 @@ describe('WebTools', () => {
         point: SELECT,
         select: (command: { values?: unknown }) =>
           Array.isArray(command.values) && command.values.length === 1
-            ? { found: true, chosen: ['Closed'], missing: [] }
-            : { found: true, chosen: ['Open'], missing: ['Unknown'] },
+            ? { outcome: 'done', chosen: ['Closed'], missing: [] }
+            : { outcome: 'done', chosen: ['Open'], missing: ['Unknown'] },
       });
 
       // Act
@@ -1109,7 +1215,7 @@ describe('WebTools', () => {
     it('refuses when nothing was chosen, the user does not allow it, or the browser fails', async () => {
       // Arrange
       const { call, userTab } = setup();
-      await userTab({ point: SELECT, select: { found: true, chosen: [], missing: ['Z'] } });
+      await userTab({ point: SELECT, select: { outcome: 'done', chosen: [], missing: ['Z'] } });
       const denied = setup({ approve: () => false });
       await denied.userTab({ point: SELECT });
       const missing = setup();
@@ -1411,7 +1517,7 @@ describe('WebTools, what the rule reviewer is given', () => {
   const answers = {
     point: FIELD,
     focus: { found: true, editable: true },
-    select: { found: true, chosen: ['eu'], missing: [] },
+    select: { outcome: 'done', chosen: ['eu'], missing: [] },
     focused: { label: FIELD.label },
   };
 
@@ -1905,23 +2011,366 @@ describe('WebTools, what an action lands on', () => {
 
   const SELECT = { ...PAY, label: '- combobox "Status" [ref=3]' };
 
-  it('asks again before choosing when the list changed', async () => {
+  it.each<[string, object, string]>([
+    [
+      'a disabled option',
+      { outcome: 'done', disabled: ['eu'] },
+      'eu is disabled in - combobox "Status" [ref=3], so nothing was chosen.',
+    ],
+    [
+      'a disabled drop-down',
+      { outcome: 'uneditable' },
+      '- combobox "Status" [ref=3] is disabled, so nothing was chosen.',
+    ],
+  ])('chooses nothing in %s', async (_case, answer, why) => {
     // Arrange
-    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
-    const { page } = await userTab({
-      point: looks(SELECT, { ...SELECT, label: '- combobox "Account to delete" [ref=3]' }),
-      select: { found: true, chosen: ['eu'], missing: [] },
+    const { call, userTab } = setup();
+    await userTab({ point: SELECT, select: answer });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['eu'] });
+
+    // Assert
+    expect(reply).toEqual(refused(why));
+  });
+
+  it.each<[string[], string]>([
+    [['Sold out'], 'Sold out'],
+    [[], 'nothing'],
+  ])('says the page changed the choice, to %j', async (chosen, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: SELECT, select: { outcome: 'done', chosen, undone: true } });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['eu'] });
+
+    // Assert
+    expect(reply).toEqual(
+      ok(
+        `The page changed the choice in - combobox "Status" [ref=3] as it was made; chosen now: ${said}.`,
+      ),
+    );
+  });
+
+  it('answers with the label of the drop-down the second card was about', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const now = { ...SELECT, label: '- combobox "Region" [ref=3]', fingerprint: 'b' };
+    await userTab({
+      point: { ...SELECT, fingerprint: 'a' },
+      select: (command: { fingerprint?: unknown }) =>
+        command.fingerprint === 'b'
+          ? { outcome: 'done', chosen: ['eu'] }
+          : { outcome: 'changed', now },
     });
 
     // Act
     const reply = await call('web_select', { ref: 3, values: ['eu'] });
 
     // Assert
-    expect([
-      reply.isError,
-      asked.map(({ title }) => title),
-      page.calls.some((made) => made.includes('"do":"select"')),
-    ]).toEqual([true, ['Choose in browser tab 1', `Choose in browser tab 1${CHANGED}`], false]);
+    expect(reply).toEqual(ok('Chosen in - combobox "Region" [ref=3]: eu.'));
+  });
+
+  it('asks again before choosing when the list changed', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const now = { ...SELECT, label: '- combobox "Account to delete" [ref=3]', fingerprint: 'b' };
+    const sent: unknown[] = [];
+    const { page } = await userTab({
+      point: { ...SELECT, fingerprint: 'a' },
+      select: (command: { fingerprint?: unknown }) => {
+        sent.push(command.fingerprint);
+        return { outcome: 'changed', now };
+      },
+    });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['eu'] });
+
+    // Assert
+    expect([reply.isError, asked.map(({ title }) => title), sent, page.inputs]).toEqual([
+      true,
+      ['Choose in browser tab 1', `Choose in browser tab 1${CHANGED}`],
+      ['a'],
+      [],
+    ]);
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      'the drop-down has gone',
+      { outcome: 'changed', now: { found: false } },
+      'There is no [ref=3] on the page now. Take a new web_snapshot.',
+    ],
+    [
+      'the page answers something else',
+      { outcome: 'unfocused' },
+      'The page did not answer as expected; it may still be loading. Try again.',
+    ],
+  ])('chooses nothing when %s', async (_case, answer, why) => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: SELECT, select: answer });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['eu'] });
+
+    // Assert
+    expect(reply).toEqual(refused(why));
+  });
+
+  const PLAIN = { ...PAY, label: '- textbox "Search" [ref=3]', fillable: true, fingerprint: 'a' };
+  const OTHER = { ...PLAIN, label: '- textbox "Password" [ref=3]', fingerprint: 'b' };
+
+  it('puts the text in a plain field with one script, and sends the browser nothing', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const filled: unknown[] = [];
+    const { page } = await userTab({
+      point: PLAIN,
+      fill: (command: object) => {
+        filled.push(command);
+        return { outcome: 'done' };
+      },
+    });
+
+    // Act
+    const replies = [
+      await call('web_type', { ref: 3, text: 'shoes' }),
+      await call('web_type', { ref: 3, text: '', append: true }),
+    ];
+
+    // Assert
+    expect([replies, filled, page.inputs]).toEqual([
+      [ok('Typed into - textbox "Search" [ref=3].'), ok('Typed into - textbox "Search" [ref=3].')],
+      [
+        { do: 'fill', ref: 3, text: 'shoes', clear: true, fingerprint: 'a' },
+        { do: 'fill', ref: 3, text: '', clear: false, fingerprint: 'a' },
+      ],
+      [],
+    ]);
+  });
+
+  it('asks again when a plain field changed, then types into what was approved the second time', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const sent: unknown[] = [];
+    await userTab({
+      point: PLAIN,
+      fill: (command: { fingerprint?: unknown }) => {
+        sent.push(command.fingerprint);
+        return command.fingerprint === 'b'
+          ? { outcome: 'done' }
+          : { outcome: 'changed', now: OTHER };
+      },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect([reply, asked.map(({ detail }) => detail), sent]).toEqual([
+      ok('Typed into - textbox "Password" [ref=3].'),
+      ['- textbox "Search" [ref=3]: shoes', '- textbox "Password" [ref=3]: shoes'],
+      ['a', 'b'],
+    ]);
+  });
+
+  it('gives up on a plain field that keeps changing', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    await userTab({ point: PLAIN, fill: { outcome: 'changed', now: OTHER } });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect([reply, asked.length]).toEqual([KEPT_CHANGING, 3]);
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      'the field passes the focus on',
+      { outcome: 'unfocused' },
+      'The focus is not in - textbox "Search" [ref=3], so nothing was typed there: the page moved it, or the element cannot take it. If it is an editor that passes the focus on, click it with web_click and then type with web_press, one key at a time; otherwise take a new web_snapshot and type into the field that does.',
+    ],
+    [
+      'it can no longer be typed in',
+      { outcome: 'uneditable' },
+      '- textbox "Search" [ref=3] is not a field to type in.',
+    ],
+    [
+      'it has gone',
+      { outcome: 'changed', now: { found: false } },
+      'There is no [ref=3] on the page now. Take a new web_snapshot.',
+    ],
+    [
+      'the page does not answer',
+      undefined,
+      'The page did not answer as expected; it may still be loading. Try again.',
+    ],
+  ])('says nothing was typed when %s', async (_case, answer, why) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: PLAIN, fill: answer });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply, page.inputs]).toEqual([refused(why), []]);
+  });
+
+  it('presses Enter after a plain field’s text is in, as for any other', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: { ...PLAIN, focused: true },
+      fill: { outcome: 'done' },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply.isError, keys(page)]).toEqual([false, ['keyDown Enter', 'keyUp Enter']]);
+  });
+
+  const HELD_PLAIN = { ...PLAIN, focused: true, identity: 'one' };
+  const PARTLY = 'Press Enter in browser tab 1: the field holds something different from the text';
+  const SHORT = 'the field holds something different from the text.';
+
+  it.each(['shoes', ''])(
+    'says the field holds something different from the text “%s”',
+    async (text) => {
+      // Arrange
+      const { call, userTab } = setup();
+      await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', held: false } });
+
+      // Act
+      const reply = await call('web_type', { ref: 3, text });
+
+      // Assert
+      expect(reply).toEqual(ok(`Typed into - textbox "Search" [ref=3], but ${SHORT}`));
+    },
+  );
+
+  it('says a number field takes numbers only when it took none of the text', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: HELD_PLAIN, fill: { outcome: 'nothing', number: true } });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'abc' });
+
+    // Assert
+    expect(reply).toEqual(
+      refused(
+        'Nothing was typed into - textbox "Search" [ref=3]: the browser did not take the text. It is a number ' +
+          'field, which takes numbers only.',
+      ),
+    );
+  });
+
+  it('asks again before Enter when the field holds something else, and presses it once allowed', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: HELD_PLAIN, fill: { outcome: 'done', held: false } });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([asked.map(({ title }) => title), keys(page)]).toEqual([
+      ['Type in browser tab 1', PARTLY],
+      ['keyDown Enter', 'keyUp Enter'],
+    ]);
+    expect(reply.text).toContain(`and pressed Enter. Note that ${SHORT} Now at tab 1`);
+  });
+
+  it.each<[string, object, string]>([
+    [
+      'the user refuses',
+      HELD_PLAIN,
+      'The user did not allow it. Do not try again unless they ask.',
+    ],
+    [
+      'the focus has left the field',
+      { ...HELD_PLAIN, focused: false },
+      'The focus moved after typing, so Enter would not go to - textbox "Search" [ref=3]. Take a new web_snapshot.',
+    ],
+  ])('presses no Enter on a different text when %s', async (_case, after, why) => {
+    // Arrange
+    const { call, userTab } = setup({ approve: (title) => title !== PARTLY });
+    const { page } = await userTab({
+      point: looks(HELD_PLAIN, after),
+      fill: { outcome: 'done', held: false },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply, keys(page)]).toEqual([
+      refused(`Typed, but Enter was not pressed. Also, ${SHORT} ${why}`),
+      [],
+    ]);
+  });
+
+  it('says nothing was typed, and presses no Enter, when the browser takes none of the text', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: HELD_PLAIN, fill: { outcome: 'nothing' } });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply, keys(page)]).toEqual([
+      refused(
+        'Nothing was typed into - textbox "Search" [ref=3]: the browser did not take the text. It may already ' +
+          'be as full as it allows.',
+      ),
+      [],
+    ]);
+  });
+
+  it('still says the text differs on the card asked again after the page changed', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({
+      point: looks(HELD_PLAIN, HELD_PLAIN, { ...HELD_PLAIN, identity: 'two' }),
+      fill: { outcome: 'done', held: false },
+    });
+
+    // Act
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([asked.map(({ title }) => title), keys(page)]).toEqual([
+      ['Type in browser tab 1', PARTLY, `${PARTLY}${CHANGED}`],
+      [],
+    ]);
+  });
+
+  it('asks again before Enter when another element is in the field’s place', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
+    const { page } = await userTab({
+      point: looks(HELD_PLAIN, { ...HELD_PLAIN, identity: 'two' }),
+      fill: { outcome: 'done' },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply.isError, asked.map(({ title }) => title), keys(page)]).toEqual([
+      true,
+      ['Type in browser tab 1', `Press Enter in browser tab 1${CHANGED}`],
+      [],
+    ]);
   });
 
   const DRAFT = { url: URL_NOW, label: '- textbox "Draft" [ref=2]' };
@@ -1958,7 +2407,6 @@ describe('WebTools, what an action lands on', () => {
     ['the move to where it went', 'web_click', { ref: 3 }, 3, { x: 90 }],
     ['the typing', 'web_type', { ref: 3, text: 'a' }, 2, {}],
     ['Enter', 'web_type', { ref: 3, text: 'a', submit: true }, 3, {}],
-    ['the choosing', 'web_select', { ref: 3, values: ['eu'] }, 2, {}],
   ])('says why the browser could not do %s', async (_case, name, input, last, change) => {
     // Arrange: the browser is lost as the element is read for the `last` time.
     const { call, userTab } = setup();
@@ -1972,6 +2420,26 @@ describe('WebTools, what an action lands on', () => {
       },
       focus: FOCUS,
     });
+
+    // Act
+    const reply = await call(name, input);
+
+    // Assert
+    expect(reply).toEqual(refused('The browser could not do it: Target closed'));
+  });
+
+  it.each<[string, unknown]>([
+    ['web_type', { ref: 3, text: 'a' }],
+    ['web_select', { ref: 3, values: ['eu'] }],
+  ])('says why the browser could not do %s in its one script', async (name, input) => {
+    // Arrange: the browser is lost while the person reads the card.
+    const { call, userTab } = setup({
+      approve: () => {
+        lost.page.failing = 'Target closed';
+        return true;
+      },
+    });
+    const lost = await userTab({ point: { ...PAY, fillable: true } });
 
     // Act
     const reply = await call(name, input);
@@ -2384,7 +2852,7 @@ describe('WebTools, what else it says of an action', () => {
     const { call, userTab } = setup();
     await userTab({
       point: PAY,
-      select: { found: true, chosen: [], missing: [], split: ['Keep'] },
+      select: { outcome: 'done', chosen: [], missing: [], split: ['Keep'] },
     });
 
     // Act
@@ -2395,6 +2863,29 @@ describe('WebTools, what else it says of an action', () => {
       refused(
         'Keep shows as one option of - button "Pay" [ref=3] and is the value of another, so nothing was chosen. ' +
           'Give the value of the option you mean.',
+      ),
+    );
+  });
+
+  it.each<[string, string[], string]>([
+    ['the choice', [], ''],
+    ['what was not found', ['XXL'], ' Not found: XXL.'],
+  ])('says %s could not be confirmed when the list is gone', async (_case, missing, left) => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({
+      point: PAY,
+      select: { outcome: 'done', chosen: [], missing, unconfirmed: true },
+    });
+
+    // Act
+    const reply = await call('web_select', { ref: 3, values: ['L', ...missing] });
+
+    // Assert
+    expect(reply).toEqual(
+      ok(
+        'The page replaced or removed - button "Pay" [ref=3] as the choice was made, so the choice could not be confirmed. ' +
+          `Take a new web_snapshot.${left}`,
       ),
     );
   });

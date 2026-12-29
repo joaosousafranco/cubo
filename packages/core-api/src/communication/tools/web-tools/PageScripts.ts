@@ -14,11 +14,27 @@ export type PageCommand =
       readonly click?: true;
       /** Read what is at this point, as it is, without scrolling to the element. */
       readonly at?: { readonly x: number; readonly y: number };
+      /** Before typing or choosing: also gives the element's fingerprint, and whether a script can fill it. */
+      readonly act?: true;
     }
   /** Forgets where the last press landed, so the next one is recorded. */
   | { readonly do: 'arm' }
   | { readonly do: 'focus'; readonly ref: number; readonly clear: boolean }
-  | { readonly do: 'select'; readonly ref: number; readonly values: readonly string[] }
+  /** Focuses a plain field and puts the text in it, when it still is what `fingerprint` was taken from. */
+  | {
+      readonly do: 'fill';
+      readonly ref: number;
+      readonly text: string;
+      readonly clear: boolean;
+      readonly fingerprint: string | undefined;
+    }
+  /** Chooses in a drop-down, when it still is what `fingerprint` was taken from. */
+  | {
+      readonly do: 'select';
+      readonly ref: number;
+      readonly values: readonly string[];
+      readonly fingerprint: string | undefined;
+    }
   | { readonly do: 'contains'; readonly text: string }
   | { readonly do: 'focused'; readonly limit: number }
   | { readonly do: 'ready' };
@@ -86,6 +102,8 @@ export class PageScripts {
     const STYLED = 2000;
     /** The elements that hold a document of their own, which takes the clicks made on it. */
     const FRAMES = ['iframe', 'frame', 'fencedframe', 'object', 'embed'];
+    /** The kinds of input whose text the browser's editing command can put in; dates, ranges and colours it cannot. */
+    const FILLED = ['text', 'password', 'email', 'number', 'search', 'tel', 'url'];
     /** List markers that are only a sign. */
     const MARKS = ['', 'none', 'disc', 'circle', 'square', 'disclosure-open', 'disclosure-closed'];
     const root = document.body ?? document.documentElement;
@@ -534,6 +552,141 @@ export class PageScripts {
       );
     };
 
+    const fillable = (element: Element | null): element is HTMLInputElement | HTMLTextAreaElement =>
+      element instanceof HTMLTextAreaElement ||
+      (element instanceof HTMLInputElement && FILLED.includes(element.type));
+
+    /**
+     * Puts the selection back in a focused field, wherever the page has left the document's: over all it holds, or with
+     * the caret after it. Email and number fields set no caret, so theirs is moved off the end of a whole selection.
+     */
+    const place = (field: HTMLInputElement | HTMLTextAreaElement, all: boolean) => {
+      field.select();
+      if (all) return;
+      if (field.selectionStart === null) {
+        const selection: { modify?: (...how: string[]) => void } | null = document.getSelection();
+        selection?.modify?.('move', 'forward', 'character');
+      } else field.setSelectionRange(field.value.length, field.value.length);
+    };
+
+    /**
+     * A field's value without the signs a page adds as it writes it, each only when the text asked for has
+     * none of its kind: a currency, brackets, slashes, hyphens inside, decimals that are nothing, and what parts the
+     * thousands of a properly grouped number, with one kind of sign. A minus in front, and any other point or comma, stay.
+     */
+    const figures = (held: string, asked: string): string => {
+      const added = (sign: string) => (asked.includes(sign) ? sign : '');
+      return held
+        .replace(/[\p{Sc}()[\]{}/]/gu, added)
+        .replace(/(?<=[\p{L}\p{N}])-(?=[\p{L}\p{N}])/gu, added)
+        .replace(/[.,]00?$/, (end) => (asked.includes(end.charAt(0)) ? end : ''))
+        .replace(/(?<![\p{N}.,])[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?!\p{N})/gu, (run, sign) =>
+          asked.includes(sign) ? run : run.replaceAll(sign, ''),
+        );
+    };
+
+    /**
+     * Whether a field holds the text asked for. A password or a number field must hold exactly it. Elsewhere a field may
+     * reformat: spaces, case and the signs `figures` leaves out may differ, and nothing else.
+     */
+    const holds = (held: string, wanted: string, exact: boolean): boolean => {
+      if (exact) return held === wanted;
+      const bare = (text: string) => text.toLowerCase().replace(/\s+/g, '');
+      const asked = bare(wanted);
+      // Brackets around the whole of a figure may say it is negative, so unasked ones are a difference.
+      const inBrackets = /^\P{N}*\([^()\p{N}]*\p{N}[^()]*\)\P{N}*$/u;
+      if (!asked.includes('(') && inBrackets.test(bare(held))) return false;
+      if (!asked) return !/[\p{L}\p{N}]/u.test(held);
+      return figures(bare(held), asked) === asked;
+    };
+
+    /**
+     * All that makes an element the one a card was made from: which element it is, what was read of it, the form that
+     * owns it and, for a drop-down, every option, the unseen ones and their values too.
+     */
+    const fingerprint = (element: Element, read: object): string => {
+      const owner =
+        element instanceof HTMLInputElement ||
+        element instanceof HTMLTextAreaElement ||
+        element instanceof HTMLSelectElement
+          ? element.form
+          : null;
+      const options =
+        element instanceof HTMLSelectElement
+          ? Array.from(element.options, (option) => [
+              option.value,
+              option.text,
+              option.matches(':disabled'),
+              option.closest('optgroup')?.label,
+            ])
+          : [];
+      const kind = element instanceof HTMLInputElement ? element.type : element.localName;
+      return JSON.stringify([known(element), kind, owner && known(owner), options, read]);
+    };
+
+    /** What the element with a number is now, where it is and what an action on it would reach. */
+    const point = (
+      ref: number,
+      how: {
+        readonly click?: true;
+        readonly act?: true;
+        readonly at?: { readonly x: number; readonly y: number };
+      },
+    ) => {
+      const element = byRef(ref);
+      if (!element) return { found: false as const };
+      // At once, whatever the page says of its scrolling: the place is read as soon as this returns.
+      if (!how.at)
+        element.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'instant' });
+      const box = element.getBoundingClientRect();
+      const role = roleOf(element) ?? element.tagName.toLowerCase();
+      const x = how.at?.x ?? Math.round(box.left + box.width / 2);
+      const y = how.at?.y ?? Math.round(box.top + box.height / 2);
+      // A click goes to what is at that point: a link inside the element, or something lying over it.
+      const hit = landsOn(x, y);
+      const chain = hit ? chainOf(hit) : [];
+      const covered = hit !== null && !chain.includes(element);
+      const acted = hit !== null && !covered ? hit : element;
+      const blocked = chain.some(framed);
+      const between = chain.slice(0, chain.indexOf(element) + 1);
+      const { fields, unread } = seen(element, acted, how.click);
+      // Nothing at the point is a place outside the window.
+      if (hit === null) unread.push('nowhere');
+      if (hit !== null && covered) unread.push(`covered:${known(hit)}`);
+      if (blocked || [element, ...between].some(framed)) unread.push('frame');
+      // A shadow holds what the element's text does not, whether the hit is in one or the element is or holds one.
+      if (
+        [element, ...between].some(shadowed) ||
+        acted.getRootNode() !== element.getRootNode() ||
+        [element, ...Array.from(element.querySelectorAll('*'))].some((each) => each.shadowRoot)
+      )
+        unread.push('shadow');
+      const label = described(element, role, ref);
+      // Read at a point, under a press: whether that press landed on the element.
+      const pressed: unknown = how.at && Reflect.get(globalThis, 'cuboPressed');
+      const landed = pressed instanceof Element && chainOf(pressed).includes(element);
+      const focused = deepFocus();
+      const read = {
+        url: page.url,
+        label: fields.control ? `${label} acts on ${fields.control}` : label,
+        ...fields,
+        ...(unread.length > 0 ? { unread } : {}),
+      };
+      return {
+        found: true as const,
+        ...read,
+        ...(how.act ? { fingerprint: fingerprint(element, read), identity: known(element) } : {}),
+        ...(how.act && fillable(element) ? { fillable: true } : {}),
+        ...(blocked ? { blocked: true } : {}),
+        ...(landed ? { landed: true } : {}),
+        ...(focused && chainOf(focused).includes(element) ? { focused: true } : {}),
+        x,
+        y,
+        // A menu hides all but itself from screen readers as it opens, its own button among them: still in sight.
+        visible: box.width > 0 && box.height > 0 && !(landed ? unshown : hidden)(element),
+      };
+    };
+
     switch (command.do) {
       case 'arm':
         listen();
@@ -584,55 +737,8 @@ export class PageScripts {
         }
         return { ...page, lines };
       }
-      case 'point': {
-        const element = byRef(command.ref);
-        if (!element) return { found: false };
-        // At once, whatever the page says of its scrolling: the place is read as soon as this returns.
-        if (!command.at)
-          element.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'instant' });
-        const box = element.getBoundingClientRect();
-        const role = roleOf(element) ?? element.tagName.toLowerCase();
-        const x = command.at?.x ?? Math.round(box.left + box.width / 2);
-        const y = command.at?.y ?? Math.round(box.top + box.height / 2);
-        // A click goes to what is at that point: a link inside the element, or something lying over it.
-        const hit = landsOn(x, y);
-        const chain = hit ? chainOf(hit) : [];
-        const covered = hit !== null && !chain.includes(element);
-        const acted = hit !== null && !covered ? hit : element;
-        const blocked = chain.some(framed);
-        const between = chain.slice(0, chain.indexOf(element) + 1);
-        const { fields, unread } = seen(element, acted, command.click);
-        // Nothing at the point is a place outside the window.
-        if (hit === null) unread.push('nowhere');
-        if (hit !== null && covered) unread.push(`covered:${known(hit)}`);
-        if (blocked || [element, ...between].some(framed)) unread.push('frame');
-        // A shadow holds what the element's text does not, whether the hit is in one or the element is or holds one.
-        if (
-          [element, ...between].some(shadowed) ||
-          acted.getRootNode() !== element.getRootNode() ||
-          [element, ...Array.from(element.querySelectorAll('*'))].some((each) => each.shadowRoot)
-        )
-          unread.push('shadow');
-        const label = described(element, role, command.ref);
-        // Read at a point, under a press: whether that press landed on the element.
-        const pressed: unknown = command.at && Reflect.get(globalThis, 'cuboPressed');
-        const landed = pressed instanceof Element && chainOf(pressed).includes(element);
-        const focused = deepFocus();
-        return {
-          found: true,
-          url: page.url,
-          label: fields.control ? `${label} acts on ${fields.control}` : label,
-          ...fields,
-          ...(unread.length > 0 ? { unread } : {}),
-          ...(blocked ? { blocked: true } : {}),
-          ...(landed ? { landed: true } : {}),
-          ...(focused && chainOf(focused).includes(element) ? { focused: true } : {}),
-          x,
-          y,
-          // A menu hides all but itself from screen readers as it opens, its own button among them: still in sight.
-          visible: box.width > 0 && box.height > 0 && !(landed ? unshown : hidden)(element),
-        };
-      }
+      case 'point':
+        return point(command.ref, command);
       case 'focus': {
         const element = byRef(command.ref);
         if (!(element instanceof HTMLElement)) return { found: false, editable: false };
@@ -645,11 +751,56 @@ export class PageScripts {
         else if (command.clear && editable) document.getSelection()?.selectAllChildren(element);
         return { found: true, editable };
       }
+      // One script reads, compares and acts: the page runs nothing in between.
+      case 'fill': {
+        const field = byRef(command.ref);
+        if (fillable(field)) {
+          if (field.readOnly || field.disabled) return { outcome: 'uneditable' };
+          field.focus();
+        }
+        const now = point(command.ref, { act: true });
+        if (!fillable(field) || !now.found || !now.visible) return { outcome: 'changed', now };
+        // The focus handler may have moved the number: what was read must be what is typed into.
+        if (byRef(command.ref) !== field) return { outcome: 'changed', now };
+        // The browser's editing command types where the focus is: the page's focus handler may have passed it on.
+        if (deepFocus() !== field) return { outcome: 'unfocused' };
+        if (now.fingerprint !== command.fingerprint) return { outcome: 'changed', now };
+        const wanted = `${command.clear ? '' : field.value}${command.text}`;
+        const numeric = field.type === 'number';
+        const exact = numeric || field.type === 'password';
+        let nothing = false;
+        // Nothing to add to what stays: a delete at the caret would take a character away.
+        if (command.text || command.clear) {
+          place(field, command.clear);
+          const before = field.value;
+          let heard = false;
+          const hear = () => {
+            heard = true;
+          };
+          field.addEventListener('input', hear, true);
+          // Into the field as typing would go: within maxlength, with the browser's own input event.
+          const taken = command.text
+            ? document.execCommand('insertText', false, command.text)
+            : document.execCommand('delete');
+          field.removeEventListener('input', hear, true);
+          // The browser refuses to delete from a field with nothing in it, which is empty all the same. Into a full
+          // field it says it typed, though no input follows and nothing changes.
+          nothing = command.text
+            ? !taken || (!heard && field.value === before)
+            : !taken && field.value !== '';
+        }
+        if (nothing) return { outcome: 'nothing', ...(numeric ? { number: true } : {}) };
+        if (holds(field.value, wanted, exact)) return { outcome: 'done' };
+        return { outcome: 'done', held: false };
+      }
       case 'select': {
         const element = byRef(command.ref);
-        if (!element) return { found: false, chosen: [], missing: command.values };
+        const now = point(command.ref, { act: true });
+        if (!now.found || !now.visible || now.fingerprint !== command.fingerprint)
+          return { outcome: 'changed', now };
         if (!(element instanceof HTMLSelectElement))
-          return { found: true, chosen: [], missing: command.values };
+          return { outcome: 'done', chosen: [], missing: command.values };
+        if (element.matches(':disabled')) return { outcome: 'uneditable' };
         const options = Array.from(element.options);
         // The text shown is what was chosen; a value that is another option's makes the choice read two ways.
         const choices = command.values.map((value) => {
@@ -662,17 +813,35 @@ export class PageScripts {
           };
         });
         const split = choices.filter((choice) => choice.split).map((choice) => choice.value);
-        if (split.length > 0) return { found: true, chosen: [], missing: [], split };
+        if (split.length > 0) return { outcome: 'done', chosen: [], missing: [], split };
         const matched = choices.map((choice) => choice.option);
+        const disabled = choices
+          .filter((choice) => choice.option?.matches(':disabled'))
+          .map((choice) => choice.value);
+        if (disabled.length > 0) return { outcome: 'done', chosen: [], missing: [], disabled };
+        // A list that takes one keeps the last of those named.
+        const taken = matched.filter((option) => option !== undefined);
+        const wanted = (element.multiple ? taken : taken.slice(-1)).map((option) =>
+          squash(option.text),
+        );
         if (!element.multiple && matched.some(Boolean))
           for (const option of options) option.selected = false;
         for (const option of matched) if (option) option.selected = true;
         element.dispatchEvent(new Event('input', { bubbles: true }));
         element.dispatchEvent(new Event('change', { bubbles: true }));
+        // The page's handlers have run: the list is read again, the one now in its place if they replaced it.
+        const after = element.isConnected ? element : byRef(command.ref);
+        const missing = command.values.filter((_, index) => !matched[index]);
+        if (!(after instanceof HTMLSelectElement))
+          return { outcome: 'done', chosen: [], missing, unconfirmed: true };
+        const chosen = Array.from(after.options)
+          .filter((option) => option.selected)
+          .map((option) => squash(option.text));
         return {
-          found: true,
-          chosen: options.filter((option) => option.selected).map((option) => squash(option.text)),
-          missing: command.values.filter((_, index) => !matched[index]),
+          outcome: 'done',
+          chosen,
+          missing,
+          ...(wanted.every((text) => chosen.includes(text)) ? {} : { undone: true }),
         };
       }
       case 'focused': {
