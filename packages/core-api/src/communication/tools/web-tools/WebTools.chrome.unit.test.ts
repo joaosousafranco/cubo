@@ -3177,6 +3177,30 @@ onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent 
         },
       );
 
+      it('sends no text once the focus moved, and says where it is', async () => {
+        // Arrange
+        await openThere(
+          `<div id="e" contenteditable aria-label="Note">old</div><button id="a">Pay</button>`,
+        );
+        const ref = await refOf('Note');
+        const hold = browsers.hold.bind(browsers);
+        vi.spyOn(browsers, 'hold').mockImplementationOnce(async (...args) => {
+          const held = await hold(...args);
+          await inTab(`document.getElementById('a').focus()`);
+          return held;
+        });
+        const input = vi.spyOn(browsers, 'input');
+
+        // Act
+        const typed = await call('web_type', { ref, text: 'secret', tab: tab.number });
+
+        // Assert
+        expect([typed, input.mock.calls]).toEqual([
+          expect.stringMatching(/Cubo sent no text\. Focus is now on - button "Pay"/),
+          [],
+        ]);
+      });
+
       it('types into an editor with markup of its own', async () => {
         // Arrange
         await openThere(RICH);
@@ -3349,6 +3373,172 @@ customElements.define('notes-box', class extends HTMLElement {
         expect.stringMatching(/^ERROR Nothing was typed into .*so Cubo held the text back/),
         '',
       ]);
+    });
+
+    /** Runs `script` once the page has been read for the last time and held, before the text is sent. */
+    const onceHeld = (run: () => Promise<unknown>) => {
+      const hold = browsers.hold.bind(browsers);
+      vi.spyOn(browsers, 'hold').mockImplementationOnce(async (...args) => {
+        const held = await hold(...args);
+        await run();
+        return held;
+      });
+    };
+    const NOTE = `<div id="e" contenteditable aria-label="Note">old</div>`;
+    /** An element whose closed shadow root holds its editor, and a frame. */
+    const CLOSED = (
+      frame: string,
+    ) => `<closed-note role="textbox" aria-label="Note"></closed-note><script>
+customElements.define('closed-note', class extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: 'closed', delegatesFocus: true });
+    root.innerHTML = '<div contenteditable>old</div><iframe src="${frame}"></iframe>';
+    window.takes = () => new Promise((done) => {
+      addEventListener('message', ({ data }) => data === 'ready' && done());
+      root.querySelector('iframe').contentWindow.postMessage('focus', '*');
+    });
+    window.kept = () => root.querySelector('div').textContent;
+  }
+});
+</script>`;
+
+    it.each<[string, string, string]>([
+      ['another element', `document.getElementById('o').focus()`, '- textbox "Other"'],
+      ['nothing', `document.activeElement.blur()`, 'the page itself: nothing has focus'],
+      ['a frame', ask('focus'), 'a frame'],
+    ])(
+      'sends no text once the focus moved to %s, and says where it is',
+      async (_case, move, now) => {
+        // Arrange
+        served.set('/editor', EDITOR);
+        await open(
+          `${NOTE}<div id="o" contenteditable aria-label="Other">x</div><iframe src="${there('/editor')}"></iframe>`,
+        );
+        const ref = await refOf('Note');
+        onceHeld(() => change(move)());
+        const input = vi.spyOn(browsers, 'input');
+
+        // Act
+        const typed = await call('web_type', { ref, text: 'secret', submit: true });
+
+        // Assert
+        expect([typed, input.mock.calls]).toEqual([
+          expect.stringMatching(
+            new RegExp(
+              `^ERROR Nothing was typed into .*the focus moved off it, so Cubo sent no text\\. Focus is now on ${now}.*Enter was not pressed\\.$`,
+            ),
+          ),
+          [],
+        ]);
+      },
+    );
+
+    it('gives an editor built on EditContext no text once the focus is elsewhere', async () => {
+      // Arrange
+      await open(
+        `<div id="e" role="textbox" tabindex="0" aria-label="Note">old</div><button id="a">Pay</button>
+<script>
+window.heard = '';
+e.editContext = new EditContext();
+e.editContext.addEventListener('textupdate', ({ text }) => (heard += text));
+</script>`,
+      );
+      const ref = await refOf('Note');
+      onceHeld(() => change(`document.getElementById('a').focus()`)());
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'secret' });
+      const [heard] = await change('heard')();
+
+      // Assert
+      expect([typed, heard]).toEqual([expect.stringContaining('Cubo sent no text'), '']);
+    });
+
+    it.each<[string, string]>([
+      [
+        'stops the text the browser tells of',
+        `if (type === 'textInput') event.stopImmediatePropagation()`,
+      ],
+      ['only listens', ''],
+    ])(
+      'sends no text to a frame that regained the focus and, having rewritten itself, %s',
+      async (_case, listens) => {
+        // Arrange: a document that opens itself again can listen ahead of the office's guard.
+        served.set(
+          '/rewritten',
+          `<script>onload = () => setTimeout(() => {
+  document.open();
+  for (const type of ['beforeinput', 'textInput'])
+    addEventListener(type, (event) => { ${listens} }, true);
+  addEventListener('message', ({ data }) => {
+    if (data === 'focus') { focus(); document.getElementById('ed').focus(); parent.postMessage('ready', '*'); }
+    if (data === 'regain') { window.focus(); parent.postMessage('ready', '*'); }
+    if (data === 'holds') parent.postMessage('holds:' + document.getElementById('ed').textContent, '*');
+  });
+  document.write('<div id=ed contenteditable>x</div>');
+  document.close();
+  parent.postMessage('rewritten', '*');
+})</script>`,
+        );
+        await open(
+          `${NOTE}<script>window.rewritten = new Promise((done) => addEventListener('message', ({ data }) => data === 'rewritten' && done(true)))</script><iframe src="${there('/rewritten')}"></iframe>`,
+        );
+        const ref = await refOf('Note');
+        await change('rewritten')();
+        await change(ask('focus'))();
+        await change(`document.getElementById('e').focus()`)();
+        onceHeld(() => change(ask('regain'))());
+
+        // Act
+        const typed = await call('web_type', { ref, text: 'secret' });
+        const [held] = await change(HOLDS)();
+
+        // Assert
+        expect([typed, held]).toEqual([expect.stringContaining('Cubo sent no text'), 'x']);
+      },
+    );
+
+    it('sends no text to a frame inside the closed root of the element it was approved for', async () => {
+      // Arrange
+      served.set('/frame', FRAME);
+      await open(`${CLOSED(there('/frame'))}${RECORD}`);
+      const ref = await refOf('Note');
+      onceHeld(() => change('takes()')());
+      const input = vi.spyOn(browsers, 'input');
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'secret' });
+
+      // Assert
+      expect([typed, input.mock.calls]).toEqual([expect.stringContaining('Cubo sent no text'), []]);
+    });
+
+    it.each<[string, string, string]>([
+      [
+        'a page in design mode',
+        `<body role="textbox" aria-label="Note"><p>old</p><script>document.designMode = 'on'</script></body>`,
+        'document.body.textContent',
+      ],
+      ['an editor inside a closed shadow root', CLOSED('about:blank'), 'kept()'],
+      [
+        'an editor built on EditContext',
+        `<div id="e" role="textbox" tabindex="0" aria-label="Note" contenteditable></div>
+<script>window.heard = ''; e.editContext = new EditContext(); e.editContext.addEventListener('textupdate', ({ text }) => (heard += text));</script>`,
+        'heard',
+      ],
+    ])('still types into %s', async (_case, html, held) => {
+      // Arrange
+      await open(html);
+      // The body is numbered by the outline alone: nothing finds it by its words.
+      const ref = html.startsWith('<body') ? 1 : await refOf('Note');
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'today' });
+      const [value] = await change(held)();
+
+      // Assert
+      expect([typed, value]).toEqual([expect.anything(), expect.stringContaining('today')]);
     });
 
     it('names a frame of another site by the address it shows now', async () => {

@@ -94,7 +94,7 @@ function answering(page: FakeBrowserPage, answers: Answers) {
     const answer =
       command.do in answers
         ? answers[command.do]
-        : ['ready', 'arm', 'placed'].includes(command.do)
+        : ['ready', 'arm', 'placed', 'focusOn'].includes(command.do)
           ? true
           : undefined;
     const said = typeof answer === 'function' ? answer(command) : answer;
@@ -3040,7 +3040,10 @@ describe('WebTools, what an action lands on', () => {
       refused(
         what === 'Enter'
           ? `Typed, but Enter was not pressed. ${why}. Do not type it again: press Enter with web_press if it is still wanted.`
-          : why,
+          : // The typing is found lost as the focus is looked at, before anything goes.
+            what === 'the typing'
+            ? `Nothing was sent to the page. ${why} Try again.`
+            : why,
       ),
     );
   });
@@ -3944,6 +3947,56 @@ describe('WebTools, a key reaches only what was approved', () => {
         `Nothing was typed into - textbox "Note" [ref=3]: the focus was no longer on it, so Cubo held the text back. ${ELSEWHERE}${said}`,
       ),
       1,
+    ]);
+  });
+
+  it.each<[boolean, string]>([
+    [false, ''],
+    [true, ' Enter was not pressed.'],
+  ])(
+    'sends no text when the focus moved by the time it would (submit %s)',
+    async (submit, said) => {
+      // Arrange
+      const { call, userTab } = setup();
+      const { page } = await userTab({
+        point: FIELD,
+        focus: { found: true, editable: true },
+        focused: { label: '- button "Delete" [ref=4]' },
+        focusOn: false,
+      });
+
+      // Act
+      const reply = await call('web_type', { ref: 3, text: 'shoes', submit });
+
+      // Assert
+      expect([reply, page.inputs, page.calls.at(-1)]).toEqual([
+        refused(
+          `Nothing was typed into - textbox "Note" [ref=3]: the focus moved off it, so Cubo sent no text. ${ELSEWHERE}${said}`,
+        ),
+        [],
+        'release',
+      ]);
+    },
+  );
+
+  it('sends no text when the page cannot be asked where the focus is', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: FIELD, focus: { found: true, editable: true } });
+    const inspect = page.inspect.bind(page);
+    page.inspect = async (expression) =>
+      expression.includes('"do":"focusOn"')
+        ? Fail(new PageNotAnsweringFailure())
+        : inspect(expression);
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect([reply.text, page.inputs, page.calls.at(-1)]).toEqual([
+      'Nothing was sent to the page: it, or one of its frames, did not answer in time. Try again, or close the tab.',
+      [],
+      'release',
     ]);
   });
 

@@ -41,6 +41,8 @@ export type PageCommand =
     }
   | { readonly do: 'contains'; readonly text: string }
   | { readonly do: 'focused'; readonly limit: number }
+  /** Whether the focus is on the element of this name, as far as the page can tell: asked as text is about to be sent. */
+  | { readonly do: 'focusOn'; readonly identity: string }
   /** Gives the element with the focus itself, when it is still the one of this name. */
   | { readonly do: 'frame'; readonly identity: string }
   | { readonly do: 'ready' };
@@ -1037,6 +1039,19 @@ export class PageScripts {
       case 'frame': {
         const element = deepFocus();
         return element && known(element) === command.identity ? element : null;
+      }
+      case 'focusOn': {
+        const element = deepFocus();
+        if (!element || known(element) !== command.identity) return false;
+        // An element with a closed shadow root stays the focused one while a frame in there has the focus, and matches
+        // `:focus` no longer. A page without the focus, as a followed one behind other windows, matches nothing, and a
+        // page in design mode takes text with nothing focused in it.
+        return (
+          element === document.body ||
+          element === document.documentElement ||
+          !document.hasFocus() ||
+          element.matches(':focus')
+        );
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());
