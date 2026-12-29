@@ -223,8 +223,8 @@ describe('Teamwork', () => {
           .includes('Size the task first. One person can build it in one sitting'),
       }).toEqual({
         rules: [
-          `- A large or unclear request → start with the requirements: before any other part, give analyst (Business analyst) a sub-task to write them (${what}), and build every other part on their report.`,
-          `- A large or unclear request → start with the requirements: before any other part, give writer (Writer) a sub-task to write them (${what}), and build every other part on their report.`,
+          `- A large or unclear request → start with the requirements: give analyst (Business analyst) a sub-task to write them (${what}), and build every other part on their report.`,
+          `- A large or unclear request → start with the requirements: give writer (Writer) a sub-task to write them (${what}), and build every other part on their report.`,
           `- A large or unclear request → start with the requirements: write them yourself first (${what}), then give the parts out.`,
           `- A large or unclear request → start with the requirements: write them yourself first (${what}), then give the parts out.`,
         ],

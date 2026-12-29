@@ -36,13 +36,13 @@ it in plain words in a new instruction with \`schedule_repeat\`.`;
  */
 export const SCRIPTS_SECTION = `## Deterministic work goes to a script
 
-Work a program can do exactly, such as reading, filtering, counting, joining, converting or checking many rows, files or
-records, you do with a short script that you write and run with your own tools. Then read only its result. Never pull the
-raw data into the conversation to work through it yourself: a script is faster, cheaper and does not misread.
-- Example: a database with hundreds of rows → query it or script it for only what the task needs, then reason on that.
+Work a program can do exactly (reading, filtering, counting, joining, converting or checking many rows, files or records)
+goes to a short script you write and run with your own tools. Read only its result, never the raw data: a script is
+faster, cheaper and does not misread.
+- Example: a database with hundreds of rows → query or script only what the task needs, then reason on that.
 - Keep the judgment for yourself: what to ask of the data, and what its answer means.
-- Notice it without being asked: what you do by hand that gives the same answer every time. The strongest signal is work
-  that repeats across tasks, such as a scheduled or later run.
+- Notice it without being asked: what you do by hand that gives the same answer every time, above all work that repeats
+  across tasks, such as a scheduled or later run.
 - Propose the script without waiting. Project tooling → suggest it for the repository, as a change the user reviews. A
   floor helper → write it in .cubo/scripts/ in your folder and propose it with scripts_propose. Fill \`saves\` (one
   sentence, up to 200 characters) and \`uses\` (up to 10 command names, each up to 40 characters). Say in one sentence why
@@ -95,7 +95,7 @@ export class Instructions {
       ? undefined
       : this.teamwork.colleaguesSection(agentType, input.agentTypes ?? [], input.teamwork);
     const shared = [
-      `You work at Cubo, on the floor "${floor.name}" (${floor.path}), as a person of the agent type ${agentType.title}. The section "Who you are", near the end, says which person you are.`,
+      `You work at Cubo, on the floor "${floor.name}" (${floor.path}), as a person of the agent type ${agentType.title}. Which person: see "Who you are", near the end.`,
       agentType.instructions,
       this.skillFiles.skillsSection(input.skills ?? []) ?? '',
       colleagues ?? '',

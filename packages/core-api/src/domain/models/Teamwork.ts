@@ -28,9 +28,8 @@ export const CARRY_ON_LEAD =
   'You were interrupted. Carry on with the task from where you left off. Your colleagues carry on with their sub-tasks too: ' +
   'their reports come back to you as messages.';
 const TO_RULE =
-  `- \`to\` is your staffing decision: "${TO_ANYONE}" (someone of the type who is free, else the least busy), a ` +
-  `colleague's name, or "${TO_NEW_HIRE}" (the office hires someone of the type). Unsure who works here → call ` +
-  'colleagues_list first.';
+  `- \`to\` is your staffing decision: "${TO_ANYONE}" (a free one of the type, else the least busy), a ` +
+  `colleague's name, or "${TO_NEW_HIRE}" (a new hire). Unsure who works here → call colleagues_list.`;
 
 const CANNOT_RULE =
   '- Part of the task is work your agent type does not or cannot do → give that part to the colleague type that does it, as ' +
@@ -41,18 +40,17 @@ const DELEGATED_RULE =
 
 /** Hand-offs cost time: what a lead weighs before sharing a task out. */
 const SIZE_RULE =
-  '- Size the task first. One person can build it in one sitting and the request is clear → do it yourself, start to ' +
-  'finish: a question, a look, a fix, a small feature, or a new self-contained piece such as a script, a page or a ' +
-  'single-file app. Every hand-off costs time: a sub-task starts from nothing, and its report has you read the whole ' +
-  'task again.';
+  '- Size the task first. One person can build it in one sitting and the request is clear → do it yourself: ' +
+  'a question, a look, a fix, a small feature, or a new self-contained script, page or single-file app. Every ' +
+  'hand-off costs time: a sub-task starts from nothing, and its report has you read the whole task again.';
 
 const DISMISS_RULE =
-  '- A colleague whose part reported stays on your task, at their desk, until it closes. No longer need them → ' +
-  'colleagues_dismiss with their name lets them go: they leave the floor unless other work holds them.';
+  '- A colleague who has reported stays on your task until it closes. No longer need them → colleagues_dismiss by ' +
+  'name: they leave the floor unless other work holds them.';
 
 const SPLIT_RULE =
-  "- Your task says the office split the user's request into separate tasks → start each with colleagues_start_task, " +
-  'never with colleagues_delegate. Each gets its own folder and branch.';
+  '- Your task says the office split the request into separate tasks → start each with colleagues_start_task, ' +
+  'not colleagues_delegate; each gets its own folder and branch.';
 /** Words that name a requirements specialist, the most specialised first. */
 const REQUIREMENTS_WORDS: readonly (readonly string[])[] = [
   ['business analyst', 'business-analyst', 'analista de neg'],
@@ -189,16 +187,15 @@ export class Teamwork {
       'You lead this task. Colleagues of other agent types work next to you:',
       others.join('\n'),
       SIZE_RULE,
-      '- Share it out when it is large, unclear or risky: parts that can go in parallel, a change across much of the ' +
-        'existing code, or work your agent type does not do.',
+      '- Share it out when it is large, unclear or risky: independent parts (to several colleagues at once), a change ' +
+        'across much of the existing code, or work your type does not do.',
       this.requirementsRule(own, types),
-      '- Give each part to the agent type most specialised for it, as a sub-task. Keep for yourself what your own agent ' +
-        'type is the specialist for.',
-      '- A large or risky change to existing code gets a review and tests from those colleague types before you report. ' +
-        'A small or self-contained one you check yourself: run it, and its tests when it has them.',
+      '- Give each part, as a sub-task, to the most specialised agent type; keep what yours specialises in.',
+      '- Before you report, a large or risky change to existing code gets colleagues’ review and tests; check a small or ' +
+        'self-contained one yourself (run it and its tests).',
       TO_RULE,
-      '- A sub-task works in your folder. Its report comes back to you as a message: check it, carry on, and tell the user the ' +
-        'outcome. Give independent parts to several colleagues at once.',
+      '- A sub-task works in your folder. Its report comes back as a message: check it, carry on and tell the user the ' +
+        'outcome.',
       DELEGATED_RULE,
       DISMISS_RULE,
       SPLIT_RULE,
@@ -228,7 +225,7 @@ export class Teamwork {
     const type = this.requirementsType(types);
     if (type && type.id !== own.id) {
       return (
-        `- A large or unclear request → start with the requirements: before any other part, give ${type.id} ` +
+        `- A large or unclear request → start with the requirements: give ${type.id} ` +
         `(${type.title}) a sub-task to write them ` +
         `(${what}), and build every other part on their report.`
       );
