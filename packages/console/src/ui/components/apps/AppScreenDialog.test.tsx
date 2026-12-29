@@ -561,7 +561,9 @@ describe('AppScreenDialog', () => {
         within(command('Publish')).getByText('It printed nothing.').textContent,
       ],
     };
-    await user.click(within(command('Refresh')).getByRole('button', { name: 'Run' }));
+    // From the keyboard, which runs at once: the button has only just appeared.
+    within(command('Refresh')).getByRole('button', { name: 'Run' }).focus();
+    await user.keyboard('{Enter}');
 
     // Assert
     expect({ ...seen, sent: client.commands }).toEqual({
@@ -600,7 +602,8 @@ describe('AppScreenDialog', () => {
       floor: within(dialog).getByText(/On every floor/).textContent,
       state: within(dialog).getByText('orders state').textContent,
     };
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+    within(dialog).getByRole('button', { name: 'Run' }).focus();
+    await user.keyboard('{Enter}');
 
     // Assert
     expect({ ...seen, sent: client.commands }).toEqual({

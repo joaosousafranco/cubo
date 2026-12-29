@@ -1,15 +1,17 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anApp, aSnapshot, aStateMark, NOW } from '../../../../test/fixtures';
+import { flushPromises } from '../../../../test/flush';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { AppScreen } from './AppScreen';
 import { UpdatedNote } from './UpdatedNote';
 import { useOpenApp } from './useOpenApp';
+import { STILL_DELAY_MS } from './useStillness';
 
 /** A line as long as a command may be. */
 const LINE = `npm run notes -- ${'--since=last-release '.repeat(20)}--publish`;
@@ -230,6 +232,133 @@ describe('AppScreen', () => {
         cleared: [true, null],
         answered: 1,
       });
+    });
+  });
+
+  describe('A Run button that moved', () => {
+    const SENT = {
+      name: 'apps.run',
+      input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+    };
+    const button = () => within(row('Refresh')).getByRole('button', { name: 'Run' });
+    const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+    const click = () => fireEvent.click(button(), { detail: 1 });
+    const settling = () => button().hasAttribute('data-settling');
+    const runs = (client: FakeOfficeClient) =>
+      client.commands.filter((command) => command.name === 'apps.run');
+
+    /** The screen with the clock faked, and a way to put the Run button lower on screen. */
+    async function placed() {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { client } = screenOf(BOTH);
+      await flushPromises();
+      let top = 100;
+      vi.spyOn(button(), 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(10, top, 112, 32),
+      );
+      const move = () => {
+        top += 40;
+      };
+      // The place it is first seen at; jsdom gave it no size before, so this is where watching its layout begins.
+      await act(async () => {
+        fireEvent.resize(window);
+        fireEvent.scroll(window);
+      });
+      return { client, move };
+    }
+
+    it('ignores a click until it has been still for long enough, dimmed meanwhile', async () => {
+      // Arrange
+      const { client } = await placed();
+
+      // Act
+      wait(STILL_DELAY_MS - 1);
+      click();
+      const early = { sent: runs(client), dimmed: settling(), off: button().ariaDisabled };
+      wait(1);
+      click();
+
+      // Assert
+      expect({ early, dimmed: settling(), sent: runs(client) }).toEqual({
+        early: { sent: [], dimmed: true, off: null },
+        dimmed: false,
+        sent: [SENT],
+      });
+    });
+
+    it('runs from the keyboard however lately it moved', async () => {
+      // Arrange
+      const { client } = await placed();
+
+      // Act
+      fireEvent.click(button(), { detail: 0 });
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
+    it('waits again after a scroll moves it, and not after one that leaves it', async () => {
+      // Arrange
+      const { client, move } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      fireEvent.scroll(window);
+      const left = settling();
+      move();
+      act(() => {
+        fireEvent.scroll(window);
+      });
+      click();
+      const moved = { dimmed: settling(), sent: runs(client) };
+      wait(STILL_DELAY_MS);
+      click();
+
+      // Assert
+      expect({ left, moved, sent: runs(client) }).toEqual({
+        left: false,
+        moved: { dimmed: true, sent: [] },
+        sent: [SENT],
+      });
+    });
+
+    it('ignores a click on a place it took with nothing said of it', async () => {
+      // Arrange
+      const { client, move } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      move();
+      act(() => click());
+
+      // Assert
+      expect({ sent: runs(client), dimmed: settling() }).toEqual({ sent: [], dimmed: true });
+    });
+
+    it('waits again when the layout moves it', async () => {
+      // Arrange
+      const watching: (() => void)[] = [];
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(seen: (entries: { intersectionRatio: number }[]) => void) {
+            watching.push(() => seen([{ intersectionRatio: 0.5 }]));
+          }
+          observe(): void {}
+          disconnect(): void {}
+        },
+      );
+      const { move } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      move();
+      act(() => {
+        for (const see of [...watching]) see();
+      });
+
+      // Assert
+      expect(settling()).toBe(true);
     });
   });
 

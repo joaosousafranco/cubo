@@ -438,7 +438,7 @@ export const docsEn = {
           s3: 'Pin it to put it on the floor’s wall.',
           t1: 'An app’s page runs sandboxed, with no network.',
           t2: 'Your command limits apply to every run of an app’s command except the ones you start with {apps.run} or the command palette: an agent’s, an automation’s, and one the app’s page asks for, even while you are using it. Nothing starts, and you are told which limit stopped it. The same goes for a command that names the office’s own address.',
-          t3: 'If an app gets a new version while it is open, its commands stay as they were, so no other command takes a button’s place. A changed one cannot be run until you choose {apps.loadUpdate} or open the app again. If it is removed while open, you are told and nothing takes its place. A new app’s title, a new command’s name and line, and a new rule’s title, may not hold control characters, line breaks or text-direction characters.',
+          t3: 'If an app gets a new version while it is open, its commands stay as they were, so no other command takes a button’s place. A click on {apps.run} counts only once the button has kept its place for half a second, and it is dimmed and dashed meanwhile; the keyboard is not held back. A changed one cannot be run until you choose {apps.loadUpdate} or open the app again. If it is removed while open, you are told and nothing takes its place. A new app’s title, a new command’s name and line, and a new rule’s title, may not hold control characters, line breaks or text-direction characters.',
         },
       },
     },
