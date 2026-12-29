@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-29 · delivered · Series post 5 (race attempts at one task, 12 Jan) for LinkedIn and Instagram, by the Content Writer; claims checked against docs/FEATURES.md and the code (the other attempts are dropped with their branches when you keep one)
 - 2026-12-29 · published · Series post 1 (a marketing team in Cubo runs this launch) on LinkedIn and as an Instagram Reel, at about 18:15 instead of 09:00 because the morning run was interrupted; first comment with the repo link added on LinkedIn
 - 2026-12-29 · metrics · Daily snapshot: 7 stars, 117 unique visitors and 398 views in 14 days, 785 downloads; LinkedIn still the top referrer; launch post 784 impressions, 333 video views; Reel 47 views. No new comments on LinkedIn, Instagram or the Reddit comment
 - 2026-12-28 · decided · awesome-claude-code submission skipped by the maintainer (the list requires a human to file it); draft marked rejected, reminders stopped
