@@ -440,6 +440,56 @@ describe('AppScreen', () => {
       expect({ sent: runs(client), said: said() }).toEqual({ sent: [], said: NOT_RUN });
     });
 
+    // The button is at (10, 100), 112 by 32; the press is inside it, on the layer's Dismiss.
+    const PRESSED = { clientX: 60, clientY: 116 };
+
+    it.each([
+      ['off to the right, still over the right corners', (x: number) => x > 100],
+      ['off to the left, still over the left corners', (x: number) => x < 30],
+      ['away from between the points looked at', () => false],
+    ])('refuses the second press on a spot a layer slid %s', async (_, stillOver) => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      const over = notice();
+      // It holds the same points before and after it slides, so only the pressed spot changes hands.
+      document.elementFromPoint = (x) => (stillOver(x) ? over.layer : button());
+      await act(async () => {
+        over.layer.setAttribute('data-mounted', 'true');
+      });
+      wait(STILL_DELAY_MS);
+
+      // Act
+      fireEvent.pointerDown(over.layer, PRESSED);
+      wait(STILL_DELAY_MS - 1);
+      fireEvent.pointerDown(button(), PRESSED);
+      act(() => click());
+
+      // Assert
+      expect({ sent: runs(client), said: said() }).toEqual({ sent: [], said: NOT_RUN });
+    });
+
+    it.each([
+      ['on the button itself', () => button(), PRESSED],
+      ['left of the button', () => document.body, { clientX: 9, clientY: 116 }],
+      ['right of the button', () => document.body, { clientX: 122, clientY: 116 }],
+      ['above the button', () => document.body, { clientX: 60, clientY: 99 }],
+      ['below the button', () => document.body, { clientX: 60, clientY: 132 }],
+    ])('runs at once on a click after a press %s', async (_, target, at) => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      act(() => {
+        fireEvent.pointerDown(target(), at);
+      });
+      click();
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
     it.each(['transitionEnd', 'animationEnd'] as const)(
       'sees what came over it when %s says it arrived',
       async (event) => {

@@ -27,10 +27,21 @@ function coveredPoints(element: HTMLElement, place: DOMRect) {
   });
 }
 
+/** Whether a press inside an element's rectangle went to something else laid over it. */
+function pressedOver(element: HTMLElement, { target, clientX, clientY }: MouseEvent) {
+  const place = element.getBoundingClientRect();
+  const inside =
+    clientX >= place.left &&
+    clientX < place.right &&
+    clientY >= place.top &&
+    clientY < place.bottom;
+  return inside && target instanceof Node && !element.contains(target);
+}
+
 /**
  * Whether an element has kept its place on screen with nothing newly taken from over it, for a button a click could land
- * on by mistake: just after something moved it there (layout, a scroll, rows added or swapped, a dialog opening) or
- * stopped covering it (a notice or a dialog closing). Appearing counts as moving.
+ * on by mistake: just after something moved it there (layout, a scroll, rows added or swapped, a dialog opening),
+ * stopped covering it (a notice or a dialog closing), or was pressed where it lay over it. Appearing counts as moving.
  *
  * While it is in view, the browser says when to look (scroll, resize, layout, changes to the page, a press, motion
  * ending), so nothing runs while nothing happens. A press is looked at before what it pressed can go away. `isStill`
@@ -49,6 +60,12 @@ export function useStillness() {
     setStill(value);
   }, []);
 
+  const waitAgain = useCallback(() => {
+    settle(false);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => settle(true), STILL_DELAY_MS);
+  }, [settle]);
+
   const look = useCallback(
     (at: HTMLElement) => {
       const now = at.getBoundingClientRect();
@@ -59,17 +76,18 @@ export function useStillness() {
       const uncovered = covered.current.some((was, point) => was && !over[point]);
       place.current = now;
       covered.current = over;
-      if (!moved && !uncovered) return;
-      settle(false);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => settle(true), STILL_DELAY_MS);
+      if (moved || uncovered) waitAgain();
     },
-    [settle],
+    [waitAgain],
   );
 
   useLayoutEffect(() => {
     if (!element) return;
     const see = () => look(element);
+    // What is pressed may leave the spot with every point looked at still covered, or none ever covered.
+    const press = (event: MouseEvent) => {
+      if (pressedOver(element, event)) waitAgain();
+    };
     let stop: (() => void) | undefined;
     const watch = () => {
       if (stop) return;
@@ -77,11 +95,13 @@ export function useStillness() {
       const changes = new MutationObserver(see);
       changes.observe(document.body, { subtree: true, childList: true, attributes: true });
       for (const type of LAYER_EVENTS) document.addEventListener(type, see, true);
+      document.addEventListener('pointerdown', press, true);
       stop = () => {
         stop = undefined;
         stopMoves();
         changes.disconnect();
         for (const type of LAYER_EVENTS) document.removeEventListener(type, see, true);
+        document.removeEventListener('pointerdown', press, true);
         clearTimeout(timer.current);
         place.current = undefined;
         covered.current = [];
@@ -103,7 +123,7 @@ export function useStillness() {
       stop?.();
       clearTimeout(timer.current);
     };
-  }, [element, look, settle]);
+  }, [element, look, settle, waitAgain]);
 
   const isStill = (at: HTMLElement) => {
     look(at);
