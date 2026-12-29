@@ -467,19 +467,18 @@ function PalettePanel({
       <p role="status" className="sr-only">
         {shownPick &&
           askedLine !== undefined &&
-          `${t('palette.confirm', { action: view(shownPick.item).title })}. ${askedLine}${moreBelow ? ` ${t('palette.moreBelow')}` : ''}`}
+          `${t('palette.confirm', { action: view(shownPick.item).title })}. ${askedLine}`}
+      </p>
+      {/* Apart from the question, so that reading to the end does not say the whole line again. */}
+      <p role="status" className="sr-only">
+        {moreBelow && t('palette.moreBelow')}
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Key>Enter</Key>
           {t('palette.keys.go')}
         </span>
-        {moreBelow && (
-          <span className="flex items-center gap-1.5 font-medium text-warning">
-            <Key>Page Down</Key>
-            {t('palette.keys.more')}
-          </span>
-        )}
+        {moreBelow && <span className="font-medium text-warning">{t('palette.moreBelow')}</span>}
         {!acting && (
           <span className="flex items-center gap-1.5">
             <Key>Tab</Key>

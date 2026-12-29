@@ -259,7 +259,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Prima Ctrl+K (⌘K num Mac), ou escolha {palette.search}.',
           s2: 'Escreva para pesquisar, ou escreva uma frase e comece-a como tarefa.',
           t1: 'Pergunte-lhe “O que aconteceu nas últimas 4 horas?” para um resumo de atualização.',
-          t2: 'Um comando de uma app mostra a sua linha de comando. Enter ou um clique mostra a linha inteira e pede nova confirmação antes de o correr; um segundo Enter conta passado meio segundo. Enquanto o fim de uma linha longa não está à vista, a paleta diz que há mais abaixo e não o corre; Page Down leva até ao fim.',
+          t2: 'Um comando de uma app mostra a sua linha de comando. Enter ou um clique mostra a linha inteira e pede nova confirmação antes de o correr; um segundo Enter conta passado meio segundo. Enquanto o fim de uma linha longa não tiver sido mostrado, a paleta diz que há mais abaixo e não o corre; Page Down leva até ao fim.',
         },
         repeating: {
           q: 'Como faço uma tarefa repetir-se?',

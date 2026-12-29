@@ -1203,7 +1203,7 @@ describe('CommandPalette', () => {
         sent: [...client.commands],
         option: chosen().textContent,
         line: within(chosen()).getByText(LINE).className,
-        said: screen.getByRole('status').textContent,
+        said: screen.getAllByRole('status')[0]?.textContent,
       };
       answer();
 
@@ -1336,7 +1336,12 @@ describe('CommandPalette', () => {
         bottom = next;
       };
     }
-    const MORE = 'More below: press Page Down.';
+    const MORE = 'More below: scroll, or press Page Down';
+    /** The words as the footer shows them, and as the live region of their own says them. */
+    const hint = () => screen.queryByText(MORE, { ignore: '[role="status"]' });
+    const [question, more] = [0, 1].map(
+      (region) => () => screen.getAllByRole('status')[region]?.textContent,
+    ) as [() => string, () => string];
 
     it('says there is more below, and takes no answer until the end of the line was shown', async () => {
       // Arrange
@@ -1349,14 +1354,16 @@ describe('CommandPalette', () => {
       fireEvent.click(chosen(), { detail: 1 });
       const unread = {
         sent: [...client.commands],
-        hint: screen.queryByText('more below') !== null,
-        said: screen.getByRole('status').textContent?.endsWith(MORE),
+        hint: hint() !== null,
+        said: more(),
+        // The question's own words stay as they are, so it is not read again.
+        question: question(),
       };
       end(100);
       fireEvent.scroll(screen.getByRole('listbox'));
       const read = {
-        hint: screen.queryByText('more below'),
-        said: screen.getByRole('status').textContent?.includes(MORE),
+        hint: hint(),
+        said: more(),
       };
       // Scrolled back up, it has still been shown.
       end(300);
@@ -1365,8 +1372,13 @@ describe('CommandPalette', () => {
 
       // Assert
       expect({ unread, read, sent: client.commands }).toEqual({
-        unread: { sent: [], hint: true, said: true },
-        read: { hint: null, said: false },
+        unread: {
+          sent: [],
+          hint: true,
+          said: MORE,
+          question: `Press Enter again to confirm: Run Release notes: Refresh. ${LINE}`,
+        },
+        read: { hint: null, said: '' },
         sent: [RUN_SENT],
       });
     });
@@ -1380,11 +1392,11 @@ describe('CommandPalette', () => {
       // Act
       end(90);
       press('PageDown');
-      const hint = screen.queryByText('more below');
+      const left = hint();
       answer();
 
       // Assert
-      expect({ hint, sent: client.commands }).toEqual({ hint: null, sent: [RUN_SENT] });
+      expect({ left, sent: client.commands }).toEqual({ left: null, sent: [RUN_SENT] });
     });
 
     it('names the command in what it says, apart from its line, among its actions too', async () => {
@@ -1396,7 +1408,7 @@ describe('CommandPalette', () => {
       press('Enter');
 
       // Assert
-      expect(screen.getByRole('status').textContent).toBe(
+      expect(screen.getAllByRole('status')[0]?.textContent).toBe(
         'Press Enter again to confirm: Run Release notes: Refresh. make notes',
       );
     });

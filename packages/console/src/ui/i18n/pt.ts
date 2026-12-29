@@ -1497,8 +1497,8 @@ export const pt: Dictionary = {
       results: 'Resultados',
       files: 'Ficheiros em {{floor}}',
     },
-    keys: { go: 'ir', actions: 'ações', close: 'fechar', back: 'voltar', more: 'há mais abaixo' },
-    moreBelow: 'Há mais abaixo: prima Page Down.',
+    keys: { go: 'ir', actions: 'ações', close: 'fechar', back: 'voltar' },
+    moreBelow: 'Há mais abaixo: desloque a lista ou prima Page Down',
     kind: {
       command: 'Comando',
       task: 'Tarefa',
