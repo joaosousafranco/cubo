@@ -2076,6 +2076,54 @@ describe('ChromeBrowserEngines', () => {
       expect(held!.intact()).toBe(false);
     });
 
+    it('in a followed browser, stops attaching to frames though a dialog is open at the release', async () => {
+      // Arrange
+      const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        if (call.method === 'Target.getTargets')
+          return { targetInfos: [{ targetId: 'theirs', type: 'page' }] };
+        if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
+        if (call.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'theirs' } } };
+        if (call.method === 'Runtime.enable')
+          socket.emit(
+            'Runtime.executionContextCreated',
+            {
+              context: {
+                id: 1,
+                uniqueId: 'unique-theirs',
+                name: 'cubo',
+                auxData: { type: 'isolated', frameId: 'theirs' },
+              },
+            },
+            'session-1',
+          );
+        return {};
+      });
+      let followed: BrowserPage | undefined;
+      const engines = enginesWith({ connect: async () => Ok(socket) });
+      await engines.connect('ws://127.0.0.1:9/x', {
+        ...listener(),
+        opened: (page) => {
+          followed = page;
+        },
+      });
+      const [held] = await followed!.hold(SCRIPTS, () => undefined);
+      const dialog = { type: 'alert', message: 'x' };
+
+      // Act
+      socket.emit('Page.javascriptDialogOpening', dialog, 'session-1');
+      await held!.release();
+
+      // Assert
+      expect(
+        sentOn(socket, 'session-1')
+          .filter(([method]) => method === 'Target.setAutoAttach')
+          .at(-1),
+      ).toEqual([
+        'Target.setAutoAttach',
+        { autoAttach: false, waitForDebuggerOnStart: false, flatten: true },
+      ]);
+    });
+
     it.each<[string, boolean]>([
       ['one hold', false],
       ['another hold still under way', true],
