@@ -440,7 +440,10 @@ export class ACPAgentRuntime implements AgentRuntime {
   ): Promise<Result<T, ConnectionFailure>> {
     if (this.closing) return Fail(new HarnessUnavailableFailure(harness.id, CLOSING));
     const stop = new AbortController();
-    const running = this.inNewFolder(harness, (folder) => work(folder, stop));
+    // Started a tick later, so that it can be stopped from its very first step.
+    const running = Promise.resolve().then(() =>
+      this.inNewFolder(harness, (folder) => work(folder, stop)),
+    );
     this.running.set(stop, running);
     try {
       return await running;
