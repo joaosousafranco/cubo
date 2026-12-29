@@ -222,18 +222,42 @@ describe('ChromeBrowserEngines', () => {
 
   it.each<[string, Replies, unknown]>([
     ['what the office’s world sees of the node there', {}, Ok('closed')],
-    ['a node the office’s world reads whole', { 'Runtime.callFunctionOn': { result: { value: 'seen' } } }, Ok('seen')],
+    [
+      'a node the office’s world reads whole',
+      { 'Runtime.callFunctionOn': { result: { value: 'seen' } } },
+      Ok('seen'),
+    ],
     ['a frame', { 'Runtime.callFunctionOn': { result: { value: 'frame' } } }, Ok('frame')],
-    ['a node of another frame’s page', { 'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'inner' } }, Ok('frame')],
+    [
+      'a node of another frame’s page',
+      { 'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'inner' } },
+      Ok('frame'),
+    ],
     ['a node that cannot be looked at', { 'DOM.resolveNode': { error: 'No node' } }, Ok('closed')],
     ['a node that answers nothing', { 'Runtime.callFunctionOn': { error: 'Gone' } }, Ok('closed')],
-    ['no node', { 'DOM.getNodeForLocation': { error: 'No node found at given location' } }, Ok('nothing')],
-    ['a page that cannot be asked', { 'DOM.getNodeForLocation': { error: 'Target closed' } }, Fail(new BrowserFailure('Target closed'))],
-    ['a page with no size', { 'Page.getLayoutMetrics': { error: 'No' } }, Fail(new BrowserFailure('No'))],
-    ['a page with no world', { 'Page.createIsolatedWorld': { error: 'No world' } }, Fail(new BrowserFailure('No world'))],
+    [
+      'no node',
+      { 'DOM.getNodeForLocation': { error: 'No node found at given location' } },
+      Ok('nothing'),
+    ],
+    [
+      'a page that cannot be asked',
+      { 'DOM.getNodeForLocation': { error: 'Target closed' } },
+      Fail(new BrowserFailure('Target closed')),
+    ],
+    [
+      'a page with no size',
+      { 'Page.getLayoutMetrics': { error: 'No' } },
+      Fail(new BrowserFailure('No')),
+    ],
+    [
+      'a page with no world',
+      { 'Page.createIsolatedWorld': { error: 'No world' } },
+      Fail(new BrowserFailure('No world')),
+    ],
   ])('says, of the point in the page, %s', async (_case, replies, expected) => {
     // Arrange
-    const { socket, page } = await aPage(fakeChrome({ ...NODE, ...replies }));
+    const { page } = await aPage(fakeChrome({ ...NODE, ...replies }));
 
     // Act
     const beneath = await page.beneath(10, 20);

@@ -1,4 +1,4 @@
-import { Fail, Ok, mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor } from '../../../../test/builders';
 import { FakeBrowserEngines, FakeBrowserPage } from '../../../../test/FakeBrowserEngines';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';

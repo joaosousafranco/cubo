@@ -95,7 +95,7 @@ class ChromePage implements BrowserPage {
    */
   private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
     if (!this.followed) return this.cdp.send(method, params, this.sessionId);
-    const held = Fail(new PageHeldByDialogFailure());
+    const held: Result<Fields, BrowserFailure> = Fail(new PageHeldByDialogFailure());
     if (this.shown && method !== 'Runtime.disable') return Promise.resolve(held);
     return new Promise((resolve) => {
       const give = () => resolve(held);

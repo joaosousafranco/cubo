@@ -751,7 +751,9 @@ for (const kind of ['input', 'change'])
     ],
   ])('says what was seen of an editor that %s', async (_case, script, said) => {
     // Arrange
-    await show(`<div id="note" contenteditable aria-label="Note">old</div><script>${script}</script>`);
+    await show(
+      `<div id="note" contenteditable aria-label="Note">old</div><script>${script}</script>`,
+    );
     const ref = await refOf('Note');
 
     // Act
@@ -1285,7 +1287,10 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
     expect([typed, out, asked.map(({ detail }) => detail)]).toEqual([
       expect.stringContaining('Enter was not pressed'),
       '',
-      [`- textbox "Field" [ref=${ref}]: shoes`, `- textbox "Field" [ref=${ref}] value="everything": shoes`],
+      [
+        `- textbox "Field" [ref=${ref}]: shoes`,
+        `- textbox "Field" [ref=${ref}] value="everything": shoes`,
+      ],
     ]);
   });
 
@@ -1314,31 +1319,41 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
     ['alert', `alert('Saved')`, 'an alert', 'Saved'],
     ['confirm', `window.answer = confirm('Delete all?')`, 'a confirm', 'Delete all?'],
     ['prompt', `window.answer = prompt('Your name?')`, 'a prompt', 'Your name?'],
-  ])('dismisses the %s a click opens, and tells what it said', async (_kind, script, what, said) => {
-    // Arrange
-    await show(`<button onclick="${script}; out.textContent = 'went on: ' + String(window.answer)">Go</button>
+  ])(
+    'dismisses the %s a click opens, and tells what it said',
+    async (_kind, script, what, said) => {
+      // Arrange
+      await show(`<button onclick="${script}; out.textContent = 'went on: ' + String(window.answer)">Go</button>
 <p id="out"></p>`);
-    const ref = await refOf('Go');
+      const ref = await refOf('Go');
 
-    // Act
-    const clicked = await call('web_click', { ref });
-    const [out] = await change('out.textContent')();
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [out] = await change('out.textContent')();
 
-    // Assert
-    expect([clicked, out]).toEqual([
-      {
-        isError: false,
-        text: expect.stringMatching(
-          new RegExp(`^Clicked .*\n\nThe page opened ${what} dialog, and Cubo dismissed it\\. .*"${said.replace('?', '\\?')}"$`, 's'),
-        ),
-      },
-      expect.stringMatching(/^went on: (undefined|false|null)$/),
-    ]);
-  });
+      // Assert
+      expect([clicked, out]).toEqual([
+        {
+          isError: false,
+          text: expect.stringMatching(
+            new RegExp(
+              `^Clicked .*\n\nThe page opened ${what} dialog, and Cubo dismissed it\\. .*"${said.replace('?', '\\?')}"$`,
+              's',
+            ),
+          ),
+        },
+        expect.stringMatching(/^went on: (undefined|false|null)$/),
+      ]);
+    },
+  );
 
   it.each<[string, string, object]>([
     ['web_type', `<input aria-label="Go" oninput="alert('typed')">`, { text: 'a' }],
-    ['web_select', `<select aria-label="Go" onchange="alert('typed')"><option>a</option><option>b</option></select>`, { values: ['b'] }],
+    [
+      'web_select',
+      `<select aria-label="Go" onchange="alert('typed')"><option>a</option><option>b</option></select>`,
+      { values: ['b'] },
+    ],
   ])('comes back from %s when the page opens a dialog as it is done', async (name, html, input) => {
     // Arrange
     await show(html);
@@ -1364,7 +1379,14 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
     );
     await new Promise<void>((resolve) => site.listen(0, resolve));
     await call('web_go', { url: `http://localhost:${(site.address() as { port: number }).port}/` });
-    const at = { x: 60, y: 60, button: 'left', clickCount: 1, modifiers: 0, kind: 'mouse' } as const;
+    const at = {
+      x: 60,
+      y: 60,
+      button: 'left',
+      clickCount: 1,
+      modifiers: 0,
+      kind: 'mouse',
+    } as const;
     const id = browsers.list('floor-1')[0]!.id;
 
     // Act: a click inside the frame, which the tools cannot name.
@@ -1381,7 +1403,9 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
 
   it('stays on a page that asks before it is left, and says so', async () => {
     // Arrange
-    await show(`<button>Edit</button><script>onbeforeunload = (event) => event.preventDefault()</script>`);
+    await show(
+      `<button>Edit</button><script>onbeforeunload = (event) => event.preventDefault()</script>`,
+    );
     const ref = await refOf('Edit');
     // A page may ask only once a person has acted on it.
     await call('web_click', { ref });
@@ -1406,22 +1430,27 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
     const ran = await call('web_eval', { expression: `confirm('Sure?')` });
 
     // Assert
-    expect(ran).toMatchObject({ isError: false, text: expect.stringMatching(/^false\n\n.*"Sure\?"$/s) });
+    expect(ran).toMatchObject({
+      isError: false,
+      text: expect.stringMatching(/^false\n\n.*"Sure\?"$/s),
+    });
   });
 
   describe('what a closed shadow root hides', () => {
     let site: Server;
     let origin: string;
     /** A button and, over its place, what a closed shadow root holds. */
-    const over = (inside: string) => `<button style="width:200px;height:60px" onclick="out.textContent = 'pressed'">Pay</button>
+    const over = (
+      inside: string,
+    ) => `<button style="width:200px;height:60px" onclick="out.textContent = 'pressed'">Pay</button>
 <p id="out"></p><div id="h" style="position:absolute;top:0;left:0;width:300px;height:100px"></div>
 <script>h.attachShadow({ mode: 'closed' }).innerHTML = ${JSON.stringify(inside)};</script>`;
 
     beforeAll(async () => {
       site = createServer((request, response) =>
-        response.writeHead(200, { 'content-type': 'text/html' }).end(
-          request.url === '/frame' ? '<p>inside</p>' : '',
-        ),
+        response
+          .writeHead(200, { 'content-type': 'text/html' })
+          .end(request.url === '/frame' ? '<p>inside</p>' : ''),
       );
       await new Promise<void>((resolve) => site.listen(0, resolve));
       origin = `127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -1445,8 +1474,15 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
     });
 
     it.each<[string, () => string]>([
-      ['of the same site', () => '<iframe srcdoc="<p>inside</p>" style="width:300px;height:100px;border:0"></iframe>'],
-      ['from another site', () => `<iframe src="http://${origin}/frame" style="width:300px;height:100px;border:0"></iframe>`],
+      [
+        'of the same site',
+        () => '<iframe srcdoc="<p>inside</p>" style="width:300px;height:100px;border:0"></iframe>',
+      ],
+      [
+        'from another site',
+        () =>
+          `<iframe src="http://${origin}/frame" style="width:300px;height:100px;border:0"></iframe>`,
+      ],
     ])('clicks nothing under a frame %s that a closed root hides', async (_case, frame) => {
       // Arrange
       await show(over(frame()));
@@ -1457,7 +1493,11 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
       const [out] = await change('out.textContent')();
 
       // Assert
-      expect([clicked, out, asked]).toEqual([expect.stringContaining('covered by a frame'), '', []]);
+      expect([clicked, out, asked]).toEqual([
+        expect.stringContaining('covered by a frame'),
+        '',
+        [],
+      ]);
     });
 
     it('cancels a press when a closed root brings a frame under it', async () => {
@@ -1534,7 +1574,10 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
       const clicked = await call('web_click', { ref });
 
       // Assert
-      expect([clicked, asked]).toEqual([expect.stringContaining('Nothing is found at the point'), []]);
+      expect([clicked, asked]).toEqual([
+        expect.stringContaining('Nothing is found at the point'),
+        [],
+      ]);
     });
   });
 

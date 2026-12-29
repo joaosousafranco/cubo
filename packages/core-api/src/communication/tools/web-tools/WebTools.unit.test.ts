@@ -1547,8 +1547,14 @@ describe('WebTools, what lies under the point a click goes to', () => {
   });
 
   it.each<[PageBeneath, string]>([
-    ['frame', '- button "Pay" [ref=3] is covered by a frame or embedded content, so a click would go to that and not to it. Nothing was clicked. Take a web_screenshot to see what covers it.'],
-    ['nothing', 'Nothing is found at the point of - button "Pay" [ref=3], so it was not clicked. Take a web_screenshot to see where it is.'],
+    [
+      'frame',
+      '- button "Pay" [ref=3] is covered by a frame or embedded content, so a click would go to that and not to it. Nothing was clicked. Take a web_screenshot to see what covers it.',
+    ],
+    [
+      'nothing',
+      'Nothing is found at the point of - button "Pay" [ref=3], so it was not clicked. Take a web_screenshot to see where it is.',
+    ],
   ])('clicks nothing when the browser finds %s there', async (under, why) => {
     // Arrange
     const { call, asked, userTab } = setup();
@@ -1559,11 +1565,11 @@ describe('WebTools, what lies under the point a click goes to', () => {
     const reply = await call('web_click', { ref: 3 });
 
     // Assert
-    expect([reply, asked, page.inputs.filter((input) => input.kind === 'mouse' && input.type !== 'mouseMoved')]).toEqual([
-      refused(why),
-      [],
-      [],
-    ]);
+    expect([
+      reply,
+      asked,
+      page.inputs.filter((input) => input.kind === 'mouse' && input.type !== 'mouseMoved'),
+    ]).toEqual([refused(why), [], []]);
   });
 });
 

@@ -514,8 +514,7 @@ export class WebTools extends ToolFamily {
           const unseen = sight && sight.seen !== 'held' ? UNSEEN[sight.seen] : undefined;
           const done = unseen ? 'Sent the text to' : 'Typed into';
           if (!submit) {
-            if (unseen)
-              return Ok(`${done} ${field.label}, but ${unseen}. Take a web_snapshot.`);
+            if (unseen) return Ok(`${done} ${field.label}, but ${unseen}. Take a web_snapshot.`);
             return Ok(
               differs ? `${done} ${field.label}, but ${DIFFERS}.` : `${done} ${field.label}.`,
             );
