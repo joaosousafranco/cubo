@@ -1,21 +1,47 @@
 import { autoUpdate } from '@floating-ui/dom';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-/** How long a button has to keep its place on screen before a click on it counts. */
+/** How long a button has to keep its place, with nothing over it, before a click on it counts. */
 export const STILL_DELAY_MS = 500;
 
+/** Where a button is looked at for something laid over it: its middle and near each corner, as parts of its size. */
+const POINTS = [
+  [0.5, 0.5],
+  [0.05, 0.15],
+  [0.95, 0.15],
+  [0.05, 0.85],
+  [0.95, 0.85],
+] as const;
+
+/** What can bring a layer over an element, or take one away, besides a change to the page: a press, and motion ending. */
+const LAYER_EVENTS = ['pointerdown', 'transitionend', 'animationend'] as const;
+
+/** Which of an element's points have something else on top of them. */
+function coveredPoints(element: HTMLElement, place: DOMRect) {
+  return POINTS.map(([across, down]) => {
+    const top = document.elementFromPoint(
+      place.x + place.width * across,
+      place.y + place.height * down,
+    );
+    return top !== null && !element.contains(top);
+  });
+}
+
 /**
- * Whether an element has kept its place on screen, for a button a click could land on by mistake just after something
- * moved it there: layout, a scroll, rows added or swapped, a dialog opening. Appearing counts as moving.
+ * Whether an element has kept its place on screen with nothing newly taken from over it, for a button a click could land
+ * on by mistake: just after something moved it there (layout, a scroll, rows added or swapped, a dialog opening) or
+ * stopped covering it (a notice or a dialog closing). Appearing counts as moving.
  *
- * The browser says when it may have moved (scroll, resize, and an observer of its own for layout), so nothing runs while
- * nothing moves. `isStill` looks at the place again, for a move not yet told.
+ * While it is in view, the browser says when to look (scroll, resize, layout, changes to the page, a press, motion
+ * ending), so nothing runs while nothing happens. A press is looked at before what it pressed can go away. `isStill`
+ * looks again, for a change not yet told.
  */
 export function useStillness() {
   const [element, ref] = useState<HTMLElement | null>(null);
   const [still, setStill] = useState(false);
   const known = useRef(false);
   const place = useRef<DOMRect>(undefined);
+  const covered = useRef<readonly boolean[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const settle = useCallback((value: boolean) => {
@@ -27,8 +53,13 @@ export function useStillness() {
     (at: HTMLElement) => {
       const now = at.getBoundingClientRect();
       const before = place.current;
-      if (before && before.x === now.x && before.y === now.y) return;
+      const moved = !before || before.x !== now.x || before.y !== now.y;
+      // A button that cannot be pressed lets the pointer through, so what is under it would read as covering it.
+      const over = at.matches(':disabled') ? covered.current : coveredPoints(at, now);
+      const uncovered = covered.current.some((was, point) => was && !over[point]);
       place.current = now;
+      covered.current = over;
+      if (!moved && !uncovered) return;
       settle(false);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => settle(true), STILL_DELAY_MS);
@@ -38,12 +69,39 @@ export function useStillness() {
 
   useLayoutEffect(() => {
     if (!element) return;
-    const stop = autoUpdate(element, element, () => look(element));
+    const see = () => look(element);
+    let stop: (() => void) | undefined;
+    const watch = () => {
+      if (stop) return;
+      const stopMoves = autoUpdate(element, element, see, { elementResize: false });
+      const changes = new MutationObserver(see);
+      changes.observe(document.body, { subtree: true, childList: true, attributes: true });
+      for (const type of LAYER_EVENTS) document.addEventListener(type, see, true);
+      stop = () => {
+        stop = undefined;
+        stopMoves();
+        changes.disconnect();
+        for (const type of LAYER_EVENTS) document.removeEventListener(type, see, true);
+        clearTimeout(timer.current);
+        place.current = undefined;
+        covered.current = [];
+        settle(false);
+      };
+    };
+    // Out of view nothing is watched: it appears again, and waits again, when it comes back.
+    const view =
+      typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver((entries) => {
+            if (entries.at(-1)?.isIntersecting) watch();
+            else stop?.();
+          })
+        : undefined;
+    if (view) view.observe(element);
+    else watch();
     return () => {
-      stop();
+      view?.disconnect();
+      stop?.();
       clearTimeout(timer.current);
-      place.current = undefined;
-      settle(false);
     };
   }, [element, look, settle]);
 

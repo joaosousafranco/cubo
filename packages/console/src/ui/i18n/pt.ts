@@ -1877,6 +1877,8 @@ export const pt: Dictionary = {
     commands: 'Comandos',
     run: 'Correr',
     running: 'A correr…',
+    notRun:
+      'Não correu: o botão tinha acabado de aparecer, mudar de sítio ou ficar destapado. Prima-o outra vez.',
     off: 'Desligado',
     ran: '{{when}}, por {{by}}',
     note: {

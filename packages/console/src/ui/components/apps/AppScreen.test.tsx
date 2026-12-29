@@ -341,8 +341,8 @@ describe('AppScreen', () => {
       vi.stubGlobal(
         'IntersectionObserver',
         class {
-          constructor(seen: (entries: { intersectionRatio: number }[]) => void) {
-            watching.push(() => seen([{ intersectionRatio: 0.5 }]));
+          constructor(seen: (entries: object[]) => void) {
+            watching.push(() => seen([{ isIntersecting: true, intersectionRatio: 0.5 }]));
           }
           observe(): void {}
           disconnect(): void {}
@@ -359,6 +359,207 @@ describe('AppScreen', () => {
 
       // Assert
       expect(settling()).toBe(true);
+    });
+
+    const said = () =>
+      screen
+        .getAllByRole('status')
+        .map((region) => region.textContent)
+        .join('');
+    const NOT_RUN =
+      'Not run: the button had just appeared, moved or been uncovered. Press it again.';
+
+    /** What is on top of the Run button: itself, or a notice laid over it, which `remove` takes away. */
+    function notice() {
+      const layer = document.createElement('div');
+      document.body.append(layer);
+      const original = document.elementFromPoint;
+      document.elementFromPoint = () => (layer.isConnected ? layer : button());
+      onTestFinished(() => {
+        document.elementFromPoint = original;
+        layer.remove();
+      });
+      return { layer, remove: () => act(async () => layer.remove()) };
+    }
+
+    it('says each click it leaves out, and nothing once one counts', async () => {
+      // Arrange
+      await placed();
+      const before = said();
+
+      // Act
+      click();
+      const first = screen.getByText(NOT_RUN);
+      click();
+      const second = screen.getByText(NOT_RUN);
+      wait(STILL_DELAY_MS);
+      click();
+
+      // Assert: a new node each time, so it is read again.
+      expect({ before, again: first !== second, after: said() }).toEqual({
+        before: '',
+        again: true,
+        after: '',
+      });
+    });
+
+    it('waits again once a notice over it goes away by itself', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      const over = notice();
+      await act(async () => {
+        over.layer.setAttribute('data-mounted', 'true');
+      });
+
+      // Act
+      await over.remove();
+      const gone = settling();
+      wait(STILL_DELAY_MS - 1);
+      click();
+      const early = runs(client);
+      wait(1);
+      click();
+
+      // Assert
+      expect({ gone, early, sent: runs(client) }).toEqual({ gone: true, early: [], sent: [SENT] });
+    });
+
+    it('leaves out the second click of a double click on what was over it', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      const over = notice();
+
+      // Act: the notice was never told of until it is pressed, and goes as it is.
+      fireEvent.pointerDown(over.layer);
+      over.layer.remove();
+      act(() => click());
+
+      // Assert
+      expect({ sent: runs(client), said: said() }).toEqual({ sent: [], said: NOT_RUN });
+    });
+
+    it.each(['transitionEnd', 'animationEnd'] as const)(
+      'sees what came over it when %s says it arrived',
+      async (event) => {
+        // Arrange
+        await placed();
+        wait(STILL_DELAY_MS);
+        const over = notice();
+
+        // Act
+        fireEvent[event](over.layer);
+        over.layer.remove();
+        act(() => {
+          fireEvent[event](document.body);
+        });
+
+        // Assert
+        expect(settling()).toBe(true);
+      },
+    );
+
+    it('looks at what is over it only while it can be pressed', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      (button() as HTMLButtonElement).disabled = true;
+      const over = notice();
+
+      // Act
+      fireEvent.pointerDown(over.layer);
+      over.layer.remove();
+      (button() as HTMLButtonElement).disabled = false;
+      click();
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
+    it('watches only while it is in view, and waits again when it comes back', async () => {
+      // Arrange
+      const watching: ((inView: boolean) => void)[] = [];
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(seen: (entries: object[]) => void, options?: object) {
+            // Ours asks for no options; the layout watcher inside autoUpdate asks for a margin.
+            if (!options)
+              watching.push((isIntersecting) =>
+                seen([{ isIntersecting, intersectionRatio: isIntersecting ? 1 : 0 }]),
+              );
+          }
+          observe(): void {}
+          disconnect(): void {}
+        },
+      );
+      const listening = vi.spyOn(window, 'addEventListener');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      screenOf(BOTH);
+      await flushPromises();
+      const resizes = () => listening.mock.calls.filter(([type]) => type === 'resize').length;
+      const see = (inView: boolean) =>
+        act(() => {
+          for (const each of watching) each(inView);
+        });
+      const none = resizes();
+
+      // Act
+      see(true);
+      const started = resizes() - none;
+      see(true);
+      wait(STILL_DELAY_MS);
+      const shown = { more: resizes() - none - started, dimmed: settling() };
+      see(false);
+      const hidden = settling();
+      see(true);
+      const back = settling();
+
+      // Assert
+      expect({ started: started > 0, shown, hidden, back }).toEqual({
+        started: true,
+        shown: { more: 0, dimmed: false },
+        hidden: true,
+        back: true,
+      });
+    });
+
+    it('stops watching when the screen closes', async () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { unmount } = screenOf(BOTH);
+      await flushPromises();
+      const listened = vi.spyOn(document, 'removeEventListener');
+      const disconnected = vi.spyOn(MutationObserver.prototype, 'disconnect');
+
+      // Act
+      unmount();
+
+      // Assert
+      expect({
+        events: listened.mock.calls.map(([type]) => type),
+        watched: disconnected.mock.calls.length >= 2,
+        timers: vi.getTimerCount(),
+      }).toEqual({
+        events: expect.arrayContaining(['pointerdown', 'transitionend', 'animationend']),
+        watched: true,
+        timers: 0,
+      });
+    });
+
+    it('cancels a held Enter, so a command runs once at most', async () => {
+      // Arrange
+      screenOf(BOTH);
+      await settle();
+
+      // Act
+      const first = fireEvent.keyDown(button(), { key: 'Enter' });
+      const held = fireEvent.keyDown(button(), { key: 'Enter', repeat: true });
+      const other = fireEvent.keyDown(button(), { key: 'Tab', repeat: true });
+
+      // Assert: false is a keydown whose click the browser does not make.
+      expect([first, held, other]).toEqual([true, false, true]);
     });
   });
 
@@ -437,7 +638,7 @@ describe('AppScreen', () => {
       expect({
         before,
         after: rows(),
-        said: screen.getByRole('status').textContent,
+        said: screen.getByText('This app was updated.').closest('[role="status"]')?.textContent,
       }).toEqual({
         before: [
           ['Refresh', false],
@@ -464,7 +665,7 @@ describe('AppScreen', () => {
       expect({
         rows: rows(),
         line: screen.queryByText('npm publish --force') !== null,
-        said: screen.queryByRole('status'),
+        said: screen.queryByText('This app was updated.'),
       }).toEqual({
         rows: [
           ['Publish', undefined],

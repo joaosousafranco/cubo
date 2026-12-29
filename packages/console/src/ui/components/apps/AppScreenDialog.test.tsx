@@ -826,7 +826,7 @@ describe('AppScreenDialog', () => {
         snapshot: aSnapshot({ apps: [anApp({ description: 'Newer.' })] }),
       }),
     );
-    const note = screen.getByRole('status');
+    const note = screen.getByText('This app was updated.').closest<HTMLElement>('[role="status"]')!;
 
     // Assert
     expect({
@@ -883,7 +883,9 @@ describe('AppScreenDialog', () => {
     await emit(client, [anApp({ description: 'Newer.' })]);
 
     // Assert
-    const laidOver = screen.getByRole('status').parentElement!;
+    const laidOver = screen
+      .getByText('This app was updated.')
+      .closest<HTMLElement>('[role="status"]')!.parentElement!;
     expect([laidOver.querySelector('h2'), laidOver.textContent?.includes('On orders-api')]).toEqual(
       [null, true],
     );

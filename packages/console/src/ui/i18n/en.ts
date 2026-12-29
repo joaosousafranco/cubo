@@ -1837,6 +1837,7 @@ export const en = {
     commands: 'Commands',
     run: 'Run',
     running: 'Running…',
+    notRun: 'Not run: the button had just appeared, moved or been uncovered. Press it again.',
     off: 'Switched off',
     ran: '{{when}}, by {{by}}',
     note: {
