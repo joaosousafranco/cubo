@@ -534,10 +534,10 @@ describe('onPage', () => {
         true,
         true,
         true,
-        false,
-        false,
-        false,
-        false,
+        true,
+        true,
+        true,
+        true,
         false,
         false,
         false,
@@ -608,14 +608,20 @@ describe('onPage', () => {
       const answer = fill(1, '', false);
 
       // Assert
-      expect([answer, commands]).toEqual([{ outcome: 'done' }, []]);
+      expect([answer, commands]).toEqual([{ outcome: 'done', content: expect.any(String) }, []]);
     });
 
     it.each<[string, boolean, string, string, object]>([
       ['the browser refuses the text', false, '', 'shoes', { outcome: 'nothing' }],
       ['the browser says it typed and nothing changed', true, 'ab', 'c', { outcome: 'nothing' }],
       ['the browser refuses to empty it', false, 'ab', '', { outcome: 'nothing' }],
-      ['there was nothing to empty', false, '', '', { outcome: 'done' }],
+      [
+        'there was nothing to empty',
+        false,
+        '',
+        '',
+        { outcome: 'done', content: expect.any(String) },
+      ],
     ])('tells apart when %s', (_case, taken, held, text, expected) => {
       // Arrange
       marked(`<input value="${held}">`);
@@ -696,7 +702,7 @@ describe('onPage', () => {
       const answer = fill(1, text);
 
       // Assert
-      expect(answer).toEqual(expected);
+      expect(answer).toEqual({ content: expect.any(String), ...expected });
     });
 
     it.each<[string, string, string, boolean, object]>([
@@ -725,7 +731,147 @@ describe('onPage', () => {
         const answer = fill(1, text, clear);
 
         // Assert
-        expect(answer).toEqual(expected);
+        expect(answer).toEqual({ content: expect.any(String), ...expected });
+      },
+    );
+
+    it('names what a field holds the same while it holds the same, and nothing of it', () => {
+      // Arrange
+      marked('<input type="password">');
+
+      // Act
+      const typed = fill(1, 'hunter2');
+      const read = () => onPage({ do: 'point', ref: 1, act: true });
+      const [same, again] = [read(), read()];
+      document.querySelector('input')!.value = 'other';
+      const changed = read();
+
+      // Assert
+      const content = (answer: unknown) => Reflect.get(Object(answer), 'content');
+      expect([content(same), content(again)]).toEqual([content(typed), content(typed)]);
+      expect(content(changed)).not.toBe(content(typed));
+      expect(content(typed)).not.toContain('hunter');
+    });
+
+    it.each<[string, string, string, string]>([
+      ['date', '', '2026-12-31', '2026-12-31'],
+      ['time', '', '14:30', '14:30'],
+      ['month', '', '2026-03', '2026-03'],
+      ['week', '', '2026-W05', '2026-W05'],
+      ['datetime-local', '', '2026-12-31 14:30', '2026-12-31T14:30'],
+      ['color', '', '#FF8800', '#ff8800'],
+      ['range', 'min="10" max="20"', '14', '14'],
+      ['range', 'min="10" max="20"', '14.0', '14.0'],
+      ['datetime-local', '', '2026-12-31T14:30:00', '2026-12-31T14:30'],
+    ])('sets a %s field, with the input and change a page expects', (type, more, text, value) => {
+      // Arrange
+      marked(`<input type="${type}" ${more}>`);
+      const field = document.querySelector('input')!;
+      const heard: string[] = [];
+      for (const kind of ['input', 'change'])
+        field.addEventListener(kind, (event) => heard.push(event.type));
+
+      // Act
+      const answer = fill(1, text);
+
+      // Assert
+      expect([answer, field.value, heard, commands]).toEqual([
+        { outcome: 'done', content: expect.any(String) },
+        value,
+        ['input', 'change'],
+        [],
+      ]);
+    });
+
+    it.each<[string, string, string, string]>([
+      ['date', 'value="2026-01-01"', '31/12/2026', 'YYYY-MM-DD, as 2026-12-31'],
+      ['time', 'value="09:00"', '2 pm', 'HH:MM in 24 hours, as 14:30'],
+      ['month', 'value="2026-01"', 'March', 'YYYY-MM, as 2026-03'],
+      ['week', 'value="2026-W01"', '5', 'YYYY-Www, as 2026-W05'],
+      [
+        'datetime-local',
+        'value="2026-01-01T09:00"',
+        'now',
+        'YYYY-MM-DDTHH:MM, as 2026-12-31T14:30',
+      ],
+      ['color', 'value="#000000"', 'red', '#rrggbb, as #ff8800'],
+      [
+        'range',
+        'value="12" min="10" max="20" step="2"',
+        '50',
+        'a number from 10 to 20 in steps of 2',
+      ],
+      ['range', 'value="12" max="<b>"', 'many', 'a number from 0 to 100 in steps of 1'],
+      ['range', 'value="12" step="any"', '', 'a number from 0 to 100'],
+      ['range', 'value="12" max="20" step="ANY"', '25', 'a number from 0 to 20'],
+    ])(
+      'keeps what a %s field holds, unheard, when it cannot take the text',
+      (type, attributes, text, format) => {
+        // Arrange
+        marked(`<input type="${type}" ${attributes}>`);
+        const field = document.querySelector('input')!;
+        const before = field.value;
+        const heard: string[] = [];
+        for (const kind of ['input', 'change'])
+          field.addEventListener(kind, (event) => heard.push(event.type));
+
+        // Act
+        const answer = fill(1, text);
+
+        // Assert
+        expect([answer, field.value, heard]).toEqual([{ outcome: 'format', format }, before, []]);
+      },
+    );
+
+    it.each<[string, boolean, string, object]>([
+      ['the date it holds already', true, '2026-01-01', { outcome: 'done' }],
+      ['a date added after the one it holds', false, '2026-12-31', { outcome: 'format' }],
+    ])('says nothing to the page for %s', (_case, clear, text, expected) => {
+      // Arrange
+      marked('<input type="date" value="2026-01-01">');
+      const field = document.querySelector('input')!;
+      const heard: string[] = [];
+      field.addEventListener('input', (event) => heard.push(event.type));
+
+      // Act
+      const answer = fill(1, text, clear);
+
+      // Assert
+      expect([answer, field.value, heard]).toMatchObject([expected, '2026-01-01', []]);
+    });
+
+    it('says a date field the page sets back holds something else', () => {
+      // Arrange
+      marked('<input type="date" value="2026-01-01">');
+      const field = document.querySelector('input')!;
+      field.addEventListener('input', () => {
+        field.value = '2026-01-01';
+      });
+
+      // Act
+      const answer = fill(1, '2026-12-31');
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'done', held: false, content: expect.any(String) });
+    });
+
+    it.each<[string, string, boolean, boolean]>([
+      ['<div contenteditable>two<div>lines</div></div>', 'two\nlines', true, true],
+      ['<div contenteditable>old two lines</div>', 'two lines', true, false],
+      ['<div contenteditable>old two lines</div>', 'two lines', false, true],
+      ['<div contenteditable>old</div>', 'two lines', false, false],
+      ['<textarea>old</textarea>', 'old', true, true],
+    ])(
+      'says whether %s holds the text "%s" typed by the browser, %s',
+      (html, text, clear, holds) => {
+        // Arrange
+        marked(html);
+
+        // Act
+        const answer = onPage({ do: 'point', ref: 1, act: true, typed: { text, clear } });
+
+        // Assert
+        expect(answer).toMatchObject({ holds });
       },
     );
 
@@ -768,7 +914,7 @@ describe('onPage', () => {
       const answer = fill(1, '');
 
       // Assert
-      expect(answer).toEqual(expected);
+      expect(answer).toEqual({ content: expect.any(String), ...expected });
     });
 
     it.each<[string, (field: HTMLInputElement) => void, object]>([
@@ -2189,6 +2335,61 @@ describe('onPage, where a press lands', () => {
 
     // Assert
     expect(read().landed).toBeUndefined();
+  });
+
+  it.each<[string, string, string, boolean | undefined]>([
+    ['on something else, nothing lying over the element', 'p', 'button', true],
+    ['on the element', 'button', 'button', undefined],
+    ['on what lies over the element', 'p', 'p', undefined],
+  ])('says whether a press went elsewhere: %s', (_case, on, at, strayed) => {
+    // Arrange
+    show(PAGE);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => document.querySelector(at),
+    });
+    const { press } = armed();
+
+    // Act
+    press(on);
+
+    // Assert
+    expect(read().strayed).toBe(strayed);
+  });
+
+  it.each<[string, number, number, unknown]>([
+    ['is not scrolled', 0, 0, undefined],
+    ['is scrolled down', 0, 100, { x: 0, y: 100 }],
+    ['is scrolled to the left of where it starts', -150, 0, { x: -150, y: 0 }],
+  ])('says how far the page is scrolled: it %s', (_case, x, y, scrolled) => {
+    // Arrange
+    show(PAGE);
+    vi.stubGlobal('scrollX', x);
+    vi.stubGlobal('scrollY', y);
+
+    // Act
+    const answer = read();
+    vi.unstubAllGlobals();
+
+    // Assert
+    expect(answer.scrolled).toEqual(scrolled);
+  });
+
+  it.each<[string, number, number, boolean | undefined]>([
+    ['starts where the page does', 0, 0, undefined],
+    ['is moved aside to the right', 230, 0, true],
+    ['is moved down', 0, 242.5, true],
+  ])('says whether the pointer lands where sent: what is seen %s', (_case, left, top, shifted) => {
+    // Arrange
+    show(PAGE);
+    vi.stubGlobal('visualViewport', { offsetLeft: left, offsetTop: top });
+
+    // Act
+    const answers = [onPage({ do: 'arm' }), onPage({ do: 'placed' }), read().shifted];
+    vi.unstubAllGlobals();
+
+    // Assert
+    expect(answers).toEqual([!shifted, !shifted, shifted]);
   });
 
   it('keeps a button in sight that a menu hides from screen readers as the press opens it', () => {

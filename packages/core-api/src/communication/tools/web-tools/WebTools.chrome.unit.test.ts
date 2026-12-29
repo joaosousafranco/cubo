@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { build } from 'vite';
 import { aFloor } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -51,6 +51,8 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   let refusing: RegExp | undefined;
   /** A script a test asked to run before the act, that has not run. */
   let unrun: string | undefined;
+  /** Zooms the page as a pinch does, over the socket the engine uses. */
+  let zoom: (scale: number) => void = () => undefined;
 
   /** Opens a page in the file's one tab, outlines it, and forgets what was asked on the way. */
   const show = async (html: string) => {
@@ -97,6 +99,22 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
     });
   };
 
+  /** Runs `script` in the page right after the text went in, before anything else is read. */
+  const justAfter = (script: string) => {
+    unrun = script;
+    let pending = true;
+    const inspect = browsers.inspect.bind(browsers);
+    vi.spyOn(browsers, 'inspect').mockImplementation(async (id, expression) => {
+      const answer = await inspect(id, expression);
+      if (pending && /\{"do":"fill"/.test(expression)) {
+        pending = false;
+        const [, failure] = await change(script)();
+        if (!failure) unrun = undefined;
+      }
+      return answer;
+    });
+  };
+
   const call = async (name: string, input: unknown = {}) => {
     const reply = await tools.get(name)?.call({ taskId: 'task-1' }, input);
     return reply?.isError ? `ERROR ${reply.text}` : reply;
@@ -104,12 +122,40 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
 
   beforeAll(async () => {
     folder = mkdtempSync(join(tmpdir(), 'xpo-web-tools-'));
+    const sockets = new CdpSockets();
+    const open = sockets.open.bind(sockets);
+    sockets.open = async (endpoint) => {
+      const [socket, failure] = await open(endpoint);
+      if (failure) return Fail(failure);
+      const send = socket.send.bind(socket);
+      // Numbers no call of the engine's has.
+      let id = 0;
+      let tab: string | undefined;
+      socket.send = (text) => {
+        const { method, sessionId } = JSON.parse(text) as { method: string; sessionId?: string };
+        // The session of the file's one tab: the first page the engine turns on.
+        if (method === 'Page.enable' && !tab) {
+          tab = sessionId;
+          zoom = (scale) =>
+            send(
+              JSON.stringify({
+                id: --id,
+                sessionId,
+                method: 'Emulation.setPageScaleFactor',
+                params: { pageScaleFactor: scale },
+              }),
+            );
+        }
+        send(text);
+      };
+      return Ok(socket);
+    };
     browsers = new FloorBrowsers(
       new InMemoryRepository<Floor>([aFloor()]),
       new ChromeBrowserEngines(
         new ChromeLocations(),
         new ChromeProcess(new ProfileHolders(new NodeProcesses())),
-        new CdpSockets(),
+        sockets,
         new QuietRemover(),
         new CdpFields(),
         listeningOffice(),
@@ -538,7 +584,7 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
       await new Promise((resolve) => server.close(resolve));
     });
 
-    it('types into, adds to and clears a field React controls, and leaves a date field as before', async () => {
+    it('types into, adds to and clears a field React controls, and sets a date field', async () => {
       // Arrange
       await call('web_go', { url: `${address}/?fields#fields` });
       await call('web_wait_for', { text: 'name=<old>' });
@@ -565,7 +611,7 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
         [false, 'name=<Ada> day=<>'],
         [false, 'name=<Ada Lovelace> day=<>'],
         [false, 'name=<> day=<>'],
-        [false, 'name=<> day=<>'],
+        [false, 'name=<> day=<2026-03-05>'],
       ]);
     });
 
@@ -687,17 +733,64 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
     expect(read).toEqual(Array(3).fill({ isError: false, text: '- button "Here" [ref=1]' }));
   });
 
-  it('leaves a date field to the browser’s own typing, which puts no date in it', async () => {
+  it.each<[string, string, string, string, string]>([
+    ['date', '', '2026-12-31', '31/12/2026', 'YYYY-MM-DD'],
+    ['time', '', '14:30', '2 pm', 'HH:MM'],
+    ['month', '', '2026-03', 'March', 'YYYY-MM'],
+    ['week', '', '2026-W05', 'week 5', 'YYYY-Www'],
+    ['datetime-local', '', '2026-12-31T14:30', 'tomorrow', 'YYYY-MM-DDTHH:MM'],
+    ['color', '', '#ff8800', 'red', '#rrggbb'],
+    ['range', 'min="10" max="20" step="2"', '14', '50', 'a number from 10 to 20 in steps of 2'],
+  ])(
+    'sets a %s field, and keeps what it holds when it cannot take the text',
+    async (type, more, good, bad, format) => {
+      // Arrange
+      await show(`<input id="f" type="${type}" ${more} aria-label="Field"><p id="out"></p><script>
+for (const kind of ['input', 'change'])
+  f.addEventListener(kind, () => (out.textContent += kind + ' '));
+</script>`);
+      const ref = await refOf('Field');
+
+      // Act
+      const set = await call('web_type', { ref, text: good });
+      const refused = await call('web_type', { ref, text: bad });
+      const [held] = await change('[f.value, out.textContent]')();
+
+      // Assert
+      expect([set, refused, held]).toEqual([
+        { isError: false, text: expect.stringMatching(/^Typed into .*\]( value="[^"]*")?\.$/) },
+        expect.stringMatching(
+          new RegExp(`^ERROR Nothing was typed into .*: it takes ${format}.* is unchanged\\.$`),
+        ),
+        [good, 'input change '],
+      ]);
+    },
+  );
+
+  it.each<[string, string, RegExp]>([
+    ['takes the text', '', /^Typed into - textbox "Note" \[ref=\d+\]\.$/],
+    [
+      'takes none of it',
+      `note.addEventListener('beforeinput', (event) => event.preventDefault())`,
+      /^Sent the text to .*, but nothing in it was seen to change\. Take a web_snapshot\.$/,
+    ],
+    [
+      'writes something else',
+      `note.addEventListener('input', () => (note.textContent = 'other'))`,
+      /^Sent the text to .*, but what it holds now is not that text\. Take a web_snapshot\.$/,
+    ],
+  ])('says what was seen of an editor that %s', async (_case, script, said) => {
     // Arrange
-    await show(`<input id="d" type="date" aria-label="Day">`);
-    const ref = await refOf('Day');
+    await show(
+      `<div id="note" contenteditable aria-label="Note">old</div><script>${script}</script>`,
+    );
+    const ref = await refOf('Note');
 
     // Act
-    const typed = await call('web_type', { ref, text: '2026-03-05' });
-    const [held] = await change('d.value')();
+    const typed = await call('web_type', { ref, text: 'two\nlines' });
 
     // Assert
-    expect([typed, held]).toMatchObject([{ isError: false }, '']);
+    expect(typed).toEqual({ isError: false, text: expect.stringMatching(said) });
   });
 
   it('fills every kind of plain field, within its maxlength, with the input and change a page expects', async () => {
@@ -1205,6 +1298,700 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
       ]);
     },
   );
+
+  const SENDS = `<form onsubmit="out.textContent = 'sent ' + f.value; return false">
+<input id="f" aria-label="Field"></form><p id="out"></p>`;
+
+  it('asks again before Enter when the field holds something else by then', async () => {
+    // Arrange
+    await show(SENDS);
+    const ref = await refOf('Field');
+    justAfter(`f.value = 'everything'`);
+    refusing = / \(the page changed\)$/;
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'shoes', submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out, asked.map(({ detail }) => detail)]).toEqual([
+      expect.stringContaining('Enter was not pressed'),
+      '',
+      [
+        `- textbox "Field" [ref=${ref}]: shoes`,
+        `- textbox "Field" [ref=${ref}] value="everything": shoes`,
+      ],
+    ]);
+  });
+
+  it('asks again before Enter when the field changed after the card that said it differs', async () => {
+    // Arrange
+    await show(SENDS.replace('id="f"', 'id="f" maxlength="3"'));
+    const ref = await refOf('Field');
+    whileAsked = async () => {
+      whileAsked = change(`f.value = 'all'`);
+    };
+    refusing = / \(the page changed\)$/;
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'shoes', submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out, asked.length]).toEqual([
+      expect.stringContaining('Enter was not pressed'),
+      '',
+      3,
+    ]);
+  });
+
+  it.each<[string, string, string, string]>([
+    ['alert', `alert('Saved')`, 'an alert', 'Saved'],
+    ['confirm', `window.answer = confirm('Delete all?')`, 'a confirm', 'Delete all?'],
+    ['prompt', `window.answer = prompt('Your name?')`, 'a prompt', 'Your name?'],
+  ])(
+    'dismisses the %s a click opens, and tells what it said',
+    async (_kind, script, what, said) => {
+      // Arrange
+      await show(`<button onclick="${script}; out.textContent = 'went on: ' + String(window.answer)">Go</button>
+<p id="out"></p>`);
+      const ref = await refOf('Go');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [out] = await change('out.textContent')();
+
+      // Assert
+      expect([clicked, out]).toEqual([
+        {
+          isError: false,
+          text: expect.stringMatching(
+            new RegExp(
+              `^Clicked .*\n\nSince the last report, the page opened ${what} dialog, and Cubo dismissed it\\. .*"${said.replace('?', '\\?')}"$`,
+              's',
+            ),
+          ),
+        },
+        expect.stringMatching(/^went on: (undefined|false|null)$/),
+      ]);
+    },
+  );
+
+  it.each<[string, string, object]>([
+    ['web_type', `<input aria-label="Go" oninput="alert('typed')">`, { text: 'a' }],
+    [
+      'web_select',
+      `<select aria-label="Go" onchange="alert('typed')"><option>a</option><option>b</option></select>`,
+      { values: ['b'] },
+    ],
+  ])('comes back from %s when the page opens a dialog as it is done', async (name, html, input) => {
+    // Arrange
+    await show(html);
+    const ref = await refOf('Go');
+
+    // Act
+    const reply = await call(name, { ref, ...input });
+
+    // Assert
+    expect(reply).toMatchObject({ isError: false, text: expect.stringContaining('"typed"') });
+  });
+
+  it('dismisses the dialog of a frame from another site', async () => {
+    // Arrange
+    const site = createServer((request, response) =>
+      response
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(
+          request.url === '/frame'
+            ? `<button style="width:200px;height:100px" onclick="alert('from the frame')">In</button>`
+            : `<iframe style="width:300px;height:200px" src="http://127.0.0.1:${(site.address() as { port: number }).port}/frame"></iframe>`,
+        ),
+    );
+    await new Promise<void>((resolve) => site.listen(0, resolve));
+    await call('web_go', { url: `http://localhost:${(site.address() as { port: number }).port}/` });
+    const at = {
+      x: 60,
+      y: 60,
+      button: 'left',
+      clickCount: 1,
+      modifiers: 0,
+      kind: 'mouse',
+    } as const;
+    const id = browsers.list('floor-1')[0]!.id;
+
+    // Act: a click inside the frame, which the tools cannot name.
+    await browsers.input(id, { ...at, type: 'mouseMoved', button: 'none' });
+    await browsers.input(id, { ...at, type: 'mousePressed' });
+    await browsers.input(id, { ...at, type: 'mouseReleased' });
+    const reply = await call('web_read');
+    site.closeAllConnections();
+    await new Promise((resolve) => site.close(resolve));
+
+    // Assert
+    expect(reply).toMatchObject({ text: expect.stringContaining('"from the frame"') });
+  });
+
+  it('stays on a page that asks before it is left, and says so', async () => {
+    // Arrange
+    await show(
+      `<button>Edit</button><script>onbeforeunload = (event) => event.preventDefault()</script>`,
+    );
+    const ref = await refOf('Edit');
+    // A page may ask only once a person has acted on it.
+    await call('web_click', { ref });
+
+    // Act
+    const gone = await call('web_go', { url: 'about:blank' });
+    const found = await call('web_find', { text: 'Edit' });
+    await change('onbeforeunload = null')();
+
+    // Assert
+    expect([gone, found]).toEqual([
+      expect.stringContaining('the page was not left'),
+      { isError: false, text: expect.stringContaining('button "Edit"') },
+    ]);
+  });
+
+  it('dismisses what a script the agent runs asks', async () => {
+    // Arrange
+    await show(`<p>Script</p>`);
+
+    // Act
+    const ran = await call('web_eval', { expression: `confirm('Sure?')` });
+
+    // Assert
+    expect(ran).toMatchObject({
+      isError: false,
+      text: expect.stringMatching(/^false\n\n.*"Sure\?"$/s),
+    });
+  });
+
+  describe('in a page zoomed by a pinch', () => {
+    /** A button to click and, where a press meant for it lands once the page is moved aside, another. */
+    const FAR = `<meta name="viewport" content="width=device-width"><body style="margin:0">
+<button style="position:absolute;left:500px;top:400px;width:100px;height:40px" onclick="document.title='SAVED'">Save</button>
+<button id="delete" style="position:absolute;left:700px;top:450px;width:200px;height:200px" onclick="document.title='DELETED'">Delete</button>`;
+    const painted =
+      'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))';
+    /** Zooms in and moves what is seen aside, as a person looking closer does. */
+    const zoomAside = async () => {
+      zoom(2);
+      await change(painted)();
+      await change(
+        `document.getElementById('delete').scrollIntoView({ block: 'center', inline: 'center' })`,
+      )();
+      await change(painted)();
+    };
+    const state = async () =>
+      (
+        await change(
+          '[document.title, visualViewport.offsetLeft > 0 || visualViewport.offsetTop > 0]',
+        )()
+      )[0];
+
+    afterEach(async () => {
+      zoom(1);
+      await change(painted)();
+    });
+
+    it.each<[string, string]>([
+      ['web_click', 'Nothing was clicked'],
+      ['web_hover', 'The pointer was not moved'],
+    ])('%s refuses before the pointer moves', async (tool, said) => {
+      // Arrange
+      await show(FAR);
+      const ref = await refOf('Save');
+      await zoomAside();
+      const input = vi.spyOn(browsers, 'input');
+
+      // Act
+      const reply = await call(tool, { ref });
+
+      // Assert
+      expect([reply, asked, input.mock.calls, await state()]).toEqual([
+        expect.stringContaining(said),
+        [],
+        [],
+        ['', true],
+      ]);
+    });
+
+    it('refuses a click when the page is zoomed while the person is asked', async () => {
+      // Arrange
+      await show(FAR);
+      const ref = await refOf('Save');
+      const input = vi.spyOn(browsers, 'input');
+      let moved = 0;
+      whileAsked = async () => {
+        await zoomAside();
+        moved = input.mock.calls.length;
+      };
+
+      // Act
+      const reply = await call('web_click', { ref });
+
+      // Assert
+      expect([reply, input.mock.calls.length - moved, await state()]).toEqual([
+        expect.stringContaining('Nothing was clicked'),
+        0,
+        ['', true],
+      ]);
+    });
+
+    it('lets go off the page when the press lands on something else', async () => {
+      // Arrange
+      await show(FAR);
+      const ref = await refOf('Save');
+      const input = browsers.input.bind(browsers);
+      vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
+        // Zoomed with no time left to look: between the last look and the press.
+        if (sent.kind === 'mouse' && sent.type === 'mousePressed') await zoomAside();
+        return input(id, sent);
+      });
+
+      // Act
+      const reply = await call('web_click', { ref });
+
+      // Assert
+      expect([reply, await state()]).toEqual([
+        expect.stringContaining('the click did not happen'),
+        ['', true],
+      ]);
+    });
+
+    it('clicks nothing when the page shifts just before the press, onto a large button', async () => {
+      // Arrange: Save lies on a Delete button that reaches all that is seen once the page is moved aside.
+      await show(`<meta name="viewport" content="width=device-width"><body style="margin:0">
+<button id="delete" style="position:absolute;left:200px;top:150px;width:1000px;height:800px" onclick="document.title='DELETED'">Delete</button>
+<button style="position:absolute;left:500px;top:400px;width:100px;height:40px" onclick="document.title='SAVED'">Save</button>`);
+      const ref = await refOf('Save');
+      const input = browsers.input.bind(browsers);
+      vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
+        if (sent.kind === 'mouse' && sent.type === 'mousePressed') await zoomAside();
+        return input(id, sent);
+      });
+
+      // Act
+      const reply = await call('web_click', { ref });
+
+      // Assert
+      expect([reply, await state()]).toEqual([
+        expect.stringContaining('the click did not happen'),
+        ['', true],
+      ]);
+    });
+  });
+
+  describe('what a closed shadow root hides', () => {
+    let site: Server;
+    let origin: string;
+    /** A button and, over its place, what a closed shadow root holds. */
+    const over = (
+      inside: string,
+    ) => `<button style="width:200px;height:60px" onclick="out.textContent = 'pressed'">Pay</button>
+<p id="out"></p><div id="h" style="position:absolute;top:0;left:0;width:300px;height:100px"></div>
+<script>h.attachShadow({ mode: 'closed' }).innerHTML = ${JSON.stringify(inside)};</script>`;
+
+    beforeAll(async () => {
+      site = createServer((request, response) =>
+        response
+          .writeHead(200, { 'content-type': 'text/html' })
+          .end(request.url === '/frame' ? '<p>inside</p>' : ''),
+      );
+      await new Promise<void>((resolve) => site.listen(0, resolve));
+      origin = `127.0.0.1:${(site.address() as { port: number }).port}`;
+    });
+
+    afterAll(async () => {
+      site.closeAllConnections();
+      await new Promise((resolve) => site.close(resolve));
+    });
+
+    /** A link in a closed root, around the slot that shows what the host holds. */
+    const linked = (options = '') =>
+      `<script>h.attachShadow({ mode: 'closed'${options} }).innerHTML = '<a href="#away"><slot></slot></a>';</script>`;
+    const BIG = 'style="font-size:60px;display:inline-block"';
+
+    it.each<[string, string]>([
+      [
+        'the host is the button',
+        `<div id="h" role="button" style="display:block;width:200px;height:60px">Pay</div>${linked()}`,
+      ],
+      [
+        'the link is only as large as the text',
+        `<div id="h" role="button" ${BIG}>Pay</div>${linked()}`,
+      ],
+      [
+        'the host is inside the button',
+        `<div role="button" ${BIG}><span id="h">Pay</span></div>${linked()}`,
+      ],
+      [
+        'the text is put in the slot by hand',
+        `<div id="h" role="button" ${BIG}>Pay</div>
+<script>const root = h.attachShadow({ mode: 'closed', slotAssignment: 'manual' });
+root.innerHTML = '<a href="#away"><slot></slot></a>';
+root.querySelector('slot').assign(h.firstChild);</script>`,
+      ],
+    ])(
+      'asks, saying part was not read, about text a closed link shows: %s',
+      async (_case, html) => {
+        // Arrange
+        await show(html);
+        const ref = await refOf('Pay');
+
+        // Act
+        await call('web_click', { ref });
+
+        // Assert
+        expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
+      },
+    );
+
+    it.each<[string, string]>([
+      ['a submit input', '<input type="submit" value="Pay">'],
+      [
+        'a button with a picture',
+        '<button>Pay<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="150" height="50"></button>',
+      ],
+      [
+        'text in a button of a zoomed page',
+        `<html style="zoom:1.5"><div role="button" ${BIG}>Pay</div>`,
+      ],
+    ])('reads in full %s', async (_case, html) => {
+      // Arrange
+      await show(html);
+      const ref = await refOf('Pay');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([undefined]);
+    });
+
+    // Chrome shows the content of each through a slot in a shadow root of its own.
+    it.each<[string, string]>([
+      [
+        'a button in open details',
+        '<details open><summary>More</summary><button>Pay</button></details>',
+      ],
+      ['the summary of details', '<details open><summary>Pay</summary><p>More</p></details>'],
+      [
+        'a drop-down that holds a button of its own',
+        '<style>select, ::picker(select) { appearance: base-select }</style><select aria-label="Pay"><button>Pay</button><option>One</option></select>',
+      ],
+      [
+        'a choice in a group of a list',
+        '<select size="3" aria-label="List"><optgroup label="Group"><option>Pay</option></optgroup></select>',
+      ],
+      ['a button in a marquee', '<marquee scrollamount="0"><button>Pay</button></marquee>'],
+    ])('reads in full %s', async (_case, html) => {
+      // Arrange
+      await show(html);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [alive] = await change('1 + 1')();
+
+      // Assert
+      expect([clicked, alive, asked.map(({ live }) => live?.unread)]).toMatchObject([
+        { isError: false },
+        2,
+        [undefined],
+      ]);
+    });
+
+    it('asks, saying part was not read, about what a closed root lays over a button', async () => {
+      // Arrange
+      await show(over('<div style="width:300px;height:100px"></div>'));
+      const ref = await refOf('Pay');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
+    });
+
+    it.each<[string, () => string]>([
+      [
+        'of the same site',
+        () => '<iframe srcdoc="<p>inside</p>" style="width:300px;height:100px;border:0"></iframe>',
+      ],
+      [
+        'from another site',
+        () =>
+          `<iframe src="http://${origin}/frame" style="width:300px;height:100px;border:0"></iframe>`,
+      ],
+    ])('clicks nothing under a frame %s that a closed root hides', async (_case, frame) => {
+      // Arrange
+      await show(over(frame()));
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [out] = await change('out.textContent')();
+
+      // Assert
+      expect([clicked, out, asked]).toEqual([
+        expect.stringContaining('covered by a frame'),
+        '',
+        [],
+      ]);
+    });
+
+    it('lets a press go on when a closed layer opens over the button on it', async () => {
+      // Arrange
+      await show(`<button style="width:200px;height:60px" onmousedown="
+  const host = document.body.appendChild(document.createElement('div'));
+  host.style.cssText = 'position:absolute;top:0;left:0';
+  host.attachShadow({ mode: 'closed' }).innerHTML = '<div style=width:300px;height:100px></div>';
+">Pay</button>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+
+      // Assert
+      expect(clicked).toMatchObject({ isError: false, text: expect.stringContaining('came over') });
+    });
+
+    it('cancels a press when a closed root puts a link around the button on it', async () => {
+      // Arrange
+      await show(`<div id="h"><button style="width:200px;height:60px" onmousedown="
+  h.attachShadow({ mode: 'closed' }).innerHTML = '<a href=#away><slot></slot></a>';
+" onclick="out.textContent = 'pressed'">Pay</button></div><p id="out"></p>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [out] = await change('out.textContent')();
+
+      // Assert
+      expect([clicked, out]).toEqual([expect.stringContaining('changed under the pointer'), '']);
+    });
+
+    it('cancels a press when a closed root brings a frame under it', async () => {
+      // Arrange
+      await show(`<button style="width:200px;height:60px" onmousedown="
+  const host = document.body.appendChild(document.createElement('div'));
+  host.style.cssText = 'position:absolute;top:0;left:0';
+  host.attachShadow({ mode: 'closed' }).innerHTML = '<iframe style=width:300px;height:100px;border:0></iframe>';
+" onclick="out.textContent = 'pressed'">Pay</button><p id="out"></p>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [out] = await change('out.textContent')();
+
+      // Assert
+      expect([clicked, out]).toEqual([expect.stringContaining('changed under the pointer'), '']);
+    });
+
+    it('looks at the same point while the tab is watched at twice the pixels', async () => {
+      // Arrange
+      await show(over('<iframe style="width:300px;height:100px;border:0"></iframe>'));
+      const ref = await refOf('Pay');
+      const [unwatch] = await browsers.watch(browsers.list('floor-1')[0]!.id, 400, 300, 2, {
+        frame: () => undefined,
+        ended: () => undefined,
+      });
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      await unwatch?.();
+
+      // Assert
+      expect(clicked).toEqual(expect.stringContaining('covered by a frame'));
+    });
+
+    it('reads in full a button far down a page, its words written by CSS boxes among them', async () => {
+      // Arrange
+      await show(`<style>button::before { content: ''; position: absolute; inset: 0 }</style>
+<div style="height:3000px"></div>
+<button style="position:relative;width:200px;height:60px" onclick="this.textContent = 'Paid'">Pay</button>
+<div style="height:3000px"></div>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+
+      // Assert
+      expect([clicked, asked.map(({ live }) => live?.unread)]).toMatchObject([
+        { isError: false },
+        [undefined],
+      ]);
+    });
+
+    it('asks, saying part was not read, about a button that holds a closed root of its own', async () => {
+      // Arrange
+      await show(`<div id="h" role="button" tabindex="0" style="width:200px;height:60px">Pay</div>
+<script>h.attachShadow({ mode: 'closed' }).innerHTML = '<span style="display:block;height:60px">Delete</span>';</script>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
+    });
+
+    it.each<[string, string]>([
+      ['right to left', '<html dir="rtl">'],
+      ['written in vertical lines from the right', '<html style="writing-mode:vertical-rl">'],
+    ])(
+      'clicks nothing under a hidden frame on a page %s that scrolls sideways',
+      async (_case, html) => {
+        // Arrange
+        await show(
+          `${html}<style>button { position: absolute; top: 0; left: 0 }</style><div style="width:3000px;height:10px"></div>` +
+            over('<iframe style="width:300px;height:100px;border:0"></iframe>'),
+        );
+        await change('scrollTo(-150, 0)')();
+        const ref = await refOf('Pay');
+
+        // Act
+        const clicked = await call('web_click', { ref });
+
+        // Assert
+        expect([clicked, asked]).toEqual([expect.stringContaining('covered by a frame'), []]);
+      },
+    );
+
+    it('clicks a button far along a right-to-left page', async () => {
+      // Arrange
+      await show(`<html dir="rtl"><div style="width:4000px;height:10px"></div>
+<div style="display:flex;width:4000px;justify-content:flex-end">
+<button style="width:200px;height:60px" onclick="this.textContent = 'Paid'">Pay</button></div>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [text] = await change(`document.querySelector('button').textContent`)();
+
+      // Assert
+      expect([clicked, text]).toEqual([expect.objectContaining({ isError: false }), 'Paid']);
+    });
+
+    /** A closed root that shows the page's own element through a slot, inside what it keeps to itself. */
+    const around = (light: string, inside: string, after = '') =>
+      `<div id="h">${light}</div><script>h.attachShadow({ mode: 'closed' }).innerHTML = ${JSON.stringify(inside)};${after}</script>`;
+    const SAVE = '<div role="button" style="width:200px;height:60px">Save</div>';
+
+    it.each<[string, string]>([
+      ['a link', around(SAVE, '<a href="#away"><slot></slot></a>')],
+      [
+        'a link, the button a real one',
+        around(
+          '<button type="button" style="width:200px;height:60px">Save</button>',
+          '<a href="#away"><slot></slot></a>',
+        ),
+      ],
+      [
+        'a link, with an open root in between',
+        around(
+          `<section id="i">${SAVE}</section>`,
+          '<a href="#away"><slot></slot></a>',
+          `i.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>';`,
+        ),
+      ],
+      [
+        'a submit button',
+        around(SAVE, '<form action="#away"><button><slot></slot></button></form>'),
+      ],
+      [
+        'a label',
+        around(SAVE, '<input type="checkbox" id="c"><label for="c"><slot></slot></label>'),
+      ],
+      [
+        'a link around an open link',
+        around('<a href="#near">Save</a>', '<a href="#away"><slot></slot></a>'),
+      ],
+      [
+        'a drawing’s link',
+        `<svg width="0" height="0"><defs><a id="l" href="#away"><rect width="200" height="60"/></a></defs></svg>
+<div role="button" style="width:200px;height:60px"><svg width="200" height="60"><use href="#l"/></svg>Save</div>`,
+      ],
+      [
+        'a drawing’s link made under a prefix',
+        `<svg width="0" height="0"><defs id="d"></defs></svg>
+<div role="button" style="width:200px;height:60px"><svg width="200" height="60"><use href="#l"/></svg>Save</div><script>
+  const link = d.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'x:a'));
+  link.id = 'l';
+  link.setAttribute('href', '#away');
+  link.innerHTML = '<rect width="200" height="60"/>';
+</script>`,
+      ],
+    ])('says part was not read of what is shown inside %s', async (_case, html) => {
+      // Arrange
+      await show(html);
+      const ref = await refOf('Save');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
+    });
+
+    it.each<[string, string]>([
+      ['deep in the page', `${'<div>'.repeat(30)}${SAVE}${'</div>'.repeat(30)}`],
+      [
+        'with a drawing that holds no link',
+        `<svg width="0" height="0"><defs><rect id="r" width="200" height="60"/></defs></svg>
+<div role="button" style="width:200px;height:60px"><svg width="200" height="60"><use href="#r"/></svg>Save</div>`,
+      ],
+      [
+        'in an open root’s slot',
+        `<div id="h">${SAVE}</div><script>h.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>';</script>`,
+      ],
+    ])('reads in full a button %s', async (_case, html) => {
+      // Arrange
+      await show(html);
+      const ref = await refOf('Save');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([undefined]);
+    });
+
+    it('clicks nothing where nothing of the page is found', async () => {
+      // Arrange
+      await show(`<button style="position:fixed;left:-500px;top:10px;width:100px">Away</button>`);
+      const ref = await refOf('Away');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+
+      // Assert
+      expect([clicked, asked]).toEqual([
+        expect.stringContaining('Nothing is found at the point'),
+        [],
+      ]);
+    });
+  });
+
+  it.each<[string, string, string]>([
+    ['range', '14.0', '14'],
+    ['datetime-local', '2026-12-31T14:30:00', '2026-12-31T14:30'],
+  ])('sets a %s field written another way, %s', async (type, text, value) => {
+    // Arrange
+    await show(`<input aria-label="When" type="${type}">`);
+    const ref = await refOf('When');
+
+    // Act
+    const reply = await call('web_type', { ref, text });
+    const [held] = await change(`document.querySelector('input').value`)();
+
+    // Assert
+    expect([reply, held]).toEqual([
+      expect.objectContaining({ isError: false, text: expect.not.stringContaining('different') }),
+      value,
+    ]);
+  });
 
   it('pictures the page', async () => {
     // Act
