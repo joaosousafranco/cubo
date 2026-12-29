@@ -44,6 +44,12 @@ const OFFICE_WORLD = 'cubo';
 /** The most dialogs kept to tell of: a page that keeps opening them is told of by its latest. */
 const KEPT_DIALOGS = 5;
 
+/**
+ * How long a followed page is waited for as it is attached: one with a dialog already open answers nothing until that
+ * is answered, and a healthy one answers in milliseconds.
+ */
+export const FOLLOWED_PAGE_MS = 3000;
+
 const DIALOGS = ['alert', 'confirm', 'prompt', 'beforeunload'] as const;
 
 /** The node itself; what CSS draws by an element is that element's. */
@@ -109,6 +115,8 @@ class ChromePage implements BrowserPage {
   /** In a followed browser, the dialog open now, and the calls that wait behind it. */
   private shown: PageDialog | undefined;
   private readonly behindDialog = new Set<() => void>();
+  /** A followed page that did not answer as it was attached: a dialog open before then holds it. */
+  private unanswering = false;
   /** How many points were looked at: the objects of each are let go of together. */
   private looks = 0;
   closing = false;
@@ -128,11 +136,13 @@ class ChromePage implements BrowserPage {
    */
   private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
     if (!this.followed) return this.cdp.send(method, params, this.sessionId);
-    const held: Result<Fields, BrowserFailure> = Fail(new PageHeldByDialogFailure());
-    if (this.shown && method !== 'Runtime.disable') return Promise.resolve(held);
+    const held = this.shown !== undefined || this.unanswering;
+    if (held && method !== 'Runtime.disable')
+      return Promise.resolve(Fail(new PageHeldByDialogFailure()));
     return new Promise((resolve) => {
-      const give = () => resolve(held);
-      if (this.shown) give();
+      const sent = method.startsWith('Input.') ? 'input' : 'call';
+      const give = () => resolve(Fail(new PageHeldByDialogFailure(held ? undefined : sent)));
+      if (held) give();
       else this.behindDialog.add(give);
       void this.cdp.send(method, params, this.sessionId).then((answer) => {
         this.behindDialog.delete(give);
@@ -171,7 +181,23 @@ class ChromePage implements BrowserPage {
 
   /** Turns on the page's events. */
   async prepare(): Promise<void> {
-    await this.send('Page.enable');
+    if (!this.followed) {
+      await this.send('Page.enable');
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        this.unanswering = true;
+        resolve();
+      }, FOLLOWED_PAGE_MS);
+    });
+    // Its answer, however late, says the page goes on.
+    const answered = this.cdp.send('Page.enable', {}, this.sessionId).then(() => {
+      clearTimeout(timer);
+      this.unanswering = false;
+    });
+    await Promise.race([answered, silence]);
   }
 
   /** Kept on once turned on: turning it off blurs what has the focus, and closes the lists open on it. */

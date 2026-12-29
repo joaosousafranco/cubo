@@ -19,7 +19,7 @@ import { type ChromeLaunch, ChromeProcess } from '../chrome-process/ChromeProces
 import { ProfileHolders } from '../chrome-process/ProfileHolders';
 import { NodeProcesses } from '../node-processes/NodeProcesses';
 import { QuietRemover } from '../quiet-remover/QuietRemover';
-import { ChromeBrowserEngines } from './ChromeBrowserEngines';
+import { ChromeBrowserEngines, FOLLOWED_PAGE_MS } from './ChromeBrowserEngines';
 
 type Collaborators = {
   readonly chromePath?: () => string | undefined;
@@ -1462,14 +1462,78 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       const held = Fail(new PageHeldByDialogFailure());
+      const sent = Fail(new PageHeldByDialogFailure('call'));
       const shown = [{ kind: 'confirm', message: 'Delete?', dismissed: false }];
       expect([results, open, after]).toEqual([
-        [held, held, held],
+        [sent, held, held],
         [shown, shown],
         [[], Ok(undefined)],
       ]);
       expect(socket.methods()).not.toContain('Page.handleJavaScriptDialog');
       expect(socket.methods().filter((method) => method === 'Runtime.disable')).toHaveLength(1);
+    });
+
+    /** A followed page whose calls of one method are never answered, until the test answers them. */
+    async function silent(method: string) {
+      const socket = new FakeCdpSocket((call) => {
+        if (call.method === method) return undefined;
+        if (call.method === 'Target.createTarget') return { targetId: 'mine' };
+        return call.method === 'Target.attachToTarget' ? { sessionId: 'session-1' } : {};
+      });
+      const { engine } = await following(socket);
+      return { engine: engine!, socket };
+    }
+
+    it('says an input was sent when a dialog opens before it is answered', async () => {
+      // Arrange
+      const { engine, socket } = await silent('Input.dispatchMouseEvent');
+      const [page] = await engine.newPage('http://x/');
+      const clicking = page!.input({
+        kind: 'mouse',
+        type: 'mouseReleased',
+        x: 1,
+        y: 1,
+        button: 'left',
+        clickCount: 1,
+        modifiers: 0,
+      });
+
+      // Act
+      socket.emit('Page.javascriptDialogOpening', { type: 'confirm' }, 'session-1');
+
+      // Assert
+      expect(await clicking).toEqual(Fail(new PageHeldByDialogFailure('input')));
+    });
+
+    it('takes a page that does not answer as it is followed for one a dialog holds, until it answers', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { engine, socket } = await silent('Page.enable');
+      const opening = engine.newPage('http://x/');
+
+      // Act
+      await vi.advanceTimersByTimeAsync(FOLLOWED_PAGE_MS - 1);
+      let opened = false;
+      void opening.then(() => {
+        opened = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const early = opened;
+      await vi.advanceTimersByTimeAsync(1);
+      const [page] = await opening;
+      const held = await page!.reload();
+      const enable = socket.sent.find((call) => call.method === 'Page.enable');
+      socket.raw(JSON.stringify({ id: enable!.id, result: {} }));
+      await vi.advanceTimersByTimeAsync(0);
+      const after = await page!.reload();
+
+      // Assert
+      expect([early, held, after]).toEqual([
+        false,
+        Fail(new PageHeldByDialogFailure()),
+        Ok(undefined),
+      ]);
+      vi.useRealTimers();
     });
 
     it('leaves a browser it only follows unguarded: it is not the office’s to hold back', async () => {

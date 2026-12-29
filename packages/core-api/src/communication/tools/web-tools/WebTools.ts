@@ -1299,6 +1299,9 @@ export class WebTools extends ToolFamily {
   }
 
   private refused(failure: BrowserFailure | BrowserTabNotFoundFailure): ToolRefusal {
+    // What had already gone to the page is not said to be undone: an agent would send it again.
+    if (isFailure(PageHeldByDialogFailure)(failure) && failure.sent)
+      return new ToolRefusal(failure.message);
     return new ToolRefusal(
       isFailure(BrowserFailure)(failure)
         ? `The browser could not do it: ${failure.message}`

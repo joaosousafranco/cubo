@@ -173,7 +173,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     // Assert
     const held = Fail(new PageHeldByDialogFailure());
     expect([asked, next, open]).toEqual([
-      held,
+      Fail(new PageHeldByDialogFailure('call')),
       held,
       [{ kind: 'confirm', message: 'Delete?', dismissed: false }],
     ]);

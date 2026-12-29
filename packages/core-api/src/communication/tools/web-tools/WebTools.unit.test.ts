@@ -20,6 +20,7 @@ import {
   FILE_ADDRESS_REFUSAL,
   OFFICE_ADDRESS_REFUSAL,
 } from '../../../domain/models/OfficeAddresses';
+import { PageHeldByDialogFailure } from '../../../domain/models/PageHeldByDialogFailure';
 import { RuleReviewing } from '../../../domain/models/RuleReviewing';
 import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 import type { StaffMember } from '../../../domain/models/StaffMember';
@@ -1628,6 +1629,29 @@ describe('WebTools, a page’s dialogs', () => {
     expect(reply).toEqual(
       refused(expect.stringMatching(/did not answer as expected.*\n\n.*dismissed it.*"No"$/)),
     );
+  });
+
+  it.each<['input' | 'call', string]>([
+    [
+      'input',
+      'Sent, and a dialog then opened on the page, left to whoever drives this browser to answer. Do not send it again.',
+    ],
+    [
+      'call',
+      'A dialog opened on the page, left to whoever drives this browser to answer. What was sent may still happen once ' +
+        'it is answered: check before trying again.',
+    ],
+  ])('does not call it undone when a dialog opens after the %s was sent', async (sent, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: BUTTON });
+    page.input = async () => Fail(new PageHeldByDialogFailure(sent));
+
+    // Act
+    const reply = await call('web_hover', { ref: 3 });
+
+    // Assert
+    expect(reply).toEqual(refused(said));
   });
 
   it('does not wait for a page to load while a dialog nobody here answers holds it', async () => {
