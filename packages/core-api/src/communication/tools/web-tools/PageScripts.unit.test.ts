@@ -6,7 +6,12 @@ import { type PageCommand, PageScripts } from './PageScripts';
 
 const scripts = new PageScripts();
 const onPage = (command: PageCommand) => scripts.onPage(command, ADDRESS_LOGIN.source);
-const focused = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
+const atFocus = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
+/** What a card is told of the focus: all but what only the guard of a key is told. */
+const focused = () => {
+  const { identity: _identity, page: _page, frame: _frame, ...told } = Object(atFocus());
+  return told;
+};
 
 /** The fingerprint a read made to act on an element gives, as the tool holds it between the card and the act. */
 function fingerprintOf(ref: number): string {
@@ -427,6 +432,20 @@ describe('onPage', () => {
         'old text',
       ]);
     });
+
+    it.each(['submit', 'button', 'reset', 'checkbox', 'radio', 'file', 'image'])(
+      'says an input of type %s is not a field to type in',
+      (type) => {
+        // Arrange
+        marked(`<input type="${type}">`);
+
+        // Act
+        const answer = onPage({ do: 'focus', ref: 1, clear: true });
+
+        // Assert
+        expect(answer).toMatchObject({ editable: false });
+      },
+    );
 
     it('says a read-only field, a disabled one or a button cannot be typed in', () => {
       // Arrange
@@ -1238,9 +1257,9 @@ describe('onPage, the element with focus', () => {
   });
 
   it.each<[string, string]>([
-    ['title="Payment" src="about:blank"', 'a frame: "Payment" about:blank'],
-    ['name="pay"', 'a frame: "pay" '],
-    ['', 'a frame: "" '],
+    ['title="Payment" src="about:blank"', 'a frame: "Payment"'],
+    ['name="pay"', 'a frame: "pay"'],
+    ['', 'a frame: ""'],
   ])('cannot tell what has focus inside a frame written with %s', (attributes, label) => {
     // Arrange
     show(`<iframe tabindex="0" ${attributes}></iframe>`);
@@ -1472,7 +1491,7 @@ describe('onPage, focus where it cannot be read', () => {
     // Assert
     expect(answer).toEqual({
       url: 'http://localhost:3000/',
-      label: 'a frame: "Pay" ',
+      label: 'a frame: "Pay"',
       unread: ['frame'],
     });
   });
@@ -1639,6 +1658,25 @@ describe('onPage, what a click on an element really hits', () => {
 
     // Assert
     expect(answer.unread).toEqual(expect.arrayContaining([expect.any(String)]));
+  });
+
+  it('reads a click in a form whose field takes the name of one of the form’s own properties', () => {
+    // Arrange: a browser answers `form.localName` with the field of that name.
+    show('<div data-xpo-ref="1"><form><button>Go</button><input name="localName"></form></div>');
+    const form = document.querySelector('form')!;
+    Object.defineProperty(form, 'localName', { value: form.querySelector('input') });
+    const button = document.querySelector('button')!;
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => button,
+    });
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert
+    expect(answer).toMatchObject({ found: true });
   });
 
   it('follows the click into the open shadow it lands in', () => {
@@ -1887,7 +1925,7 @@ describe('onPage, a page’s words in quotes', () => {
     // Assert
     expect([found.lines, answer.label]).toEqual([
       ['- p "say \\"hi\\"" [ref=1]'],
-      'a frame: "a \\"b\\"" ',
+      'a frame: "a \\"b\\""',
     ]);
   });
 });
@@ -2159,18 +2197,6 @@ describe('onPage, what a page writes where the office puts its own words', () =>
     // Assert
     expect(answer.text).toBe('- heading "A" [level=2]\n- heading "B" [level=2]');
   });
-
-  it('encodes a frame’s address', () => {
-    // Arrange
-    show('<iframe tabindex="0" src=\'/a" → b\'></iframe>');
-    document.querySelector('iframe')!.focus();
-
-    // Act
-    const answer = Object(focused());
-
-    // Assert
-    expect(answer.label).toBe('a frame: "" http://localhost:3000/a%22%20%E2%86%92%20b');
-  });
 });
 
 describe('onPage, the link and the control a click really reaches', () => {
@@ -2258,7 +2284,7 @@ describe('onPage, a username or password in an address', () => {
     },
   );
 
-  it('leaves them out of the control a label acts on, and of a frame’s address', () => {
+  it('leaves them out of the control a label acts on, and says no address of a frame', () => {
     // Arrange
     show(
       '<label data-xpo-ref="1" for="d">Go</label><button id="d" aria-label="https://ada:x@example.com">d</button>' +
@@ -2273,7 +2299,7 @@ describe('onPage, a username or password in an address', () => {
     // Assert
     expect([pointed.control, answer.label]).toEqual([
       '- button "https://example.com"',
-      'a frame: "Pay" https://example.com/pay',
+      'a frame: "Pay"',
     ]);
   });
 });
@@ -2717,5 +2743,192 @@ describe('onPage, choosing where the text and the value of options differ', () =
     expect([...document.querySelector('select')!.selectedOptions].map((o) => o.value)).toEqual([
       'b',
     ]);
+  });
+});
+
+describe('PageScripts, which element a key is for', () => {
+  it('names the focused element as a read of it does, and says what is a frame or the page', () => {
+    // Arrange
+    show('<button>Pay</button><iframe></iframe>');
+    const nothing = atFocus();
+    onPage({ do: 'snapshot', limit: 1000 });
+    document.querySelector('button')!.focus();
+    const button = atFocus();
+    const read = onPage({ do: 'point', ref: 1, act: true });
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const frame = atFocus();
+
+    // Assert
+    expect([nothing, button, frame]).toEqual([
+      expect.objectContaining({ page: true }),
+      expect.objectContaining({ identity: Object(read).identity }),
+      expect.objectContaining({ frame: true, identity: expect.any(String) }),
+    ]);
+  });
+});
+
+describe('onPage, the element of the frame with focus', () => {
+  it('gives the element itself while it has the name asked for, and no other', () => {
+    // Arrange
+    show('<iframe tabindex="0"></iframe><input>');
+    const frame = document.querySelector('iframe')!;
+    frame.focus();
+    const { identity } = Object(atFocus());
+
+    // Act
+    const named = onPage({ do: 'frame', identity });
+    const another = onPage({ do: 'frame', identity: 'another' });
+    document.querySelector('input')!.focus();
+    const gone = onPage({ do: 'frame', identity });
+
+    // Assert
+    expect([named === frame, another, gone]).toEqual([true, null, null]);
+  });
+});
+
+describe('onPage, what has the focus inside a field read to type in', () => {
+  it.each<[string, string, string, boolean]>([
+    [
+      'names another element in it',
+      '<div data-xpo-ref="1" role="textbox"><textarea></textarea></div>',
+      'textarea',
+      true,
+    ],
+    [
+      'names none when the field has it',
+      '<textarea data-xpo-ref="1"></textarea>',
+      'textarea',
+      false,
+    ],
+    [
+      'names none when it is elsewhere',
+      '<textarea data-xpo-ref="1"></textarea><input>',
+      'input',
+      false,
+    ],
+
+    [
+      'names a text input in it',
+      '<div data-xpo-ref="1" role="textbox"><input></div>',
+      'input',
+      true,
+    ],
+    [
+      'names an editor in it',
+      '<div data-xpo-ref="1" role="textbox"><p contenteditable tabindex="0"></p></div>',
+      'p',
+      true,
+    ],
+    [
+      'names no button in it',
+      '<div data-xpo-ref="1" role="textbox"><button>Delete</button></div>',
+      'button',
+      false,
+    ],
+    [
+      'names no submit input in it',
+      '<div data-xpo-ref="1" role="textbox"><input type="submit"></div>',
+      'input',
+      false,
+    ],
+    [
+      'names no link in it',
+      '<div data-xpo-ref="1" role="textbox"><a href="/x">Go</a></div>',
+      'a',
+      false,
+    ],
+    [
+      'names no button in an editor',
+      '<div data-xpo-ref="1" contenteditable><button>Delete</button></div>',
+      'button',
+      false,
+    ],
+    [
+      'names no link in an editor',
+      '<div data-xpo-ref="1" contenteditable><a href="/x">Go</a></div>',
+      'a',
+      false,
+    ],
+    [
+      'names no button, though it is marked as edited',
+      '<div data-xpo-ref="1" role="textbox"><button contenteditable>Delete</button></div>',
+      'button',
+      false,
+    ],
+    [
+      'names no submit input, though it is marked as edited',
+      '<div data-xpo-ref="1" role="textbox"><input type="submit" contenteditable></div>',
+      'input',
+      false,
+    ],
+    [
+      'names no control in a part of an editor that is not edited',
+      '<div data-xpo-ref="1" contenteditable><span contenteditable="false"><input type="checkbox"></span></div>',
+      'input',
+      false,
+    ],
+  ])('%s', (_case, html, focusedOn, named) => {
+    // Arrange
+    show(html);
+    document.querySelector<HTMLElement>(focusedOn)!.focus();
+
+    // Act
+    const read = Object(onPage({ do: 'point', ref: 1, act: true }));
+    const has = Object(atFocus()).identity;
+
+    // Assert
+    expect(read.holder).toBe(named ? has : undefined);
+  });
+});
+
+describe('onPage, where Enter in a field inside the one read would send', () => {
+  it('says the address of the form of what has the focus', () => {
+    // Arrange
+    show('<div data-xpo-ref="1" role="textbox"><form action="/inner"><input></form></div>');
+    document.querySelector('input')!.focus();
+
+    // Act
+    const read = Object(onPage({ do: 'point', ref: 1, act: true }));
+
+    // Assert
+    expect(read.form).toBe('http://localhost:3000/inner');
+  });
+});
+
+describe('onPage, what a field inside the one read holds', () => {
+  const showInner = () => {
+    show('<div data-xpo-ref="1" role="textbox"><input></div>');
+    const inner = document.querySelector('input')!;
+    inner.value = 'first';
+    inner.focus();
+    return inner;
+  };
+
+  it('gives another content once the inner field holds something else', () => {
+    // Arrange
+    const inner = showInner();
+    const before = Object(onPage({ do: 'point', ref: 1, act: true })).content;
+
+    // Act
+    inner.value = 'second';
+    const after = Object(onPage({ do: 'point', ref: 1, act: true })).content;
+
+    // Assert
+    expect(after).not.toBe(before);
+  });
+
+  it('looks for the typed text in the inner field', () => {
+    // Arrange
+    showInner();
+
+    // Act
+    const read = Object(
+      onPage({ do: 'point', ref: 1, act: true, typed: { text: 'first', clear: true } }),
+    );
+
+    // Assert
+    expect(read.holds).toBe(true);
   });
 });

@@ -304,6 +304,74 @@ describe('FloorBrowsers', () => {
     });
   });
 
+  describe('holding', () => {
+    const SCRIPTS = () => ({ says: 's', top: 't', other: 'o', release: 'r' });
+
+    it('holds a tab once at a time: the next waits until it is released', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+      const [tab] = await browsers.start('floor-1', YOU);
+      const [first] = await browsers.hold(tab!.id, SCRIPTS, () => undefined);
+      let second = false;
+
+      // Act
+      const next = browsers
+        .hold(tab!.id, SCRIPTS, () => undefined)
+        .then((held) => {
+          second = true;
+          return held;
+        });
+      await new Promise((resolve) => setImmediate(resolve));
+      const early = second;
+      await first!.release();
+      const [held] = await next;
+      await held!.release();
+
+      // Assert
+      expect([early, engines.page().calls]).toEqual([
+        false,
+        ['hold', 'release', 'hold', 'release'],
+      ]);
+    });
+
+    it('says of a hold what its page says of it', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+      const [tab] = await browsers.start('floor-1', YOU);
+      const [held] = await browsers.hold(tab!.id, SCRIPTS, () => undefined);
+      const whole = held!.intact();
+      engines.page().intact = () => false;
+
+      // Act
+      const after = held!.intact();
+      await held!.release();
+
+      // Assert
+      expect([whole, after]).toEqual([true, false]);
+    });
+
+    it('lets the next one in after a hold that could not be made, and holds no tab that is gone', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+      const [tab] = await browsers.start('floor-1', YOU);
+      engines.page().unholdable = 'no';
+
+      // Act
+      const [, failed] = await browsers.hold(tab!.id, SCRIPTS, () => undefined);
+      engines.page().unholdable = undefined;
+      const [held] = await browsers.hold(tab!.id, SCRIPTS, () => undefined);
+      await held!.release();
+      const [, gone] = await browsers.hold('web-9', SCRIPTS, () => undefined);
+
+      // Assert
+      expect([failed, held === undefined, gone]).toEqual([
+        new BrowserFailure('no'),
+        false,
+        new BrowserTabNotFoundFailure('web-9'),
+      ]);
+    });
+  });
+
   describe('watching', () => {
     it('gives every watcher the pictures, draws at the newest size asked, and stops with the last', async () => {
       // Arrange

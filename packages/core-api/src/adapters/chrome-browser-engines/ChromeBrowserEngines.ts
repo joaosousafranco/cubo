@@ -4,8 +4,11 @@ import { Injectable } from '@nestjs/common';
 import type {
   BrowserFrame,
   BrowserInput,
+  Framed,
+  FrameScripts,
   PageBeneath,
   PageDialog,
+  PageHold,
 } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -19,6 +22,8 @@ import type {
   BrowserPage,
   BrowserPageEvents,
 } from '../../domain/ports/BrowserEngines';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PageStartScript } from '../../domain/ports/PageStartScript';
 import { CdpConnection, type CdpEvent } from '../cdp-connection/CdpConnection';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CdpFields, type Fields } from '../cdp-fields/CdpFields';
@@ -30,6 +35,7 @@ import { ChromeLocations } from '../chrome-locations/ChromeLocations';
 import { type ChromeLaunch, ChromeProcess } from '../chrome-process/ChromeProcess';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { QuietRemover } from '../quiet-remover/QuietRemover';
+import { ChromeFrameHold, type FrameHost, OFFICE_WORLD } from './ChromeFrameHold';
 
 /** JPEG quality of the pictures: text stays crisp at a size a local socket carries easily. */
 const SCREENCAST_QUALITY = 80;
@@ -39,9 +45,6 @@ const DEDICATED_WORKERS = ['worker'];
 
 /** Ports a web address leaves out: a request to one cannot be told by its port, so every request is held to be checked. */
 const DEFAULT_WEB_PORTS = [80, 443];
-
-/** The world the office's own page scripts run in, apart from the page's. */
-const OFFICE_WORLD = 'cubo';
 
 /** The most dialogs kept to tell of: a page that keeps opening them is told of by its latest. */
 const KEPT_DIALOGS = 5;
@@ -116,6 +119,16 @@ const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 /** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 
+/** The targets that hold documents, which the office's start script runs in. */
+const DOCUMENTS = ['page', 'iframe'];
+
+/** A target the browser attached to on its own, and the session it was attached from. */
+type Attached = {
+  readonly targetId: string;
+  readonly type: string;
+  readonly parent: string | undefined;
+};
+
 /** Where in the office's world the objects of one look are made, to be let go of together. */
 type Held = { readonly executionContextId: number; readonly objectGroup: string };
 
@@ -123,6 +136,15 @@ type Held = { readonly executionContextId: number; readonly objectGroup: string 
 class ChromePage implements BrowserPage {
   /** The unique id of each of the office's worlds in the page, by the number Chrome answers for it. */
   private readonly worlds = new Map<number, string>();
+  /** The office's world in each frame, by the frame's id, as last told. */
+  private readonly frameWorlds = new Map<string, string>();
+  private holding:
+    | { readonly hold: ChromeFrameHold; readonly says: string; said(text: string): void }
+    | undefined;
+  /** The holds of the page under way. */
+  private readonly holds = new Set<ChromeFrameHold>();
+  /** How many times the tab has shown another document, one brought back from its history included. */
+  private documents = 0;
   /** The last look for the office's world; the next one waits for it. */
   private looking: Promise<unknown> = Promise.resolve();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
@@ -145,24 +167,34 @@ class ChromePage implements BrowserPage {
     private readonly sessionId: string,
     /** A page of a followed browser, the person's own: where its focus is stays as they have it. */
     private readonly followed: boolean,
+    /** The sessions of the page's frames from other sites. */
+    private readonly frameSessions: () => readonly string[],
   ) {}
 
   /**
    * A dialog holds its page, and the calls made to it, until it is answered: where the office does not answer, a call
-   * fails at once instead. Turning page logs off is sent all the same, to be done when the page goes on.
+   * fails at once instead. Turning page logs off, and no longer attaching to what the page makes, are sent all the same,
+   * to be done when the page goes on.
    */
-  private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
-    if (!this.followed) return this.cdp.send(method, params, this.sessionId);
+  private send(
+    method: string,
+    params: Fields = {},
+    sessionId = this.sessionId,
+  ): Promise<Result<Fields, BrowserFailure>> {
+    if (!this.followed) return this.cdp.send(method, params, sessionId);
     const held = this.shown !== undefined || this.unanswering;
     // Held with no dialog heard of: the page has only not answered.
     const unheard = () => (this.shown ? new PageHeldByDialogFailure() : new PageSilentFailure());
-    if (held && method !== 'Runtime.disable') return Promise.resolve(Fail(unheard()));
+    const undoes =
+      method === 'Runtime.disable' ||
+      (method === 'Target.setAutoAttach' && params.autoAttach === false);
+    if (held && !undoes) return Promise.resolve(Fail(unheard()));
     return new Promise((resolve) => {
       const sent = method.startsWith('Input.') ? 'input' : 'call';
       const give = () => resolve(Fail(held ? unheard() : new PageHeldByDialogFailure(sent)));
       if (held) give();
       else this.behindDialog.add(give);
-      void this.cdp.send(method, params, this.sessionId).then((answer) => {
+      void this.cdp.send(method, params, sessionId).then((answer) => {
         this.behindDialog.delete(give);
         resolve(answer);
       });
@@ -233,11 +265,19 @@ class ChromePage implements BrowserPage {
     const context = this.fields.record(params, 'context');
     const about = this.fields.record(context, 'auxData');
     if (
-      this.fields.text(context, 'name') === OFFICE_WORLD &&
-      this.fields.text(about, 'type') === 'isolated' &&
-      this.fields.text(about, 'frameId') === this.id
+      this.fields.text(context, 'name') !== OFFICE_WORLD ||
+      this.fields.text(about, 'type') !== 'isolated'
     )
+      return;
+    const frameId = this.fields.text(about, 'frameId');
+    this.frameWorlds.set(frameId, this.fields.text(context, 'uniqueId'));
+    if (frameId === this.id)
       this.worlds.set(this.fields.number(context, 'id'), this.fields.text(context, 'uniqueId'));
+  }
+
+  /** The tab shows another document: its main frame navigated, which a move within the document is not. */
+  navigated(): void {
+    this.documents += 1;
   }
 
   worldsGone(): void {
@@ -342,11 +382,129 @@ class ChromePage implements BrowserPage {
   }
 
   async inspect(expression: string): Promise<Result<unknown, BrowserFailure>> {
-    // One look at a time: the end of one would stop another from hearing of its world.
-    const look = this.looking.then(() => this.officeWorld());
-    this.looking = look;
-    const [uniqueContextId, failure] = await look;
+    const [uniqueContextId, failure] = await this.inTurn(() => this.officeWorld());
     return failure ? Fail(failure) : this.run(expression, { uniqueContextId });
+  }
+
+  async framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>> {
+    const [uniqueContextId, failure] = await this.inTurn(() => this.officeWorld());
+    if (failure) return Fail(failure);
+    this.looks += 1;
+    const objectGroup = `cubo-framed-${this.looks}`;
+    const [found, unfound] = await this.send('Runtime.evaluate', {
+      expression,
+      uniqueContextId,
+      objectGroup,
+    });
+    if (unfound) return Fail(unfound);
+    const objectId = this.fields.text(this.fields.record(found, 'result'), 'objectId');
+    if (!objectId) return Ok(undefined);
+    const [about, gone] = await this.send('DOM.describeNode', { objectId });
+    await this.send('Runtime.releaseObjectGroup', { objectGroup });
+    if (gone) return Fail(gone);
+    const frameId = this.fields.text(this.fields.record(about, 'node'), 'frameId');
+    return frameId ? this.addressOfFrame(frameId) : Ok(undefined);
+  }
+
+  /** What a frame shows: from the frame trees, or, for one of another site not attached to, from its target. */
+  private async addressOfFrame(
+    frameId: string,
+  ): Promise<Result<Framed | undefined, BrowserFailure>> {
+    for (const sessionId of [this.sessionId, ...this.frameSessions()]) {
+      const [tree] = await this.send('Page.getFrameTree', {}, sessionId);
+      const frame = this.frameIn(this.fields.record(tree ?? {}, 'frameTree'), frameId);
+      if (frame) {
+        const address = `${this.fields.text(frame, 'url')}${this.fields.text(frame, 'urlFragment')}`;
+        const loader = this.fields.text(frame, 'loaderId');
+        return Ok(loader ? { address, loader } : { address });
+      }
+    }
+    const [all, failure] = await this.cdp.send('Target.getTargets', {});
+    if (failure) return Fail(failure);
+    const target = this.fields
+      .list(all, 'targetInfos')
+      .find((each) => this.fields.text(each, 'targetId') === frameId);
+    if (!target) return Ok(undefined);
+    const address = this.fields.text(target, 'url');
+    // Cubo's own browser is attached to its frames already, so only a followed one leaves one out of every tree.
+    const loader = this.followed ? await this.loaderOf(frameId) : '';
+    return Ok(loader ? { address, loader } : { address });
+  }
+
+  /** The document a frame of another site has loaded, attached to for the length of this one look. */
+  private async loaderOf(targetId: string): Promise<string> {
+    const [attached] = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const sessionId = this.fields.text(attached ?? {}, 'sessionId');
+    if (!sessionId) return '';
+    const [tree] = await this.send('Page.getFrameTree', {}, sessionId);
+    await this.cdp.send('Target.detachFromTarget', { sessionId });
+    const frame = this.fields.record(this.fields.record(tree ?? {}, 'frameTree'), 'frame');
+    return this.fields.text(frame, 'loaderId');
+  }
+
+  private frameIn(tree: Fields, frameId: string): Fields | undefined {
+    const frame = this.fields.record(tree, 'frame');
+    if (this.fields.text(frame, 'id') === frameId) return frame;
+    for (const child of this.fields.list(tree, 'childFrames')) {
+      const found = this.frameIn(child, frameId);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  async hold(
+    scripts: FrameScripts,
+    said: (text: string) => void,
+  ): Promise<Result<PageHold, BrowserFailure>> {
+    const hold = new ChromeFrameHold(this.fields, this.frameHost(), scripts);
+    this.holding = { hold, says: scripts.says, said };
+    this.holds.add(hold);
+    this.frameWorlds.clear();
+    // One brought back from the history is not new: nothing of the hold runs in it.
+    const shown = this.documents;
+    const [held, failure] = await this.inTurn(() => hold.arm());
+    if (failure) {
+      this.holds.delete(hold);
+      this.holding = undefined;
+      return Fail(failure);
+    }
+    return Ok({
+      release: async () => {
+        await this.inTurn(() => held.release());
+        this.holds.delete(hold);
+        if (this.holding?.hold === hold) this.holding = undefined;
+      },
+      intact: () => this.documents === shown && held.intact(),
+    });
+  }
+
+  /** A frame of another site attached: held too, when the page is. */
+  joined(sessionId: string): void {
+    void this.holding?.hold.join(sessionId);
+  }
+
+  /** A script of the office's called to say something. */
+  bound(params: Fields): void {
+    if (this.holding && this.fields.text(params, 'name') === this.holding.says)
+      this.holding.said(this.fields.text(params, 'payload'));
+  }
+
+  private frameHost(): FrameHost {
+    return {
+      pageId: this.id,
+      followed: this.followed,
+      send: (method, params, sessionId) => this.send(method, params, sessionId),
+      sessions: () => [this.sessionId, ...this.frameSessions()],
+      worldOf: (frameId) => this.frameWorlds.get(frameId),
+      othersHold: (hold) => [...this.holds].some((each) => each !== hold),
+    };
+  }
+
+  /** One turn with Runtime at a time: the end of one would stop another from hearing of its worlds. */
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.looking.then(work);
+    this.looking = turn;
+    return turn;
   }
 
   async beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>> {
@@ -587,7 +745,7 @@ class ChromePage implements BrowserPage {
  */
 class ChromeEngine implements BrowserEngine {
   private readonly pages = new Map<string, ChromePage>();
-  private readonly guarded = new Map<string, string>();
+  private readonly attached = new Map<string, Attached>();
   private closing = false;
 
   constructor(
@@ -597,6 +755,7 @@ class ChromeEngine implements BrowserEngine {
     private readonly events: BrowserPageEvents,
     private readonly followed: boolean,
     private readonly office: OfficeAddresses,
+    private readonly startScript: PageStartScript,
     release: () => void = () => undefined,
   ) {
     cdp.on((event) => void this.received(event));
@@ -680,10 +839,44 @@ class ChromeEngine implements BrowserEngine {
       targetId,
       this.fields.text(attached, 'sessionId'),
       this.followed,
+      () => this.framesOf(targetId),
     );
     this.pages.set(targetId, page);
     await page.prepare();
     return Ok(page);
+  }
+
+  private isFrame(attached: Fields): boolean {
+    return this.fields.text(this.fields.record(attached, 'targetInfo'), 'type') === 'iframe';
+  }
+
+  /** Keeps which session each attached target came from, to tell whose frames are whose. */
+  private kept(params: Fields, parent: string | undefined): void {
+    const info = this.fields.record(params, 'targetInfo');
+    this.attached.set(this.fields.text(params, 'sessionId'), {
+      targetId: this.fields.text(info, 'targetId'),
+      type: this.fields.text(info, 'type'),
+      parent,
+    });
+  }
+
+  /** The page a frame's session belongs to: found up the sessions it was attached from. */
+  private pageOver(sessionId: string | undefined): ChromePage | undefined {
+    if (sessionId === undefined) return undefined;
+    const direct = this.pageOn(sessionId);
+    if (direct) return direct;
+    const target = this.attached.get(sessionId);
+    if (!target) return undefined;
+    return target.type === 'page' ? this.pages.get(target.targetId) : this.pageOver(target.parent);
+  }
+
+  private framesOf(pageId: string): string[] {
+    const page = this.pages.get(pageId);
+    return [...this.attached]
+      .filter(
+        ([sessionId, target]) => target.type === 'iframe' && this.pageOver(sessionId) === page,
+      )
+      .map(([sessionId]) => sessionId);
   }
 
   /**
@@ -692,17 +885,24 @@ class ChromeEngine implements BrowserEngine {
    */
   private async guard(params: Fields): Promise<void> {
     const sessionId = this.fields.text(params, 'sessionId');
-    this.guarded.set(
-      sessionId,
-      this.fields.text(this.fields.record(params, 'targetInfo'), 'targetId'),
-    );
+    const info = this.fields.record(params, 'targetInfo');
+    // Sent ahead and not waited for: Chrome answers some of these only once the target goes on, and runs a script
+    // registered by then before the page's own.
+    if (DOCUMENTS.includes(this.fields.text(info, 'type'))) {
+      void this.cdp.send('Page.enable', {}, sessionId);
+      void this.cdp.send(
+        'Page.addScriptToEvaluateOnNewDocument',
+        { source: this.startScript.atStart, worldName: OFFICE_WORLD },
+        sessionId,
+      );
+      if (this.fields.text(info, 'type') === 'iframe') this.pageOver(sessionId)?.joined(sessionId);
+    }
     const results = [
       await this.cdp.send('Fetch.enable', { patterns: this.patterns() }, sessionId),
       await this.cdp.send('Target.setAutoAttach', AUTO_ATTACH, sessionId),
     ];
     // A target that could not be guarded never goes on: it stays held, and is closed where it can be. That holds for
     // shared and service workers too, which make requests of their own; only a dedicated worker is let go on unguarded.
-    const info = this.fields.record(params, 'targetInfo');
     if (
       !DEDICATED_WORKERS.includes(this.fields.text(info, 'type')) &&
       results.some(([, failed]) => failed)
@@ -715,6 +915,17 @@ class ChromeEngine implements BrowserEngine {
       await this.cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
   }
 
+  /**
+   * What attached in a followed browser while a page was held: a frame is held too. What waits at its start goes on at
+   * once, after what the hold asks of it: held or not, nothing that attached from a session of a page is left waiting.
+   */
+  private async attachedForHold(params: Fields, from: string | undefined): Promise<void> {
+    const sessionId = this.fields.text(params, 'sessionId');
+    if (this.isFrame(params)) this.pageOver(sessionId)?.joined(sessionId);
+    if (params.waitingForDebugger === true && this.pageOver(from))
+      await this.cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
+  }
+
   private patterns(): { urlPattern: string }[] {
     return this.office.refusedPorts().flatMap((port) => this.patternsOf(port));
   }
@@ -722,7 +933,7 @@ class ChromeEngine implements BrowserEngine {
   /** The refused ports changed: every target guarded so far is told the new ones. */
   private async reguard(): Promise<void> {
     if (this.followed) return;
-    for (const [sessionId, targetId] of this.guarded) {
+    for (const [sessionId, { targetId }] of this.attached) {
       const [, failed] = await this.cdp.send(
         'Fetch.enable',
         { patterns: this.patterns() },
@@ -749,18 +960,29 @@ class ChromeEngine implements BrowserEngine {
 
   private async received({ method, params, sessionId }: CdpEvent): Promise<void> {
     if (method === 'Fetch.requestPaused' || method === 'Target.attachedToTarget') {
-      if (this.followed) return;
+      if (method === 'Target.attachedToTarget') this.kept(params, sessionId);
+      // A browser that is only followed is not ours to guard: its frames attach for a hold alone.
+      if (this.followed) {
+        if (method === 'Target.attachedToTarget') await this.attachedForHold(params, sessionId);
+        return;
+      }
       await (method === 'Fetch.requestPaused'
         ? this.screen(params, sessionId)
         : this.guard(params));
       return;
     }
     if (method === 'Target.detachedFromTarget') {
-      this.guarded.delete(this.fields.text(params, 'sessionId'));
+      this.attached.delete(this.fields.text(params, 'sessionId'));
       return;
     }
     if (method === 'Page.screencastFrame') {
       this.pageOn(sessionId)?.framed(params);
+      return;
+    }
+    if (method === 'Page.frameNavigated') {
+      // The page's own session tells of its main frame, which alone has no parent.
+      if (!this.fields.text(this.fields.record(params, 'frame'), 'parentId'))
+        this.pageOn(sessionId)?.navigated();
       return;
     }
     if (method === 'Page.javascriptDialogOpening') {
@@ -772,7 +994,11 @@ class ChromeEngine implements BrowserEngine {
       return;
     }
     if (method === 'Runtime.executionContextCreated') {
-      this.pageOn(sessionId)?.worldMade(params);
+      this.pageOver(sessionId)?.worldMade(params);
+      return;
+    }
+    if (method === 'Runtime.bindingCalled') {
+      this.pageOver(sessionId)?.bound(params);
       return;
     }
     if (method === 'Runtime.executionContextsCleared') {
@@ -823,6 +1049,7 @@ export class ChromeBrowserEngines implements BrowserEngines {
     private readonly remover: QuietRemover,
     private readonly fields: CdpFields,
     private readonly office: OfficeAddresses,
+    private readonly startScript: PageStartScript,
   ) {}
 
   async launch(
@@ -868,6 +1095,7 @@ export class ChromeBrowserEngines implements BrowserEngines {
       events,
       false,
       this.office,
+      this.startScript,
       release,
     );
     const [, startFailure] = await engine.start();
@@ -891,6 +1119,7 @@ export class ChromeBrowserEngines implements BrowserEngines {
       events,
       true,
       this.office,
+      this.startScript,
     );
     const [, startFailure] = await engine.start();
     if (startFailure) {

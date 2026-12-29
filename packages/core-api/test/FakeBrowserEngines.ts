@@ -3,8 +3,11 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import type {
   BrowserFrame,
   BrowserInput,
+  Framed,
+  FrameScripts,
   PageBeneath,
   PageDialog,
+  PageHold,
 } from '../src/domain/models/Browser';
 import { BrowserFailure } from '../src/domain/models/BrowserFailure';
 import { PageHeldByDialogFailure } from '../src/domain/models/PageHeldByDialogFailure';
@@ -32,6 +35,15 @@ export class FakeBrowserPage implements BrowserPage {
   under: PageBeneath | BrowserFailure = 'seen';
   readonly looked: [number, number][] = [];
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
+  /** What the frame tree says the frame asked about shows, or why it cannot say. */
+  framed: string | Framed | BrowserFailure | undefined;
+  /** The holds asked for, and what each says of a key or text sent while it lasts. */
+  readonly holds: FrameScripts[] = [];
+  says: readonly ('got' | 'held')[] = ['got'];
+  unholdable: string | undefined;
+  /** Whether the hold under way still holds every frame. */
+  intact: () => boolean = () => true;
+  private tell: ((input: BrowserInput) => void) | undefined;
 
   constructor(
     readonly id: string,
@@ -76,7 +88,31 @@ export class FakeBrowserPage implements BrowserPage {
 
   async input(input: BrowserInput) {
     this.inputs.push(input);
+    this.tell?.(input);
     return this.act(`input ${input.kind}`);
+  }
+
+  /** As a page whose guard sees each key go down, and each text go in. */
+  async hold(
+    scripts: FrameScripts,
+    said: (text: string) => void,
+  ): Promise<Result<PageHold, BrowserFailure>> {
+    this.calls.push('hold');
+    if (this.unholdable) return Fail(new BrowserFailure(this.unholdable));
+    this.holds.push(scripts);
+    const id = /"id":"([^"]+)"/.exec(scripts.release)?.[1];
+    this.tell = (input) => {
+      if (input.kind === 'mouse' || input.kind === 'wheel') return;
+      if (input.kind === 'key' && input.type !== 'keyDown') return;
+      for (const kind of this.says) said(JSON.stringify({ hold: id, kind }));
+    };
+    return Ok({
+      intact: () => this.intact(),
+      release: async () => {
+        this.tell = undefined;
+        this.calls.push('release');
+      },
+    });
   }
 
   evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
@@ -92,6 +128,12 @@ export class FakeBrowserPage implements BrowserPage {
     if (failure) return Fail(failure);
     if (this.held) return Fail(new PageHeldByDialogFailure());
     return Ok(this.answer ? this.answer(expression) : this.evaluated);
+  }
+
+  async framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>> {
+    this.calls.push(`framedAddress ${expression}`);
+    if (this.framed instanceof BrowserFailure) return Fail(this.framed);
+    return Ok(typeof this.framed === 'string' ? { address: this.framed } : this.framed);
   }
 
   async holdFocus() {

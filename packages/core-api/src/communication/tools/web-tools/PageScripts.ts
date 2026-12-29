@@ -41,6 +41,8 @@ export type PageCommand =
     }
   | { readonly do: 'contains'; readonly text: string }
   | { readonly do: 'focused'; readonly limit: number }
+  /** Gives the element with the focus itself, when it is still the one of this name. */
+  | { readonly do: 'frame'; readonly identity: string }
   | { readonly do: 'ready' };
 
 /** The scripts the web tools send the floor browser's pages. */
@@ -493,9 +495,12 @@ export class PageScripts {
     };
 
     /** Whether an element holds another document, or may hold a shadow that is closed: neither can be read. */
-    const framed = (element: Element): boolean => FRAMES.includes(element.localName);
+    // Read with Element's own getter: a form answers a property's name with its field of that name.
+    const tagOf = (element: Element): string =>
+      String(Reflect.get(Element.prototype, 'localName', element));
+    const framed = (element: Element): boolean => FRAMES.includes(tagOf(element));
     const shadowed = (element: Element): boolean =>
-      element.localName.includes('-') && !element.shadowRoot;
+      tagOf(element).includes('-') && !element.shadowRoot;
 
     /** Focus on an element that cannot have it is focus inside a closed shadow of it. */
     const holdsFocusUnseen = (element: Element): boolean =>
@@ -580,6 +585,15 @@ export class PageScripts {
       element instanceof HTMLTextAreaElement ||
       (element instanceof HTMLInputElement &&
         (FILLED.includes(element.type) || element.type in SET));
+
+    /** Whether text typed where an element has the focus goes into it: a button or a link takes Enter, and no text. */
+    const takesText = (element: Element): boolean =>
+      element instanceof HTMLTextAreaElement ||
+      (element instanceof HTMLInputElement
+        ? FILLED.includes(element.type)
+        : // A control marked as edited still takes Enter as a control.
+          element.matches('[contenteditable]:not([contenteditable="false"])') &&
+          !element.matches('button, select, summary, a[href]'));
 
     /**
      * Sets a date-like field, and reads back what it took: a text it cannot take leaves it as it was, with nothing
@@ -770,10 +784,23 @@ export class PageScripts {
       const pressed: unknown = how.at && Reflect.get(globalThis, 'cuboPressed');
       const landed = pressed instanceof Element && chainOf(pressed).includes(element);
       const focused = deepFocus();
+      // What has the focus in the element, when that is not the element: text goes there, and Enter with it.
+      const holder =
+        how.act &&
+        focused &&
+        focused !== element &&
+        chainOf(focused).includes(element) &&
+        takesText(focused)
+          ? focused
+          : undefined;
+      const form = holder ? sentTo(holder, false) : undefined;
+      // What holds the text is read where the text goes.
+      const holding = holder ?? element;
       const read = {
         url: page.url,
         label: fields.control ? `${label} acts on ${fields.control}` : label,
         ...fields,
+        ...(form === undefined ? {} : { form }),
         ...(unread.length > 0 ? { unread } : {}),
       };
       return {
@@ -783,11 +810,12 @@ export class PageScripts {
           ? {
               fingerprint: fingerprint(element, read),
               identity: known(element),
-              content: contentOf(element),
+              content: contentOf(holding),
+              ...(holder ? { holder: known(holder) } : {}),
             }
           : {}),
         ...(how.act && fillable(element) ? { fillable: true } : {}),
-        ...(how.typed ? { holds: typedIn(element, how.typed) } : {}),
+        ...(how.typed ? { holds: typedIn(holding, how.typed) } : {}),
         ...(blocked ? { blocked: true } : {}),
         ...(landed ? { landed: true } : {}),
         // Pressed, and not on the element, though nothing lies over it: the press went elsewhere than it was sent.
@@ -864,7 +892,7 @@ export class PageScripts {
         if (!(element instanceof HTMLElement)) return { found: false, editable: false };
         const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
         const editable = field
-          ? !element.readOnly && !element.disabled
+          ? takesText(element) && !element.readOnly && !element.disabled
           : roleOf(element) === 'textbox';
         element.focus();
         if (command.clear && field) element.select();
@@ -970,7 +998,7 @@ export class PageScripts {
       case 'focused': {
         const element = deepFocus();
         if (!element || element === root || element === document.documentElement)
-          return { url: page.url, label: 'the page itself: nothing has focus' };
+          return { url: page.url, label: 'the page itself: nothing has focus', page: true };
         // A focused editor's label holds all its text; one cut at the limit was not read whole.
         const labelled = (label: string) => ({
           label: clip(label, command.limit),
@@ -980,12 +1008,11 @@ export class PageScripts {
         const kind = element.localName;
         if (kind === 'iframe' || kind === 'frame') {
           const name = squash(element.getAttribute('title') ?? element.getAttribute('name'));
-          const source = element.getAttribute('src');
           return {
             url: page.url,
-            ...labelled(
-              unsigned(`a frame: ${quoted(name)} ${source === null ? '' : addressOf(source)}`),
-            ),
+            identity: known(element),
+            frame: true,
+            ...labelled(unsigned(`a frame: ${quoted(name)}`)),
             unread: ['frame'],
           };
         }
@@ -993,8 +1020,11 @@ export class PageScripts {
         const { fields, unread } = seen(element);
         const read = {
           url: page.url,
+          identity: known(element),
           ...labelled(described(element, role, mark(element))),
           ...fields,
+          // What is typed in its own document is not typed in it.
+          ...(kind === 'object' || kind === 'embed' ? { embedded: true } : {}),
         };
         const why = [
           ...(read.unread ?? []),
@@ -1003,6 +1033,10 @@ export class PageScripts {
           ...(shadowed(element) || holdsFocusUnseen(element) ? ['shadow'] : []),
         ];
         return why.length > 0 ? { ...read, unread: [...new Set(why)] } : read;
+      }
+      case 'frame': {
+        const element = deepFocus();
+        return element && known(element) === command.identity ? element : null;
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());

@@ -1,6 +1,14 @@
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { BrowserFrame, BrowserInput, PageBeneath, PageDialog } from '../models/Browser';
+import type {
+  BrowserFrame,
+  BrowserInput,
+  Framed,
+  FrameScripts,
+  PageBeneath,
+  PageDialog,
+  PageHold,
+} from '../models/Browser';
 import type { BrowserFailure } from '../models/BrowserFailure';
 
 /** One page of a browser. */
@@ -19,6 +27,14 @@ export abstract class BrowserPage {
   ): Promise<Result<void, BrowserFailure>>;
   abstract unwatch(): Promise<void>;
   abstract input(input: BrowserInput): Promise<Result<void, BrowserFailure>>;
+  /**
+   * Runs `scripts` in every frame of the page, frames of other sites and documents made meanwhile among them, until
+   * released; `said` hears what they tell the office.
+   */
+  abstract hold(
+    scripts: FrameScripts,
+    said: (text: string) => void,
+  ): Promise<Result<PageHold, BrowserFailure>>;
   /** Runs a script in the page and gives back its value, as JSON allows. */
   abstract evaluate(expression: string): Promise<Result<unknown, BrowserFailure>>;
   /**
@@ -26,6 +42,11 @@ export abstract class BrowserPage {
    * change what they read.
    */
   abstract inspect(expression: string): Promise<Result<unknown, BrowserFailure>>;
+  /**
+   * What is shown now, as the browser's frame tree has it, by the frame whose element `expression` gives in the
+   * office's own world; none when it gives no frame's element.
+   */
+  abstract framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>>;
   /**
    * From now on the page has the focus, as one a person is using does: a page without it hears of no field getting the
    * focus from a script. Nothing changes in a browser that is only followed.

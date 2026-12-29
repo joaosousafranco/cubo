@@ -117,3 +117,30 @@ export class Browser {
     return `https://duckduckgo.com/?q=${encodeURIComponent(words)}`;
   }
 }
+
+/**
+ * What runs in a page's frames, in the office's own world, while the page is held: `top` in the main frame, `other` in
+ * every other one and in each document made meanwhile, `release` in all of them at the end.
+ */
+export type FrameScripts = {
+  /** The name of the function the scripts call to tell the office something. */
+  readonly says: string;
+  readonly top: string;
+  readonly other: string;
+  /** For the frames inside a frame element: `owner`, run on a frame's element, says whether it is that one. */
+  readonly within?: { readonly owner: string; readonly script: string };
+  readonly release: string;
+};
+
+/** A page held as `FrameScripts` say. */
+export type PageHold = {
+  release(): Promise<void>;
+  /**
+   * Whether the tab still shows the document that was held, and every frame there is, those that joined since among them,
+   * is still held as asked.
+   */
+  intact(): boolean;
+};
+
+/** What a frame shows: its address, and the name of the document loaded there, when the browser gives one. */
+export type Framed = { readonly address: string; readonly loader?: string };
