@@ -2557,6 +2557,8 @@ describe('ChromeBrowserEngines', () => {
           );
         if (call.method === 'Runtime.evaluate') return { result: { objectId: 'element' } };
         if (call.method === 'DOM.describeNode') return { node: { frameId: 'deep' } };
+        // The element still has the focus, as the last question of a look finds.
+        if (call.method === 'Runtime.callFunctionOn') return { result: { value: true } };
         if (call.method === 'Page.getFrameTree')
           return {
             frameTree: {
@@ -2651,7 +2653,10 @@ describe('ChromeBrowserEngines', () => {
           return depth < inside.length ? ROOTED : { node: { localName: 'input' } };
         },
         'DOM.resolveNode': { object: { objectId: 'root' } },
-        'Runtime.callFunctionOn': () => ({ result: inside[asked++]?.result }),
+        // Asked for a value, it is the element asked whether it still has the focus; else a root for its own.
+        'Runtime.callFunctionOn': ({ returnByValue }) => ({
+          result: returnByValue ? { value: true } : inside[asked++]?.result,
+        }),
       };
     };
     const found = (depth: number) => ({ result: { type: 'object', objectId: `at-${depth}` } });
@@ -2760,6 +2765,69 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    /** An element with no root, which answers `last` when asked whether it still has the focus. */
+    const plain = (last: Scripted): Replies => ({
+      ...roots([]),
+      'Runtime.callFunctionOn': () => last,
+    });
+
+    it.each<[string, Scripted, string]>([
+      ['there, while the element still has it', { result: { value: true } }, 'there'],
+      ['elsewhere, once it moved off the element', { result: { value: false } }, 'elsewhere'],
+    ])(
+      'asks last, of an ordinary field, and says the focus is %s',
+      async (_case, last, expected) => {
+        // Arrange
+        const { page } = await aPage(framed(plain(last)));
+
+        // Act
+        const [sight, failure] = await page.focusSight('ELEMENT');
+
+        // Assert
+        expect([sight, failure]).toEqual([expected, undefined]);
+      },
+    );
+
+    it.each<[string, Scripted]>([
+      ['fails', { error: 'gone' }],
+      ['gives no value', { result: {} }],
+    ])('does not say where the focus is when the last question %s', async (_case, last) => {
+      // Arrange
+      const { page } = await aPage(framed(plain(last)));
+
+      // Act
+      const [sight, failure] = await page.focusSight('ELEMENT');
+
+      // Assert
+      expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    it('asks whether the element has the focus without waiting for its description', async () => {
+      // Arrange: the description is held back.
+      const socket = framed(roots([]));
+      const send = socket.send.bind(socket);
+      let description = '';
+      let described: () => void = () => undefined;
+      const asking = new Promise<void>((resolve) => (described = resolve));
+      socket.send = (text) => {
+        if (JSON.parse(text).method !== 'DOM.describeNode') return send(text);
+        description = text;
+        described();
+      };
+      const { page } = await aPage(socket);
+
+      // Act
+      const looking = page.focusSight('ELEMENT');
+      // What is sent along with it has gone by the time this goes on.
+      await asking;
+      const asked = onSession(socket, 'Runtime.callFunctionOn').map(({ params }) => params);
+      send(description);
+      await looking;
+
+      // Assert
+      expect(asked).toEqual([expect.objectContaining({ objectId: 'at-0', returnByValue: true })]);
     });
 
     it('asks each root in the office’s world, by the node the browser names', async () => {

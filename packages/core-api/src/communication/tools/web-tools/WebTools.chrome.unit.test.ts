@@ -73,6 +73,8 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   let unrun: string | undefined;
   /** Told each script the engine is about to have a page run; a promise holds it back until it settles. */
   let sending: ((expression: string) => Promise<unknown> | undefined) | undefined;
+  /** Gives, once, a script for the page to run just ahead of a call of the engine’s. */
+  let ahead: ((method: string) => string | undefined) | undefined;
   /** Zooms the page as a pinch does, over the socket the engine uses. */
   let zoom: (scale: number) => void = () => undefined;
   /** Told each message of a browser once the engine has had it. */
@@ -201,6 +203,18 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
                 params: { pageScaleFactor: scale },
               }),
             );
+        }
+        const run = ahead?.(method);
+        if (run) {
+          ahead = undefined;
+          send(
+            JSON.stringify({
+              id: --id,
+              sessionId,
+              method: 'Runtime.evaluate',
+              params: { expression: run },
+            }),
+          );
         }
         const first = sending?.(params?.expression ?? '');
         if (first) void first.then(() => send(text));
@@ -3494,6 +3508,41 @@ root.innerHTML = '${framed(src)}';
           // Assert
           expect([pressed, await page.typed()]).toEqual([
             expect.stringMatching(/Cubo sent no key\. Focus is now on the page itself/),
+            '',
+          ]);
+        },
+      );
+
+      it.each(BROWSERS)(
+        'sends no key to a frame that takes the focus while a field is being looked at, in %s browser',
+        async (browser) => {
+          // Arrange
+          const open = browser === 'the office’s' ? browsers.list('floor-1')[0]! : tab;
+          served.set('/rewriting', rewriting(false));
+          served.set(
+            '/page',
+            `<title>Keys</title><input id="a"><iframe src="${there('/rewriting')}"></iframe>${TELLS('window[0]')}`,
+          );
+          await call('web_go', { url: here('/page'), tab: open.number });
+          await call('web_snapshot', { tab: open.number });
+          const run = async (script: string) => (await browsers.evaluate(open.id, script))[0];
+          await run('rewritten');
+          await run(`told('focus')`);
+          await run(`a.focus()`);
+          onceHeld(async () => {
+            ahead = (method) =>
+              method === 'DOM.describeNode'
+                ? `document.querySelector('iframe').focus()`
+                : undefined;
+          });
+
+          // Act
+          const pressed = await call('web_press', { key: 'x', tab: open.number });
+
+          // Assert
+          expect([pressed, await run(`told('holds')`), await run('a.value')]).toEqual([
+            expect.stringMatching(/Cubo sent no key\. Focus is now on a frame/),
+            'holds:x',
             '',
           ]);
         },

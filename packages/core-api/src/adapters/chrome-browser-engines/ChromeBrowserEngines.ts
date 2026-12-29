@@ -128,6 +128,17 @@ const FOCUS_IN_ROOT = `function () {
   while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
   return at ?? this.host.getRootNode().activeElement === this.host;
 }`;
+/** Run on an element: whether it still has the focus, up through every root that holds it. */
+const STILL_FOCUSED = `function () {
+  let at = this;
+  let root = Node.prototype.getRootNode.call(at);
+  while (root instanceof ShadowRoot) {
+    if (root.activeElement !== at) return false;
+    at = root.host;
+    root = Node.prototype.getRootNode.call(at);
+  }
+  return root === document && (document.activeElement ?? document.body) === at;
+}`;
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
 /** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
@@ -435,14 +446,24 @@ class ChromePage implements BrowserPage {
 
   /**
    * What has the focus at an element a key would go through. Only a closed shadow root of its own can keep that from the
-   * office's scripts, so the browser is asked for the root, and the root for its focused element, and so on inward.
+   * office's scripts, so the browser is asked for the root, and the root for its focused element, and so on inward. An
+   * element with none is asked, along with that, whether it still has the focus: it may have moved since it was found.
    */
   private async focusFrom(
     objectId: string,
     objectGroup: string,
     depth: number,
   ): Promise<Result<PageFocus, BrowserFailure>> {
-    const [about, gone] = await this.send('DOM.describeNode', { objectId });
+    // Sent together: the answer about the focus is the later of the two, and costs no wait of its own.
+    const [[about, gone], [still, unsaid]] = await Promise.all([
+      this.send('DOM.describeNode', { objectId }),
+      this.send('Runtime.callFunctionOn', {
+        objectId,
+        functionDeclaration: STILL_FOCUSED,
+        returnByValue: true,
+        objectGroup,
+      }),
+    ]);
     if (gone) return Fail(gone);
     const node = this.fields.record(about, 'node');
     // The first element is one the script has judged.
@@ -450,10 +471,15 @@ class ChromePage implements BrowserPage {
     const root = this.fields
       .list(node, 'shadowRoots')
       .find((each) => this.fields.text(each, 'shadowRootType') === 'closed');
-    if (!root) return Ok('there');
     const unseen = new BrowserFailure(
       'Cubo could not see where the focus is in a part of the page that it keeps to itself.',
     );
+    if (!root) {
+      if (unsaid) return Fail(unsaid);
+      const { value } = this.fields.record(still, 'result');
+      if (typeof value !== 'boolean') return Fail(unseen);
+      return Ok(value ? 'there' : 'elsewhere');
+    }
     if (depth === CLOSED_DEPTH) return Fail(unseen);
     const [world, unmade] = await this.createWorld();
     if (unmade) return Fail(unmade);
