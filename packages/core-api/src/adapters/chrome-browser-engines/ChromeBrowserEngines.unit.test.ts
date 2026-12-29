@@ -2299,6 +2299,19 @@ describe('ChromeBrowserEngines', () => {
         { 'Target.attachToTarget': (params) => (params.targetId === 'apart' ? {} : PAGE) },
         { address: 'https://apart.example/' },
       ],
+      [
+        'by its address alone, when the attach is refused',
+        {
+          'Target.attachToTarget': (params) =>
+            params.targetId === 'apart' ? { error: 'gone' } : PAGE,
+        },
+        { address: 'https://apart.example/' },
+      ],
+      [
+        'by its address alone, when its tree cannot be read',
+        { 'Page.getFrameTree': { error: 'gone' } },
+        { address: 'https://apart.example/' },
+      ],
     ])(
       'is read in a followed browser, for a frame in no tree of the page, %s',
       async (_case, replies, expected) => {
@@ -2348,9 +2361,13 @@ describe('ChromeBrowserEngines', () => {
         const [shown] = await followed!.framedAddress('ELEMENT');
 
         // Assert
+        const looked = onSession(socket, 'Page.getFrameTree').some(
+          ({ sessionId }) => sessionId === 'look',
+        );
         expect([shown, onSession(socket, 'Target.detachFromTarget')]).toEqual([
           expected,
-          'loader' in expected ? [{ params: { sessionId: 'look' }, sessionId: undefined }] : [],
+          // What was attached to for the look is let go of.
+          looked ? [{ params: { sessionId: 'look' }, sessionId: undefined }] : [],
         ]);
       },
     );
