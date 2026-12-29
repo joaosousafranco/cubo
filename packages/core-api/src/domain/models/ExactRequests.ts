@@ -10,11 +10,14 @@ import { RequestKinds } from './RequestKinds';
 import type { ReviewInput } from './ReviewInput';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleReviewing } from './RuleReviewing';
-import { COMMAND_KEYS, DESCRIPTION_KEYS, TIMEOUT_KEYS } from './RuleReviewPolicy';
+import { DESCRIPTION_KEYS, TIMEOUT_KEYS } from './RuleReviewPolicy';
 import type { NamedFiles, PermissionRequest, Reported } from './Task';
 
 /** A rule's title, at its longest. */
 const SHOWN_TITLE = 80;
+
+/** The keys of a command line. A script or code is compared with all that is said beside it. */
+const LINE_KEYS = ['command', 'cmd'];
 
 /** Where a task works: a rule made in one is not used in the other. */
 export type TaskFolderKind = 'own copy' | "floor's folder";
@@ -153,7 +156,7 @@ export class ExactRequests {
     const runs =
       this.requestKinds.of(request) === 'execute' &&
       this.isRecord(given) &&
-      Object.keys(given).some((name) => COMMAND_KEYS.includes(name));
+      Object.keys(given).some((name) => LINE_KEYS.includes(name));
     if (!runs) return { kept: 'request', request, input };
     const entries: [string, unknown][] = Object.entries(given);
     const said = new Set(
@@ -200,6 +203,7 @@ export class ExactRequests {
 
   /** Whether an item the request would show is one of these texts and nothing else. */
   private isTextOf(item: unknown, texts: ReadonlySet<string>): boolean {
+    if (!this.isRecord(item) || !('type' in item) || item.type !== 'content') return false;
     const text = this.textOf([item]);
     return text !== undefined && texts.has(text);
   }

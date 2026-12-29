@@ -676,6 +676,40 @@ describe('ExactRequests, a command whose description or timeout changed', () => 
     expect(digests[1]).not.toBe(digests[0]);
   });
 
+  it.each(['script', 'code'])('keeps the description beside a %s to run', (key) => {
+    // Act
+    const digests = ['Tests', 'Deploys'].map((description) =>
+      exactRequests.ofRequest(
+        { ...REQUEST, title: 'npm test', detail: description },
+        { title: 'npm test', input: { [key]: 'npm test', description } },
+        FOLDER,
+      ),
+    );
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).not.toBe(digests[0]);
+  });
+
+  it('asks again with a change that holds the description as its text', () => {
+    // Arrange
+    const change = {
+      type: 'diff',
+      path: null,
+      content: { type: 'text', text: 'Runs the tests' },
+    };
+
+    // Act
+    const digests = [[], [change]].map((content) =>
+      digestOf({ description: 'Runs the tests', content }),
+    );
+
+    // Assert
+    expect(digests[0]).toBeDefined();
+    expect(digests[1]).toBeDefined();
+    expect(digests[1]).not.toBe(digests[0]);
+  });
+
   it('keeps the description of a request that runs no command', () => {
     // Act
     const digests = ['Tests', 'Deploys'].map((description) =>
