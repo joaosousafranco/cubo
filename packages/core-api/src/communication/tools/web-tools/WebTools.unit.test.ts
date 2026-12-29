@@ -94,7 +94,7 @@ function answering(page: FakeBrowserPage, answers: Answers) {
     const answer =
       command.do in answers
         ? answers[command.do]
-        : ['ready', 'arm', 'placed'].includes(command.do)
+        : ['ready', 'arm', 'placed', 'focusOn'].includes(command.do)
           ? true
           : undefined;
     const said = typeof answer === 'function' ? answer(command) : answer;
@@ -168,6 +168,10 @@ function setup({
 
 const ok = (text: string) => ({ text, isError: false });
 const refused = (text: string) => ({ text, isError: true });
+
+const UNREAD =
+  'Nothing was sent to the page: Cubo could not read what has the focus. Take a new web_snapshot.';
+const PAY_BUTTON = { label: '- button "Pay" [ref=3]', identity: 'pay' };
 
 describe('describeBrowserTabs', () => {
   it('says how to open a tab when there is none', () => {
@@ -1036,6 +1040,32 @@ describe('WebTools', () => {
       expect(acts).toEqual(['holdFocus', 'input mouse']);
     });
 
+    it('gives a tab the focus before what has it is read for a key', async () => {
+      // Arrange
+      const { call, userTab } = setup({ approve: () => false });
+      const { page } = await userTab({ focused: PAY_BUTTON });
+
+      // Act
+      await call('web_press', { key: 'Enter' });
+
+      // Assert
+      const acts = page.calls.filter((made) => /^(holdFocus|inspect)/.test(made));
+      expect(acts.map((made) => made.split(' ')[0])).toEqual(['holdFocus', 'inspect']);
+    });
+
+    it('asks nothing for web_press when the tab cannot be given the focus', async () => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({ focused: PAY_BUTTON });
+      page.holdFocus = async () => Fail(new BrowserFailure('Target closed'));
+
+      // Act
+      const reply = await call('web_press', { key: 'Enter' });
+
+      // Assert
+      expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
+    });
+
     it('asks nothing for web_click when the tab cannot be given the focus', async () => {
       // Arrange
       const { call, asked, userTab } = setup();
@@ -1096,7 +1126,7 @@ describe('WebTools', () => {
     it('asks first, then presses the key where the page has its focus', async () => {
       // Arrange
       const { call, asked, userTab } = setup();
-      const { page } = await userTab();
+      const { page } = await userTab({ focused: PAY_BUTTON });
 
       // Act
       const reply = await call('web_press', { key: 'Control+a' });
@@ -1115,7 +1145,7 @@ describe('WebTools', () => {
         asked: [
           {
             title: 'Press a key in browser tab 1',
-            detail: 'Control+a → what has the focus could not be read',
+            detail: `Control+a → ${PAY_BUTTON.label}`,
           },
         ],
         keys: ['keyDown a 2', 'keyUp a 2'],
@@ -1127,7 +1157,7 @@ describe('WebTools', () => {
       const { call, userTab } = setup();
       await userTab();
       const denied = setup({ approve: () => false });
-      await denied.userTab();
+      await denied.userTab({ focused: PAY_BUTTON });
       const failing = setup();
       (await failing.userTab()).page.failing = 'Target closed';
 
@@ -1163,7 +1193,6 @@ describe('WebTools', () => {
           focus: '- iframe',
         },
       ],
-      ['nothing, when the page does not say', { focused: undefined }, {}],
     ])('tells the reviewer %s', async (_case, answers, told) => {
       // Arrange
       const { call, live, userTab } = setup();
@@ -1173,7 +1202,7 @@ describe('WebTools', () => {
       await call('web_press', { key: 'Enter' });
 
       // Assert
-      const unread = !('focused' in answers && answers.focused) || _case.startsWith('a frame');
+      const unread = _case.startsWith('a frame');
       expect(live).toEqual([
         {
           tool: 'web_press',
@@ -1425,7 +1454,7 @@ describe('WebTools', () => {
     it('runs nothing the user does not allow, and says why the browser could not', async () => {
       // Arrange
       const denied = setup({ approve: () => false });
-      await denied.userTab();
+      await denied.userTab({ focused: PAY_BUTTON });
       const failing = setup();
       (await failing.userTab()).page.failing = 'ReferenceError: x is not defined';
 
@@ -1768,7 +1797,7 @@ describe('WebTools, a page’s dialogs', () => {
       (page) => {
         page.unholdable = 'No frame';
       },
-      'Nothing was sent to the page. The browser could not do it: No frame Try again. Enter was not pressed.',
+      'Nothing was sent to the page. The browser could not do it: No frame. Try again. Enter was not pressed.',
     ],
     [
       'the text cannot be sent',
@@ -1809,7 +1838,7 @@ describe('WebTools, a page’s dialogs', () => {
   it('sends nothing once a frame of the page is no longer held', async () => {
     // Arrange
     const { call, userTab } = setup();
-    const { page } = await userTab({ point: SEARCH, focus: { found: true, editable: true } });
+    const { page } = await userTab({ focused: PAY_BUTTON });
     page.intact = () => false;
 
     // Act
@@ -1825,7 +1854,7 @@ describe('WebTools, a page’s dialogs', () => {
   it('brings a key up though a frame stopped being held once it was down', async () => {
     // Arrange
     const { call, userTab } = setup();
-    const { page } = await userTab({ point: SEARCH, focus: { found: true, editable: true } });
+    const { page } = await userTab({ focused: PAY_BUTTON });
     page.intact = () => page.inputs.length === 0;
 
     // Act
@@ -2338,7 +2367,7 @@ describe('WebTools, what an action lands on', () => {
     [
       'the focus has left the field',
       { ...typed, focused: false },
-      'The focus moved after typing, so Enter would not go to - textbox "Search" [ref=3] value="shoes". Take a new web_snapshot.',
+      'The focus moved after typing, so Enter would not go to - textbox "Search" [ref=3] value="shoes". The text is in: do not type it again. Take a new web_snapshot.',
     ],
     [
       'the field has gone',
@@ -2670,7 +2699,7 @@ describe('WebTools, what an action lands on', () => {
     [
       'the focus has left the field',
       { ...HELD_PLAIN, focused: false },
-      'The focus moved after typing, so Enter would not go to - textbox "Search" [ref=3]. Take a new web_snapshot.',
+      'The focus moved after typing, so Enter would not go to - textbox "Search" [ref=3]. The text is in: do not type it again. Take a new web_snapshot.',
     ],
   ])('presses no Enter on a different text when %s', async (_case, after, why) => {
     // Arrange
@@ -2989,7 +3018,6 @@ describe('WebTools, what an action lands on', () => {
       { ...DRAFT, label: '- button "Delete" [ref=4]' },
       'Enter → - button "Delete" [ref=4]',
     ],
-    ['the page no longer says', undefined, 'Enter → what has the focus could not be read'],
   ])('asks again before a key when %s, and says what has it', async (_case, now, detail) => {
     // Arrange
     const { call, asked, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
@@ -3039,8 +3067,11 @@ describe('WebTools, what an action lands on', () => {
     expect(reply).toEqual(
       refused(
         what === 'Enter'
-          ? `Typed, but Enter was not pressed. ${why}. Do not type it again: press Enter with web_press if it is still wanted.`
-          : why,
+          ? `Typed, but Enter was not pressed. ${why}. Do not type it again. If Enter is still wanted, put the focus back on the field first if it has left it, then press Enter with web_press.`
+          : // The typing is found lost as the focus is looked at, before anything goes.
+            what === 'the typing'
+            ? `Nothing was sent to the page. ${why}. Try again.`
+            : why,
       ),
     );
   });
@@ -3655,6 +3686,7 @@ describe('WebTools, what else it says of an action', () => {
     await userTab({
       point: () => (count++ < 2 ? held : { ...held, focused: false }),
       focus: { found: true, editable: true },
+      focused: { label: '- button "Delete" [ref=4]' },
     });
 
     // Act
@@ -3664,7 +3696,8 @@ describe('WebTools, what else it says of an action', () => {
     expect(reply).toEqual(
       refused(
         'Typed, but Enter was not pressed. The focus moved after typing, so Enter would not go to ' +
-          '- button "Pay" [ref=3]. Take a new web_snapshot.',
+          '- button "Pay" [ref=3]. Focus is now on - button "Delete" [ref=4]. The text is in: do not type it ' +
+          'again. Take a new web_snapshot.',
       ),
     );
   });
@@ -3690,14 +3723,13 @@ describe('WebTools, what else it says of an action', () => {
   });
 
   it('says why the browser could not press the key', async () => {
-    // Arrange: the browser is lost as the focus is read for the second time.
+    // Arrange: the browser is lost after the last look, as the key is sent.
     const { call, userTab } = setup();
-    let count = 0;
     const { page } = await userTab({
-      focused: () => {
-        count += 1;
-        if (count > 1) page.failing = 'Target closed';
-        return { label: '- textbox "Draft" [ref=2]' };
+      focused: { label: '- textbox "Draft" [ref=2]' },
+      focusOn: () => {
+        page.failing = 'Target closed';
+        return true;
       },
     });
 
@@ -3755,6 +3787,7 @@ describe('WebTools, a key reaches only what was approved', () => {
       // Arrange
       const { call, userTab } = setup();
       const { page } = await userTab({ focused });
+      page.framed = 'https://help.example/one';
 
       // Act
       const reply = await call('web_press', { key: 'Enter' });
@@ -3763,7 +3796,7 @@ describe('WebTools, a key reaches only what was approved', () => {
       const { top, within } = page.holds[0]!;
       expect([
         reply.text.startsWith('Pressed Enter. Now at'),
-        page.calls.filter((made) => /^(hold|input|release)/.test(made)),
+        page.calls.filter((made) => /^(hold$|input|release)/.test(made)),
         `${top} ${within?.owner}`.includes(target),
       ]).toEqual([true, ['hold', 'input key', 'input key', 'release'], true]);
     },
@@ -3796,19 +3829,6 @@ describe('WebTools, a key reaches only what was approved', () => {
 
     // Assert
     expect(reply).toEqual(expected);
-  });
-
-  it('holds everything back when what has the focus could not be read', async () => {
-    // Arrange
-    const { call, userTab } = setup();
-    const { page } = await userTab({ focused: undefined });
-    page.says = ['held'];
-
-    // Act
-    const reply = await call('web_press', { key: 'Enter' });
-
-    // Assert
-    expect([reply.isError, page.holds[0]!.top.includes('"identity":""')]).toEqual([true, true]);
   });
 
   it('asks again when another element that reads the same took the focus', async () => {
@@ -3947,6 +3967,428 @@ describe('WebTools, a key reaches only what was approved', () => {
     ]);
   });
 
+  it.each<[boolean, string]>([
+    [false, ''],
+    [true, ' Enter was not pressed.'],
+  ])(
+    'sends no text when the focus moved by the time it would (submit %s)',
+    async (submit, said) => {
+      // Arrange
+      const { call, userTab } = setup();
+      const { page } = await userTab({
+        point: FIELD,
+        focus: { found: true, editable: true },
+        focused: { label: '- button "Delete" [ref=4]' },
+        focusOn: false,
+      });
+
+      // Act
+      const reply = await call('web_type', { ref: 3, text: 'shoes', submit });
+
+      // Assert
+      expect([reply, page.inputs, page.calls.at(-1)]).toEqual([
+        refused(
+          `Nothing was typed into - textbox "Note" [ref=3]: the focus moved off it, so Cubo sent no text. ${ELSEWHERE}${said}`,
+        ),
+        [],
+        'release',
+      ]);
+    },
+  );
+
+  it('sends no text when the page cannot be asked where the focus is', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: FIELD, focus: { found: true, editable: true } });
+    page.focusSight = async () => Fail(new PageNotAnsweringFailure());
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect([reply.text, page.inputs, page.calls.at(-1)]).toEqual([
+      'Nothing was sent to the page: it, or one of its frames, did not answer in time. Try again, or close the tab.',
+      [],
+      'release',
+    ]);
+  });
+
+  it.each<[boolean, string]>([
+    [false, ''],
+    [true, ' Enter was not pressed.'],
+  ])(
+    'says the rest was dropped when an editor got some of the text and lost the focus (submit %s)',
+    async (submit, said) => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({
+        // The field holds something new that is not the text.
+        point: (command: { typed?: unknown }) =>
+          command.typed ? { ...FIELD, content: 'some', holds: false } : FIELD,
+        focus: { found: true, editable: true },
+        focused: { label: '- button "Delete" [ref=4]' },
+      });
+      page.says = ['got', 'held'];
+
+      // Act
+      const reply = await call('web_type', { ref: 3, text: 'shoes', submit });
+
+      // Assert
+      expect([reply, page.holds.length, asked.length]).toEqual([
+        ok(
+          `Sent the text to - textbox "Note" [ref=3]: it received some of it, then the focus moved, so the rest was dropped. ${ELSEWHERE}${said} Take a web_snapshot.`,
+        ),
+        1,
+        1,
+      ]);
+    },
+  );
+
+  it.each<[string, (command: { typed?: unknown }) => object | undefined, string]>([
+    [
+      'nothing in it was seen to change',
+      (command) => (command.typed ? { ...FIELD, holds: false } : FIELD),
+      'nothing in it was seen to change',
+    ],
+    [
+      'it could not be read',
+      (command) => (command.typed ? undefined : FIELD),
+      'could not read it afterwards',
+    ],
+  ])('claims none of the text got there when %s', async (_case, point, seen) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point,
+      focus: { found: true, editable: true },
+      focused: { label: '- button "Delete" [ref=4]' },
+    });
+    page.says = ['got', 'held'];
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect(reply).toEqual(
+      ok(
+        `Sent the text to - textbox "Note" [ref=3], then the focus moved, so what would have gone elsewhere was dropped, and ${seen}. ${ELSEWHERE} Take a web_snapshot.`,
+      ),
+    );
+  });
+
+  it('says only that it typed when the editor holds the text, though the focus moved after', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: FIELD, focus: { found: true, editable: true } });
+    page.says = ['got', 'held'];
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect(reply).toEqual(ok('Typed into - textbox "Note" [ref=3].'));
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['an element', { label: '- button "Pay" [ref=3]', identity: 'pay' }],
+    ['the page itself', { label: 'the page itself: nothing has focus', page: true }],
+  ])('sends no key when the focus moved off %s by the time it would', async (_case, approved) => {
+    // Arrange
+    const { call, userTab } = setup();
+    let looks = 0;
+    const { page } = await userTab({
+      // Read for the card and again once approved; only the third read, after the look, tells of the move.
+      focused: () => (++looks > 2 ? { label: '- button "Delete" [ref=4]' } : approved),
+      focusOn: false,
+    });
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, page.inputs, page.calls.at(-1)]).toEqual([
+      refused(
+        `Enter was not pressed: the focus moved off what was approved, so Cubo sent no key. ${ELSEWHERE} Take a new web_snapshot.`,
+      ),
+      [],
+      'release',
+    ]);
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['the element approved', { label: 'Pay', identity: 'pay' }, { identity: 'pay' }],
+    ['the page itself', { label: 'the page', page: true }, { page: true }],
+  ])('asks whether the focus is still on %s', async (_case, approved, target) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const asked: unknown[] = [];
+    await userTab({
+      focused: approved,
+      focusOn: (command: Record<string, unknown>) => {
+        asked.push(command);
+        return true;
+      },
+    });
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(asked).toEqual([{ do: 'focusOn', ...target }]);
+  });
+
+  const BODY_PART = 'a part of the page that it keeps to itself';
+
+  it('says the focus is inside a part of the page when nothing can be named as having it', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      focused: { label: 'the page itself: nothing has focus', page: true },
+      focusOn: 'inside',
+    });
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, page.inputs, page.calls.at(-1)]).toEqual([
+      refused(
+        `Enter was not pressed: the focus is inside ${BODY_PART}, where Cubo can't see, so Cubo sent no key. Take a new web_snapshot.`,
+      ),
+      [],
+      'release',
+    ]);
+  });
+
+  it('asks where a frame approved for a key has the focus as a frame', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const asked: unknown[] = [];
+    const { page } = await userTab({
+      focused: { label: 'a frame: ""', frame: true, identity: 'f1' },
+      focusOn: (command: Record<string, unknown>) => {
+        asked.push(command);
+        return true;
+      },
+    });
+    page.framed = 'https://help.example/one';
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(asked).toEqual([{ do: 'focusOn', identity: 'f1', frame: true }]);
+  });
+
+  it('says a frame shows nothing Cubo can tell only while it has the focus', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    let looks = 0;
+    const { page } = await userTab({
+      focused: { label: 'a frame: ""', frame: true, identity: 'f1' },
+      focusOn: () => ++looks === 0,
+    });
+    page.framed = 'https://help.example/one';
+    const hold = page.hold.bind(page);
+    page.hold = async (scripts, said) => {
+      page.framed = undefined;
+      return hold(scripts, said);
+    };
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(reply.text).toMatch(
+      /^Nothing was sent to the page\. The focus is no longer in a frame showing what was approved\./,
+    );
+  });
+
+  it.each<[string, boolean]>([
+    ['', false],
+    [' Enter was not pressed.', true],
+  ])(
+    'types nothing into an element that holds a document, and asks nothing%s',
+    async (said, submit) => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({ point: { ...FIELD, embeds: true } });
+
+      // Act
+      const reply = await call('web_type', { ref: 3, text: 'shoes', submit });
+
+      // Assert
+      expect([reply, asked, page.inputs]).toEqual([
+        refused(
+          `Nothing was typed into - textbox "Note" [ref=3]: it holds a document of its own, which web_type does not type into. To type there, move the focus into it with web_press, as with Tab, then type with web_press, one key at a time.${said}`,
+        ),
+        [],
+        [],
+      ]);
+    },
+  );
+
+  const INSIDE = `the focus is inside - button "Pay" [ref=3], where Cubo can't see`;
+
+  it('says the focus is inside the element approved, not that it moved off it', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ focused: PAY_BUTTON, focusOn: 'inside' });
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, page.inputs]).toEqual([
+      refused(`Enter was not pressed: ${INSIDE}, so Cubo sent no key. Take a new web_snapshot.`),
+      [],
+    ]);
+  });
+
+  it.each<[string, Record<string, unknown>, boolean, string]>([
+    [
+      'for text',
+      { focus: { found: true, editable: true } },
+      false,
+      `Nothing was typed into - textbox "Note" [ref=3]: the focus is inside - button "Pay" [ref=3], where Cubo can't see, so Cubo sent no text.`,
+    ],
+    [
+      'for Enter after typing',
+      { point: { ...FIELD, fillable: true }, fill: { outcome: 'done' } },
+      true,
+      `Typed, but Enter was not pressed. The focus is inside - button "Pay" [ref=3], where Cubo can't see. Do not type it again. If Enter is still wanted, put the focus back on the field first if it has left it, then press Enter with web_press.`,
+    ],
+  ])('says the focus is inside, %s', async (_case, answers, submit, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: FIELD,
+      focused: PAY_BUTTON,
+      focusOn: 'inside',
+      ...answers,
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit });
+
+    // Assert
+    expect([reply.text, page.inputs]).toEqual([said, []]);
+  });
+
+  it('names what was approved when the focus is inside it and can no longer be read', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: FIELD,
+      focus: { found: true, editable: true },
+      focusOn: 'inside',
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes' });
+
+    // Assert
+    expect([reply.text, page.inputs]).toEqual([
+      `Nothing was typed into - textbox "Note" [ref=3]: the focus is inside what was approved, where Cubo can't see, so Cubo sent no text.`,
+      [],
+    ]);
+  });
+
+  it('says the text was sent, not that it is in, when the focus moved before it was seen there', async () => {
+    // Arrange
+    let reads = 0;
+    const { call, userTab } = setup();
+    await userTab({
+      point: (command: { typed?: unknown }) => {
+        if (command.typed) return { ...FIELD, holds: false };
+        return ++reads > 2 ? { ...FIELD, focused: false } : FIELD;
+      },
+      focus: { found: true, editable: true },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect(reply.text).toContain('The text was sent: do not type it again.');
+  });
+
+  it.each<[string, object | undefined]>([
+    ['nothing', undefined],
+    ['what is no element', { found: true }],
+  ])(
+    'asks nothing and sends no key when the page tells %s of the focus',
+    async (_case, focused) => {
+      // Arrange
+      const { call, asked, userTab } = setup();
+      const { page } = await userTab({ focused });
+
+      // Act
+      const reply = await call('web_press', { key: 'Enter' });
+
+      // Assert
+      expect([reply, asked, page.inputs]).toEqual([refused(UNREAD), [], []]);
+    },
+  );
+
+  it('sends no key when the focus can no longer be read once approved', async () => {
+    // Arrange
+    let reads = 0;
+    const { call, userTab } = setup();
+    const { page } = await userTab({ focused: () => (++reads > 1 ? undefined : PAY_BUTTON) });
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.text, page.inputs]).toEqual([UNREAD, []]);
+  });
+
+  it('does not look for the focus once the page is no longer held', async () => {
+    // Arrange: another page is shown, where the element approved is not.
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      focused: { label: '- button "Pay" [ref=3]', identity: 'pay' },
+      focusOn: false,
+    });
+    page.intact = () => false;
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, page.inputs]).toEqual([
+      refused(
+        'Nothing was sent to the page. The page navigated, or a frame of it could not be held. Try again.',
+      ),
+      [],
+    ]);
+  });
+
+  it('presses no Enter after typing when the focus moved by the time it would', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: { ...FIELD, fillable: true },
+      fill: { outcome: 'done' },
+      focused: { label: '- button "Delete" [ref=4]' },
+      focusOn: false,
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply, page.inputs, page.calls.at(-1)]).toEqual([
+      refused(
+        `Typed, but Enter was not pressed. The focus moved off the element approved. ${ELSEWHERE} ` +
+          'Do not type it again. If Enter is still wanted, put the focus back on the field first if it has left it, then press Enter with web_press.',
+      ),
+      [],
+      'release',
+    ]);
+  });
+
   it('says nothing of where the focus is when the page does not tell', async () => {
     // Arrange
     const { call, userTab } = setup();
@@ -3975,7 +4417,8 @@ describe('WebTools, a key reaches only what was approved', () => {
     return { ...tools, ...opened };
   }
 
-  const AGAIN = 'Do not type it again: press Enter with web_press if it is still wanted.';
+  const AGAIN =
+    'Do not type it again. If Enter is still wanted, put the focus back on the field first if it has left it, then press Enter with web_press.';
 
   it.each<[string, BrowserFailure, string]>([
     [
@@ -4146,7 +4589,6 @@ describe('WebTools, a key reaches only what was approved', () => {
       { label: 'the page itself: nothing has focus', page: true },
       'Enter → the page itself: nothing has focus',
     ],
-    ['what could not be read', undefined, 'Enter → what has the focus could not be read'],
   ])('names %s on the first card of a key', async (_case, focused, detail) => {
     // Arrange
     const { call, asked, userTab } = setup();
@@ -4164,8 +4606,6 @@ describe('WebTools, a key reaches only what was approved', () => {
   it.each<[string, string | BrowserFailure | undefined, string]>([
     ['the address it shows now', 'https://help.example/two', 'https://help.example/two'],
     ['no login of it', 'https://ada:secret@help.example/', 'https://help.example/'],
-    ['that none was read', undefined, 'an address that could not be read'],
-    ['that none could be read', new BrowserFailure('gone'), 'an address that could not be read'],
     [
       'no more of one than a card takes',
       `https://x.example/${'a'.repeat(MAX_REVIEW_INPUT)}`,
@@ -4195,6 +4635,30 @@ describe('WebTools, a key reaches only what was approved', () => {
     expect([asked[0]?.detail, page.calls.some((made) => made.includes('"identity":"f1"'))]).toEqual(
       [`Enter → a frame: "Help", anything inside this frame, now showing ${address}`, true],
     );
+  });
+
+  const NO_ADDRESS =
+    "Nothing was sent to the page: the focus is in a frame, and Cubo can't tell what it shows, so it sends it no key.";
+
+  it.each<[string, string | BrowserFailure | undefined]>([
+    ['none is read', undefined],
+    ['none can be read', new BrowserFailure('gone')],
+    ['the one read is empty', ''],
+  ])('asks nothing for a key to a frame when %s', async (_case, shown) => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ focused: FRAME });
+    page.framed = shown;
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, asked, page.inputs]).toEqual([
+      refused(`${NO_ADDRESS} Take a web_snapshot.`),
+      [],
+      [],
+    ]);
   });
 
   it('asks for the frame by an empty name when the page names none for it', async () => {
@@ -4285,12 +4749,15 @@ describe('WebTools, a key reaches only what was approved', () => {
     return { ...tools, page };
   };
 
-  it.each<[string, Shown]>([
-    ['another address', { ...SHOWN, address: 'https://help.example/two' }],
-    ['its address loaded again', { ...SHOWN, loader: 'second' }],
-    ['no document that can be named', { address: SHOWN.address }],
-    ['no frame', undefined],
-  ])('sends a frame nothing when it shows %s once the page is held', async (_case, then) => {
+  it.each<[string, Shown, string]>([
+    [
+      'another address',
+      { ...SHOWN, address: 'https://help.example/two' },
+      'https://help.example/two',
+    ],
+    ['its address loaded again', { ...SHOWN, loader: 'second' }, SHOWN.address],
+    ['no document that can be named', { address: SHOWN.address }, SHOWN.address],
+  ])('sends a frame nothing when it shows %s once the page is held', async (_case, then, now) => {
     // Arrange
     const { call, page } = await movesAsHeld(SHOWN, then);
 
@@ -4303,6 +4770,7 @@ describe('WebTools, a key reaches only what was approved', () => {
         isError: true,
         text:
           'Nothing was sent to the page. The focus is no longer in a frame showing what was approved. ' +
+          `Focus is now on a frame: "Help", anything inside this frame, now showing ${now}. ` +
           'Take a web_snapshot before trying again.',
       },
       [],
@@ -4327,7 +4795,6 @@ describe('WebTools, a key reaches only what was approved', () => {
   it.each<[string, Shown, Shown]>([
     ['the document that was approved', SHOWN, SHOWN],
     ['the address approved, when no document was named then', { address: SHOWN.address }, SHOWN],
-    ['an address that could not be read either time', undefined, undefined],
   ])('sends the key to a frame that shows %s', async (_case, first, then) => {
     // Arrange
     const { call, page } = await movesAsHeld(first, then);
@@ -4339,12 +4806,86 @@ describe('WebTools, a key reaches only what was approved', () => {
     expect(page.inputs).not.toEqual([]);
   });
 
+  it.each<[string, Shown]>([
+    ['no frame', undefined],
+    ['an empty address', { address: '' }],
+  ])('says it cannot tell what the frame shows when it gives %s once held', async (_case, then) => {
+    // Arrange
+    const { call, page } = await movesAsHeld(SHOWN, then);
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.text, page.inputs]).toEqual([
+      `${NO_ADDRESS} Focus is now on a frame: "Help", anything inside this frame, now showing an address that could not be read. Take a web_snapshot.`,
+      [],
+    ]);
+  });
+
+  it('sends a frame nothing when the focus left it while its address was read', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ focused: FRAME, focusOn: false });
+    page.framed = SHOWN.address;
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.text, page.inputs]).toEqual([
+      expect.stringContaining('The focus is no longer in a frame showing what was approved.'),
+      [],
+    ]);
+  });
+
+  it('looks for the focus on the frame after its address, the last thing before the key', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ focused: FRAME });
+    page.framed = SHOWN;
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    const made = page.calls.slice(
+      0,
+      page.calls.findIndex((each) => each.startsWith('input')),
+    );
+    expect([made.at(-2)?.split(' ')[0], commandIn(made.at(-1)!)]).toEqual([
+      'framedAddress',
+      { do: 'focusOn', identity: 'f1', frame: true },
+    ]);
+  });
+
+  it('sends a frame nothing when the focus cannot be looked for after its address', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ focused: FRAME });
+    page.framed = SHOWN;
+    page.focusSight = async () => Fail(new BrowserFailure('Target closed'));
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.text, page.inputs]).toEqual([
+      'Nothing was sent to the page. The browser could not do it: Target closed. Try again.',
+      [],
+    ]);
+  });
+
   it.each<[string, object | undefined, string]>([
-    ['the focus could not be read', undefined, 'Cubo could not read what has the focus'],
     [
       'the focus is in an embedded object',
       { label: '- object [ref=3]', identity: 'o', embedded: true },
       'the focus is in an embedded object with a document of its own, or left it',
+    ],
+    [
+      'the focus moved',
+      { label: 'Pay', identity: 'pay' },
+      'the focus was no longer on what was approved',
     ],
   ])('says why a key was held back when %s', async (_case, focused, why) => {
     // Arrange

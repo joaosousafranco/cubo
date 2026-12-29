@@ -16,6 +16,7 @@ import {
   type FrameWatcher,
   type PageBeneath,
   type PageDialog,
+  type PageFocus,
   type PageHold,
   type Unwatch,
 } from '../../models/Browser';
@@ -203,6 +204,10 @@ export class FloorBrowsers {
     expression: string,
   ): Promise<Result<Framed | undefined, TabFailure>> {
     return this.onPage(tabId, (page) => page.framedAddress(expression));
+  }
+
+  focusSight(tabId: string, expression: string): Promise<Result<PageFocus, TabFailure>> {
+    return this.onPage(tabId, (page) => page.focusSight(expression));
   }
 
   holdFocus(tabId: string): Promise<Result<void, TabFailure>> {

@@ -2788,6 +2788,147 @@ describe('onPage, the element of the frame with focus', () => {
   });
 });
 
+describe('onPage, whether the focus is still on the element approved', () => {
+  /** A focused field, and its name. */
+  const focused = (html = '<input>') => {
+    show(html);
+    document.querySelector<HTMLElement>('input, iframe')!.focus();
+    return String(Object(atFocus()).identity);
+  };
+
+  it('says so while it is, and no once the focus is elsewhere or on nothing', () => {
+    // Arrange
+    const identity = focused('<input><button>Pay</button>');
+
+    // Act
+    const on = onPage({ do: 'focusOn', identity });
+    document.querySelector('button')!.focus();
+    const moved = onPage({ do: 'focusOn', identity });
+    document.querySelector('button')!.blur();
+    const nothing = onPage({ do: 'focusOn', identity });
+
+    // Assert
+    expect([on === document.querySelector('input'), moved, nothing]).toEqual([true, false, false]);
+  });
+
+  it.each<[string, boolean, boolean, 'element' | 'inside']>([
+    ['says it is inside while a frame it cannot see into has it', true, false, 'inside'],
+    ['gives the focused element where the page is without the focus', false, false, 'element'],
+    ['gives the element where it matches', true, true, 'element'],
+  ])('%s', (_case, page, matches, expected) => {
+    // Arrange
+    const identity = focused();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(page);
+    vi.spyOn(document.querySelector('input')!, 'matches').mockReturnValue(matches);
+
+    // Act
+    const on = onPage({ do: 'focusOn', identity });
+
+    // Assert
+    expect(on).toBe(expected === 'element' ? document.querySelector('input') : expected);
+  });
+
+  it.each<[string, () => Element]>([
+    ['body', () => document.body],
+    ['document element', () => document.documentElement],
+  ])('goes by the focused element alone for the %s, as in design mode', (_case, element) => {
+    // Arrange
+    show('');
+    const target = element();
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(target);
+    const identity = 'whole';
+    Reflect.set(globalThis, 'cuboKnown', new WeakMap([[target, identity]]));
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+
+    // Act
+    const on = onPage({ do: 'focusOn', identity });
+
+    // Assert
+    expect(on).toBe(target);
+  });
+});
+
+describe('onPage, an element read to act on that holds a document of its own', () => {
+  it.each<[string, true | undefined]>([
+    ['iframe', true],
+    ['object', true],
+    ['embed', true],
+    ['textarea', undefined],
+  ])('says so of an %s: %s', (kind, embeds) => {
+    // Arrange
+    show(`<${kind} data-xpo-ref="1" role="textbox"></${kind}>`);
+
+    // Act
+    const read = Object(onPage({ do: 'point', ref: 1, act: true }));
+
+    // Assert
+    expect([read.found, read.embeds]).toEqual([true, embeds]);
+  });
+});
+
+describe('onPage, whether the focus is still on an element with a document of its own', () => {
+  /** An element of the kind with the focus, and the look at it. */
+  const look = (kind: string, hasFocus: boolean, frame?: true) => {
+    show('');
+    const element = document.createElement(kind);
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(element);
+    Reflect.set(globalThis, 'cuboKnown', new WeakMap([[element, 'shown']]));
+    vi.spyOn(document, 'hasFocus').mockReturnValue(hasFocus);
+    vi.spyOn(element, 'matches').mockReturnValue(true);
+    const on = onPage({ do: 'focusOn', identity: 'shown', ...(frame ? { frame } : {}) });
+    return on === element ? 'element' : on;
+  };
+
+  it.each(['iframe', 'frame'])('gives an %s only when a frame was approved', (kind) => {
+    // Act
+    const sights = [true, false].flatMap((focus) => [look(kind, focus, true), look(kind, focus)]);
+
+    // Assert
+    expect(sights).toEqual(['element', 'inside', 'element', 'inside']);
+  });
+
+  it.each(['object', 'embed'])(
+    'gives an %s only where the page can tell it has the focus itself',
+    (kind) => {
+      // Act
+      const sights = [look(kind, true), look(kind, false)];
+
+      // Assert
+      expect(sights).toEqual(['element', 'inside']);
+    },
+  );
+});
+
+describe('onPage, whether the focus is still on the page itself', () => {
+  it('says so while nothing has it, and no once an element does', () => {
+    // Arrange
+    show('<button>Pay</button>');
+
+    // Act
+    const nothing = onPage({ do: 'focusOn', page: true });
+    document.querySelector('button')!.focus();
+    const moved = onPage({ do: 'focusOn', page: true });
+
+    // Assert
+    expect([nothing === document.body, moved]).toEqual([true, false]);
+  });
+
+  it.each<[string, () => Element | null]>([
+    ['the document element', () => document.documentElement],
+    ['no element', () => null],
+  ])('says so with %s as the active one', (_case, element) => {
+    // Arrange
+    show('');
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(element());
+
+    // Act
+    const on = onPage({ do: 'focusOn', page: true });
+
+    // Assert: with no element, a key goes through the body.
+    expect(on).toBe(element() ?? document.body);
+  });
+});
+
 describe('onPage, what has the focus inside a field read to type in', () => {
   it.each<[string, string, string, boolean]>([
     [

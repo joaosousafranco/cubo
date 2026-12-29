@@ -41,6 +41,14 @@ export type PageCommand =
     }
   | { readonly do: 'contains'; readonly text: string }
   | { readonly do: 'focused'; readonly limit: number }
+  /**
+   * Whether the focus is on the element of this name, or on the page itself, as far as the page can tell: asked as
+   * text or a key is about to be sent. Gives the element the key would go through when it is, and 'inside' when it is
+   * the focused element and what has the focus is within it, where no script sees. A frame is a yes only when `frame`
+   * says that one was approved.
+   */
+  | { readonly do: 'focusOn'; readonly identity: string; readonly frame?: true }
+  | { readonly do: 'focusOn'; readonly page: true }
   /** Gives the element with the focus itself, when it is still the one of this name. */
   | { readonly do: 'frame'; readonly identity: string }
   | { readonly do: 'ready' };
@@ -815,6 +823,7 @@ export class PageScripts {
             }
           : {}),
         ...(how.act && fillable(element) ? { fillable: true } : {}),
+        ...(how.act && framed(element) ? { embeds: true } : {}),
         ...(how.typed ? { holds: typedIn(holding, how.typed) } : {}),
         ...(blocked ? { blocked: true } : {}),
         ...(landed ? { landed: true } : {}),
@@ -1037,6 +1046,31 @@ export class PageScripts {
       case 'frame': {
         const element = deepFocus();
         return element && known(element) === command.identity ? element : null;
+      }
+      case 'focusOn': {
+        const element = deepFocus();
+        // The page itself, as `focused` tells of it.
+        if ('page' in command) {
+          if (element && element !== root && element !== document.documentElement) return false;
+          return element ?? root;
+        }
+        if (!element || known(element) !== command.identity) return false;
+        if (framed(element)) {
+          // A frame's element need not match `:focus` while its own document has the focus.
+          if (element.localName === 'iframe' || element.localName === 'frame')
+            return command.frame ? element : 'inside';
+          // Without the focus, what is in an object or an embed cannot be told from the element itself.
+          if (!document.hasFocus()) return 'inside';
+        }
+        // An element with a closed shadow root stays the focused one while a frame in there has the focus, and matches
+        // `:focus` no longer. A page without the focus, as a followed one behind other windows, matches nothing, and a
+        // page in design mode takes text with nothing focused in it.
+        return element === document.body ||
+          element === document.documentElement ||
+          !document.hasFocus() ||
+          element.matches(':focus')
+          ? element
+          : 'inside';
       }
       case 'contains':
         return squash(pageText()).toLowerCase().includes(command.text.toLowerCase());

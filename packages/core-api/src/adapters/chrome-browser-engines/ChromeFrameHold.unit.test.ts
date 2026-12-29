@@ -14,7 +14,12 @@ const SCRIPTS: FrameScripts = {
 };
 
 type Frame = { readonly id: string; readonly parentId?: string; readonly children?: Frame[] };
-type Sent = { readonly method: string; readonly params: Fields; readonly sessionId: string };
+type Sent = {
+  readonly method: string;
+  readonly params: Fields;
+  readonly sessionId: string;
+  readonly undoes?: boolean;
+};
 
 /** A page's sessions and frame trees, answering as Chrome does; a test scripts what differs. */
 class FakeHost implements FrameHost {
@@ -38,8 +43,8 @@ class FakeHost implements FrameHost {
     return frameId === 'worldless' ? undefined : `world-${frameId}`;
   }
 
-  async send(method: string, params: Fields, sessionId: string) {
-    const call = { method, params, sessionId };
+  async send(method: string, params: Fields, sessionId: string, undoes?: boolean) {
+    const call = { method, params, sessionId, ...(undoes ? { undoes } : {}) };
     this.sent.push(call);
     const scripted = this.reply(call);
     if (scripted === 'never') return new Promise<never>(() => {});
@@ -171,13 +176,25 @@ describe('ChromeFrameHold', () => {
     [
       'a followed browser attaches to its frames and turns its page events on, then runs the script at once too',
       true,
-      ['Target.setAutoAttach', 'Page.enable', 'Page.addScriptToEvaluateOnNewDocument'],
+      [
+        'Target.setAutoAttach',
+        'Page.enable',
+        'Page.addScriptToEvaluateOnNewDocument',
+        'Runtime.discardConsoleEntries',
+        'Runtime.enable',
+        'Runtime.addBinding',
+      ],
       { source: 'OTHER', worldName: 'cubo', runImmediately: true },
     ],
     [
       'a browser the office started only registers the script',
       false,
-      ['Page.addScriptToEvaluateOnNewDocument'],
+      [
+        'Page.addScriptToEvaluateOnNewDocument',
+        'Runtime.discardConsoleEntries',
+        'Runtime.enable',
+        'Runtime.addBinding',
+      ],
       { source: 'OTHER', worldName: 'cubo' },
     ],
   ])('for a frame that attaches, %s', async (_case, followed, methods, params) => {
@@ -193,6 +210,22 @@ describe('ChromeFrameHold', () => {
       host.sent.map(({ method }) => method),
       host.of('Page.addScriptToEvaluateOnNewDocument')[0]?.params,
     ]).toEqual([methods, params]);
+  });
+
+  it('has a frame that attaches say what it holds back, asking all of it before it first waits', () => {
+    // Arrange
+    const host = new FakeHost();
+
+    // Act: not waited for, as a frame held at its start is let go on right after.
+    void holding(host).join('fresh');
+
+    // Assert
+    expect(host.sent.map(({ method }) => method)).toEqual([
+      'Page.addScriptToEvaluateOnNewDocument',
+      'Runtime.discardConsoleEntries',
+      'Runtime.enable',
+      'Runtime.addBinding',
+    ]);
   });
 
   it('does not wait for the page events of a frame before it registers', async () => {
@@ -504,6 +537,51 @@ describe('ChromeFrameHold', () => {
     ]);
   });
 
+  it.each<[string, string]>([
+    ['cannot be listed', 'Page.getFrameTree'],
+    ['cannot be reached', 'Page.createIsolatedWorld'],
+  ])(
+    'releases a frame it held where it held it, when the frame %s by then',
+    async (_case, broken) => {
+      // Arrange
+      const host = new FakeHost();
+      host.trees = { main: [{ id: 'page', children: [{ id: 'child', parentId: 'page' }] }] };
+      const [held] = await holding(host).arm();
+      host.reply = ({ method }) =>
+        method === broken ? Fail(new BrowserFailure('A dialog is open.')) : undefined;
+      host.sent.length = 0;
+
+      // Act
+      await held!.release();
+
+      // Assert
+      expect([
+        host.ran(),
+        host.sent.filter((call) => call.undoes).map((call) => call.method),
+      ]).toEqual([
+        ['main world-page RELEASE', 'main world-child RELEASE'],
+        ['Runtime.evaluate', 'Runtime.evaluate'],
+      ]);
+    },
+  );
+
+  it('releases where a script was sent, though it was not answered', async () => {
+    // Arrange: a dialog that opens as the frame is held keeps its answer, not the script.
+    const host = new FakeHost();
+    host.reply = ({ method, params }) => {
+      if (method !== 'Runtime.evaluate' || params.expression !== 'TOP') return undefined;
+      host.reply = (call) =>
+        call.method === 'Page.getFrameTree' ? Fail(new BrowserFailure('A dialog.')) : undefined;
+      return Fail(new BrowserFailure('A dialog.'));
+    };
+
+    // Act
+    await holding(host).arm();
+
+    // Assert
+    expect(host.ran()).toEqual(['main world-page TOP', 'main world-page RELEASE']);
+  });
+
   it('does not wait for good on a release the page does not answer', async () => {
     // Arrange
     vi.useFakeTimers();
@@ -692,6 +770,29 @@ describe('ChromeFrameHold', () => {
     expect(
       host.of('Target.setAutoAttach').filter(({ params }) => params.autoAttach === false),
     ).toHaveLength(times);
+  });
+
+  it('leaves the frames attached for a hold that begins while it is detaching', async () => {
+    // Arrange: the newer hold begins as the first frame is being let go of.
+    const host = new FakeHost();
+    host.followed = true;
+    host.trees = { main: [{ id: 'page' }], apart: [{ id: 'other-site', parentId: 'page' }] };
+    const [held] = await holding(host).arm();
+    host.reply = ({ method, params }) => {
+      if (method === 'Target.setAutoAttach' && params.autoAttach === false) host.shared = true;
+      return undefined;
+    };
+
+    // Act
+    await held!.release();
+
+    // Assert
+    expect(
+      host
+        .of('Target.setAutoAttach')
+        .filter(({ params }) => params.autoAttach === false)
+        .map(({ sessionId }) => sessionId),
+    ).toEqual(['apart']);
   });
 
   it('discards the page logs kept so far before it has Chrome tell of them', async () => {

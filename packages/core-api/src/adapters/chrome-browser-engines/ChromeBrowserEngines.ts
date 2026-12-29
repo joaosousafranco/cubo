@@ -8,6 +8,7 @@ import type {
   FrameScripts,
   PageBeneath,
   PageDialog,
+  PageFocus,
   PageHold,
 } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
@@ -114,6 +115,19 @@ const DRAWN_LINK = `function () {
   return 'none';
 }`;
 
+/** The elements that hold a document of their own, as `PageScripts.ts` lists them. */
+const FRAMING = ['iframe', 'frame', 'fencedframe', 'object', 'embed'];
+/** The most closed shadow roots looked through, one inside another. */
+const CLOSED_DEPTH = 16;
+/**
+ * Run on a closed shadow root: the element that has the focus in it, through the open roots inside; with none, whether
+ * the focus is on the root's host.
+ */
+const FOCUS_IN_ROOT = `function () {
+  let at = this.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  return at ?? this.host.getRootNode().activeElement === this.host;
+}`;
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
 /** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
@@ -173,20 +187,25 @@ class ChromePage implements BrowserPage {
 
   /**
    * A dialog holds its page, and the calls made to it, until it is answered: where the office does not answer, a call
-   * fails at once instead. Turning page logs off, and no longer attaching to what the page makes, are sent all the same,
-   * to be done when the page goes on.
+   * fails at once instead. Turning page logs off, no longer attaching to what the page makes and taking a script back
+   * are sent all the same, to be done when the page goes on.
    */
   private send(
     method: string,
     params: Fields = {},
     sessionId = this.sessionId,
+    /** It takes back what was put in the page. */
+    takesBack = false,
   ): Promise<Result<Fields, BrowserFailure>> {
     if (!this.followed) return this.cdp.send(method, params, sessionId);
     const held = this.shown !== undefined || this.unanswering;
     // Held with no dialog heard of: the page has only not answered.
     const unheard = () => (this.shown ? new PageHeldByDialogFailure() : new PageSilentFailure());
+    // A script left registered would run in every document the person's page shows from then on.
     const undoes =
+      takesBack ||
       method === 'Runtime.disable' ||
+      method === 'Page.removeScriptToEvaluateOnNewDocument' ||
       (method === 'Target.setAutoAttach' && params.autoAttach === false);
     if (held && !undoes) return Promise.resolve(Fail(unheard()));
     return new Promise((resolve) => {
@@ -387,6 +406,82 @@ class ChromePage implements BrowserPage {
   }
 
   async framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>> {
+    const [about, failure] = await this.describedBy(expression);
+    if (failure) return Fail(failure);
+    const frameId = this.fields.text(this.fields.record(about ?? {}, 'node'), 'frameId');
+    return frameId ? this.addressOfFrame(frameId) : Ok(undefined);
+  }
+
+  async focusSight(expression: string): Promise<Result<PageFocus, BrowserFailure>> {
+    const [uniqueContextId, failure] = await this.inTurn(() => this.officeWorld());
+    if (failure) return Fail(failure);
+    this.looks += 1;
+    const objectGroup = `cubo-focus-${this.looks}`;
+    const [found, unfound] = await this.send('Runtime.evaluate', {
+      expression,
+      uniqueContextId,
+      objectGroup,
+    });
+    if (unfound) return Fail(unfound);
+    const result = this.fields.record(found, 'result');
+    const objectId = this.fields.text(result, 'objectId');
+    if (!objectId)
+      return Ok(this.fields.text(result, 'value') === 'inside' ? 'inside' : 'elsewhere');
+    const sight = await this.focusFrom(objectId, objectGroup, 0);
+    // Not waited for: nothing comes between what was last asked and the send.
+    void this.send('Runtime.releaseObjectGroup', { objectGroup });
+    return sight;
+  }
+
+  /**
+   * What has the focus at an element a key would go through. Only a closed shadow root of its own can keep that from the
+   * office's scripts, so the browser is asked for the root, and the root for its focused element, and so on inward.
+   */
+  private async focusFrom(
+    objectId: string,
+    objectGroup: string,
+    depth: number,
+  ): Promise<Result<PageFocus, BrowserFailure>> {
+    const [about, gone] = await this.send('DOM.describeNode', { objectId });
+    if (gone) return Fail(gone);
+    const node = this.fields.record(about, 'node');
+    // The first element is one the script has judged.
+    if (depth > 0 && FRAMING.includes(this.fields.text(node, 'localName'))) return Ok('inside');
+    const root = this.fields
+      .list(node, 'shadowRoots')
+      .find((each) => this.fields.text(each, 'shadowRootType') === 'closed');
+    if (!root) return Ok('there');
+    const unseen = new BrowserFailure(
+      'Cubo could not see where the focus is in a part of the page that it keeps to itself.',
+    );
+    if (depth === CLOSED_DEPTH) return Fail(unseen);
+    const [world, unmade] = await this.createWorld();
+    if (unmade) return Fail(unmade);
+    const [resolved, unresolved] = await this.send('DOM.resolveNode', {
+      backendNodeId: this.fields.number(root, 'backendNodeId'),
+      executionContextId: this.fields.number(world, 'executionContextId'),
+      objectGroup,
+    });
+    if (unresolved) return Fail(unresolved);
+    const [answer, unasked] = await this.send('Runtime.callFunctionOn', {
+      objectId: this.fields.text(this.fields.record(resolved, 'object'), 'objectId'),
+      functionDeclaration: FOCUS_IN_ROOT,
+      objectGroup,
+    });
+    if (unasked) return Fail(unasked);
+    const result = this.fields.record(answer, 'result');
+    const inner = this.fields.text(result, 'objectId');
+    if (inner) return this.focusFrom(inner, objectGroup, depth + 1);
+    // Nothing in the root has the focus: it is on the root's host, or has left it.
+    const value = result.value;
+    if (typeof value !== 'boolean') return Fail(unseen);
+    return Ok(value ? 'there' : 'elsewhere');
+  }
+
+  /** What the browser says of the element a script gives in the office's world; nothing when it gives none. */
+  private async describedBy(
+    expression: string,
+  ): Promise<Result<Fields | undefined, BrowserFailure>> {
     const [uniqueContextId, failure] = await this.inTurn(() => this.officeWorld());
     if (failure) return Fail(failure);
     this.looks += 1;
@@ -401,9 +496,7 @@ class ChromePage implements BrowserPage {
     if (!objectId) return Ok(undefined);
     const [about, gone] = await this.send('DOM.describeNode', { objectId });
     await this.send('Runtime.releaseObjectGroup', { objectGroup });
-    if (gone) return Fail(gone);
-    const frameId = this.fields.text(this.fields.record(about, 'node'), 'frameId');
-    return frameId ? this.addressOfFrame(frameId) : Ok(undefined);
+    return gone ? Fail(gone) : Ok(about);
   }
 
   /** What a frame shows: from the frame trees, or, for one of another site not attached to, from its target. */
@@ -493,7 +586,7 @@ class ChromePage implements BrowserPage {
     return {
       pageId: this.id,
       followed: this.followed,
-      send: (method, params, sessionId) => this.send(method, params, sessionId),
+      send: (method, params, sessionId, undoes) => this.send(method, params, sessionId, undoes),
       sessions: () => [this.sessionId, ...this.frameSessions()],
       worldOf: (frameId) => this.frameWorlds.get(frameId),
       othersHold: (hold) => [...this.holds].some((each) => each !== hold),
@@ -746,6 +839,8 @@ class ChromePage implements BrowserPage {
 class ChromeEngine implements BrowserEngine {
   private readonly pages = new Map<string, ChromePage>();
   private readonly attached = new Map<string, Attached>();
+  /** The followed pages being attached to, which are not among the pages yet. */
+  private readonly showing = new Set<string>();
   private closing = false;
 
   constructor(
@@ -818,8 +913,11 @@ class ChromeEngine implements BrowserEngine {
   /** A page of a followed browser, shown once. */
   private async show(info: Fields): Promise<void> {
     const targetId = this.fields.text(info, 'targetId');
-    if (this.pages.has(targetId)) return;
+    // The browser may name a page twice, listed and as new: the second finds the first still attaching.
+    if (this.pages.has(targetId) || this.showing.has(targetId)) return;
+    this.showing.add(targetId);
     const [page] = await this.attach(targetId);
+    this.showing.delete(targetId);
     if (page)
       this.events.opened(page, undefined, {
         title: this.fields.text(info, 'title'),

@@ -144,3 +144,9 @@ export type PageHold = {
 
 /** What a frame shows: its address, and the name of the document loaded there, when the browser gives one. */
 export type Framed = { readonly address: string; readonly loader?: string };
+
+/**
+ * Where the focus is, for what a key was approved for: on it, elsewhere, or inside it where nothing may be sent, as in a
+ * frame or embedded content.
+ */
+export type PageFocus = 'there' | 'elsewhere' | 'inside';

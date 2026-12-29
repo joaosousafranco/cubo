@@ -7,6 +7,7 @@ import type {
   FrameScripts,
   PageBeneath,
   PageDialog,
+  PageFocus,
   PageHold,
 } from '../src/domain/models/Browser';
 import { BrowserFailure } from '../src/domain/models/BrowserFailure';
@@ -134,6 +135,13 @@ export class FakeBrowserPage implements BrowserPage {
     this.calls.push(`framedAddress ${expression}`);
     if (this.framed instanceof BrowserFailure) return Fail(this.framed);
     return Ok(typeof this.framed === 'string' ? { address: this.framed } : this.framed);
+  }
+
+  /** As the page answers a look at its focus: true is on it, 'inside' inside it, anything else elsewhere. */
+  async focusSight(expression: string): Promise<Result<PageFocus, BrowserFailure>> {
+    const [seen, failure] = await this.ran('focusSight', expression);
+    if (failure) return Fail(failure);
+    return Ok(seen === true ? 'there' : seen === 'inside' ? 'inside' : 'elsewhere');
   }
 
   async holdFocus() {

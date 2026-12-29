@@ -1441,6 +1441,56 @@ describe('ChromeBrowserEngines', () => {
       return { engine, failure, events, socket };
     }
 
+    it('attaches once to a page named again before its attach is answered', async () => {
+      // Arrange: the browser tells of the page as new while the page it listed is being attached to.
+      const socket = new FakeCdpSocket((call) => {
+        if (call.method === 'Target.attachToTarget') return undefined;
+        return call.method === 'Target.getTargets' ? PAGES['Target.getTargets'] : {};
+      });
+      const attaches = () => socket.sent.filter((call) => call.method === 'Target.attachToTarget');
+      const connecting = following(socket);
+      await flush();
+      socket.emit('Target.targetCreated', {
+        targetInfo: { targetId: 'app', type: 'page', url: 'http://localhost:3000/' },
+      });
+      await flush();
+
+      // Act
+      for (const { id } of attaches())
+        socket.raw(JSON.stringify({ id, result: { sessionId: `session-${id}` } }));
+      const { events } = await connecting;
+      await flush();
+
+      // Assert
+      expect([attaches().length, events.heard.opened]).toEqual([
+        1,
+        ['app from ? http://localhost:3000/'],
+      ]);
+    });
+
+    it('attaches to a page again when its first attach failed', async () => {
+      // Arrange
+      let refused = false;
+      const socket = fakeChrome({
+        ...PAGES,
+        'Target.attachToTarget': () => {
+          if (refused) return { sessionId: 'session-1' };
+          refused = true;
+          return { error: 'No' };
+        },
+      });
+      const { events } = await following(socket);
+
+      // Act
+      socket.emit('Target.targetCreated', {
+        targetInfo: { targetId: 'app', type: 'page', url: 'http://localhost:3000/' },
+      });
+      await flush();
+
+      // Assert
+      expect(events.heard.opened).toEqual(['app from ? http://localhost:3000/']);
+    });
+
     it('shows the pages it has and every page it opens, once each', async () => {
       // Arrange
       const { socket, events } = await following();
@@ -2192,6 +2242,41 @@ describe('ChromeBrowserEngines', () => {
       ]);
     });
 
+    it('in a followed browser, takes back the script for new documents though a dialog is open at the release', async () => {
+      // Arrange
+      const { socket, page } = await theirs();
+      const [held] = await page.hold(SCRIPTS, () => undefined);
+      socket.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'hi' }, 'session-1');
+
+      // Act
+      await held!.release();
+
+      // Assert
+      expect(sentOn(socket, 'session-1').map(([method]) => method)).toContain(
+        'Page.removeScriptToEvaluateOnNewDocument',
+      );
+    });
+
+    it('in a followed browser, takes the hold off what it was put in though a dialog is open at the release', async () => {
+      // Arrange
+      const { socket, page } = await theirs();
+      const [held] = await page.hold(SCRIPTS, () => undefined);
+      socket.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'hi' }, 'session-1');
+
+      // Act
+      await held!.release();
+
+      // Assert
+      expect(
+        sentOn(socket, 'session-1')
+          .filter(([method]) => method === 'Runtime.evaluate')
+          .at(-1),
+      ).toEqual([
+        'Runtime.evaluate',
+        { expression: SCRIPTS.release, uniqueContextId: 'unique-theirs' },
+      ]);
+    });
+
     /** A followed browser with one page, on `session-1`. */
     async function theirs(
       unanswered: (call: { method: string; sessionId?: string }) => boolean = () => false,
@@ -2239,10 +2324,13 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       const methods = sentOn(socket, 'late').map(([method]) => method);
-      expect(methods.slice(0, 4)).toEqual([
+      expect(methods.slice(0, 7)).toEqual([
         'Target.setAutoAttach',
         'Page.enable',
         'Page.addScriptToEvaluateOnNewDocument',
+        'Runtime.discardConsoleEntries',
+        'Runtime.enable',
+        'Runtime.addBinding',
         'Runtime.runIfWaitingForDebugger',
       ]);
     });
@@ -2542,6 +2630,144 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect([shown, failure]).toEqual([address, undefined]);
+    });
+
+    /** A node that holds a closed root. */
+    const ROOTED = {
+      node: { localName: 'div', shadowRoots: [{ shadowRootType: 'closed', backendNodeId: 7 }] },
+    };
+    /**
+     * A look at an element with closed roots inside one another: `inside` is what each answers of its focus, the
+     * outermost first. An element found holds a root of its own while more answers follow.
+     */
+    const roots = (inside: readonly { result: object; node?: object }[]): Replies => {
+      let asked = 0;
+      return {
+        'Runtime.evaluate': { result: { type: 'object', objectId: 'at-0' } },
+        'DOM.describeNode': ({ objectId }) => {
+          const depth = Number(String(objectId).slice(3));
+          const node = depth ? inside[depth - 1]?.node : undefined;
+          if (node) return { node };
+          return depth < inside.length ? ROOTED : { node: { localName: 'input' } };
+        },
+        'DOM.resolveNode': { object: { objectId: 'root' } },
+        'Runtime.callFunctionOn': () => ({ result: inside[asked++]?.result }),
+      };
+    };
+    const found = (depth: number) => ({ result: { type: 'object', objectId: `at-${depth}` } });
+
+    it.each<[string, Replies, string]>([
+      ['there, on an element with no root', roots([]), 'there'],
+      [
+        'there, on an element whose roots are the browser’s own or open',
+        {
+          'Runtime.evaluate': { result: { objectId: 'at-0' } },
+          'DOM.describeNode': {
+            node: { shadowRoots: [{ shadowRootType: 'user-agent' }, { shadowRootType: 'open' }] },
+          },
+        },
+        'there',
+      ],
+      ['there, on a field in its closed root', roots([found(1)]), 'there'],
+      [
+        'there, on the element with nothing in its closed root focused',
+        roots([{ result: { value: true } }]),
+        'there',
+      ],
+      [
+        'elsewhere, once it left the closed root',
+        roots([{ result: { value: false } }]),
+        'elsewhere',
+      ],
+      [
+        'inside, on a frame in its closed root',
+        roots([{ ...found(1), node: { localName: 'iframe' } }]),
+        'inside',
+      ],
+      [
+        'inside, on an object two roots deep',
+        roots([found(1), { ...found(2), node: { localName: 'object' } }]),
+        'inside',
+      ],
+      [
+        'inside, as the script says',
+        { 'Runtime.evaluate': { result: { value: 'inside' } } },
+        'inside',
+      ],
+      [
+        'elsewhere, as the script says',
+        { 'Runtime.evaluate': { result: { value: false } } },
+        'elsewhere',
+      ],
+    ])('says the focus is %s', async (_case, replies, expected) => {
+      // Arrange
+      const { page } = await aPage(framed(replies));
+
+      // Act
+      const [sight, failure] = await page.focusSight('ELEMENT');
+
+      // Assert
+      expect([sight, failure]).toEqual([expected, undefined]);
+    });
+
+    it.each<[string, Replies]>([
+      ['the script cannot be run', { 'Runtime.evaluate': { error: 'gone' } }],
+      ['no world can be made to read it in', { 'Page.createIsolatedWorld': { error: 'gone' } }],
+      ['the element cannot be described', { ...roots([]), 'DOM.describeNode': { error: 'gone' } }],
+      [
+        'the root cannot be reached',
+        { ...roots([found(1)]), 'DOM.resolveNode': { error: 'gone' } },
+      ],
+      [
+        'the root cannot be asked',
+        { ...roots([found(1)]), 'Runtime.callFunctionOn': { error: 'gone' } },
+      ],
+      ['the root does not answer', roots([{ result: {} }])],
+      [
+        'roots go on past what is looked through',
+        roots(Array.from({ length: 20 }, (_, at) => found(at + 1))),
+      ],
+    ])('does not say where the focus is when %s', async (_case, replies) => {
+      // Arrange
+      const { page } = await aPage(framed(replies));
+
+      // Act
+      const [sight, failure] = await page.focusSight('ELEMENT');
+
+      // Assert
+      expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    it('does not say where the focus is when no world can be made to ask a root in', async () => {
+      // Arrange: the first world asked for is the one the look itself is read in.
+      let worlds = 0;
+      const { page } = await aPage(
+        framed({
+          ...roots([found(1)]),
+          'Page.createIsolatedWorld': () =>
+            ++worlds > 1 ? { error: 'gone' } : { executionContextId: 1 },
+        }),
+      );
+
+      // Act
+      const [sight, failure] = await page.focusSight('ELEMENT');
+
+      // Assert
+      expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    it('asks each root in the office’s world, by the node the browser names', async () => {
+      // Arrange
+      const socket = framed(roots([found(1)]));
+      const { page } = await aPage(socket);
+
+      // Act
+      await page.focusSight('ELEMENT');
+
+      // Assert
+      expect(onSession(socket, 'DOM.resolveNode').map(({ params }) => params)).toEqual([
+        expect.objectContaining({ backendNodeId: 7, executionContextId: expect.any(Number) }),
+      ]);
     });
 
     it.each<[string, Replies, object]>([
