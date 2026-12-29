@@ -2668,7 +2668,10 @@ describe('ChromeBrowserEngines', () => {
         {
           'Runtime.evaluate': { result: { objectId: 'at-0' } },
           'DOM.describeNode': {
-            node: { shadowRoots: [{ shadowRootType: 'user-agent' }, { shadowRootType: 'open' }] },
+            node: {
+              localName: 'div',
+              shadowRoots: [{ shadowRootType: 'user-agent' }, { shadowRootType: 'open' }],
+            },
           },
         },
         'there',
@@ -2828,6 +2831,45 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(asked).toEqual([expect.objectContaining({ objectId: 'at-0', returnByValue: true })]);
+    });
+
+    const thrown = { exceptionDetails: { text: 'Uncaught' } };
+    const described = (node: unknown): Replies => ({
+      ...roots([]),
+      'DOM.describeNode': { node },
+    });
+
+    it.each<[string, Replies]>([
+      ['the script throws', { 'Runtime.evaluate': { result: { objectId: 'at-0' }, ...thrown } }],
+      ['there is no node', { ...roots([]), 'DOM.describeNode': {} }],
+      ['the node is not one', described(null)],
+      ['the node has no name', described({})],
+      ['the node’s name is empty', described({ localName: '' })],
+      ['the roots are no list', described({ localName: 'div', shadowRoots: null })],
+      ['a root is not one', described({ localName: 'div', shadowRoots: [null] })],
+      ['a root has no type', described({ localName: 'div', shadowRoots: [{}] })],
+      [
+        'a root is of a type not known',
+        described({ localName: 'div', shadowRoots: [{ shadowRootType: 'sealed' }] }),
+      ],
+      ['the last question throws', plain({ result: { value: true }, ...thrown })],
+      [
+        'asking a root throws',
+        {
+          ...roots([found(1)]),
+          'Runtime.callFunctionOn': ({ returnByValue }) =>
+            returnByValue ? { result: { value: true } } : { result: { value: true }, ...thrown },
+        },
+      ],
+    ])('does not say where the focus is when %s', async (_case, replies) => {
+      // Arrange
+      const { page } = await aPage(framed(replies));
+
+      // Act
+      const [sight, failure] = await page.focusSight('ELEMENT');
+
+      // Assert
+      expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
     });
 
     it('asks each root in the office’s world, by the node the browser names', async () => {
