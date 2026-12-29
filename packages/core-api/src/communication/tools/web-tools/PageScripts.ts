@@ -890,7 +890,7 @@ export class PageScripts {
         if (!(element instanceof HTMLElement)) return { found: false, editable: false };
         const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
         const editable = field
-          ? !element.readOnly && !element.disabled
+          ? takesText(element) && !element.readOnly && !element.disabled
           : roleOf(element) === 'textbox';
         element.focus();
         if (command.clear && field) element.select();

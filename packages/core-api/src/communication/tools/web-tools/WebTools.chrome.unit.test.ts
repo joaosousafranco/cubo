@@ -2688,6 +2688,7 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
         `document.body.append(Object.assign(document.createElement('iframe'), { src: '${src}' }))`;
       const idle = (site: string) => () => at(site, '/idle');
 
+      const NESTED = 'the page adds a frame that holds another site’s frame';
       const LOADS: [string, Load][] = [
         [
           'another site’s frame reloads',
@@ -2726,7 +2727,7 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
           { load: (key) => added(leaf('a.localhost', key)), asks: 'window[0]' },
         ],
         [
-          'the page adds a frame that holds another site’s frame',
+          NESTED,
           {
             load: (key) => added(at('a.localhost', `/wrap${key ? '?key' : ''}`)),
             asks: 'window[0][0]',
@@ -2744,7 +2745,8 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
 
       it.each(
         LOADS.flatMap(([name, load]): [string, string, Load][] => [
-          ['Enter', name, load],
+          // A frame two levels down that the page adds does not take the focus, so a key has nothing to stray to.
+          ...(name === NESTED ? [] : [['Enter', name, load] satisfies [string, string, Load]]),
           ['text', name, load],
         ]),
       )('keeps %s from a document that loads as %s', async (sent, _name, { frame, load, asks }) => {
@@ -2802,6 +2804,7 @@ onmessage = ({ data }) => {
         const answered: unknown[] = [];
         let opened = () => {};
         const asked = new Promise<void>((resolve) => (opened = resolve));
+        onTestFinished(() => connection.close());
         connection.on(({ method, params }) => {
           if (method === 'Page.javascriptDialogOpening') opened();
           if (method === 'Page.javascriptDialogClosed') answered.push(params.result);
@@ -2812,7 +2815,6 @@ onmessage = ({ data }) => {
           /** What has been answered so far, by anyone. */
           answered,
           accept: () => connection.send('Page.handleJavaScriptDialog', { accept: true }, sessionId),
-          leave: () => connection.close(),
         };
       };
 
@@ -2848,7 +2850,6 @@ onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent 
           const before = [...theirs.answered];
           await theirs.accept();
           const told = await answer();
-          theirs.leave();
 
           // Assert
           expect([before, theirs.answered, told]).toEqual([[], [true], 'answer true']);
@@ -2878,36 +2879,38 @@ onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent 
           const before = [...theirs.answered];
           await theirs.accept();
           const told = await answer();
-          theirs.leave();
 
           // Assert
           expect([before, theirs.answered, told]).toEqual([[], [true], 'answer true']);
         },
       );
 
-      it.each([3, 4])('presses a key on a page with frames %i sites deep', async (depth) => {
-        // Arrange
-        const sites = ['a', 'b', 'c', 'd'].map((name) => `${name}.localhost`);
-        for (let level = 1; level < depth; level += 1)
-          served.set(
-            `/deep${level}`,
-            `<iframe src="${at(sites[level]!, `/deep${level + 1}`)}"></iframe>`,
+      it.each([3, 4])(
+        'does not refuse a key on a page with frames %i sites deep',
+        async (depth) => {
+          // Arrange
+          const sites = ['a', 'b', 'c', 'd'].map((name) => `${name}.localhost`);
+          for (let level = 1; level < depth; level += 1)
+            served.set(
+              `/deep${level}`,
+              `<iframe src="${at(sites[level]!, `/deep${level + 1}`)}"></iframe>`,
+            );
+          served.set(`/deep${depth}`, '<p>bottom</p>');
+          await openThere(
+            `<button id="a">Pay</button><iframe src="${at(sites[0]!, '/deep1')}"></iframe>`,
           );
-        served.set(`/deep${depth}`, '<p>bottom</p>');
-        await openThere(
-          `<button id="a">Pay</button><iframe src="${at(sites[0]!, '/deep1')}"></iframe>`,
-        );
-        await inTab(`document.getElementById('a').focus()`);
+          await inTab(`document.getElementById('a').focus()`);
 
-        // Act
-        const pressed = await call('web_press', { key: 'Enter', tab: tab.number });
+          // Act
+          const pressed = await call('web_press', { key: 'Enter', tab: tab.number });
 
-        // Assert
-        expect(pressed).toEqual({
-          isError: false,
-          text: expect.stringMatching(/^Pressed Enter\./),
-        });
-      });
+          // Assert
+          expect(pressed).toEqual({
+            isError: false,
+            text: expect.stringMatching(/^Pressed Enter\./),
+          });
+        },
+      );
     });
 
     it('presses nothing elsewhere on a followed page with an element named as the guard’s world', async () => {

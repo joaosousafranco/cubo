@@ -433,6 +433,20 @@ describe('onPage', () => {
       ]);
     });
 
+    it.each(['submit', 'button', 'reset', 'checkbox', 'radio', 'file', 'image'])(
+      'says an input of type %s is not a field to type in',
+      (type) => {
+        // Arrange
+        marked(`<input type="${type}">`);
+
+        // Act
+        const answer = onPage({ do: 'focus', ref: 1, clear: true });
+
+        // Assert
+        expect(answer).toMatchObject({ editable: false });
+      },
+    );
+
     it('says a read-only field, a disabled one or a button cannot be typed in', () => {
       // Arrange
       marked('<input readonly value="a"><input disabled><button>Go</button>');
