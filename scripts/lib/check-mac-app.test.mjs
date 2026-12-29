@@ -42,6 +42,24 @@ const filesOf = (cpu) => ({
   onnxLibrary: `${MODULES}/onnxruntime-node/bin/napi-v6/darwin/${cpu}/libonnxruntime.1.30.0.dylib`,
 });
 
+const helpersOf = () =>
+  ['', ' (GPU)', ' (Plugin)', ' (Renderer)'].map((kind) => ({
+    name: `the Cubo Helper${kind} program`,
+    path: `Contents/Frameworks/Cubo Helper${kind}.app/Contents/MacOS/Cubo Helper${kind}`,
+  }));
+
+/** The files with no native code that the office cannot run without. */
+const OFFICE_FILES = [
+  { name: "the app's main file", path: 'Contents/Resources/app/dist/src/main.js' },
+  { name: "the office's server", path: `${MODULES}/@cubo/core-api/dist/src/main.js` },
+  { name: "the office's console", path: `${MODULES}/@cubo/console/dist/index.html` },
+];
+
+const ONNX = `${MODULES}/onnxruntime-node/bin/napi-v6/darwin`;
+
+const NO_VOICE =
+  'onnxruntime-node has no Intel Mac files, so voice input does not work in the x64 app.';
+
 const signed = () => ({ status: 0, stderr: '' });
 
 describe('check-mac-app', () => {
@@ -56,6 +74,8 @@ describe('check-mac-app', () => {
 
   const build = async (cpu) => {
     for (const path of Object.values(filesOf(cpu))) await put(path, thin(cpu));
+    for (const { path } of helpersOf()) await put(path, thin(cpu));
+    for (const { path } of OFFICE_FILES) await put(path, 'content', 0o644);
   };
 
   beforeEach(async () => {
@@ -132,10 +152,10 @@ describe('check-mac-app', () => {
         await symlink('nowhere', join(app, 'Contents/link'));
 
         // Act
-        const problems = problemsOf({ app, cpu, codesign: signed });
+        const result = problemsOf({ app, cpu, codesign: signed });
 
         // Assert
-        assert.deepEqual(problems, []);
+        assert.deepEqual(result, { problems: [], warnings: [] });
       });
     }
 
@@ -146,7 +166,7 @@ describe('check-mac-app', () => {
       await put(filesOf('arm64').claude, thin('x64'));
 
       // Act
-      const problems = problemsOf({ app, cpu: 'arm64', codesign: signed });
+      const { problems } = problemsOf({ app, cpu: 'arm64', codesign: signed });
 
       // Assert
       assert.deepEqual(problems.sort(), [
@@ -161,13 +181,13 @@ describe('check-mac-app', () => {
       await put('Contents/Info.plist', Buffer.from('<plist/>'));
 
       // Act
-      const problems = problemsOf({ app, cpu: 'arm64', codesign: signed });
+      const { problems } = problemsOf({ app, cpu: 'arm64', codesign: signed });
 
       // Assert
-      assert.deepEqual(
-        problems,
-        [
+      assert.deepEqual(problems, [
+        ...[
           "the app's program",
+          ...helpersOf().map((helper) => helper.name),
           'the Electron framework',
           'the bundled Claude program',
           "sharp's binding",
@@ -177,7 +197,111 @@ describe('check-mac-app', () => {
           "onnxruntime-node's binding",
           "onnxruntime-node's library",
         ].map((part) => `Missing: ${part} (no arm64 program at its place).`),
+        ...OFFICE_FILES.map(
+          ({ name, path }) => `Missing: ${name} (${path} is not there, or is empty).`,
+        ),
+      ]);
+    });
+
+    for (const { name, path } of OFFICE_FILES) {
+      const problem = `Missing: ${name} (${path} is not there, or is empty).`;
+
+      it(`stops an app without ${name}`, async () => {
+        // Arrange
+        await build('arm64');
+        await unlink(join(app, path));
+
+        // Act
+        const { problems } = problemsOf({ app, cpu: 'arm64', codesign: signed });
+
+        // Assert
+        assert.deepEqual(problems, [problem]);
+      });
+
+      it(`stops an app where ${name} is empty`, async () => {
+        // Arrange
+        await build('arm64');
+        await put(path, '');
+
+        // Act
+        const { problems } = problemsOf({ app, cpu: 'arm64', codesign: signed });
+
+        // Assert
+        assert.deepEqual(problems, [problem]);
+      });
+    }
+
+    it('reads each file once, where it is, and follows no link to a folder', async () => {
+      // Arrange
+      await build('arm64');
+      await put(`${MODULES}/b/b.node`, thin('x64'));
+      const outside = join(dirname(app), 'outside');
+      await mkdir(outside);
+      await writeFile(join(outside, 'other.node'), thin('x64'));
+      await symlink(join(app, MODULES, 'b'), join(app, 'Contents/inside'), 'junction');
+      await symlink(outside, join(app, 'Contents/outside'), 'junction');
+
+      // Act
+      const { problems } = problemsOf({ app, cpu: 'arm64', codesign: signed });
+
+      // Assert
+      assert.deepEqual(problems, [`${MODULES}/b/b.node is built for x64, not arm64.`]);
+    });
+
+    it('only warns, once, of what onnxruntime-node lacks for Intel Macs', async () => {
+      // Arrange
+      await build('x64');
+      await unlink(join(app, filesOf('x64').onnxBinding));
+      await unlink(join(app, filesOf('x64').onnxLibrary));
+      await put(filesOf('arm64').onnxBinding, thin('arm64'));
+      await put(filesOf('arm64').onnxLibrary, thin('arm64'));
+
+      // Act
+      const result = problemsOf({ app, cpu: 'x64', codesign: signed });
+
+      // Assert
+      assert.deepEqual(result, { problems: [], warnings: [NO_VOICE] });
+    });
+
+    it('stops an x64 app for anything else, onnxruntime-node or not', async () => {
+      // Arrange
+      await build('x64');
+      await unlink(join(app, filesOf('x64').libvips));
+      await put(`${ONNX}/x64/other.node`, thin('arm64'));
+      await put(`${ONNX}/arm64/odd.node`, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 0]));
+      await put(`${MODULES}/b/b.node`, thin('arm64'));
+
+      // Act
+      const { problems, warnings } = problemsOf({ app, cpu: 'x64', codesign: signed });
+
+      // Assert
+      assert.deepEqual(
+        { problems: problems.sort(), warnings },
+        {
+          problems: [
+            `${MODULES}/b/b.node is built for arm64, not x64.`,
+            `${ONNX}/arm64/odd.node is built for cpu 7, not x64.`,
+            `${ONNX}/x64/other.node is built for arm64, not x64.`,
+            "Missing: sharp's libvips (no x64 program at its place).",
+          ],
+          warnings: [],
+        },
       );
+    });
+
+    it('does not excuse an arm64 app its missing onnxruntime-node', async () => {
+      // Arrange
+      await build('arm64');
+      await unlink(join(app, filesOf('arm64').onnxBinding));
+
+      // Act
+      const result = problemsOf({ app, cpu: 'arm64', codesign: signed });
+
+      // Assert
+      assert.deepEqual(result, {
+        problems: ["Missing: onnxruntime-node's binding (no arm64 program at its place)."],
+        warnings: [],
+      });
     });
 
     it('does not take a text file for the program it stands in for', async () => {
@@ -186,7 +310,7 @@ describe('check-mac-app', () => {
       await put(filesOf('arm64').claude, Buffer.from('#!/bin/sh\necho no\n'));
 
       // Act
-      const problems = problemsOf({ app, cpu: 'arm64', codesign: signed });
+      const { problems } = problemsOf({ app, cpu: 'arm64', codesign: signed });
 
       // Assert
       assert.deepEqual(problems, [
@@ -200,16 +324,14 @@ describe('check-mac-app', () => {
       // Arrange
       await build('arm64');
       const { program, claude, spawnHelper } = filesOf('arm64');
-      for (const path of [program, claude, spawnHelper]) await chmod(join(app, path), 0o644);
+      const started = [program, claude, spawnHelper, ...helpersOf().map(({ path }) => path)];
+      for (const path of started) await chmod(join(app, path), 0o644);
 
       // Act
-      const problems = problemsOf({ app, cpu: 'arm64', codesign: signed });
+      const { problems } = problemsOf({ app, cpu: 'arm64', codesign: signed });
 
       // Assert
-      assert.deepEqual(
-        problems.sort(),
-        [claude, program, spawnHelper].sort().map((path) => `${path} is not executable.`),
-      );
+      assert.deepEqual(problems.sort(), started.map((path) => `${path} is not executable.`).sort());
     });
 
     it('verifies the signature deeply and strictly, and says why it fails', async () => {
@@ -222,7 +344,7 @@ describe('check-mac-app', () => {
       };
 
       // Act
-      const problems = problemsOf({ app, cpu: 'arm64', codesign });
+      const { problems } = problemsOf({ app, cpu: 'arm64', codesign });
 
       // Assert
       assert.deepEqual(
@@ -240,7 +362,7 @@ describe('check-mac-app', () => {
       const codesign = () => ({ status: null, error: new Error('spawn codesign ENOENT') });
 
       // Act
-      const problems = problemsOf({ app, cpu: 'arm64', codesign });
+      const { problems } = problemsOf({ app, cpu: 'arm64', codesign });
 
       // Assert
       assert.deepEqual(problems, ['The signature does not verify: spawn codesign ENOENT']);
@@ -277,6 +399,39 @@ describe('check-mac-app', () => {
       assert.deepEqual(result, {
         code: 1,
         lines: ["::warning::Missing: sharp's libvips (no arm64 program at its place)."],
+      });
+    });
+
+    it('passes an x64 app without voice input, and says so as a warning', async () => {
+      // Arrange
+      await build('x64');
+      await unlink(join(app, filesOf('x64').onnxBinding));
+      await unlink(join(app, filesOf('x64').onnxLibrary));
+
+      // Act
+      const result = run([app, 'x64']);
+
+      // Assert
+      assert.deepEqual(result, {
+        code: 0,
+        lines: [`::warning::${NO_VOICE}`, `${app} is a whole x64 app.`],
+      });
+    });
+
+    it('keeps the whole of a long codesign message in its annotation', async () => {
+      // Arrange
+      await build('arm64');
+      const codesign = () => ({ status: 1, stderr: 'a.app: 100% bad\r\nIn subcomponent: b\n' });
+
+      // Act
+      const result = run([app, 'arm64'], codesign);
+
+      // Assert
+      assert.deepEqual(result, {
+        code: 1,
+        lines: [
+          '::warning::The signature does not verify: a.app: 100%25 bad%0D%0AIn subcomponent: b',
+        ],
       });
     });
 

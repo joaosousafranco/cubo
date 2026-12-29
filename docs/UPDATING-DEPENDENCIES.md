@@ -154,9 +154,9 @@ scripts/perf/check-budgets.mjs --only desktop --desktop <folder>/packages-<name>
 Both Mac jobs run on Intel machines (`macos-15-intel`), as GitHub's Apple-silicon pool is short of machines and a free
 account gets no priority. The arm64 job installs arm64 dependencies before packaging, and its "Check the Mac app" step
 fails when a native file is for another CPU or a part is missing: a dependency update that adds or moves native files
-may need `scripts/lib/check-mac-app.mjs` changed. The x64 job's same step only warns. If GitHub gives up ("The job was
-not acquired by Runner of type hosted even after multiple attempts"), the job shows as cancelled, and the cause is not
-in the code. Run it again with `gh run rerun <run id> --failed`.
+may need `scripts/lib/check-mac-app.mjs` changed. The x64 job's same step excuses only onnxruntime-node's missing Intel
+files. If GitHub gives up ("The job was not acquired by Runner of type hosted even after multiple attempts"), the job
+shows as cancelled, and the cause is not in the code. Run it again with `gh run rerun <run id> --failed`.
 
 ## The weekly check
 

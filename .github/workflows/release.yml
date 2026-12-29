@@ -108,11 +108,10 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then ulimit -n 65536; fi
           npm run package --workspace @cubo/desktop -- ${{ matrix.flags }}
 
-      # Every native file for the right CPU, the parts the office needs, and a signature that verifies. It blocks an
-      # arm64 release. On x64 it only warns: onnxruntime-node has no Intel Mac files, so voice input is missing there.
+      # Every native file for the right CPU, the parts the office needs, and a signature that verifies. It blocks the
+      # release, except for what onnxruntime-node lacks on x64 (no voice input there), which it only warns of.
       - name: Check the Mac app
         if: runner.os == 'macOS'
-        continue-on-error: ${{ matrix.cpu == 'x64' }}
         run: node scripts/lib/check-mac-app.mjs "packages/desktop/${{ matrix.app }}" ${{ matrix.cpu }}
 
       # A warning, never a blocker: a package this machine built that is over its budget in scripts/perf/budgets.json

@@ -174,7 +174,7 @@ describe('Desktop packages', () => {
     ]);
   });
 
-  it('have the packaged Mac app checked, which stops an arm64 release and only warns on x64', () => {
+  it('have the packaged Mac app checked, which stops a release on both CPUs', () => {
     // Arrange
     const workflow = read('.github/workflows/release.yml');
 
@@ -185,7 +185,7 @@ describe('Desktop packages', () => {
     const facts = {
       afterPackage: at('Check the Mac app') === at('Package') + 1,
       condition: /^ {8}if: (.+)$/m.exec(check)?.[1],
-      continueOnError: /^ {8}continue-on-error: (.+)$/m.exec(check)?.[1],
+      stopsTheRelease: !check.includes('continue-on-error'),
       command: /^ {8}run: (.+)$/m.exec(check)?.[1],
     };
 
@@ -193,7 +193,7 @@ describe('Desktop packages', () => {
     expect(facts).toEqual({
       afterPackage: true,
       condition: "runner.os == 'macOS'",
-      continueOnError: `\${{ matrix.cpu == 'x64' }}`,
+      stopsTheRelease: true,
       command: `node scripts/lib/check-mac-app.mjs "packages/desktop/\${{ matrix.app }}" \${{ matrix.cpu }}`,
     });
   });
