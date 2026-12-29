@@ -72,6 +72,12 @@ export class ChromeFrameHold {
    */
   async join(sessionId: string): Promise<void> {
     if (this.over) return;
+    // Both are sent before either is waited for: what the frame holds back is said too.
+    await Promise.all([this.register(sessionId), this.listening(sessionId, this.releasing)]);
+  }
+
+  /** Registers the script for the documents a session makes. */
+  private async register(sessionId: string): Promise<void> {
     // Kept at once, so the same session is not registered again while Chrome answers.
     this.registered.set(sessionId, '');
     // Until everything here is answered, the hold is not intact.
@@ -239,7 +245,7 @@ export class ChromeFrameHold {
   private async opened(sessionId: string): Promise<void> {
     if (this.host.followed)
       await this.answered(sessionId, [this.attaching(sessionId, this.arming)]);
-    if (!this.registered.has(sessionId)) await this.join(sessionId);
+    if (!this.registered.has(sessionId)) await this.register(sessionId);
     await this.listening(sessionId, this.arming);
   }
 
@@ -260,14 +266,17 @@ export class ChromeFrameHold {
 
   /** Chrome tells of the office's worlds, and gives them what says things to the office, only while Runtime is on. */
   private async listening(sessionId: string, send: Send): Promise<void> {
-    // Turning Runtime on has Chrome send the page logs it kept: they are let go of first.
-    await send('Runtime.discardConsoleEntries', {}, sessionId);
-    await send('Runtime.enable', {}, sessionId);
-    await send(
-      'Runtime.addBinding',
-      { name: this.scripts.says, executionContextName: OFFICE_WORLD },
-      sessionId,
-    );
+    // Turning Runtime on has Chrome send the page logs it kept: they are let go of first. All are sent at once, which
+    // Chrome takes in order: a frame held at its start is let go on before it answers.
+    await Promise.all([
+      send('Runtime.discardConsoleEntries', {}, sessionId),
+      send('Runtime.enable', {}, sessionId),
+      send(
+        'Runtime.addBinding',
+        { name: this.scripts.says, executionContextName: OFFICE_WORLD },
+        sessionId,
+      ),
+    ]);
   }
 
   private async closed(send: Send): Promise<void> {

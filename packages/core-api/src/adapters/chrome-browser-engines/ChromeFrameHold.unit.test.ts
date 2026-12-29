@@ -171,13 +171,25 @@ describe('ChromeFrameHold', () => {
     [
       'a followed browser attaches to its frames and turns its page events on, then runs the script at once too',
       true,
-      ['Target.setAutoAttach', 'Page.enable', 'Page.addScriptToEvaluateOnNewDocument'],
+      [
+        'Target.setAutoAttach',
+        'Page.enable',
+        'Page.addScriptToEvaluateOnNewDocument',
+        'Runtime.discardConsoleEntries',
+        'Runtime.enable',
+        'Runtime.addBinding',
+      ],
       { source: 'OTHER', worldName: 'cubo', runImmediately: true },
     ],
     [
       'a browser the office started only registers the script',
       false,
-      ['Page.addScriptToEvaluateOnNewDocument'],
+      [
+        'Page.addScriptToEvaluateOnNewDocument',
+        'Runtime.discardConsoleEntries',
+        'Runtime.enable',
+        'Runtime.addBinding',
+      ],
       { source: 'OTHER', worldName: 'cubo' },
     ],
   ])('for a frame that attaches, %s', async (_case, followed, methods, params) => {
@@ -193,6 +205,22 @@ describe('ChromeFrameHold', () => {
       host.sent.map(({ method }) => method),
       host.of('Page.addScriptToEvaluateOnNewDocument')[0]?.params,
     ]).toEqual([methods, params]);
+  });
+
+  it('has a frame that attaches say what it holds back, asking all of it before it first waits', () => {
+    // Arrange
+    const host = new FakeHost();
+
+    // Act: not waited for, as a frame held at its start is let go on right after.
+    void holding(host).join('fresh');
+
+    // Assert
+    expect(host.sent.map(({ method }) => method)).toEqual([
+      'Page.addScriptToEvaluateOnNewDocument',
+      'Runtime.discardConsoleEntries',
+      'Runtime.enable',
+      'Runtime.addBinding',
+    ]);
   });
 
   it('does not wait for the page events of a frame before it registers', async () => {

@@ -2289,10 +2289,13 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       const methods = sentOn(socket, 'late').map(([method]) => method);
-      expect(methods.slice(0, 4)).toEqual([
+      expect(methods.slice(0, 7)).toEqual([
         'Target.setAutoAttach',
         'Page.enable',
         'Page.addScriptToEvaluateOnNewDocument',
+        'Runtime.discardConsoleEntries',
+        'Runtime.enable',
+        'Runtime.addBinding',
         'Runtime.runIfWaitingForDebugger',
       ]);
     });

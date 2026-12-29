@@ -2462,6 +2462,28 @@ f.contentWindow.addEventListener('keydown', () => seen('frame:got'), true)`,
       ]);
     });
 
+    it('says a key was held back in a frame of another site that appeared as it was on its way', async () => {
+      // Arrange
+      await open(`<button id="a">Pay</button>${RECORD}`);
+      await change(`document.getElementById('a').focus()`)();
+      justBefore(`new Promise((done) => {
+  const f = document.createElement('iframe');
+  f.src = '${there('/frame')}';
+  addEventListener('message', ({ data }) => data === 'ready' && done());
+  f.onload = () => f.contentWindow.postMessage('focus', '*');
+  document.body.append(f);
+})`);
+
+      // Act
+      const pressed = await call('web_press', { key: 'Enter' });
+
+      // Assert
+      expect([pressed, await out()]).toEqual([
+        expect.stringMatching(/^ERROR Enter was not pressed: .*so Cubo held the key back/),
+        '',
+      ]);
+    });
+
     it('presses nothing into a frame that reopens its document over and over', async () => {
       // Arrange
       const tries: unknown[] = [];
