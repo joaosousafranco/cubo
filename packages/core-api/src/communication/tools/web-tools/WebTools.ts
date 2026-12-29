@@ -32,6 +32,8 @@ import {
 import { LimitRefusal } from '../office-tool/LimitRefusal';
 import { type OfficeTool, ToolRefusal } from '../office-tool/OfficeTool';
 import { type ToolDefinition, ToolFamily } from '../tool-family/ToolFamily';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ActionJudge, type Point, type Read, type Seen } from './ActionJudge';
 import { DialogRefusal } from './DialogRefusal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type PageCommand, PageScripts } from './PageScripts';
@@ -44,16 +46,10 @@ const SETTLE_TRIES = 20;
 export const POLL_MS = 250;
 const TEXT_LIMIT = 20000;
 const FIND_LIMIT = 30;
-/** How often one action is asked about while the page keeps changing what it would act on. */
-const MAX_ASKS = 3;
 /** What a card's title says when it asks again. */
 const CHANGED = ' (the page changed)';
 const NOT_COMPLETED =
   'was not completed. What the page does on a press alone may already have happened.';
-/** The reason a read gives for what lies over an element, followed by which element it is. */
-const COVERED = 'covered:';
-const KEPT_CHANGING =
-  'The page kept changing what this would act on, so it was not done. Do not try this action again; tell the user.';
 /** What is said of a field that, after typing, does not hold what was approved. */
 const DIFFERS = 'the field holds something different from the text';
 /** The most of a dialog's words that are passed on. */
@@ -165,32 +161,6 @@ const actedShape = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('uneditable') }),
 ]);
 
-type Seen = { readonly [Field in keyof typeof seenShape]?: string | undefined };
-
-/** What an element is, says and leads to, as read on the page at one moment. */
-type Read = Seen & {
-  readonly url?: string | undefined;
-  readonly label?: string | undefined;
-  readonly unread?: readonly string[] | undefined;
-};
-
-type Point = Read & {
-  readonly label: string;
-  readonly x: number;
-  readonly y: number;
-  readonly scrolled: { readonly x: number; readonly y: number };
-  readonly focused?: boolean | undefined;
-  readonly blocked?: boolean | undefined;
-  readonly landed?: boolean | undefined;
-  readonly strayed?: boolean | undefined;
-  readonly shifted?: boolean | undefined;
-  readonly fingerprint?: string | undefined;
-  readonly fillable?: boolean | undefined;
-  readonly identity?: string | undefined;
-  readonly content?: string | undefined;
-  readonly holds?: boolean | undefined;
-};
-
 /**
  * How far typing got with a field: its text is in, it has the focus and waits for the text the browser's way, or it is not
  * what was approved. `differs` marks a field that holds something different from the text.
@@ -247,6 +217,7 @@ export class WebTools extends ToolFamily {
     private readonly keys: WebKeys,
     private readonly office: OfficeAddresses,
     private readonly browser: Browser,
+    private readonly judge: ActionJudge,
   ) {
     super();
   }
@@ -438,10 +409,10 @@ export class WebTools extends ToolFamily {
           };
           const [, denied] = await card(hovered, '');
           if (denied) return Fail(denied);
-          const [target, moved] = await this.landed(
+          const [target, moved] = await this.judge.landed(
             hovered,
             (on) => this.clickable(open, at, on),
-            (on, now) => this.sameRead(on, now),
+            (on, now) => this.judge.sameRead(on, now),
             (on) => card(on, CHANGED),
           );
           if (moved) return Fail(moved);
@@ -507,7 +478,7 @@ export class WebTools extends ToolFamily {
           if (denied) return Fail(denied);
           const [, unheld] = await this.focusHeld(open);
           if (unheld) return Fail(unheld);
-          const [typing, unready] = await this.landed<Typing>(
+          const [typing, unready] = await this.judge.landed<Typing>(
             { read: point, how: 'approved' },
             ({ read }) =>
               read.fillable
@@ -596,10 +567,10 @@ export class WebTools extends ToolFamily {
           if (gone) return Fail(gone);
           const [, denied] = await card(keyTarget, '');
           if (denied) return Fail(denied);
-          const [, moved] = await this.landed(
+          const [, moved] = await this.judge.landed(
             keyTarget,
             () => this.keyTarget(open),
-            (on, now) => this.sameRead(on.focused ?? {}, now.focused ?? {}),
+            (on, now) => this.judge.sameRead(on.focused ?? {}, now.focused ?? {}),
             (on) => card(on, CHANGED),
           );
           if (moved) return Fail(moved);
@@ -641,7 +612,7 @@ export class WebTools extends ToolFamily {
           if (denied) return Fail(denied);
           const [, unheld] = await this.focusHeld(open);
           if (unheld) return Fail(unheld);
-          const [choice, moved] = await this.landed<Choice, Chosen>(
+          const [choice, moved] = await this.judge.landed<Choice, Chosen>(
             { read: point },
             ({ read }) => this.choose(open, at, read, values),
             (_, now): now is Chosen => now.done !== undefined,
@@ -918,22 +889,7 @@ export class WebTools extends ToolFamily {
       );
       if (unpressed) return Fail(unpressed);
       const now = await this.underPress(open, at, target);
-      // Zoomed and moved since the last look, the button would be let go elsewhere than it was pressed.
-      const shifted = now?.shifted === true;
-      const reaches =
-        now !== undefined &&
-        !shifted &&
-        !now.strayed &&
-        !now.blocked &&
-        this.sameRoute(target, now);
-      const under = now !== undefined && this.covered(now);
-      const cameOver =
-        !reaches &&
-        !shifted &&
-        now?.landed === true &&
-        !now.blocked &&
-        this.sameRoute(this.uncovered(target, under), this.uncovered(now, under));
-      const onIt = now?.landed === true;
+      const { shifted, reaches, under, cameOver, onIt } = this.judge.press(target, now);
       // A dialog found open here opened before the button was let go; one the release opens comes after the click.
       const [, failure] = await this.clickInputs(
         open,
@@ -981,75 +937,10 @@ export class WebTools extends ToolFamily {
     return now;
   }
 
-  private covered(read: Read): boolean {
-    return read.unread?.some((why) => why.startsWith(COVERED)) === true;
-  }
-
-  /**
-   * A read without what lies over the element. Under a layer (`layered`, or one of its own) the browser answers for the
-   * layer at that point, so what it says is closed there is the layer's and not the element's.
-   */
-  private uncovered(read: Read, layered: boolean): Read {
-    const layer = layered || this.covered(read);
-    return {
-      ...read,
-      unread: read.unread?.filter(
-        (why) => !why.startsWith(COVERED) && !(layer && why === 'closed'),
-      ),
-    };
-  }
-
   /** Whether what is at the point pressed still reaches what it did; not when the page cannot be read. */
   private async stillThere(open: BrowserTab, at: number, target: Point): Promise<boolean> {
     const now = await this.underPress(open, at, target);
-    return now !== undefined && !now.blocked && this.sameRoute(target, now);
-  }
-
-  /**
-   * An approved action is judged again as it lands: what it acts on is read once more and, when that is not what was
-   * approved, asked about again, a few times at most. Answers what it was last read to be, to act on.
-   */
-  private landed<T, S extends T>(
-    approved: T,
-    read: (on: T) => Promise<Result<T, ToolRefusal>>,
-    same: (on: T, now: T) => now is S,
-    askAgain: (now: T) => Promise<Result<void, ToolRefusal>>,
-  ): Promise<Result<S, ToolRefusal>>;
-  private landed<T>(
-    approved: T,
-    read: (on: T) => Promise<Result<T, ToolRefusal>>,
-    same: (on: T, now: T) => boolean,
-    askAgain: (now: T) => Promise<Result<void, ToolRefusal>>,
-  ): Promise<Result<T, ToolRefusal>>;
-  private async landed<T>(
-    approved: T,
-    read: (on: T) => Promise<Result<T, ToolRefusal>>,
-    same: (on: T, now: T) => boolean,
-    askAgain: (now: T) => Promise<Result<void, ToolRefusal>>,
-  ): Promise<Result<T, ToolRefusal>> {
-    let on = approved;
-    for (let asks = 1; ; asks += 1) {
-      const [now, unreadable] = await read(on);
-      if (unreadable) return Fail(unreadable);
-      if (same(on, now)) return Ok(now);
-      if (asks === MAX_ASKS) return Fail(new ToolRefusal(KEPT_CHANGING));
-      on = now;
-      const [, denied] = await askAgain(on);
-      if (denied) return Fail(denied);
-    }
-  }
-
-  /** Whether two reads show the same element doing the same thing on the same page, wherever it now is on screen. */
-  private sameRead(approved: Read, now: Read): boolean {
-    const words = ({ label, text }: Read) => JSON.stringify([label, text]);
-    return words(approved) === words(now) && this.sameRoute(approved, now);
-  }
-
-  /** Whether two reads would send the same things to the same places. */
-  private sameRoute(approved: Read, now: Read): boolean {
-    const route = ({ url, link, form, control, unread }: Read) =>
-      JSON.stringify([url, link, form, control, unread ?? []]);
-    return route(approved) === route(now);
+    return now !== undefined && !now.blocked && this.judge.sameRoute(target, now);
   }
 
   /** Refuses a pointer that would land elsewhere than the element it is meant for. */
@@ -1151,7 +1042,7 @@ export class WebTools extends ToolFamily {
   ): Promise<Result<Typing, ToolRefusal>> {
     const [field, failure] = await this.focusedField(open, at, read.label, clear);
     if (failure) return Fail(failure);
-    return Ok({ read: field, how: this.sameRead(read, field) ? 'focused' : 'changed' });
+    return Ok({ read: field, how: this.judge.sameRead(read, field) ? 'focused' : 'changed' });
   }
 
   /** Reads an element the browser typed in, to say what was seen of the text there. */
@@ -1236,11 +1127,11 @@ export class WebTools extends ToolFamily {
       if (denied) return notPressed(denied);
       approved = now;
     }
-    const [, held] = await this.landed(
+    const [, held] = await this.judge.landed(
       approved,
       () => this.stillHolding(open, at),
       (on, now) =>
-        on.identity === now.identity && on.content === now.content && this.sameRoute(on, now),
+        on.identity === now.identity && on.content === now.content && this.judge.sameRoute(on, now),
       (on) => {
         // The card shows the text asked for, which the same field no longer holds as it did.
         if (on.identity === field.identity && on.content !== field.content) said = DIFFERS;

@@ -35,6 +35,7 @@ import type { LiveAction } from '../../../domain/services/task-terminal-access/T
 import { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { UsageLedger } from '../../../domain/services/usage-ledger/UsageLedger';
 import type { OfficeTool } from '../office-tool/OfficeTool';
+import { ActionJudge } from './ActionJudge';
 import { PageScripts } from './PageScripts';
 import { WebKeys } from './WebKeys';
 import { POLL_MS, WebTools } from './WebTools';
@@ -48,7 +49,15 @@ class PromptWebTools extends WebTools {
     access: TaskTerminalAccess,
     private readonly wait: (ms: number) => Promise<void>,
   ) {
-    super(browsers, access, new PageScripts(), new WebKeys(), listeningOffice(), models.browser);
+    super(
+      browsers,
+      access,
+      new PageScripts(),
+      new WebKeys(),
+      listeningOffice(),
+      models.browser,
+      new ActionJudge(),
+    );
   }
 
   protected override sleep(ms: number): Promise<void> {
@@ -168,6 +177,7 @@ describe('describeBrowserTabs', () => {
       new WebKeys(),
       listeningOffice(),
       models.browser,
+      new ActionJudge(),
     ).describeBrowserTabs([], undefined);
 
     // Assert
@@ -1293,6 +1303,7 @@ describe('WebTools', () => {
         new WebKeys(),
         listeningOffice(),
         models.browser,
+        new ActionJudge(),
       )
         .tools()
         .find((tool) => tool.name === 'web_wait_for');
@@ -1751,6 +1762,7 @@ describe('WebTools, a page’s dialogs', () => {
       new WebKeys(),
       listeningOffice(),
       models.browser,
+      new ActionJudge(),
     ).tools();
 
     // Act

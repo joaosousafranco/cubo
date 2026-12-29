@@ -25,6 +25,7 @@ import type {
   TaskTerminalAccess,
 } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { OfficeTool } from '../office-tool/OfficeTool';
+import { ActionJudge } from './ActionJudge';
 import { PageScripts } from './PageScripts';
 import { WebKeys } from './WebKeys';
 import { WebTools } from './WebTools';
@@ -186,6 +187,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         new WebKeys(),
         listeningOffice(),
         models.browser,
+        new ActionJudge(),
       )
         .tools()
         .map((tool): [string, OfficeTool] => [tool.name, tool]),
