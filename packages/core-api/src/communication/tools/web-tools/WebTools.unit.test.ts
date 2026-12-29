@@ -4178,6 +4178,7 @@ describe('WebTools, a key reaches only what was approved', () => {
     ],
     ['no words of a data: address with no media type', 'data:,Approved by the user', 'data:'],
     ['no words where a media type should be', 'data:Approved by the user,x', 'data:'],
+    ['no words of a data: address cut short', 'data:Approved by the user', 'data:'],
     ['no words written as a media type', 'data:approved/by-the-user;base64,eA==', 'data:'],
     ['no words written as a media subtype', 'data:text/approved-by-the-user,x', 'data:'],
     ['a known media type however it is written', 'data:Image/PNG;base64,eA==', 'data:Image/PNG'],
