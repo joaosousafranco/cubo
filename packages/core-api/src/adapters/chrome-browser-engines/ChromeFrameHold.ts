@@ -66,7 +66,10 @@ export class ChromeFrameHold {
     return Ok({ release: () => this.release(), intact: () => this.intact() });
   }
 
-  /** A frame of another site that appeared: held, like any new document, before it runs. */
+  /**
+   * A frame of another site that appeared: held, like any new document, before it runs. What a frame that waits at its
+   * start is asked here is sent before this first waits, so it may be let go on right after.
+   */
   async join(sessionId: string): Promise<void> {
     if (this.over) return;
     // Kept at once, so the same session is not registered again while Chrome answers.
@@ -241,7 +244,8 @@ export class ChromeFrameHold {
   private attaching(sessionId: string, send: Send): ReturnType<Send> {
     return send(
       'Target.setAutoAttach',
-      { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
+      // One that joins waits at its start until it is let go on, so its script is in before its document runs.
+      { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
       sessionId,
     );
   }

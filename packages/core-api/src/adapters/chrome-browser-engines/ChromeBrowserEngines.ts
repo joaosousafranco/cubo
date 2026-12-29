@@ -906,6 +906,17 @@ class ChromeEngine implements BrowserEngine {
       await this.cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
   }
 
+  /**
+   * What attached in a followed browser while a page was held: a frame is held too. What waits at its start goes on at
+   * once, after what the hold asks of it: held or not, nothing that attached from a session of a page is left waiting.
+   */
+  private async attachedForHold(params: Fields, from: string | undefined): Promise<void> {
+    const sessionId = this.fields.text(params, 'sessionId');
+    if (this.isFrame(params)) this.pageOver(sessionId)?.joined(sessionId);
+    if (params.waitingForDebugger === true && this.pageOver(from))
+      await this.cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
+  }
+
   private patterns(): { urlPattern: string }[] {
     return this.office.refusedPorts().flatMap((port) => this.patternsOf(port));
   }
@@ -943,10 +954,7 @@ class ChromeEngine implements BrowserEngine {
       if (method === 'Target.attachedToTarget') this.kept(params, sessionId);
       // A browser that is only followed is not ours to guard: its frames attach for a hold alone.
       if (this.followed) {
-        if (method === 'Target.attachedToTarget' && this.isFrame(params)) {
-          const frame = this.fields.text(params, 'sessionId');
-          this.pageOver(frame)?.joined(frame);
-        }
+        if (method === 'Target.attachedToTarget') await this.attachedForHold(params, sessionId);
         return;
       }
       await (method === 'Fetch.requestPaused'

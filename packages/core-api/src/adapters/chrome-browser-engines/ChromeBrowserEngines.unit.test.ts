@@ -2124,6 +2124,109 @@ describe('ChromeBrowserEngines', () => {
       ]);
     });
 
+    /** A followed browser with one page, on `session-1`. */
+    async function theirs() {
+      const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        if (call.method === 'Target.getTargets')
+          return { targetInfos: [{ targetId: 'theirs', type: 'page' }] };
+        if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
+        if (call.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'theirs' } } };
+        if (call.method === 'Runtime.enable')
+          socket.emit(
+            'Runtime.executionContextCreated',
+            {
+              context: {
+                id: 1,
+                uniqueId: 'unique-theirs',
+                name: 'cubo',
+                auxData: { type: 'isolated', frameId: 'theirs' },
+              },
+            },
+            'session-1',
+          );
+        return {};
+      });
+      let followed: BrowserPage | undefined;
+      const engines = enginesWith({ connect: async () => Ok(socket) });
+      await engines.connect('ws://127.0.0.1:9/x', {
+        ...listener(),
+        opened: (page) => {
+          followed = page;
+        },
+      });
+      return { socket, page: followed! };
+    }
+
+    it('in a followed browser, lets a frame that joins a hold go on once its script is sent', async () => {
+      // Arrange
+      const { socket, page } = await theirs();
+      await page.hold(SCRIPTS, () => undefined);
+
+      // Act
+      attached(socket, 'late', 'iframe', 'session-1');
+      await flush();
+
+      // Assert
+      const methods = sentOn(socket, 'late').map(([method]) => method);
+      expect(methods.slice(0, 4)).toEqual([
+        'Target.setAutoAttach',
+        'Page.enable',
+        'Page.addScriptToEvaluateOnNewDocument',
+        'Runtime.runIfWaitingForDebugger',
+      ]);
+    });
+
+    it.each(['iframe', 'worker', 'service_worker'])(
+      'in a followed browser, lets a %s that waits go on though nothing is held',
+      async (type) => {
+        // Arrange
+        const { socket, page } = await theirs();
+        const [held] = await page.hold(SCRIPTS, () => undefined);
+        await held!.release();
+
+        // Act
+        attached(socket, 'late', type, 'session-1');
+        await flush();
+
+        // Assert
+        expect(sentOn(socket, 'late').map(([method]) => method)).toEqual([
+          'Runtime.runIfWaitingForDebugger',
+        ]);
+      },
+    );
+
+    it('in a followed browser, lets what waits go on while a dialog holds the page', async () => {
+      // Arrange
+      const { socket, page } = await theirs();
+      await page.hold(SCRIPTS, () => undefined);
+      socket.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'x' }, 'session-1');
+
+      // Act
+      attached(socket, 'late', 'iframe', 'session-1');
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'late').map(([method]) => method)).toEqual([
+        'Runtime.runIfWaitingForDebugger',
+      ]);
+    });
+
+    it('in a followed browser, asks nothing of a target that does not wait', async () => {
+      // Arrange
+      const { socket } = await theirs();
+
+      // Act
+      socket.emit('Target.attachedToTarget', {
+        sessionId: 'late',
+        waitingForDebugger: false,
+        targetInfo: { targetId: 'late', type: 'iframe' },
+      });
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'late')).toEqual([]);
+    });
+
     it.each<[string, boolean]>([
       ['one hold', false],
       ['another hold still under way', true],

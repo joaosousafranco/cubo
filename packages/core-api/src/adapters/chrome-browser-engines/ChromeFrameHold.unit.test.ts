@@ -534,7 +534,7 @@ describe('ChromeFrameHold', () => {
     // Assert
     expect(host.of('Target.setAutoAttach').map((c) => c.params)[0]).toEqual({
       autoAttach: true,
-      waitForDebuggerOnStart: false,
+      waitForDebuggerOnStart: true,
       flatten: true,
     });
   });
