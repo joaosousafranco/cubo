@@ -16,6 +16,7 @@ import { PreferencesService } from '../../../domain/services/preferences-service
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
 import type { Theme } from '../../app/useTheme';
+import { STILL_DELAY_MS } from '../apps/useStillness';
 import { Button } from '../primitives/button';
 import { Dialog, DialogContent, DialogTitle } from '../primitives/dialog';
 import { cn } from '../primitives/utils';
@@ -244,6 +245,10 @@ function PalettePanel({
   const readToEnd = useRef<string>(undefined);
   const [unread, setUnread] = useState<string>();
 
+  // Set while a question about a command line is too new for Enter to have been meant as its answer.
+  const tooSoon = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(tooSoon.current), []);
+
   const select = (index: number) => {
     setActive(index);
     setConfirming(undefined);
@@ -283,6 +288,10 @@ function PalettePanel({
     const key = askKey(pick);
     if (action.confirm && confirming !== key) {
       setConfirming(key);
+      clearTimeout(tooSoon.current);
+      tooSoon.current = setTimeout(() => {
+        tooSoon.current = undefined;
+      }, STILL_DELAY_MS);
       return;
     }
     // A line not yet shown to its end has not been read.
@@ -310,8 +319,9 @@ function PalettePanel({
       if (count > 0) select((active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      // A key held down is no answer to what its first press showed.
-      if (pick && !(event.repeat && pick.action.line !== undefined)) perform(pick);
+      // A key held down, or pressed again at once, is no answer to what its first press showed.
+      const early = event.repeat || (tooSoon.current !== undefined && pick && asking(pick));
+      if (pick && !(early && pick.action.line !== undefined)) perform(pick);
     } else if ((event.key === 'PageDown' || event.key === 'PageUp') && askedLine !== undefined) {
       // The field keeps the focus, so a line taller than the list is read with these keys.
       event.preventDefault();

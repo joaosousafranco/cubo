@@ -13,6 +13,7 @@ import {
 } from '../../../../test/renderWithOffice';
 import type { Theme } from '../../app/useTheme';
 import i18n from '../../i18n/i18n';
+import { STILL_DELAY_MS } from '../apps/useStillness';
 import { CommandPalette } from './CommandPalette';
 
 const A_RULE: RuleView = {
@@ -140,6 +141,12 @@ const activeOption = () =>
   options().find((option) => option.getAttribute('aria-selected') === 'true');
 const press = (key: string, init: KeyboardEventInit = {}) =>
   fireEvent.keyDown(searchBox(), { key, ...init });
+
+/** Enter once a question has been up long enough to be answered. */
+function answer() {
+  act(() => vi.advanceTimersByTime(STILL_DELAY_MS));
+  press('Enter');
+}
 
 async function openAndType(text: string, options: RenderOptions = {}) {
   const rendered = renderPalette(options);
@@ -1121,8 +1128,10 @@ describe('CommandPalette', () => {
       const found = options().map((option) => option.textContent);
 
       // Act
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       press('Enter');
-      press('Enter');
+      answer();
+      vi.useRealTimers();
       fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
       await user.type(await screen.findByRole('combobox'), 'Open app');
       const apps = options().map((option) => option.textContent);
@@ -1169,7 +1178,11 @@ describe('CommandPalette', () => {
     const releaseApp = (run: string) =>
       anApp({ commands: [{ name: 'refresh', title: 'Refresh', run, state: false }] });
     const withApp = (run: string) => ({ ...SNAPSHOT, apps: [releaseApp(run)] });
-    const openOnCommand = (run = LINE) => openAndType('Run Release', { snapshot: withApp(run) });
+    const openOnCommand = async (run = LINE) => {
+      const opened = await openAndType('Run Release', { snapshot: withApp(run) });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      return opened;
+    };
     const chosen = () => activeOption() as HTMLElement;
 
     it('shows its command line in the list, with what would not show written out', async () => {
@@ -1192,7 +1205,7 @@ describe('CommandPalette', () => {
         line: within(chosen()).getByText(LINE).className,
         said: screen.getByRole('status').textContent,
       };
-      press('Enter');
+      answer();
 
       // Assert
       expect({ asked, sent: client.commands }).toEqual({
@@ -1208,6 +1221,22 @@ describe('CommandPalette', () => {
       });
     });
 
+    it('takes no Enter as the answer until the question has been up a moment', async () => {
+      // Arrange
+      const { client } = await openOnCommand();
+      press('Enter');
+
+      // Act
+      act(() => vi.advanceTimersByTime(STILL_DELAY_MS - 1));
+      press('Enter');
+      const early = [...client.commands];
+      act(() => vi.advanceTimersByTime(1));
+      press('Enter');
+
+      // Assert
+      expect({ early, sent: client.commands }).toEqual({ early: [], sent: [RUN_SENT] });
+    });
+
     it('asks first among its actions too', async () => {
       // Arrange
       const { client } = await openOnCommand();
@@ -1216,7 +1245,7 @@ describe('CommandPalette', () => {
       // Act
       press('Enter');
       const asked = { sent: [...client.commands], option: chosen().textContent };
-      press('Enter');
+      answer();
 
       // Assert
       expect({ asked, sent: client.commands }).toEqual({
@@ -1284,7 +1313,7 @@ describe('CommandPalette', () => {
       // Act
       await user.click(chosen());
       const kept = document.activeElement === searchBox();
-      press('Enter');
+      answer();
 
       // Assert
       expect({ kept, sent: client.commands }).toEqual({
@@ -1316,7 +1345,7 @@ describe('CommandPalette', () => {
 
       // Act
       press('Enter');
-      press('Enter');
+      answer();
       fireEvent.click(chosen(), { detail: 1 });
       const unread = {
         sent: [...client.commands],
@@ -1332,7 +1361,7 @@ describe('CommandPalette', () => {
       // Scrolled back up, it has still been shown.
       end(300);
       fireEvent.scroll(screen.getByRole('listbox'));
-      press('Enter');
+      answer();
 
       // Assert
       expect({ unread, read, sent: client.commands }).toEqual({
@@ -1352,7 +1381,7 @@ describe('CommandPalette', () => {
       end(90);
       press('PageDown');
       const hint = screen.queryByText('more below');
-      press('Enter');
+      answer();
 
       // Assert
       expect({ hint, sent: client.commands }).toEqual({ hint: null, sent: [RUN_SENT] });
