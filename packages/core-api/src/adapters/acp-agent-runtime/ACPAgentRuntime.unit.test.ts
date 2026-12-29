@@ -28,14 +28,16 @@ import { TerminalFailure } from '../../domain/models/TerminalFailure';
 import { TerminalNotFoundFailure } from '../../domain/models/TerminalNotFoundFailure';
 import { ToollessRefusedFailure } from '../../domain/models/ToollessRefusedFailure';
 import type { AgentTerminals, SessionRequest } from '../../domain/ports/AgentRuntime';
+import type { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { ACPConnector } from '../acp-connector/ACPConnector';
 import { ACPErrors } from '../acp-errors/ACPErrors';
 import { ACPToolServers, type ToolShim } from '../acp-tool-servers/ACPToolServers';
 import { ACPTranslation } from '../acp-translation/ACPTranslation';
+import { AGENT_EXIT_WAIT_MS } from '../agent-process/AgentProcess';
 import type { McpShimLocator } from '../mcp-shim-locator/McpShimLocator';
 import { NodeRuntime } from '../node-runtime/NodeRuntime';
 import { NodeScratchSpace } from '../node-scratch-space/NodeScratchSpace';
-import { ACPAgentRuntime, REPLACED_INSTRUCTIONS_HEADER } from './ACPAgentRuntime';
+import { ACPAgentRuntime, CHECK_TIMEOUT_MS, REPLACED_INSTRUCTIONS_HEADER } from './ACPAgentRuntime';
 import { LaunchResolver } from './LaunchResolver';
 
 const FIXTURE = join(__dirname, '../../../test/fixtures/fake-acp-agent.mts');
@@ -92,10 +94,32 @@ class ImpatientRuntime extends ACPAgentRuntime {
   protected override readonly loginTimeoutMs = 300;
 }
 
+function officeScratch(): NodeScratchSpace {
+  return new NodeScratchSpace(
+    mock<OfficeDataFolder>({ globalPath: (...segments: string[]) => join(office, ...segments) }),
+  );
+}
+
+/** Whether a process with this id is still there. */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Waits, without the clock, for what a real process does. */
+async function until(happened: () => boolean): Promise<void> {
+  while (!happened()) await new Promise((resolve) => setImmediate(resolve));
+}
+
 function newRuntime(
   shim?: ToolShim,
   Runtime: typeof ACPAgentRuntime = ACPAgentRuntime,
   launches: LaunchResolver = new LaunchResolver(new NodeRuntime()),
+  scratch: ScratchSpace = officeScratch(),
 ): ACPAgentRuntime {
   const errors = new ACPErrors();
   const translation = new ACPTranslation();
@@ -105,9 +129,7 @@ function newRuntime(
     new ACPToolServers(mock<McpShimLocator>({ shim: () => shim })),
     translation,
     errors,
-    new NodeScratchSpace(
-      mock<OfficeDataFolder>({ globalPath: (...segments: string[]) => join(office, ...segments) }),
-    ),
+    scratch,
   );
   runtimes.push(runtime);
   return runtime;
@@ -1557,6 +1579,301 @@ describe('ACPAgentRuntime', () => {
     });
   });
 
+  describe('a check of an agent that says nobody is signed in, and opens a session all the same', () => {
+    const accounts = { FAKE_ACP_ACCOUNTS: '1', FAKE_ACP_COMMANDS: '1' };
+
+    it('says it needs a sign-in', async () => {
+      // Act
+      const [probe] = await newRuntime().probe(
+        fakeHarness({ ...accounts, FAKE_ACP_STATUS: 'unauthenticated' }),
+      );
+
+      // Assert
+      expect({ needsSignIn: probe?.needsSignIn, models: probe?.models.length }).toEqual({
+        needsSignIn: true,
+        models: 2,
+      });
+    });
+
+    it.each([
+      ['that is signed in', { ...accounts, FAKE_ACP_STATUS: 'authenticated' }],
+      ['that cannot tell', { ...accounts, FAKE_ACP_STATUS: 'unknown' }],
+      ['whose status fails', { ...accounts, FAKE_ACP_STATUS_FAILS: '1' }],
+      [
+        'that does not advertise a status',
+        { FAKE_ACP_STATUS: 'unauthenticated', FAKE_ACP_COMMANDS: '1' },
+      ],
+    ])('does not say so of an agent %s', async (_, env) => {
+      // Act
+      const [probe] = await newRuntime().probe(fakeHarness(env));
+
+      // Assert
+      expect(probe?.needsSignIn).toBe(false);
+    });
+  });
+
+  describe('a check or a sign-in that has to be ended', () => {
+    let pidFile: string;
+    /** Whether the agent was still running as each scratch folder was removed. */
+    let runningAtRemoval: boolean[];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      pidFile = join(office, 'agent.pid');
+      runningAtRemoval = [];
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const agent = (env: Record<string, string>) =>
+      fakeHarness({ FAKE_ACP_PID_FILE: pidFile, ...env });
+
+    const agentPid = () => Number(readFileSync(pidFile, 'utf8'));
+
+    const started = () => until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '');
+
+    function watched(): ACPAgentRuntime {
+      const real = officeScratch();
+      return newRuntime(undefined, ACPAgentRuntime, undefined, {
+        create: (kind) => real.create(kind),
+        clear: () => real.clear(),
+        remove: (path) => {
+          runningAtRemoval.push(isRunning(agentPid()));
+          return real.remove(path);
+        },
+      });
+    }
+
+    const folders = () => readdirSync(join(office, 'scratch'));
+
+    const tooLong = new HarnessUnavailableFailure(
+      'harness-1',
+      expect.stringContaining('did not answer within 3 minutes'),
+    );
+    const closing = new HarnessUnavailableFailure('harness-1', 'The office is shutting down.');
+
+    it('gives up on an agent that never answers, once the time for a check is up', async () => {
+      // Arrange
+      const check = watched().probe(agent({ FAKE_ACP_SILENT: '1' }));
+      let ended = false;
+      void check.then(() => {
+        ended = true;
+      });
+      await started();
+      await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1);
+      const early = { ended, running: isRunning(agentPid()), folders: folders().length };
+
+      // Act
+      await vi.advanceTimersByTimeAsync(1);
+      const [, failure] = await check;
+
+      // Assert
+      expect({ early, failure, running: isRunning(agentPid()), folders: folders() }).toEqual({
+        early: { ended: false, running: true, folders: 1 },
+        failure: tooLong,
+        running: false,
+        folders: [],
+      });
+    });
+
+    it('gives up on an agent that never opens the session', async () => {
+      // Arrange
+      const hold = join(office, 'hold');
+      const check = watched().probe(agent({ FAKE_ACP_NEW_HOLD_FILE: hold }));
+      await until(() => existsSync(`${hold}.asked`));
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+      const [, failure] = await check;
+
+      // Assert
+      expect({ failure, running: isRunning(agentPid()), folders: folders() }).toEqual({
+        failure: tooLong,
+        running: false,
+        folders: [],
+      });
+    });
+
+    it('kills an agent that does not stop when asked, and only then removes its folder', async () => {
+      // Arrange
+      const check = watched().probe(agent({ FAKE_ACP_IGNORE_TERM: '1', FAKE_ACP_COMMANDS: '1' }));
+      await until(() => existsSync(join(office, 'scratch')) && existsSync(pidFile));
+      let ended = false;
+      void check.then(() => {
+        ended = true;
+      });
+      // The check asks the agent to stop as soon as it has its answer, and then waits for it.
+      await until(() => vi.getTimerCount() === 2);
+      await vi.advanceTimersByTimeAsync(AGENT_EXIT_WAIT_MS - 1);
+      const early = { ended, running: isRunning(agentPid()), removals: runningAtRemoval.length };
+
+      // Act
+      await vi.advanceTimersByTimeAsync(1);
+      const [probe] = await check;
+
+      // Assert
+      expect({ early, answered: probe?.agentName, runningAtRemoval }).toEqual({
+        early: { ended: false, running: true, removals: 0 },
+        answered: 'Fake ACP agent',
+        runningAtRemoval: [false],
+      });
+    });
+
+    it('stops a running check when the office shuts down, and starts no other', async () => {
+      // Arrange
+      const runtime = watched();
+      const check = runtime.probe(agent({ FAKE_ACP_SILENT: '1' }));
+      await started();
+      const pid = agentPid();
+
+      // Act
+      await runtime.shutdown();
+      const stopped = { running: isRunning(pid), folders: folders() };
+      const [, failure] = await check;
+      const [, later] = await runtime.probe(agent({}));
+
+      // Assert
+      expect({ stopped, failure, later, pid: agentPid() }).toEqual({
+        stopped: { running: false, folders: [] },
+        failure: closing,
+        later: closing,
+        pid,
+      });
+    });
+
+    it('starts no agent for a check the office shut down on before it began', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      const check = runtime.probe(agent({ FAKE_ACP_SILENT: '1' }));
+
+      // Act
+      await runtime.stopChecks();
+      const [, failure] = await check;
+
+      // Assert
+      expect({ failure, folders: folders() }).toEqual({ failure: closing, folders: [] });
+    });
+
+    it('ends a terminal sign-in the office shut down on as it was starting', async () => {
+      // Arrange
+      const real = officeScratch();
+      const runtime: ACPAgentRuntime = newRuntime(undefined, ACPAgentRuntime, undefined, {
+        create: (kind) => {
+          void runtime.stopChecks();
+          return real.create(kind);
+        },
+        clear: () => real.clear(),
+        remove: (path) => real.remove(path),
+      });
+
+      // Act
+      const [, failure] = await runtime.authenticate(
+        fakeHarness({ FAKE_ACP_LOGIN_HANGS: '1' }),
+        'fake-login',
+      );
+
+      // Assert
+      expect({ failure, folders: folders() }).toEqual({
+        failure: new HarnessAuthenticationFailure('harness-1', 'The office is shutting down.'),
+        folders: [],
+      });
+    });
+
+    it('stops a running terminal sign-in when the office shuts down', async () => {
+      // Arrange
+      const log = join(office, 'folders.log');
+      const runtime = newRuntime();
+      const signIn = runtime.authenticate(
+        fakeHarness({ FAKE_ACP_LOGIN_HANGS: '1', FAKE_ACP_FOLDER_LOG: log }),
+        'fake-login',
+      );
+      await until(() => existsSync(log));
+
+      // Act
+      await runtime.stopChecks();
+      const [, failure] = await signIn;
+
+      // Assert
+      expect({ failure, folders: folders() }).toEqual({
+        failure: new HarnessAuthenticationFailure('harness-1', 'The office is shutting down.'),
+        folders: [],
+      });
+    });
+  });
+
+  describe('what a harness is told to read for a check or a sign-in', () => {
+    let log: string;
+
+    beforeEach(() => {
+      log = join(office, 'folders.log');
+    });
+
+    const told = () =>
+      readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).projectSettings ?? 'all');
+
+    /** A harness declared with this command; what runs in its place is the fake agent. */
+    function declared(command: string, args: string[] = ['acp']) {
+      const harness = aHarness({
+        launch: { kind: 'command', command, args },
+        env: { FAKE_ACP_FOLDER_LOG: log },
+      });
+      const launches = mock<LaunchResolver>({
+        resolve: () => ({ command: process.execPath, args: [FIXTURE], env: harness.env }),
+      });
+      return { harness, runtime: newRuntime(undefined, ACPAgentRuntime, launches) };
+    }
+
+    it.each([
+      ['opencode', ['acp']],
+      ['/home/ada/.opencode/bin/opencode', ['acp']],
+      ['C:\\tools\\opencode.cmd', ['acp']],
+      ['npx', ['-y', 'opencode-ai@1.2.10', 'acp']],
+    ])('leaves project settings unread for a check and a sign-in of %s', async (command, args) => {
+      // Arrange
+      const { harness, runtime } = declared(command, args);
+
+      // Act
+      const [probe] = await runtime.probe(harness);
+      await runtime.authenticate(harness, 'fake-login');
+
+      // Assert
+      expect({ agent: probe?.agentName, told: told() }).toEqual({
+        agent: 'Fake ACP agent',
+        told: ['1', '1'],
+      });
+    });
+
+    it('leaves a task’s session of the same harness reading them', async () => {
+      // Arrange
+      const { harness, runtime } = declared('opencode');
+
+      // Act
+      await opened(runtime, harness);
+
+      // Assert
+      expect(told()).toEqual(['all']);
+    });
+
+    it.each(['goose', 'my-opencode-wrapper', 'opencode.d/agent'])(
+      'tells another harness (%s) nothing of the kind',
+      async (command) => {
+        // Arrange
+        const { harness, runtime } = declared(command);
+
+        // Act
+        await runtime.probe(harness);
+
+        // Assert
+        expect(told()).toEqual(['all']);
+      },
+    );
+  });
+
   describe('error handling', () => {
     it('reports a harness that needs a sign-in', async () => {
       const runtime = newRuntime();
@@ -1657,7 +1974,7 @@ describe('ACPAgentRuntime', () => {
       const [, failure] = await runtime.authenticate(fakeHarness(), 'fake-bare-login');
 
       expect(failure).toEqual(
-        new HarnessAuthenticationFailure('harness-1', 'The agent stopped (exit code null).'),
+        new HarnessAuthenticationFailure('harness-1', 'The sign-in was not finished in time.'),
       );
     });
 

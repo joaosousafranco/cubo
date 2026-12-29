@@ -183,6 +183,7 @@ export class FakeAgentRuntime implements AgentRuntime {
   });
   authenticated: string[] = [];
   shutDown = false;
+  checksStopped = false;
 
   /** Keeps a session opening until the test ends it, as an agent slow to start one does. */
   holdOpen = false;
@@ -257,6 +258,10 @@ export class FakeAgentRuntime implements AgentRuntime {
     this.signedOut.push(harness.id);
     this.signIns[harness.id] = Ok({ state: 'signedOut', accounts: [], canSignOut: true });
     return Ok(undefined);
+  }
+
+  async stopChecks(): Promise<void> {
+    this.checksStopped = true;
   }
 
   async shutdown(): Promise<void> {
