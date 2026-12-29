@@ -15,6 +15,7 @@ import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import { ToolVersionTexts } from '@cubo/contract/kernel/ToolsForScripts';
 import { Transcript } from '@cubo/contract/kernel/Transcript';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { AccessRefusalCheck } from '../src/domain/models/AccessRefusalCheck';
 import { AgentManifest } from '../src/domain/models/AgentManifest';
 import { AgentTypeRules } from '../src/domain/models/AgentTypeRules';
@@ -74,6 +75,7 @@ import { Repeat } from '../src/domain/models/Repeat';
 import { RepositorySkills } from '../src/domain/models/RepositorySkills';
 import { RequestKinds } from '../src/domain/models/RequestKinds';
 import { Review } from '../src/domain/models/Review';
+import { ReviewRedaction } from '../src/domain/models/ReviewRedaction';
 import { Rewind } from '../src/domain/models/Rewind';
 import { RuleMatching } from '../src/domain/models/RuleMatching';
 import { RuleReviewing } from '../src/domain/models/RuleReviewing';
@@ -138,7 +140,7 @@ export class TestModels {
   readonly typeIdentityReading = new TypeIdentityReading(this.oracleText);
   readonly agentTypeRules = new AgentTypeRules(this.typeIdentityReading, this.officeTools);
   readonly appInput = new AppInput();
-  readonly appRules = new AppRules(this.skillFiles, this.appInput);
+  readonly appRules = new AppRules(this.skillFiles, this.appInput, new WrittenOutTexts());
   readonly browser = new Browser();
   readonly fingerprint = new Fingerprint();
   readonly builtInAgentTypes = new BuiltInAgentTypes(this.fingerprint);
@@ -217,10 +219,15 @@ export class TestModels {
   readonly review = new Review();
   readonly rewind = new Rewind();
   readonly commandReadings = new CommandReadings();
+  readonly ruleReviewing = new RuleReviewing(
+    this.payloadSecrets,
+    new ReviewRedaction(this.payloadSecrets, new WrittenOutTexts()),
+  );
   readonly ruleMatching = new RuleMatching(
     new CommandLine(),
     this.commandReadings,
     this.requestKinds,
+    this.ruleReviewing,
   );
   readonly settingsRules = new SettingsRules();
   readonly skillAdvice = new SkillAdvice();
@@ -241,7 +248,6 @@ export class TestModels {
   readonly wav = new Wav();
   readonly workshopRules = new WorkshopRules(this.permissionPolicy, this.skillFiles);
   readonly worktreeNames = new WorktreeNames();
-  readonly ruleReviewing = new RuleReviewing(this.payloadSecrets);
   readonly exactRequests = new ExactRequests(
     this.ruleReviewing,
     this.payloadSecrets,

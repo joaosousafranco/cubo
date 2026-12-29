@@ -62,7 +62,7 @@ export function AppShell() {
     <AttentionProvider>
       <FloorDoorsProvider>
         <RememberFloor />
-        <div className="flex h-dvh flex-col bg-background text-foreground">
+        <div className="flex h-dvh flex-col overflow-clip bg-background text-foreground">
           <AppBar />
           {connection === 'offline' && (
             <p
@@ -77,7 +77,8 @@ export function AppShell() {
           <UpdateBar />
           <div className="relative flex min-h-0 flex-1">
             {hasFloors && <Elevator collapsible className="hidden lg:flex" />}
-            <div className="relative flex min-w-0 flex-1 overflow-hidden">
+            {/* Clipped, not hidden: an app’s page in the dock could scroll a hidden box, and its Run buttons with it. */}
+            <div className="relative flex min-w-0 flex-1 overflow-clip">
               <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
                 <Outlet />
               </main>

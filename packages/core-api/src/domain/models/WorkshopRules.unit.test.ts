@@ -145,7 +145,7 @@ describe('WorkshopRules', () => {
     expect(answers).toEqual([true, true, true, false, false, false]);
   });
 
-  it('lets the agent read and write in its folder, and refuses anything else', () => {
+  it('lets the agent read, and write its draft, and refuses anything else', () => {
     // Act
     const answers = [
       models.workshopRules.workshopDecision(
@@ -183,7 +183,7 @@ describe('WorkshopRules', () => {
     // Assert
     expect(
       answers.map((answer) => (answer.outcome === 'selected' ? answer.optionId : 'cancelled')),
-    ).toEqual(['yes', 'yes', 'no', 'no', 'yes', 'no']);
+    ).toEqual(['yes', 'yes', 'no', 'no', 'no', 'no']);
   });
 
   it('refuses a write part of which was not read', () => {
@@ -203,15 +203,53 @@ describe('WorkshopRules', () => {
   });
 
   it.each([
-    ['inside the folder', ['/w/1/AGENT.md'], ['/w/1/b.md'], 'yes'],
-    ['outside it', ['/w/1/AGENT.md'], ['/home/me/AGENT.md'], 'no'],
-    ['with no path of its own', undefined, ['/w/1/AGENT.md'], 'no'],
-  ])('answers a move that sends a file %s', (_case, paths, destinations, optionId) => {
+    ['/w/1', '/w/1/AGENT.md'],
+    ['C:\\w\\1', 'C:\\w\\1\\AGENT.md'],
+    ['C:\\w\\1', 'C:\\w\\1/AGENT.md'],
+  ])('lets the agent of the workshop in %s write %s', (folder, path) => {
+    // Act
+    const answer = models.workshopRules.workshopDecision(
+      { toolKind: 'edit', paths: [path], options: OPTIONS },
+      folder,
+      'agentType',
+    );
+
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId: 'yes' });
+  });
+
+  it.each([
+    '/w/1',
+    '/w/1/SKILL.md',
+    '/w/1/agent.md',
+    '/w/1/notas/AGENT.md',
+    '/w/1//AGENT.md',
+    '/w/1/AGENT.md/',
+    '/w/1/.git/config',
+    '/w/1/.claude/settings.json',
+    '/w/1/.mcp.json',
+  ])('refuses a write of %s', (path) => {
+    // Act
+    const answer = models.workshopRules.workshopDecision(
+      { toolKind: 'edit', paths: ['/w/1/AGENT.md', path], options: OPTIONS },
+      '/w/1',
+      'agentType',
+    );
+
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
+  });
+
+  it.each([
+    ['its draft onto itself', ['/w/1/AGENT.md'], ['/w/1/AGENT.md']],
+    ['another file onto its draft', ['/w/1/b.md'], ['/w/1/AGENT.md']],
+    ['its draft, with no destination read', ['AGENT.md'], undefined],
+  ])('refuses a move of %s', (_case, paths, destinations) => {
     // Arrange
     const request = {
       toolKind: 'move' as const,
-      ...(paths ? { paths } : {}),
-      destinations,
+      paths,
+      ...(destinations ? { destinations } : {}),
       options: OPTIONS,
     };
 
@@ -219,7 +257,23 @@ describe('WorkshopRules', () => {
     const answer = models.workshopRules.workshopDecision(request, '/w/1', 'agentType');
 
     // Assert
-    expect(answer).toEqual({ outcome: 'selected', optionId });
+    expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
+  });
+
+  it('refuses an edit that sends content to another file than its draft', () => {
+    // Arrange
+    const request = {
+      toolKind: 'edit' as const,
+      paths: ['/w/1/AGENT.md'],
+      destinations: ['/w/1/b.md'],
+      options: OPTIONS,
+    };
+
+    // Act
+    const answer = models.workshopRules.workshopDecision(request, '/w/1', 'agentType');
+
+    // Assert
+    expect(answer).toEqual({ outcome: 'selected', optionId: 'no' });
   });
 
   it.each([
@@ -272,7 +326,7 @@ describe('WorkshopRules', () => {
   it.each([
     ['its size alone', ['/w/1/AGENT.md'], true, true],
     ['its size, with no file read', undefined, true, true],
-    ['a file outside the folder', ['/elsewhere/a'], true, false],
+    ['a file that is not its draft', ['/w/1/b.md'], true, false],
     ['nothing unread', ['/w/1/AGENT.md'], undefined, false],
   ])('knows a write refused for %s', (_case, paths, partlyUnread, expected) => {
     // Arrange
@@ -288,6 +342,17 @@ describe('WorkshopRules', () => {
 
     // Assert
     expect(answer).toBe(expected);
+  });
+
+  it('knows a move is refused for what it is, whatever was not read', () => {
+    // Arrange
+    const request = { toolKind: 'move' as const, partlyUnread: true as const, options: OPTIONS };
+
+    // Act
+    const answer = models.workshopRules.unreadOnly(request, '/w/1', 'agentType');
+
+    // Assert
+    expect(answer).toBe(false);
   });
 
   it('refuses a write that reports no location, whatever its change or input names', () => {

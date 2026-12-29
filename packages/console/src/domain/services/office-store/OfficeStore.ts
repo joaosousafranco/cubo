@@ -50,7 +50,8 @@ export type TerminalOutput = { readonly seq: number; readonly data: string };
 
 type TerminalListener = (output: TerminalOutput) => void;
 
-type RefusalListener = (failure: OfficeFailure) => void;
+/** Hears why the office refused a command, and the app the command was about when it was about one. */
+type RefusalListener = (failure: OfficeFailure, appId?: string) => void;
 
 /**
  * What this page tells the person about pairing: a quiet banner when the office does not hold its key (so approvals will
@@ -198,7 +199,8 @@ export class OfficeStore {
     name: N,
     input: CommandInput<N>,
   ): Promise<Result<unknown, OfficeFailure>> => {
-    return this.told(await this.client.command(name, input));
+    const appId = 'appId' in input && typeof input.appId === 'string' ? input.appId : undefined;
+    return this.told(await this.client.command(name, input), appId);
   };
 
   /** The user lets an agent's proposal for an automation take effect, with the event types they chose. */
@@ -215,12 +217,12 @@ export class OfficeStore {
     this.told(await this.client.declineEventProposal(proposalId));
 
   /** What the person asked for, told to every refusal listener when the office refuses it. */
-  private told<T>(outcome: Result<T, OfficeFailure>): Result<T, OfficeFailure> {
+  private told<T>(outcome: Result<T, OfficeFailure>, appId?: string): Result<T, OfficeFailure> {
     const result = this.noticed(outcome);
     const [, failure] = result;
     // The dialog speaks for a refusal for want of the key; a toast on top of it would say the same twice.
     if (failure && failure.view.name !== CONSOLE_KEY_REQUIRED)
-      for (const listener of this.refusalListeners) listener(failure);
+      for (const listener of this.refusalListeners) listener(failure, appId);
     return result;
   }
 

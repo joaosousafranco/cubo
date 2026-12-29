@@ -9,10 +9,15 @@ import { OfficeSelectors } from './OfficeSelectors';
 import { PersonBubbles } from './PersonBubbles';
 import { PersonContexts } from './PersonContexts';
 import { Review } from './Review';
+import { SentenceRules } from './SentenceRules';
 import { TaskTree } from './TaskTree';
 
 const selectors = new OfficeSelectors(new TaskStates());
-const attention = new Attention(selectors, new Review(new TaskStates()));
+const attention = new Attention(
+  selectors,
+  new Review(new TaskStates()),
+  new SentenceRules(selectors),
+);
 const livingFloor = new LivingFloor(selectors);
 const personBubbles = new PersonBubbles(
   selectors,

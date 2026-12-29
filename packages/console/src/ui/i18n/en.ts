@@ -267,6 +267,14 @@ export const en = {
     decline: 'Decline',
     cut_one: '… (cut: {{count}} more character)',
     cut_other: '… (cut: {{count}} more characters)',
+    cutDenyOnly: 'This request is too long to show in full, so it cannot be allowed.',
+    unreadDenyOnly: 'This request was not read in full, so it cannot be allowed.',
+    middleLeftOut_one:
+      'Too long to show whole: {{count}} character is left out of the middle of the text.',
+    middleLeftOut_other:
+      'Too long to show whole: {{count}} characters are left out of the middle of the text.',
+    cutMiddle_one: '… (cut here: {{count}} character left out of the middle) …',
+    cutMiddle_other: '… (cut here: {{count}} characters left out of the middle) …',
     compaction: {
       sized: 'Cubo compacted the context: {{before}} → {{after}}',
       done: 'Cubo compacted the context',
@@ -438,7 +446,7 @@ export const en = {
       worktreeInPlace:
         'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
       workshopWriteRefused:
-        'Cubo refused a change the agent asked for: a workshop only lets it write a file that Cubo can see is in the workshop’s own folder.',
+        'Cubo refused a change the agent asked for: a workshop only lets it write its draft file, and never move a file.',
       workshopWriteRefusedSize:
         'Cubo refused a change the agent asked for: it was too large for Cubo to read in full.',
       accessCancelled:
@@ -719,6 +727,7 @@ export const en = {
     officeHarness: 'The office asks through',
     officeHarnessHint:
       'The harness the office uses to pick the agent type for a task, name it and seat new hires. It only answers; it never changes anything.',
+    officeHarnessRulesHint: 'It also checks your rules in your own words.',
   },
   living: {
     wall: 'The wall',
@@ -1844,7 +1853,16 @@ export const en = {
       notStarted: 'Its lead did not start: the office could not start its task.',
       notStartedBecause: 'Its lead did not start: {{detail}}',
     },
-    by: { you: 'you', tool: 'a person', automation: 'an automation' },
+    by: { you: 'you', page: 'the app’s page', tool: 'a person', automation: 'an automation' },
+    refusal: {
+      limit: 'The limit “{{limit}}” refused it, so nothing started.',
+      officeAddress: 'The command names the office’s own address, so nothing started.',
+    },
+    pageRefused: 'The page asked to run “{{command}}”. {{why}}',
+    dismissNote: 'Dismiss note',
+    updated: 'This app was updated.',
+    removed: 'This app was removed.',
+    loadUpdate: 'Load new version',
     ok: 'Succeeded',
     failed: 'Failed',
     never: 'Not run yet.',
@@ -2043,6 +2061,12 @@ export const en = {
     },
   },
   playbookRoom: {
+    refusedByLimit: '“{{check}}” was refused by the limit “{{limit}}”.',
+    refusedByAddress: '“{{check}}” was refused: its command names the office’s own address.',
+    blockedRefused_one:
+      'The gate of “{{title}}” has not passed: the office refused to run the check {{checks}}. The work waits for you.',
+    blockedRefused_other:
+      'The gate of “{{title}}” has not passed: the office refused to run the checks {{checks}}. The work waits for you.',
     title: 'Playbook: {{title}}',
     steps: 'Steps of {{title}}',
     byYou: 'moved on by you',
@@ -2263,6 +2287,77 @@ export const en = {
     readOnly: 'Read-only: a registry brings it. Turn the registry off on this floor to hide it.',
     loadingText: 'Loading {{id}}…',
     textFailed: 'Could not load {{id}}.',
+  },
+  sentenceRules: {
+    heading: 'Rules in your own words',
+    hint: 'A reviewer reads each request against these rules, then asks you or blocks it.',
+    notABoundary:
+      'A model can be talked round, so a “Block” rule in your own words is a help, not a security boundary. For what must never happen, use a limit.',
+    unseen:
+      'Your harness doesn’t ask before some actions in this run mode, so these rules can’t see them.',
+    add: 'Add a rule in your own words',
+    addButton: 'Add',
+    rule: 'Rule',
+    placeholder: 'Ask me before…',
+    examples: 'Examples:',
+    example: {
+      email: 'Ask me before sending an email to anyone outside the team',
+      delete: 'Block deleting folders outside the task folder',
+      publish: 'Ask me before anything is pushed or published',
+      money: 'Ask me before anything that spends money',
+    },
+    outcome: 'What the rule does',
+    outcomeOf: 'What “{{rule}}” does',
+    ask: 'Ask me',
+    block: 'Block',
+    tooShort: 'Write the rule as a full sentence.',
+    tooLong: 'A rule in your own words has at most {{max}} characters.',
+    empty: 'No rules yet. The run mode decides alone.',
+    notInForce: 'Not in force',
+    notInForceHint: 'The office doesn’t check these rules. You can remove them.',
+  },
+  ruleReview: {
+    name: 'Rule reviewer',
+    checking: 'Checking your rules…',
+    verdict: {
+      none: 'No rule applied.',
+      ask: 'Your rule says to ask you.',
+      block: 'Your rule blocked this.',
+    },
+    yourRule: 'Your rule:',
+    reviewerWrote: 'The reviewer wrote:',
+    reasonWithheld: 'Reason withheld: it quoted the action.',
+    couldNotDecide: 'The rule reviewer could not decide:',
+    mayApply: 'May fall under your rule:',
+    unchecked: 'These Block rules were not fully checked for this request:',
+    confirm: {
+      question: 'Allow although these rules were not fully checked?',
+      cancel: 'Cancel',
+      allow: 'Allow anyway',
+    },
+    uncheckedCard:
+      'These Block rules were not fully checked for this request, and could have refused it:',
+    cause: {
+      timeout: 'it took too long.',
+      cancelled: 'the check was stopped.',
+      error: 'the check failed.',
+      signIn: 'sign in to your harness.',
+      unreadable: 'its answer could not be read.',
+      budget: 'this task has used all its checks. Every request now asks you.',
+      tooLong: 'the request is too long to be checked.',
+      missing: 'what would run did not reach the office.',
+      hidden: 'no rule applied to what was sent, and part of the request was hidden from it.',
+      harness: 'this harness does not tell the office enough to check.',
+      webAction: 'actions on web pages are not checked yet.',
+      changed: 'what the request is about kept changing while it was checked.',
+      unclear: 'it could not tell what the action does.',
+      invisible: 'the request holds characters that show nothing or reorder text.',
+      password: 'it may hold a password, so it was left to you.',
+    },
+    noModel: 'no model was asked',
+    defaultModel: 'default model',
+    seconds: '{{seconds}} s',
+    again: 'an earlier answer used again',
   },
   rules: {
     about:
@@ -2574,6 +2669,7 @@ export const en = {
       tabs: 'App tabs',
       global: 'Global',
       none: 'No apps on {{floor}} yet. Create one in Library › Apps; a global app shows here on every floor.',
+      removed: '“{{title}}” was removed.',
     },
     people: {
       title: 'People',
@@ -2840,6 +2936,9 @@ export const en = {
     playbook: {
       yourStep: '“{{playbook}}” is at your step: {{step}}',
       blocked: '“{{playbook}}” is stuck at “{{step}}”: its gate kept failing',
+      blockedRefused_one: '“{{playbook}}” is stuck at “{{step}}”: the check {{checks}} was refused',
+      blockedRefused_other:
+        '“{{playbook}}” is stuck at “{{step}}”: the checks {{checks}} were refused',
       done: '“{{playbook}}” is done',
     },
     taskFailed: '“{{title}}” failed',
@@ -3040,14 +3139,19 @@ export const en = {
     waiting: 'waiting {{minutes}} min',
     waitingNow: 'just now',
     allowAll: 'Allow all',
+    allowOthers: 'Allow the others',
+    cutSome_one:
+      '{{count}} of these requests is too long to show in full, so it cannot be allowed.',
+    cutSome_other:
+      '{{count}} of these requests are too long to show in full, so they cannot be allowed.',
     allow: 'Allow',
     partlyUnread:
-      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
+      'Part of this request was not read: it was too long, nested too deeply or held too many values. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
     otherTitle:
       'One of your rules has this title, but the agent asked under another one, so the rule does not cover this request.',
     always: 'Always on this floor',
     alwaysHint:
-      'Allows this very request from now on: the same title, text, kind, tool input and files. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
+      'Allows this very request from now on: the same title, text, kind, tool input and files. A command’s description and time limit may differ. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
     denyAll: 'Deny all',
     chooseOnCard: 'There is more than one way to allow this: open the task and choose.',
     deny: 'Deny',
@@ -3095,6 +3199,10 @@ export const en = {
       'Not approved: the plan changed, so nothing ran. Read the card as it is now and approve again; if it looks the same, reload the page.',
     ProposalRefusal_key:
       'Not approved: the office cannot read its proposal key, so it cannot check this plan. Nothing changed. Restart Cubo; if this goes on, check the file global/proposal-key in its data folder.',
+    FloorRuleLimitFailure: 'A floor has at most {{limit}} rules in your own words.',
+    OfficeRuleLimitFailure: 'The office keeps at most {{limit}} rules of its own.',
+    SentenceMarksFailure:
+      'A rule in your own words may not hold control characters or characters that change the direction of text.',
     SpecPicksNeededFailure:
       'Changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
     SpecPicksNeededFailure_one:

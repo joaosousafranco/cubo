@@ -3,6 +3,7 @@ import { TestModels } from '../../../test/TestModels';
 import { BUILT_IN_RULES, type Rule } from '../../domain/models/Rule';
 import type { AgentPermissionRequest } from '../../domain/models/Task';
 
+import { MAX_NAMED_VALUES } from '../acp-nested-input/NestedInput';
 import { ACPTranslation } from './ACPTranslation';
 
 const models = new TestModels();
@@ -641,6 +642,76 @@ describe('ACPTranslation', () => {
       // Assert
       expect(kept).toBe(digest);
     });
+
+    it.each<[string, unknown, readonly string[], readonly string[] | undefined]>([
+      [
+        'a list of edits',
+        { edits: [{ path: '/w/a' }, { file_path: '/w/b' }] },
+        ['/w/a', '/w/b'],
+        undefined,
+      ],
+      ['an input that is a list', [{ path: '/w/a' }], ['/w/a'], undefined],
+      ['a group', { change: { target: { paths: ['/w/a', '/w/b'] } } }, ['/w/a', '/w/b'], undefined],
+      ['a nested move', { moves: [{ path: '/w/a', new_path: '/w/b' }] }, ['/w/a'], ['/w/b']],
+    ])('takes the paths named inside %s', (_case, rawInput, paths, destinations) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', rawInput },
+        options: [],
+      });
+
+      // Assert
+      expect({ paths: request.paths, destinations: request.destinations }).toEqual({
+        paths,
+        destinations,
+      });
+    });
+
+    it('reads no path inside a text', () => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          rawInput: { edits: '[{"path":"/w/a"}]', changes: ['path: /w/b'] },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toBeUndefined();
+    });
+
+    it.each([
+      ['edit', MAX_NAMED_VALUES, true],
+      ['delete', MAX_NAMED_VALUES, true],
+      ['move', MAX_NAMED_VALUES, true],
+      ['edit', MAX_NAMED_VALUES - 3, undefined],
+      ['execute', MAX_NAMED_VALUES, undefined],
+      ['other', MAX_NAMED_VALUES, true],
+    ] as const)(
+      'marks an %s request whose input holds %i more values than the paths it names: %s',
+      (kind, more, partlyUnread) => {
+        // Act: the input, its path, its list and the list's values.
+        const request = translation.permissionRequestFrom({
+          sessionId: 's1',
+          toolCall: {
+            toolCallId: 't1',
+            kind,
+            rawInput: { path: '/w/a', lines: Array.from({ length: more }, () => 1) },
+          },
+          options: [],
+        });
+
+        // Assert
+        expect({ paths: request.paths, partlyUnread: request.partlyUnread }).toEqual({
+          paths: ['/w/a'],
+          partlyUnread,
+        });
+      },
+    );
 
     it('takes no path from an input key that names none', () => {
       // Act
@@ -1984,6 +2055,7 @@ describe('ACPTranslation, how a tool’s input is written on the card', () => {
       true,
       JSON.stringify(rawInput, null, 2).length - 1999,
     ]);
+    expect(request.wholeDetail).toBe(JSON.stringify(rawInput, null, 2));
   });
 
   it('says nothing of a cut for a text shown whole', () => {
@@ -1992,6 +2064,7 @@ describe('ACPTranslation, how a tool’s input is written on the card', () => {
 
     // Assert
     expect(request).not.toHaveProperty('detailCut');
+    expect(request).not.toHaveProperty('wholeDetail');
   });
 });
 
@@ -2128,5 +2201,44 @@ describe('ACPTranslation, a card asked by its id alone', () => {
 
     // Assert
     expect([typeof digests[0], digests[1]]).toEqual(['string', digests[0]]);
+  });
+});
+
+describe('ACPTranslation, a request that says no kind, under a path limit', () => {
+  const matching = new TestModels().ruleMatching;
+  const limit: Rule = {
+    id: 'secrets',
+    kind: 'limit',
+    title: 'Secrets',
+    text: '**/.env',
+    limitOn: 'path',
+    builtIn: false,
+    createdAt: '2026-12-12T10:00:00.000Z',
+  };
+  const withInput = { rawInput: { path: '/work/.env', content: 'x' } };
+  const withDiff = {
+    content: [{ type: 'diff' as const, path: '/work/.env', oldText: 'a', newText: 'b' }],
+  };
+
+  it.each<[string, Partial<acp.ToolCallUpdate>]>([
+    ['no kind and an input', withInput],
+    ['no kind and a diff', withDiff],
+    ['a null kind and an input', { kind: null, ...withInput }],
+    ['a null kind and a diff', { kind: null, ...withDiff }],
+  ])('is refused with %s', (_, toolCall) => {
+    // Arrange
+    const params = {
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1', locations: [{ path: '/work/.env' }], ...toolCall },
+      options: [],
+    };
+    const request = translation.permissionRequestFrom(params);
+    const reviewInput = translation.reviewInputFrom(params);
+
+    // Act
+    const broken = matching.brokenLimit([limit], { ...request, reviewInput }, '/work');
+
+    // Assert
+    expect(broken?.id).toBe('secrets');
   });
 });

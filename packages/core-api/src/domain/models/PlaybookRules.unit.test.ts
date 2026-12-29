@@ -2,6 +2,7 @@ import { TestModels } from '../../../test/TestModels';
 import { BUILT_IN_AGENT_TYPES } from './BuiltInAgentTypes';
 import { BUILT_IN_PLAYBOOKS } from './BuiltInPlaybooks';
 import { InvalidPlaybookFailure } from './InvalidPlaybookFailure';
+import { OfficeAddressRefusedFailure } from './OfficeAddressRefusedFailure';
 import { AUTO_PLAYBOOK, MAX_HANDOVER, MAX_PLAYBOOK_TEXT } from './Playbook';
 
 const models = new TestModels();
@@ -319,6 +320,16 @@ describe('PlaybookRules', () => {
       message:
         'You sent “Reproduce” back, with 1 more tries at its gate. It stopped at:\nred\n\nFix it, then end your turn again.',
     });
+  });
+
+  it('tells the person a refused check is sent back to that the office’s own address stopped it', () => {
+    // Act
+    const message = models.playbookRules.sentBackAgainMessage(STARTED, '✗ Ping', [
+      { check: 'Ping', why: { kind: 'officeAddress' } },
+    ]);
+
+    // Assert
+    expect(message).toContain(`✗ Ping\n“Ping”: ${new OfficeAddressRefusedFailure().explanation}`);
   });
 
   it('is for any floor, git repositories only, or plain folders only', () => {

@@ -1,3 +1,4 @@
+import { MISLEADING_IN_NAMES } from '@cubo/contract/kernel/PlainTexts';
 import type { LimitTarget, RuleKind, SentenceOutcome } from '@cubo/contract/kernel/Rules';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -6,11 +7,14 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesRepository } from '../../../repositories/rules-repository/RulesRepository';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { FloorRuleLimitFailure } from '../../models/FloorRuleLimitFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeAddresses } from '../../models/OfficeAddresses';
 import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
+import { OfficeRuleLimitFailure } from '../../models/OfficeRuleLimitFailure';
+import type { ReviewInput } from '../../models/ReviewInput';
 import {
   BUILT_IN_RULES,
   MAX_RULES,
@@ -23,6 +27,7 @@ import {
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleMatching } from '../../models/RuleMatching';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
+import { SentenceMarksFailure } from '../../models/SentenceMarksFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   CommandWords,
@@ -86,8 +91,8 @@ export class RulesService implements LimitKeeper {
   private readonly records = new Map<string, Rule>();
   private changes = 0;
   /**
-   * No permission request is checked against sentence rules yet, so none is saved: nobody may believe one works. The
-   * change that makes the permission desk check them removes this and `unchecked`.
+   * The switch for rules written as sentences. Off, none is saved, no request is checked against one a rules file holds,
+   * and the console shows nothing of them but how to remove it. Turning them on removes this and `unchecked`.
    */
   protected readonly sentenceRulesEnforced: boolean = false;
 
@@ -175,8 +180,14 @@ export class RulesService implements LimitKeeper {
     return this.list().filter((rule) => this.ruleMatching.appliesTo(rule, place));
   }
 
+  /** Whether rules written as sentences are in force: the console shows them only then. */
+  checksSentences(): boolean {
+    return this.sentenceRulesEnforced;
+  }
+
   /** The sentence rules a task's requests are checked against. */
   sentenceRulesFor(place: RulePlace): readonly Rule[] {
+    if (!this.sentenceRulesEnforced) return [];
     return this.forPlace(place).filter((rule) => rule.kind === 'sentence');
   }
 
@@ -191,7 +202,9 @@ export class RulesService implements LimitKeeper {
    */
   async broken(
     task: Task,
-    request: PermissionRequest & CommandWords & Pick<NamedFiles, 'destinations'>,
+    request: PermissionRequest &
+      CommandWords &
+      Pick<NamedFiles, 'destinations'> & { readonly reviewInput?: ReviewInput },
     parent?: Task,
   ): Promise<Rule | undefined> {
     const rules = this.forPlace(task);
@@ -277,10 +290,12 @@ export class RulesService implements LimitKeeper {
     }
     const [text, invalid] = this.ruleMatching.ruleText(input);
     if (invalid) return Fail(invalid);
+    const misleading =
+      this.misleadingSentence(input.kind, text.text) ??
+      this.misleadingTitle(input.kind, text.title);
+    if (misleading) return Fail(misleading);
     if (this.list().filter((rule) => !rule.builtIn).length >= MAX_RULES) {
-      return Fail(
-        new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
-      );
+      return Fail(new OfficeRuleLimitFailure(MAX_RULES));
     }
     const crowded = input.kind === 'sentence' ? this.crowded(input.floorId) : undefined;
     if (crowded) return Fail(crowded);
@@ -304,6 +319,24 @@ export class RulesService implements LimitKeeper {
     };
     this.keep(rule);
     return Ok(rule);
+  }
+
+  /**
+   * Why a title someone wrote cannot be taken, if it could pass for something else. A rule made from a card carries the
+   * request's own title, which the console writes out as it does on the card.
+   */
+  private misleadingTitle(kind: RuleKind, title: string): InvalidRuleFailure | undefined {
+    if (kind === 'allow' || kind === 'exact' || !MISLEADING_IN_NAMES.test(title)) return undefined;
+    return new InvalidRuleFailure(
+      'A rule’s title may not hold control characters, line breaks or text-direction characters.',
+    );
+  }
+
+  /** A sentence may run over several lines; anything else that hides or turns text is refused, wherever it is. */
+  private misleadingSentence(kind: RuleKind, sentence: string): SentenceMarksFailure | undefined {
+    if (kind !== 'sentence' || !MISLEADING_IN_NAMES.test(sentence.replace(/[\t\n\r]+/g, ' ')))
+      return undefined;
+    return new SentenceMarksFailure();
   }
 
   /** Changes a rule; a built-in one's text is fixed, so only its switch changes. */
@@ -336,6 +369,11 @@ export class RulesService implements LimitKeeper {
       ...(outcome ? { outcome } : {}),
     });
     if (invalid) return Fail(invalid);
+    // Only a new title is asked: a rule that already has such a one can still be switched and changed.
+    const misleading =
+      (text.text === rule.text ? undefined : this.misleadingSentence(rule.kind, text.text)) ??
+      (text.title === rule.title ? undefined : this.misleadingTitle(rule.kind, text.title));
+    if (misleading) return Fail(misleading);
     const { floorId: _floorId, agentTypeId: _agentTypeId, off: _off, ...rest } = rule;
     const floorId = changes.floorId === null ? undefined : (changes.floorId ?? rule.floorId);
     const agentTypeId =
@@ -404,9 +442,7 @@ export class RulesService implements LimitKeeper {
     const there =
       floorId === undefined ? Math.max(0, ...perFloor.values()) : (perFloor.get(floorId) ?? 0);
     if (everywhere + there < MAX_SENTENCE_RULES_PER_FLOOR) return undefined;
-    return new InvalidRuleFailure(
-      `A floor has at most ${MAX_SENTENCE_RULES_PER_FLOOR} rules in your own words.`,
-    );
+    return new FloorRuleLimitFailure(MAX_SENTENCE_RULES_PER_FLOOR);
   }
 
   private keep(rule: Rule): void {

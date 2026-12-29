@@ -10,16 +10,50 @@ import type { ModelTier } from '@cubo/contract/kernel/Models';
 
 /** How long the reviewer has, from the question to its answer. */
 export const REVIEW_TIMEOUT_MS = 30_000;
-/** What a check that comes to no verdict becomes: the person is asked. */
-export const ON_REVIEW_FAILURE: 'ask' | 'dial' = 'ask';
+/**
+ * The office's own web tools that act on a page: their requests go to the person as not checked. Temporary, until what a
+ * page is read by can be trusted; take this list and its one use in `UncheckedRequests` out then.
+ */
+export const UNCHECKED_WEB_TOOLS: readonly string[] = [
+  'web_click',
+  'web_type',
+  'web_press',
+  'web_select',
+  'web_eval',
+];
+/** The office's web tools that go to an address, with the keys of their input that may hold it. */
+export const WEB_ADDRESS_KEYS: Readonly<Record<string, readonly string[]>> = {
+  web_open: ['address', 'url'],
+  web_go: ['to', 'url'],
+};
+/** What `web_go` takes in place of an address: each runs the page again, and whatever it was sent. */
+export const PAGE_STEPS: readonly string[] = ['back', 'forward', 'reload'];
+/** Names that servers and tools that drive a browser, or the whole screen, go by. */
+const BROWSERS =
+  'playwright|puppeteer|selenium|webdriver|chrome|stagehand|devtools|firefox|safari|computer[-_]?use';
+/** A server, or a tool, named like one that drives a browser: all of it is held, as the office knows none of them. */
+export const BROWSER_SERVER = new RegExp(`browser|${BROWSERS}|(?:^|[_.:/-])cdp(?![a-z])`, 'i');
+export const BROWSER_TOOL = new RegExp(`(?:^|[_.:/-])(?:browser|cdp|${BROWSERS})[_-]`, 'i');
+/** An address that only shows a page. Any other, `javascript:` among them, can act on the one that is open. */
+export const PAGE_ADDRESS = /^(https?:|about:blank$)/i;
+/** Harnesses that send too little of what they ask (a title or names alone) for it to be judged. */
+export const UNJUDGED_HARNESS_IDS: readonly string[] = ['gemini-cli'];
+/** A full text nested deeper than this, or holding more values than the next, is never judged. */
+export const MAX_REVIEW_NESTING = 64;
+export const MAX_REVIEW_VALUES = 10_000;
+/** How often a check is made again because what it was about changed meanwhile, before the person is asked. */
+export const MAX_REVIEW_LOOKS_AGAIN = 2;
 /** The tier of the office's harness the reviewer runs on. */
 export const REVIEW_TIER: ModelTier = 'standard';
 /** Rows never reviewed: reading changes nothing. */
 export const UNREVIEWED_ROWS: readonly ActionKind[] = ['read'];
-/** Review every row's requests, not only those the dial would let go: a block rule blocks on a row that asks too. */
-export const REVIEW_ONLY_GOING = false;
-/** Checks a task has before every further request just asks. */
+/**
+ * Checks a task has before every further request just asks: a task that repeats has as many for each of its runs, so it
+ * has no total.
+ */
 export const TASK_REVIEW_BUDGET = 200;
+/** How many checks of one task and its sub-tasks are asked at once; the rest wait their turn. */
+export const MAX_CHECKS_AT_ONCE = 3;
 /** Keys of a tool's input that only describe the call: they do not say what it does. */
 export const DESCRIPTION_KEYS: readonly string[] = ['description', 'command_description'];
 /** Keys of a tool's input that say where it runs: they do not say what it does. */
@@ -67,6 +101,35 @@ export const DESTINATION_KEYS: readonly string[] = [
 export const MOVE_DESTINATION_KEYS: readonly string[] = ['to', 'target'];
 /** Keys of a tool's input that hold the command of a request that runs one. */
 export const COMMAND_KEYS: readonly string[] = ['command', 'cmd', 'script', 'code'];
+/** The fields a command's arguments may be sent under, apart from the command itself. */
+export const ARGUMENT_KEYS: readonly string[] = [
+  'args',
+  'arguments',
+  'argv',
+  'flags',
+  'options',
+  'subcommand',
+];
+/**
+ * Variables of a program whose value no rule is likely to be about: keeping one from the model does not send the request
+ * to the person.
+ */
+export const HARMLESS_VARIABLES: readonly string[] = [
+  'CI',
+  'COLUMNS',
+  'FORCE_COLOR',
+  'LANG',
+  'LC_ALL',
+  'LINES',
+  'NO_COLOR',
+  'TERM',
+  'TZ',
+];
+/**
+ * Variables whose plain value is sent as it is: it says how a program runs, which a rule may well be about, and is no
+ * secret.
+ */
+export const SHOWN_VARIABLES: readonly string[] = ['NODE_ENV', 'PORT'];
 /** The same request of a task, under the same rules, is decided as it was. */
 export const REUSE_DECISIONS = true;
 /**

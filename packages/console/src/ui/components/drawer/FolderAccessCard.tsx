@@ -1,7 +1,7 @@
 import type { PermissionRequestView } from '@cubo/contract/contract/OfficeSnapshot';
 import { ACCESS_OPTIONS, type FolderAccessQuestion } from '@cubo/contract/kernel/FolderAccess';
 import { AlertTriangle, Check, Copy, FolderLock } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '../primitives/button';
@@ -26,11 +26,14 @@ export function FolderAccessCard({
   request,
   access,
   personName,
+  review,
   onAnswer,
 }: {
   request: PermissionRequestView;
   access: FolderAccessQuestion;
   personName: string;
+  /** What the rule reviewer said of the request, where it was checked. */
+  review?: ReactNode;
   onAnswer: (optionId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -51,6 +54,7 @@ export function FolderAccessCard({
       <p className="text-sm">
         {t(write ? 'drawer.access.introWrite' : 'drawer.access.intro', { folder: access.folder })}
       </p>
+      {review}
       <ul
         aria-label={t(write ? 'drawer.access.pathsWrite' : 'drawer.access.paths')}
         className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs"

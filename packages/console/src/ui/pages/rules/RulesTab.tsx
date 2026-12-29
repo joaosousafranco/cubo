@@ -6,7 +6,7 @@ import { Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
@@ -15,11 +15,15 @@ import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 import { Input } from '../../components/primitives/input';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
-import { NativeSelect } from '../../components/primitives/select';
 import { Switch } from '../../components/primitives/switch';
 import { Textarea } from '../../components/primitives/textarea';
+import { OUTCOME_LABELS } from '../../components/rules/outcomeLabels';
+import { Quoted } from '../../components/rules/Quoted';
 import { WorkshopsList } from '../../components/workshops/WorkshopsList';
+import { RuleScope } from './RuleScope';
+import { RuleScopeFields } from './RuleScopeFields';
 import { useRuleText } from './ruleText';
+import { SentenceRulesSection } from './SentenceRulesSection';
 
 type Draft = {
   readonly title: string;
@@ -107,11 +111,9 @@ function RuleForm({
   rule?: RuleView;
   onDone: () => void;
 }) {
-  const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const texts = useInjection(WrittenOutTexts);
-  const types = selectors.listedTypes(useSnapshot(), floor.id);
   const [draft, setDraft] = useState(() => draftOf(rule));
   const [saving, setSaving] = useState(false);
   const change = (changes: Partial<Draft>) => setDraft((now) => ({ ...now, ...changes }));
@@ -211,34 +213,12 @@ function RuleForm({
       {kind === 'allow' && (
         <p className="text-xs text-muted-foreground">{t('rules.byTitleHint')}</p>
       )}
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t('rules.floorScope')}
-          <NativeSelect
-            value={draft.everyFloor ? 'every' : 'this'}
-            onChange={(event) => change({ everyFloor: event.target.value === 'every' })}
-          >
-            <option value="this">
-              {t('rules.thisFloor')} · {floor.name}
-            </option>
-            <option value="every">{t('rules.everyFloor')}</option>
-          </NativeSelect>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t('rules.typeScope')}
-          <NativeSelect
-            value={draft.agentTypeId}
-            onChange={(event) => change({ agentTypeId: event.target.value })}
-          >
-            <option value="">{t('rules.everyType')}</option>
-            {types.map((type) => (
-              <option key={type.id} value={type.id}>
-                {type.title}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-      </div>
+      <RuleScopeFields
+        floor={floor}
+        everyFloor={draft.everyFloor}
+        agentTypeId={draft.agentTypeId}
+        onChange={change}
+      />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onDone}>
           {t('dialogs.cancel')}
@@ -248,28 +228,6 @@ function RuleForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-/** Where a rule applies and who made it, in a few words. */
-function RuleScope({ rule }: { rule: RuleView }) {
-  const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const type = rule.agentTypeId
-    ? snapshot.agentTypes.find((each) => each.id === rule.agentTypeId)
-    : undefined;
-  return (
-    <span className="flex flex-wrap items-center gap-1.5">
-      <Badge variant="outline">{rule.floorId ? t('rules.thisFloor') : t('rules.everyFloor')}</Badge>
-      <Badge variant="outline">{type?.title ?? rule.agentTypeId ?? t('rules.everyType')}</Badge>
-      <span className="text-xs text-muted-foreground">
-        {rule.builtIn
-          ? t('rules.builtIn')
-          : rule.proposedBy
-            ? t('rules.proposedBy', { name: rule.proposedBy.name })
-            : t('rules.byYou')}
-      </span>
-    </span>
   );
 }
 
@@ -377,8 +335,17 @@ function SuggestedRule({ rule }: { rule: RuleView }) {
       <p className="text-xs font-medium text-muted-foreground">
         {t('rules.suggested', { name: rule.proposedBy?.name ?? t('rules.colleague') })}
       </p>
-      <h3 className="font-medium">{title}</h3>
-      <p className="whitespace-pre-wrap text-sm">{texts.writtenOut(rule.text)}</p>
+      {rule.kind === 'sentence' ? (
+        <p className="text-sm">
+          <span className="font-medium">{t(OUTCOME_LABELS[rule.outcome ?? 'ask'])}: </span>
+          <Quoted text={rule.text} />
+        </p>
+      ) : (
+        <>
+          <h3 className="font-medium">{title}</h3>
+          <p className="whitespace-pre-wrap text-sm">{texts.writtenOut(rule.text)}</p>
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <RuleScope rule={rule} />
         <span className="ml-auto flex gap-2">
@@ -409,11 +376,12 @@ function SuggestedRule({ rule }: { rule: RuleView }) {
 export function RulesTab({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
+  const sentences = useInjection(SentenceRules);
   const [adding, setAdding] = useState<RuleKind | undefined>(undefined);
   const here = snapshot.rules.filter(
     (rule) => rule.floorId === undefined || rule.floorId === floor.id,
   );
-  const suggested = here.filter((rule) => rule.suggested);
+  const suggested = here.filter((rule) => sentences.waits(snapshot, rule));
   const { openDialog } = useDialogs();
   // A link may ask for one section (`?section=check`, from "Add checks"): the page opens scrolled to it.
   const [params] = useSearchParams();
@@ -441,6 +409,7 @@ export function RulesTab({ floor }: { floor: FloorView }) {
           ))}
         </ul>
       )}
+      <SentenceRulesSection floor={floor} />
       {SECTIONS.map((section) => {
         // What “Always” keeps sits with the allowed requests you type.
         const rules = here.filter(

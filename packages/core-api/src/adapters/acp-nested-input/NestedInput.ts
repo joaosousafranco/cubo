@@ -1,5 +1,7 @@
 /** The most levels of a tool's input that are written out as they stand: real inputs hold a handful. */
 export const MAX_NESTING = 64;
+/** The most values of a tool's input, lists and objects among them, that are searched for the files it names. */
+export const MAX_NAMED_VALUES = 10_000;
 
 type Held = { readonly value: unknown; readonly depth: number; readonly key?: string };
 
@@ -14,6 +16,32 @@ export class NestedInput {
   tooDeep(): boolean {
     for (const { value, depth } of this.walk())
       if (depth >= MAX_NESTING && this.isHolder(value)) return true;
+    return false;
+  }
+
+  /**
+   * What it gives under these keys, at any level of its lists and objects, one value or a list of them; never anything
+   * read out of a text. Only its first `MAX_NAMED_VALUES` values are searched, down to `MAX_NESTING` levels.
+   */
+  under(keys: readonly string[]): readonly unknown[] {
+    const found: unknown[] = [];
+    let searched = 0;
+    for (const { key, value, depth } of this.walk()) {
+      searched += 1;
+      if (searched > MAX_NAMED_VALUES) break;
+      if (key !== undefined && depth <= MAX_NESTING && keys.includes(key))
+        for (const each of [value].flat()) found.push(each);
+    }
+    return found;
+  }
+
+  /** Whether it holds more values than are searched for the files it names. */
+  tooMany(): boolean {
+    let searched = 0;
+    for (const _ of this.walk()) {
+      searched += 1;
+      if (searched > MAX_NAMED_VALUES) return true;
+    }
     return false;
   }
 

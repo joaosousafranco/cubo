@@ -1,6 +1,5 @@
 import type * as acp from '@agentclientprotocol/sdk';
-import { PayloadSecrets } from '../../domain/models/PayloadSecrets';
-import { RuleReviewing } from '../../domain/models/RuleReviewing';
+import { TestModels } from '../../../test/TestModels';
 import { MAX_REVIEW_INPUT } from '../../domain/models/RuleReviewPolicy';
 import { ACPToolCalls, REMEMBERED_CALLS } from './ACPToolCalls';
 
@@ -85,7 +84,7 @@ describe('ACPToolCalls', () => {
 
       // Act
       const { toolCall } = calls.completed({ toolCallId: 'call-1' });
-      const whole = new RuleReviewing(new PayloadSecrets()).saysWhatRuns({
+      const whole = new TestModels().ruleReviewing.saysWhatRuns({
         title: 'Edit files',
         content: toolCall.content ?? [],
         locations: toolCall.locations ?? [],

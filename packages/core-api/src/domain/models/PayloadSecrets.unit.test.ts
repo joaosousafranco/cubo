@@ -606,3 +606,18 @@ describe('PayloadSecrets, keys told from names by what they hold', () => {
     });
   });
 });
+
+describe('PayloadSecrets, tokens known by their start', () => {
+  it.each<[string, string]>([
+    ['a package registry’s', `npm_${'A1b2'.repeat(9)}`],
+    ['a code host’s', `glpat-${'A1b2'.repeat(5)}`],
+    ['a cloud key', `AIza${'A1b2'.repeat(8)}A1b`],
+    ['a payment key', `sk_live_${'A1b2'.repeat(6)}`],
+  ])('hides %s from any outside text', (_case, token) => {
+    // Act
+    const { text } = new PayloadSecrets().hide(`use ${token} now`, []);
+
+    // Assert
+    expect(text).toBe('use [hidden] now');
+  });
+});

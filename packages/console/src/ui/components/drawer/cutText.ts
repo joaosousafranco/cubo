@@ -1,8 +1,14 @@
 import type { TFunction } from 'i18next';
 
-/** A text the office cut, with what says how much was left off, in the reader's language. */
-export function cutText(t: TFunction, text: string, more?: number): string {
-  return more ? `${text}${t('drawer.cut', { count: more })}` : text;
+/**
+ * A text the office cut, with what says how much was left off, in the reader's language: after its end, or at `at` where
+ * what was left out is from its middle.
+ */
+export function cutText(t: TFunction, text: string, more?: number, at?: number): string {
+  if (!more) return text;
+  if (at === undefined) return `${text}${t('drawer.cut', { count: more })}`;
+  const marker = t('drawer.cutMiddle', { count: more });
+  return `${text.slice(0, at)}\n\n${marker}\n\n${text.slice(at)}`;
 }
 
 /** The most lines a title is drawn on; what follows stays on the last, its breaks marked. */

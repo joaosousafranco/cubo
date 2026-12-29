@@ -221,7 +221,15 @@ export class TerminalTools extends ToolFamily {
         ...parts,
       },
       ...(shown ? {} : { unread: true }),
+      // The screen moves on while a request is checked: what was judged may no longer be what is there.
+      again: () => this.onTab(tool, this.asItIs(open), parts),
     };
+  }
+
+  /** The tab as it is now; one that is gone runs no more. */
+  private asItIs(open: OwnTab): OwnTab {
+    const now = this.terminals.list().find((tab) => tab.id === open.id);
+    return { ...open, ...(now ?? { status: 'exited' }) };
   }
 
   private endOf(screen: string): string {

@@ -15,6 +15,11 @@ export type ReviewInput = {
   /** The files it names. */
   readonly locations?: readonly unknown[];
   /**
+   * The folder it would run in, where what it is given names none or only a relative `cwd`. Left out for what acts on
+   * something already open.
+   */
+  readonly folder?: string;
+  /**
    * What it would do depends on what stood there when it was asked (a page, a shell), which the same words do not say
    * again: a decision on it is never used for another request.
    */

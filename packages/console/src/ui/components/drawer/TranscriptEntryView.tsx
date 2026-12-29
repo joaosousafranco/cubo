@@ -1,5 +1,6 @@
 import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 import { LEFT_OUT_NOTICE } from '@cubo/contract/kernel/FolderAccess';
+import type { PermissionReview } from '@cubo/contract/kernel/RuleReview';
 import type { ColleagueOrigin, TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
@@ -27,10 +28,13 @@ import { useTranslation } from 'react-i18next';
 import { ColleagueMessages } from '../../../domain/models/ColleagueMessages';
 import { LineDiff } from '../../../domain/models/LineDiff';
 import { Repeats } from '../../../domain/models/Repeats';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { SentAttachments } from '../attachments/AttachmentChips';
 import { Markdown } from '../Markdown';
 import { cn } from '../primitives/utils';
+import { RuleReviewNote } from '../rules/RuleReviewNote';
 import { agentsName } from './answerLabel';
 import { cutText, oneLine } from './cutText';
 
@@ -252,12 +256,14 @@ function CompactionLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'co
 function DecidedLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'permission' }> }) {
   const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
+  const rules = useInjection(SentenceRules);
+  const inForce = useOfficeView((snapshot) => rules.inForce(snapshot));
   const answer = entry.outcome.endsWith('allowed') ? 'allow' : 'deny';
   const name = entry.optionName ?? '';
   // The floor director only answers questions, so their name marks one an older entry did not.
   const question = entry.question || Boolean(entry.answeredBy);
   const chosen = question ? texts.writtenOut(name) : agentsName(t, texts, answer, name);
-  return (
+  const line = (
     <p className="flex items-center gap-2 text-xs text-muted-foreground">
       <ShieldCheck className="size-3.5 shrink-0" />
       <span className="truncate">
@@ -275,6 +281,38 @@ function DecidedLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'permi
         {entry.answeredBy ? ` · ${t('drawer.answeredBy', { name: entry.answeredBy })}` : ''}
       </span>
     </p>
+  );
+  if (!inForce || !entry.review) return line;
+  return (
+    <div className="flex flex-col gap-1">
+      {line}
+      <ReviewedBy review={entry.review} rule={entry.reviewRule ?? entry.rule} />
+    </div>
+  );
+}
+
+/** The rule reviewer's part in a decided request: what it came to, and on which model, in how long. */
+function ReviewedBy({ review, rule }: { review: PermissionReview; rule?: string }) {
+  const { t, i18n } = useTranslation();
+  const texts = useInjection(WrittenOutTexts);
+  const seconds = new Intl.NumberFormat(i18n.language, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const asked =
+    review.harnessId === undefined && !review.cached
+      ? [t('ruleReview.noModel')]
+      : [
+          review.model ? oneLine(texts.writtenOut(review.model)) : t('ruleReview.defaultModel'),
+          review.cached
+            ? t('ruleReview.again')
+            : t('ruleReview.seconds', { seconds: seconds.format(review.ms / 1000) }),
+        ];
+  return (
+    <div className="ml-5 border-l-2 pl-3 text-xs text-muted-foreground">
+      <RuleReviewNote review={review} rule={rule} />
+      <p>{[t('ruleReview.name'), ...asked].join(' · ')}</p>
+    </div>
   );
 }
 

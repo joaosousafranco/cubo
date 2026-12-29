@@ -411,6 +411,8 @@ export const COMMANDS = {
         'A command’s input has no control characters.',
       )
       .optional(),
+    /** `PERSON_RUN_MARK` when the person started it with a click; anything else, or nothing, is not the person's. */
+    mark: z.string().max(40).optional(),
   }),
   'apps.ask': z.object({ appId: id, request: z.string().max(4000), floorId: id.optional() }),
   'apps.page': z.object({ appId: id }),

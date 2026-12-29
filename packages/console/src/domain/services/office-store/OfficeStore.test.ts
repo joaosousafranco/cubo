@@ -342,6 +342,24 @@ describe('OfficeStore', () => {
     expect({ results, heard }).toEqual({ results: [Fail(refused), Ok(null)], heard: [refused] });
   });
 
+  it('tells its refusal listeners which app a refused command was about', async () => {
+    // Arrange
+    const { client, store } = connectedStore();
+    client.commandResults['apps.remove'] = Fail(new OfficeFailure({ name: 'AppNotFoundFailure' }));
+    client.commandResults['floors.close'] = Fail(
+      new OfficeFailure({ name: 'FloorNotFoundFailure' }),
+    );
+    const heard: (string | undefined)[] = [];
+    store.subscribeRefusals((_failure, appId) => heard.push(appId));
+
+    // Act
+    await store.run('apps.remove', { appId: 'app-1' });
+    await store.run('floors.close', { floorId: 'floor-1' });
+
+    // Assert
+    expect(heard).toEqual(['app-1', undefined]);
+  });
+
   it('decides an agent’s proposal, telling the refusal listeners when the office refuses', async () => {
     // Arrange
     const { client, store } = connectedStore();

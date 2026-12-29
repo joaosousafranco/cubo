@@ -5,6 +5,7 @@ import {
 } from '@cubo/contract/kernel/EventSources';
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
 import { useEffect, useId, useState } from 'react';
@@ -97,6 +98,7 @@ function ProposedPlan({ proposal }: { proposal: EventTriggerProposalView }) {
   const officeClock = useInjection(OfficeClock);
   const floorApps = useInjection(Apps);
   const texts = useInjection(PlainTexts);
+  const written = useInjection(WrittenOutTexts);
   const snapshot = useSnapshot();
   const { instruction, check, hours, onEvent } = proposal.runs;
   const task = snapshot.tasks.find((one) => one.id === proposal.taskId);
@@ -120,7 +122,7 @@ function ProposedPlan({ proposal }: { proposal: EventTriggerProposalView }) {
   const conditions = conditionsText(onEvent, t);
   const fields = (onEvent?.fields ?? []).join(', ');
   const lines = [
-    scheduleText(proposal.runs, checkTitle, stepLabel, t),
+    scheduleText(proposal.runs, checkTitle, stepLabel, t, written),
     hours && t('proposal.hours', { hours: hoursText(hours, officeClock, i18n.language, t) }),
     t('proposal.source', { name: source?.name ?? t('proposal.removedSource') }),
     ...(trigger

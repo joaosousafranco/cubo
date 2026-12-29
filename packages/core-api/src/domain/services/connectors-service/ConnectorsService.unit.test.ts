@@ -10,7 +10,7 @@ import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure'
 import { InvalidConnectorFailure } from '../../models/InvalidConnectorFailure';
 import type { ReviewInput } from '../../models/ReviewInput';
 import { StorageFailure } from '../../models/StorageFailure';
-import type { PermissionRequest } from '../../models/Task';
+import type { CutText, PermissionRequest } from '../../models/Task';
 import type { ConnectorCall } from '../../ports/ConnectorClients';
 import type { DeskDecision, PermissionDesk } from '../permission-desk/PermissionDesk';
 import type { TaskJournal } from '../task-journal/TaskJournal';
@@ -53,7 +53,7 @@ function service(options: Options = {}) {
   const looked: (string | undefined)[] = [];
   const calls: { connector: string; call: ConnectorCall; secret: string | undefined }[] = [];
   const asked: string[] = [];
-  const requests: Omit<PermissionRequest, 'requestedAt'>[] = [];
+  const requests: (Omit<PermissionRequest, 'requestedAt'> & CutText)[] = [];
   const reviewInputs: (ReviewInput | undefined)[] = [];
   const connectorsService = new ConnectorsService(
     connectors,
@@ -71,7 +71,7 @@ function service(options: Options = {}) {
     mock<PermissionDesk>({
       ask: async (
         taskId: string,
-        request: Omit<PermissionRequest, 'requestedAt'>,
+        request: Omit<PermissionRequest, 'requestedAt'> & CutText,
         reviewInput?: ReviewInput,
       ) => {
         reviewInputs.push(reviewInput);
@@ -753,8 +753,8 @@ describe('ConnectorsService, the card of a change', () => {
     await connectorsService.call('task-1', 'tracker', 'create_issue', { text });
 
     // Assert
-    expect(requests.map((request) => [request.detail, request.detailCut])).toEqual([
-      [written(text).slice(0, 2_000), detailCut],
-    ]);
+    expect(
+      requests.map((request) => [request.detail, request.detailCut, request.wholeDetail]),
+    ).toEqual([[written(text).slice(0, 2_000), detailCut, detailCut ? written(text) : undefined]]);
   });
 });
