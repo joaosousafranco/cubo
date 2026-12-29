@@ -87,8 +87,8 @@ export class RulesService implements LimitKeeper {
   private readonly records = new Map<string, Rule>();
   private changes = 0;
   /**
-   * No permission request is checked against sentence rules yet, so none is saved: nobody may believe one works. The
-   * change that makes the permission desk check them removes this and `unchecked`.
+   * The permission desk checks requests against sentence rules, but none is saved yet: the console shows neither the
+   * rules nor why a request waits. The change that makes it do so removes this and `unchecked`.
    */
   protected readonly sentenceRulesEnforced: boolean = false;
 

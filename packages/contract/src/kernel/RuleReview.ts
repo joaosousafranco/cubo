@@ -17,6 +17,18 @@ export const REVIEW_FAILURE_CAUSES = [
   'missing',
   // No rule applied to what was sent, and something was hidden from it.
   'hidden',
+  // The task's harness does not say enough of what it asks, or has no mode in which it asks: no model is asked.
+  'harness',
+  // An action on a web page: not checked yet, so no model is asked.
+  'web-action',
+  // What the request is about (a terminal's screen) kept changing while it was checked.
+  'changed',
+  // The reviewer could not tell what the action does.
+  'unclear',
+  // No rule applied, and the request holds characters that show nothing or reorder text.
+  'invisible',
+  // Keys typed where a password is asked for: they are a secret, so no model is asked.
+  'password',
 ] as const;
 
 export type ReviewFailureCause = (typeof REVIEW_FAILURE_CAUSES)[number];
@@ -41,4 +53,6 @@ export type PermissionReview = {
   readonly checks?: { readonly used: number; readonly limit: number };
   /** A failed check: the sentences of the rules that block, which this request was not held against in full. */
   readonly unchecked?: readonly string[];
+  /** A failed check: the sentences of the asking rules the reviewer named, though it could not tell what runs. */
+  readonly mayApply?: readonly string[];
 };

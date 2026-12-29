@@ -19,7 +19,6 @@ import {
   FILE_ADDRESS_REFUSAL,
   OFFICE_ADDRESS_REFUSAL,
 } from '../../../domain/models/OfficeAddresses';
-import { RuleReviewing } from '../../../domain/models/RuleReviewing';
 import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 import type { StaffMember } from '../../../domain/models/StaffMember';
 import type { OfficeSecrets } from '../../../domain/ports/OfficeSecrets';
@@ -1486,7 +1485,7 @@ describe('WebTools, what the rule reviewer is given', () => {
     // Arrange
     const task = aTask();
     const askMeasured = vi.fn<OfficeOracle['askMeasured']>(async () =>
-      Ok({ text: '{"rules":[],"reason":"Typing."}', ms: 1 }),
+      Ok({ text: '{"rules":[],"unclear":false,"reason":"Typing."}', ms: 1 }),
     );
     const reviewer = new RuleReviewer(
       mock<RulesService>({
@@ -1503,7 +1502,7 @@ describe('WebTools, what the rule reviewer is given', () => {
         ],
         version: 1,
       }),
-      new RuleReviewing(models.payloadSecrets),
+      models.ruleReviewing,
       mock<OfficeOracle>({ askMeasured }),
       new FixedSettings(),
       mock<OfficeSecrets>({ list: async () => Ok([]) }),
@@ -1521,7 +1520,7 @@ describe('WebTools, what the rule reviewer is given', () => {
           { ...request, requestedAt: '2026-12-27T10:00:00.000Z' },
           'network',
           new AbortController().signal,
-          reviewInput,
+          reviewInput === 'none' ? undefined : reviewInput,
         );
         return { outcome: 'selected', optionId: 'allow' };
       },

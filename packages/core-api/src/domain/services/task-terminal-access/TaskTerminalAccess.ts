@@ -29,6 +29,8 @@ export type LiveAction = {
   readonly input: Readonly<Record<string, unknown>>;
   /** Part of what it would do could not be read. */
   readonly unread?: true;
+  /** Reads it anew, where what it is about can change while it is checked against the user's rules. */
+  readonly again?: () => LiveAction;
   /** The address of the page it acts on an element of; the card shows it, and says when not all was read. */
   readonly page?: string;
 };
@@ -93,6 +95,7 @@ export class TaskTerminalAccess {
       },
       // The title says what the office would do with the detail, so it is part of what the tool is given.
       live ? this.reviewOf(title, live) : { title, input: { command: title, detail } },
+      ...(live?.again ? [this.reading(title, live.again)] : []),
     );
     return {
       allowed: decision.outcome === 'selected' && decision.optionId === 'allow',
@@ -102,7 +105,14 @@ export class TaskTerminalAccess {
   }
 
   /** What the rule reviewer is given of a live tool; the page is in its input already. */
-  private reviewOf(title: string, { page: _page, ...live }: LiveAction): ReviewInput {
+  private reviewOf(
+    title: string,
+    { page: _page, again: _again, ...live }: LiveAction,
+  ): ReviewInput {
     return { title, ...live, onceOnly: true };
+  }
+
+  private reading(title: string, again: () => LiveAction): () => ReviewInput {
+    return () => this.reviewOf(title, again());
   }
 }

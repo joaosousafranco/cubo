@@ -11,6 +11,7 @@ import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../.
 import type { AgentType } from '../../models/AgentType';
 import { AlwaysNotOfferedFailure } from '../../models/AlwaysNotOfferedFailure';
 import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
+import type { Harness } from '../../models/Harness';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
@@ -20,6 +21,7 @@ import type { ReviewInput } from '../../models/ReviewInput';
 import type { Rule } from '../../models/Rule';
 import type { PermissionRequest, Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+import { UncheckedRequests } from '../../models/UncheckedRequests';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 import {
   VARIABLE_NAME_MAX,
@@ -29,6 +31,7 @@ import {
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { FloorLead, MidTurnDecision } from '../floor-lead/FloorLead';
+import type { RuleReviewer } from '../rule-reviewer/RuleReviewer';
 import type { NewRule, RulesService } from '../rules-service/RulesService';
 import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { TaskJournal } from '../task-journal/TaskJournal';
@@ -96,6 +99,9 @@ function deskOf(
     new WrittenOutTexts(),
     models.exactRequests,
     models.requestKinds,
+    mock<RuleReviewer>({ applies: () => false, forget: () => undefined }),
+    new UncheckedRequests(models.browser),
+    new InMemoryRepository<Harness>(),
   );
 }
 
@@ -120,18 +126,18 @@ describe('PermissionDesk', () => {
     it('cancels a request for an unknown task', async () => {
       const { permissions } = await desk([]);
 
-      expect(await permissions.ask('nope', REQUEST)).toEqual({ outcome: 'cancelled' });
+      expect(await permissions.ask('nope', REQUEST, 'none')).toEqual({ outcome: 'cancelled' });
     });
 
     it('cancels a request that arrives when the task is not working', async () => {
       const { permissions } = await desk([aTask({ status: 'idle' })]);
 
-      expect(await permissions.ask('task-1', REQUEST)).toEqual({ outcome: 'cancelled' });
+      expect(await permissions.ask('task-1', REQUEST, 'none')).toEqual({ outcome: 'cancelled' });
     });
 
     it('refuses an option the request does not offer', async () => {
       const { journal, permissions } = await desk([aTask({ status: 'working' })]);
-      void permissions.ask('task-1', REQUEST);
+      void permissions.ask('task-1', REQUEST, 'none');
       await flush();
 
       const [, failure] = permissions.answer('task-1', cardOf(journal), 'maybe');
@@ -144,15 +150,19 @@ describe('PermissionDesk', () => {
       const { permissions, journal } = await desk([aTask({ status: 'working' })]);
 
       // Act
-      void permissions.ask('task-1', {
-        ...REQUEST,
-        options: [
-          { id: 'forever', name: 'Always allow', kind: 'allow_always' },
-          { id: 'ok', name: 'Allow', kind: 'allow_once' },
-          { id: 'never', name: 'Never', kind: 'reject_always' },
-          { id: 'no', name: 'Deny', kind: 'reject_once' },
-        ],
-      });
+      void permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          options: [
+            { id: 'forever', name: 'Always allow', kind: 'allow_always' },
+            { id: 'ok', name: 'Allow', kind: 'allow_once' },
+            { id: 'never', name: 'Never', kind: 'reject_always' },
+            { id: 'no', name: 'Deny', kind: 'reject_once' },
+          ],
+        },
+        'none',
+      );
       await flush();
 
       // Assert
@@ -167,14 +177,18 @@ describe('PermissionDesk', () => {
       const { permissions, journal } = await desk([aTask({ status: 'working' })]);
 
       // Act
-      void permissions.ask('task-1', {
-        ...REQUEST,
-        options: [
-          // A kind a later protocol version may add arrives off the wire: it is not shown or sent either.
-          JSON.parse('{"id":"later","name":"Later","kind":"allow_later"}'),
-          { id: 'ok', name: 'Allow', kind: 'allow_once' },
-        ],
-      });
+      void permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          options: [
+            // A kind a later protocol version may add arrives off the wire: it is not shown or sent either.
+            JSON.parse('{"id":"later","name":"Later","kind":"allow_later"}'),
+            { id: 'ok', name: 'Allow', kind: 'allow_once' },
+          ],
+        },
+        'none',
+      );
       await flush();
 
       // Assert
@@ -188,13 +202,17 @@ describe('PermissionDesk', () => {
       const { permissions, journal } = await desk([aTask({ status: 'working' })]);
 
       // Act
-      const decision = await permissions.ask('task-1', {
-        ...REQUEST,
-        options: [
-          { id: 'forever', name: 'Always allow', kind: 'allow_always' },
-          { id: 'never', name: 'Never', kind: 'reject_always' },
-        ],
-      });
+      const decision = await permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          options: [
+            { id: 'forever', name: 'Always allow', kind: 'allow_always' },
+            { id: 'never', name: 'Never', kind: 'reject_always' },
+          ],
+        },
+        'none',
+      );
 
       // Assert
       expect({
@@ -221,13 +239,17 @@ describe('PermissionDesk', () => {
     it('refuses an answer that names an always option', async () => {
       // Arrange
       const { permissions, journal } = await desk([aTask({ status: 'working' })]);
-      void permissions.ask('task-1', {
-        ...REQUEST,
-        options: [
-          { id: 'forever', name: 'Always allow', kind: 'allow_always' },
-          { id: 'ok', name: 'Allow', kind: 'allow_once' },
-        ],
-      });
+      void permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          options: [
+            { id: 'forever', name: 'Always allow', kind: 'allow_always' },
+            { id: 'ok', name: 'Allow', kind: 'allow_once' },
+          ],
+        },
+        'none',
+      );
       await flush();
 
       // Act
@@ -277,7 +299,7 @@ describe('PermissionDesk', () => {
       // Act
       let decision: unknown;
       void permissions
-        .ask('task-1', { ...REQUEST, options, starts })
+        .ask('task-1', { ...REQUEST, options, starts }, 'none')
         .then((value) => (decision = value));
       await flush();
       const shown = journal.get('task-1')!.pendingPermission;
@@ -310,16 +332,20 @@ describe('PermissionDesk', () => {
       const { permissions, journal } = await desk([aTask({ status: 'working', runMode: 'plan' })]);
 
       // Act
-      void permissions.ask('task-1', {
-        id: 'plan-1',
-        title: 'Ready to code?',
-        toolKind: 'switch_mode',
-        options: [
-          { id: 'auto', name: 'Yes, and auto-accept', kind: 'allow_always' },
-          { id: 'manual', name: 'Yes, and approve edits manually', kind: 'allow_once' },
-          { id: 'keep', name: 'No, keep planning', kind: 'reject_once' },
-        ],
-      });
+      void permissions.ask(
+        'task-1',
+        {
+          id: 'plan-1',
+          title: 'Ready to code?',
+          toolKind: 'switch_mode',
+          options: [
+            { id: 'auto', name: 'Yes, and auto-accept', kind: 'allow_always' },
+            { id: 'manual', name: 'Yes, and approve edits manually', kind: 'allow_once' },
+            { id: 'keep', name: 'No, keep planning', kind: 'reject_once' },
+          ],
+        },
+        'none',
+      );
       await flush();
 
       // Assert
@@ -372,9 +398,9 @@ describe('PermissionDesk', () => {
       };
 
       // Act
-      const refused = await permissions.ask('task-1', run);
-      const read = await permissions.ask('task-1', { ...run, toolKind: 'read' });
-      const unknownType = await permissions.ask('other', run);
+      const refused = await permissions.ask('task-1', run, 'none');
+      const read = await permissions.ask('task-1', { ...run, toolKind: 'read' }, 'none');
+      const unknownType = await permissions.ask('other', run, 'none');
 
       // Assert
       expect({
@@ -440,13 +466,17 @@ describe('PermissionDesk', () => {
         const { journal, reached, permissions } = await openDesk();
 
         // Act
-        const decision = await permissions.ask('task-1', {
-          id: 'p-1',
-          title,
-          toolKind,
-          options,
-          ...(detail ? { detail } : {}),
-        });
+        const decision = await permissions.ask(
+          'task-1',
+          {
+            id: 'p-1',
+            title,
+            toolKind,
+            options,
+            ...(detail ? { detail } : {}),
+          },
+          'none',
+        );
 
         // Assert
         expect({
@@ -468,13 +498,17 @@ describe('PermissionDesk', () => {
       const { permissions } = await openDesk();
 
       // Act
-      const decision = await permissions.ask('task-1', {
-        id: 'p-1',
-        title: 'Look it up',
-        asAsked: { title: 'http://127.0.0.1:4517/api/snapshot' },
-        reportedKind: 'fetch',
-        options,
-      });
+      const decision = await permissions.ask(
+        'task-1',
+        {
+          id: 'p-1',
+          title: 'Look it up',
+          asAsked: { title: 'http://127.0.0.1:4517/api/snapshot' },
+          reportedKind: 'fetch',
+          options,
+        },
+        'none',
+      );
 
       // Assert
       expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
@@ -485,12 +519,16 @@ describe('PermissionDesk', () => {
       const { permissions } = await openDesk();
 
       // Act
-      const decision = await permissions.ask('task-1', {
-        id: 'p-1',
-        title: 'curl http://localhost:4517/',
-        toolKind: 'execute',
-        options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
-      });
+      const decision = await permissions.ask(
+        'task-1',
+        {
+          id: 'p-1',
+          title: 'curl http://localhost:4517/',
+          toolKind: 'execute',
+          options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+        },
+        'none',
+      );
 
       // Assert
       expect(decision).toEqual({ outcome: 'cancelled' });
@@ -500,7 +538,7 @@ describe('PermissionDesk', () => {
       // Arrange
       const { permissions } = await openDesk();
       const ask = (toolKind: 'fetch' | 'execute' | 'read', title: string) =>
-        permissions.ask('task-1', { id: 'p-1', title, toolKind, options });
+        permissions.ask('task-1', { id: 'p-1', title, toolKind, options }, 'none');
 
       // Act
       const decisions = [
@@ -525,12 +563,16 @@ describe('PermissionDesk', () => {
       );
 
       // Act
-      void permissions.ask('task-1', {
-        ...REQUEST,
-        toolKind: 'move',
-        locations: ['/w/a'],
-        destinations: ['/w/b'],
-      });
+      void permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          toolKind: 'move',
+          locations: ['/w/a'],
+          destinations: ['/w/b'],
+        },
+        'none',
+      );
       await flush();
 
       // Assert
@@ -609,11 +651,15 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await dialed(PRESET_LEVELS.autopilot);
 
       // Act
-      const refused = await permissions.ask('task-1', run('git push --force'));
-      const cancelled = await permissions.ask('task-1', {
-        ...run('git push --force'),
-        options: [options[0]!],
-      });
+      const refused = await permissions.ask('task-1', run('git push --force'), 'none');
+      const cancelled = await permissions.ask(
+        'task-1',
+        {
+          ...run('git push --force'),
+          options: [options[0]!],
+        },
+        'none',
+      );
 
       // Assert
       expect({
@@ -741,10 +787,14 @@ describe('PermissionDesk', () => {
       const permissions = deskOf(journal, new FixedClock());
 
       // Act
-      await permissions.ask('task-1', {
-        ...run('curl http://127.0.0^.1:4517/api/snapshot'),
-        caretless: ['curl http://127.0.0.1:4517/api/snapshot'],
-      });
+      await permissions.ask(
+        'task-1',
+        {
+          ...run('curl http://127.0.0^.1:4517/api/snapshot'),
+          caretless: ['curl http://127.0.0.1:4517/api/snapshot'],
+        },
+        'none',
+      );
 
       // Assert
       expect({
@@ -772,7 +822,7 @@ describe('PermissionDesk', () => {
       });
 
       // Act
-      void permissions.ask('task-1', { ...run('Run a command'), ...words });
+      void permissions.ask('task-1', { ...run('Run a command'), ...words }, 'none');
       await flush();
 
       // Assert
@@ -793,7 +843,7 @@ describe('PermissionDesk', () => {
       const permissions = deskOf(journal, new FixedClock(), { answerMidTurn });
 
       // Act
-      void permissions.ask('task-1', { ...run('Which one?'), ...words, question: true });
+      void permissions.ask('task-1', { ...run('Which one?'), ...words, question: true }, 'none');
       await flush();
 
       // Assert
@@ -806,7 +856,11 @@ describe('PermissionDesk', () => {
       const { journal, goneAhead, permissions } = await dialed(PRESET_LEVELS.autopilot);
 
       // Act
-      const asking = permissions.ask('task-1', { ...run('git push --force'), question: true });
+      const asking = permissions.ask(
+        'task-1',
+        { ...run('git push --force'), question: true },
+        'none',
+      );
       const waiting = journal.get('task-1')!.status;
       permissions.answer('task-1', cardOf(journal), 'ok');
 
@@ -823,7 +877,7 @@ describe('PermissionDesk', () => {
       const { journal, goneAhead, permissions } = await dialed(PRESET_LEVELS.careful);
 
       // Act
-      const decision = await permissions.ask('task-1', run('npm test'));
+      const decision = await permissions.ask('task-1', run('npm test'), 'none');
 
       // Assert
       expect({
@@ -844,8 +898,12 @@ describe('PermissionDesk', () => {
       const { journal, goneAhead, permissions } = await dialed();
 
       // Act
-      const told = await permissions.ask('task-1', run('git commit -m fix', 'in the worktree'));
-      const asked = permissions.ask('task-1', run('npm install zod'));
+      const told = await permissions.ask(
+        'task-1',
+        run('git commit -m fix', 'in the worktree'),
+        'none',
+      );
+      const asked = permissions.ask('task-1', run('npm install zod'), 'none');
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
       const allowed = await asked;
@@ -880,7 +938,7 @@ describe('PermissionDesk', () => {
       };
 
       // Act
-      const told = await permissions.ask('task-1', connectorWrite);
+      const told = await permissions.ask('task-1', connectorWrite, 'none');
 
       // Assert
       expect({
@@ -897,7 +955,7 @@ describe('PermissionDesk', () => {
       const { journal, goneAhead, permissions } = await dialed();
 
       // Act
-      const asked = permissions.ask('task-1', run('npm install zod'));
+      const asked = permissions.ask('task-1', run('npm install zod'), 'none');
       await flush();
       permissions.answer('task-1', cardOf(journal), 'never');
       await asked;
@@ -962,7 +1020,7 @@ describe('PermissionDesk', () => {
         }));
 
         // Act
-        const decision = await permissions.ask('task-1', QUESTION);
+        const decision = await permissions.ask('task-1', QUESTION, 'none');
 
         // Assert
         const [transcript] = await journal.transcript('task-1');
@@ -993,7 +1051,7 @@ describe('PermissionDesk', () => {
         }));
 
         // Act
-        const asking = permissions.ask('task-1', QUESTION);
+        const asking = permissions.ask('task-1', QUESTION, 'none');
         await flush();
         const shown = journal.get('task-1')?.pendingPermission?.options;
         permissions.answer('task-1', cardOf(journal), 'choice:0');
@@ -1014,7 +1072,7 @@ describe('PermissionDesk', () => {
         const { journal, permissions } = await asked(async () => ({ kind: 'user' }));
 
         // Act
-        void permissions.ask('task-1', QUESTION);
+        void permissions.ask('task-1', QUESTION, 'none');
         await flush();
 
         // Assert
@@ -1037,7 +1095,7 @@ describe('PermissionDesk', () => {
           );
 
           // Act
-          const decision = await permissions.ask('task-1', QUESTION);
+          const decision = await permissions.ask('task-1', QUESTION, 'none');
 
           // Assert
           expect({
@@ -1058,8 +1116,8 @@ describe('PermissionDesk', () => {
         const recommending = later();
         const answered = await asked(answering.answerMidTurn);
         const recommended = await asked(recommending.answerMidTurn);
-        void answered.permissions.ask('task-1', QUESTION);
-        void recommended.permissions.ask('task-1', QUESTION);
+        void answered.permissions.ask('task-1', QUESTION, 'none');
+        void recommended.permissions.ask('task-1', QUESTION, 'none');
         await flush();
         const pin = (journal: typeof answered.journal) =>
           journal.save({
@@ -1095,7 +1153,7 @@ describe('PermissionDesk', () => {
         // Arrange
         const answering = later();
         const { journal, permissions } = await asked(answering.answerMidTurn);
-        void permissions.ask('task-1', QUESTION);
+        void permissions.ask('task-1', QUESTION, 'none');
         await flush();
 
         // Act
@@ -1126,7 +1184,7 @@ describe('PermissionDesk', () => {
         const answering = later();
         const { journal, permissions } = await asked(answering.answerMidTurn);
         let settled = false;
-        void permissions.ask('task-1', QUESTION).then(() => {
+        void permissions.ask('task-1', QUESTION, 'none').then(() => {
           settled = true;
         });
         await flush();
@@ -1164,9 +1222,9 @@ describe('PermissionDesk', () => {
         }));
 
         // Act
-        void folder.permissions.ask('task-1', { ...QUESTION, access });
-        void starting.permissions.ask('task-1', QUESTION);
-        void permission.permissions.ask('task-1', REQUEST);
+        void folder.permissions.ask('task-1', { ...QUESTION, access }, 'none');
+        void starting.permissions.ask('task-1', QUESTION, 'none');
+        void permission.permissions.ask('task-1', REQUEST, 'none');
         await flush();
 
         // Assert
@@ -1187,10 +1245,10 @@ describe('PermissionDesk', () => {
         );
 
         // Act
-        const asking = permissions.ask('task-1', QUESTION);
+        const asking = permissions.ask('task-1', QUESTION, 'none');
         permissions.answer('task-1', cardOf(journal), 'choice:0');
         const decision = await asking;
-        const again = permissions.ask('task-1', { ...QUESTION, id: 'q-2' });
+        const again = permissions.ask('task-1', { ...QUESTION, id: 'q-2' }, 'none');
         director.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
         await flush();
         const waiting = journal.get('task-1')?.pendingPermission?.id;
@@ -1214,9 +1272,9 @@ describe('PermissionDesk', () => {
         const cancelled = await asked(async () => ({ kind: 'user' }), aTask({ status: 'idle' }));
 
         // Act
-        void failing.permissions.ask('task-1', QUESTION);
-        void moved.permissions.ask('task-1', QUESTION);
-        const refused = await cancelled.permissions.ask('task-1', QUESTION);
+        void failing.permissions.ask('task-1', QUESTION, 'none');
+        void moved.permissions.ask('task-1', QUESTION, 'none');
+        const refused = await cancelled.permissions.ask('task-1', QUESTION, 'none');
         moved.journal.save({ ...moved.journal.get('task-1')!, status: 'working' });
         director.settle({ kind: 'user', recommendedOptionId: 'choice:1' });
         await flush();
@@ -1292,7 +1350,7 @@ describe('PermissionDesk', () => {
       request: ReturnType<typeof asking>,
     ) {
       let settled = false;
-      const asked = permissions.ask(taskId, request).then(() => {
+      const asked = permissions.ask(taskId, request, 'none').then(() => {
         settled = true;
       });
       await flush();
@@ -1379,7 +1437,7 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await pinnedOffice([automation]);
 
       // Act
-      const read = await permissions.ask('task-1', asking('Read a.ts', 'read'));
+      const read = await permissions.ask('task-1', asking('Read a.ts', 'read'), 'none');
       const run = await waits({ permissions, journal }, 'task-1', asking('npm test', 'execute'));
 
       // Assert
@@ -1483,7 +1541,7 @@ describe('PermissionDesk', () => {
       const { permissions } = await pinnedOffice([plain]);
 
       // Act
-      const run = await permissions.ask('task-1', asking('npm test', 'execute'));
+      const run = await permissions.ask('task-1', asking('npm test', 'execute'), 'none');
 
       // Assert
       expect(run).toEqual({ outcome: 'selected', optionId: 'ok' });
@@ -1583,8 +1641,12 @@ describe('PermissionDesk', () => {
         const other = await planning();
 
         // Act
-        void plan.permissions.ask('task-1', PLAN);
-        void other.permissions.ask('task-1', { ...PLAN, toolKind: 'execute', title: 'npm i' });
+        void plan.permissions.ask('task-1', PLAN, 'none');
+        void other.permissions.ask(
+          'task-1',
+          { ...PLAN, toolKind: 'execute', title: 'npm i' },
+          'none',
+        );
         await flush();
 
         // Assert
@@ -1600,8 +1662,8 @@ describe('PermissionDesk', () => {
         const desk = await planning({ task: { desk: true } });
 
         // Act
-        void sub.permissions.ask('task-1', PLAN);
-        void desk.permissions.ask('task-1', PLAN);
+        void sub.permissions.ask('task-1', PLAN, 'none');
+        void desk.permissions.ask('task-1', PLAN, 'none');
         await flush();
 
         // Assert
@@ -1617,8 +1679,8 @@ describe('PermissionDesk', () => {
         const refusing = await planning();
 
         // Act
-        const allowed = allowing.permissions.ask('task-1', PLAN);
-        const refused = refusing.permissions.ask('task-1', PLAN);
+        const allowed = allowing.permissions.ask('task-1', PLAN, 'none');
+        const refused = refusing.permissions.ask('task-1', PLAN, 'none');
         await flush();
         allowing.permissions.answer('task-1', cardOf(allowing.journal), 'go');
         refusing.permissions.answer('task-1', cardOf(refusing.journal), 'stay');
@@ -1639,13 +1701,13 @@ describe('PermissionDesk', () => {
         const refused = await planning();
 
         // Act
-        const allowed = asked.permissions.ask('task-1', PLAN);
-        const refusing = refused.permissions.ask('task-1', PLAN);
+        const allowed = asked.permissions.ask('task-1', PLAN, 'none');
+        const refusing = refused.permissions.ask('task-1', PLAN, 'none');
         await flush();
         asked.permissions.answer('task-1', cardOf(asked.journal), 'go');
         refused.permissions.answer('task-1', cardOf(refused.journal), 'stay');
         await Promise.all([allowed, refusing]);
-        await standing.permissions.ask('task-1', PLAN);
+        await standing.permissions.ask('task-1', PLAN, 'none');
 
         // Assert
         expect({
@@ -1660,7 +1722,7 @@ describe('PermissionDesk', () => {
         const { approved, permissions } = await planning({ standing: true });
 
         // Act
-        const decision = await permissions.ask('task-1', PLAN);
+        const decision = await permissions.ask('task-1', PLAN, 'none');
 
         // Assert
         expect({ decision, approved: approved.mock.calls.map(([task]) => task.id) }).toEqual({
@@ -1678,10 +1740,13 @@ describe('PermissionDesk', () => {
         const standing = await planning({ approved: failing, standing: true });
 
         // Act
-        const waiting = asked.permissions.ask('task-1', PLAN);
+        const waiting = asked.permissions.ask('task-1', PLAN, 'none');
         await flush();
         const answered = asked.permissions.answer('task-1', cardOf(asked.journal), 'go');
-        const decisions = await Promise.all([waiting, standing.permissions.ask('task-1', PLAN)]);
+        const decisions = await Promise.all([
+          waiting,
+          standing.permissions.ask('task-1', PLAN, 'none'),
+        ]);
         await flush();
 
         // Assert
@@ -1851,7 +1916,7 @@ describe('PermissionDesk', () => {
     it('does not ask again for the command just allowed, once', async () => {
       // Arrange
       const { journal, permissions } = await working();
-      const asked = permissions.ask('task-1', ASKED);
+      const asked = permissions.ask('task-1', ASKED, 'none');
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
       await asked;
@@ -1878,10 +1943,14 @@ describe('PermissionDesk', () => {
     ])('asks again for %s', async (_, asked, started) => {
       // Arrange
       const { journal, permissions } = await working();
-      const allowed = permissions.ask('task-1', {
-        ...ASKED,
-        starts: { ...ASKED.starts, ...asked },
-      });
+      const allowed = permissions.ask(
+        'task-1',
+        {
+          ...ASKED,
+          starts: { ...ASKED.starts, ...asked },
+        },
+        'none',
+      );
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
       await allowed;
@@ -1898,7 +1967,7 @@ describe('PermissionDesk', () => {
       // Arrange
       const { journal, permissions } = await working();
       const starts = { ...ASKED.starts, cwd: '/tmp/a', env: { CI: '1', A: '2' } };
-      const allowed = permissions.ask('task-1', { ...ASKED, starts });
+      const allowed = permissions.ask('task-1', { ...ASKED, starts }, 'none');
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
       await allowed;
@@ -1931,10 +2000,14 @@ describe('PermissionDesk', () => {
     ])('keeps no pass from %s', async (_, then) => {
       // Arrange
       const { journal, permissions } = await working();
-      const asked = permissions.ask('task-1', {
-        ...ASKED,
-        options: [...ASKED.options, { id: 'no', name: 'No', kind: 'reject_once' as const }],
-      });
+      const asked = permissions.ask(
+        'task-1',
+        {
+          ...ASKED,
+          options: [...ASKED.options, { id: 'no', name: 'No', kind: 'reject_once' as const }],
+        },
+        'none',
+      );
       await flush();
       await then(permissions, cardOf(journal));
       await asked;
@@ -1975,8 +2048,8 @@ describe('PermissionDesk', () => {
     it('tells a request that waited its turn by its card, keeping the answers its harness offered', async () => {
       // Arrange
       const { journal, permissions } = await working();
-      const first = permissions.ask('task-1', REQUEST);
-      const second = permissions.ask('task-1', { ...REQUEST, id: 'p2', title: 'Run lint' });
+      const first = permissions.ask('task-1', REQUEST, 'none');
+      const second = permissions.ask('task-1', { ...REQUEST, id: 'p2', title: 'Run lint' }, 'none');
       await flush();
       const firstCard = cardOf(journal);
 
@@ -2000,8 +2073,8 @@ describe('PermissionDesk', () => {
     it('cancels a request withdrawn while it still waits its turn', async () => {
       // Arrange
       const { permissions } = await working();
-      const first = permissions.ask('task-1', REQUEST);
-      const second = permissions.ask('task-1', { ...REQUEST, id: 'p2' });
+      const first = permissions.ask('task-1', REQUEST, 'none');
+      const second = permissions.ask('task-1', { ...REQUEST, id: 'p2' }, 'none');
       await flush();
 
       // Act
@@ -2070,7 +2143,7 @@ describe('PermissionDesk', () => {
         const { permissions } = await working({ status, runMode: 'yolo' });
 
         // Act
-        const decision = await permissions.ask('task-1', REQUEST);
+        const decision = await permissions.ask('task-1', REQUEST, 'none');
 
         // Assert
         expect(decision).toEqual({ outcome: 'cancelled' });
@@ -2094,7 +2167,7 @@ describe('PermissionDesk', () => {
       // Arrange
       const { permissions } = await working();
       const before = permissions.isAsking('task-1');
-      void permissions.ask('task-1', REQUEST);
+      void permissions.ask('task-1', REQUEST, 'none');
       await flush();
       const asking = permissions.isAsking('task-1');
 
@@ -2343,7 +2416,7 @@ describe('PermissionDesk', () => {
     ])('lists it once when %s just before', async (_, overrides, card) => {
       // Arrange
       const { journal, permissions, listed } = await watched(overrides);
-      const asked = permissions.ask('task-1', card);
+      const asked = permissions.ask('task-1', card, 'none');
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
       await asked;
@@ -2367,7 +2440,7 @@ describe('PermissionDesk', () => {
     ])('lists a start %s besides a card that only shows its line', async (_, run) => {
       // Arrange
       const { permissions, listed } = await watched({ runMode: 'yolo' });
-      await permissions.ask('task-1', CARD);
+      await permissions.ask('task-1', CARD, 'none');
 
       // Act
       await start(permissions, run);
@@ -2379,7 +2452,7 @@ describe('PermissionDesk', () => {
     it('lists a start with variables a card that names the command never showed', async () => {
       // Arrange
       const { permissions, listed } = await watched({ runMode: 'yolo' });
-      await permissions.ask('task-1', NAMED);
+      await permissions.ask('task-1', NAMED, 'none');
 
       // Act
       await start(permissions, PUSH);
@@ -2391,7 +2464,7 @@ describe('PermissionDesk', () => {
     it('lists a second start of the same line, as the request stood for one', async () => {
       // Arrange
       const { permissions, listed } = await watched({ runMode: 'yolo' });
-      await permissions.ask('task-1', NAMED);
+      await permissions.ask('task-1', NAMED, 'none');
 
       // Act
       await start(permissions, { ...PUSH, env: {} });
@@ -2407,7 +2480,7 @@ describe('PermissionDesk', () => {
     ])('lists %s besides the request', async (_, run) => {
       // Arrange
       const { permissions, listed } = await watched({ runMode: 'yolo' });
-      await permissions.ask('task-1', NAMED);
+      await permissions.ask('task-1', NAMED, 'none');
 
       // Act
       await start(permissions, run);
@@ -2423,7 +2496,7 @@ describe('PermissionDesk', () => {
     ])('forgets what a request listed in a %s', async (_, over) => {
       // Arrange
       const { permissions, listed } = await watched({ runMode: 'yolo' });
-      await permissions.ask('task-1', NAMED);
+      await permissions.ask('task-1', NAMED, 'none');
       over(permissions);
       permissions.turnStarted('task-1');
 
@@ -2460,13 +2533,13 @@ describe('PermissionDesk', () => {
     it('gives every card an id of its own, though the agent names two requests alike', async () => {
       // Arrange
       const { journal, permissions } = await working();
-      void permissions.ask('task-1', first);
+      void permissions.ask('task-1', first, 'none');
       await flush();
       const one = cardOf(journal);
       permissions.answer('task-1', one, 'ok');
 
       // Act
-      void permissions.ask('task-1', first);
+      void permissions.ask('task-1', first, 'none');
       await flush();
 
       // Assert
@@ -2479,13 +2552,13 @@ describe('PermissionDesk', () => {
     ])('leaves the card that follows unanswered for %s', async (_, option) => {
       // Arrange
       const { journal, permissions } = await working();
-      const running = permissions.ask('task-1', first);
+      const running = permissions.ask('task-1', first, 'none');
       await flush();
       const one = cardOf(journal);
       permissions.answer('task-1', one, 'ok');
       await running;
       // The next card offers other answer ids, or the very same: neither takes a press meant for the first.
-      void permissions.ask('task-1', { ...first, id: 'p-2', title: 'npm run lint' });
+      void permissions.ask('task-1', { ...first, id: 'p-2', title: 'npm run lint' }, 'none');
       await flush();
 
       // Act
@@ -2501,13 +2574,13 @@ describe('PermissionDesk', () => {
     it('gives a card its own id, whatever id the harness sends', async () => {
       // Arrange
       const { journal, permissions } = await working();
-      void permissions.ask('task-1', { ...first, id: 'permission-2' });
+      void permissions.ask('task-1', { ...first, id: 'permission-2' }, 'none');
       await flush();
       const one = cardOf(journal);
       permissions.answer('task-1', one, 'ok');
 
       // Act: the harness names its next request after the card just answered.
-      void permissions.ask('task-1', { ...first, id: one, title: 'npm run lint' });
+      void permissions.ask('task-1', { ...first, id: one, title: 'npm run lint' }, 'none');
       await flush();
       const [, failure] = permissions.answer('task-1', one, 'ok');
 
@@ -2523,8 +2596,8 @@ describe('PermissionDesk', () => {
       // Arrange
       const { journal, permissions } = await working();
       const odd = [{ id: 'ok#1', name: 'Allow', kind: 'allow_once' as const }];
-      void permissions.ask('task-1', { ...first, options: odd });
-      const queued = permissions.ask('task-1', { ...first, title: 'npm run lint' });
+      void permissions.ask('task-1', { ...first, options: odd }, 'none');
+      const queued = permissions.ask('task-1', { ...first, title: 'npm run lint' }, 'none');
       await flush();
       const one = cardOf(journal);
       permissions.answer('task-1', one, 'ok#1');
@@ -2665,7 +2738,7 @@ describe('PermissionDesk', () => {
       await alwaysOn(desked);
 
       // Act
-      void desked.permissions.ask('task-1', request, input);
+      void desked.permissions.ask('task-1', request, input ?? 'none');
       await flush();
 
       // Assert
@@ -2782,7 +2855,7 @@ describe('PermissionDesk', () => {
     ])('offers none for %s, and refuses one made up', async (_, request, input) => {
       // Arrange
       const desked = await ruled([], { planFirst: true });
-      void desked.permissions.ask('task-1', request, input);
+      void desked.permissions.ask('task-1', request, input ?? 'none');
       await flush();
 
       // Act
@@ -2805,7 +2878,7 @@ describe('PermissionDesk', () => {
       const claimed = { ...REQUEST, always: true as const, digest: 'chosen' };
 
       // Act
-      void desked.permissions.ask('task-1', claimed);
+      void desked.permissions.ask('task-1', claimed, 'none');
       await flush();
 
       // Assert
@@ -3038,8 +3111,8 @@ describe('PermissionDesk', () => {
       // Arrange
       const director = vi.fn(async (): Promise<MidTurnDecision> => ({ kind: 'user' }));
       const { journal, permissions } = await working({}, { answerMidTurn: director });
-      void permissions.ask('task-1', QUESTION);
-      void permissions.ask('task-1', { ...QUESTION, title: 'Which currency?' });
+      void permissions.ask('task-1', QUESTION, 'none');
+      void permissions.ask('task-1', { ...QUESTION, title: 'Which currency?' }, 'none');
       await flush();
       const before = director.mock.calls.length;
 
@@ -3091,7 +3164,7 @@ describe('PermissionDesk', () => {
     it('gives two equal starts at once one pass and one card', async () => {
       // Arrange
       const { journal, permissions } = await working();
-      void permissions.ask('task-1', NAMED);
+      void permissions.ask('task-1', NAMED, 'none');
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
 
@@ -3114,7 +3187,7 @@ describe('PermissionDesk', () => {
     ])('gives no pass for %s that names a command', async (_, request) => {
       // Arrange
       const { journal, permissions } = await working();
-      const asked = permissions.ask('task-1', request);
+      const asked = permissions.ask('task-1', request, 'none');
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
       await asked;
@@ -3137,7 +3210,7 @@ describe('PermissionDesk', () => {
 
       // Act
       let decision: unknown;
-      void permissions.ask('task-1', request).then((value) => (decision = value));
+      void permissions.ask('task-1', request, 'none').then((value) => (decision = value));
       await flush();
 
       // Assert
@@ -3165,7 +3238,7 @@ describe('PermissionDesk', () => {
 
       // Act
       let decision: unknown;
-      void permissions.ask('task-1', REQUEST).then((value) => (decision = value));
+      void permissions.ask('task-1', REQUEST, 'none').then((value) => (decision = value));
       await flush();
 
       // Assert
@@ -3180,10 +3253,14 @@ describe('PermissionDesk', () => {
       permissions.cancel('task-1');
 
       // Act
-      void permissions.ask('task-1', {
-        ...QUESTION,
-        access: { folder: '/work', paths: [], more: 0, system: 'linux' },
-      });
+      void permissions.ask(
+        'task-1',
+        {
+          ...QUESTION,
+          access: { folder: '/work', paths: [], more: 0, system: 'linux' },
+        },
+        'none',
+      );
       await flush();
 
       // Assert
@@ -3195,14 +3272,14 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await working();
       const options = [...REQUEST.options, { id: 'no', name: 'No', kind: 'reject_once' as const }];
       for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
-        void permissions.ask('task-1', { ...REQUEST, options });
+        void permissions.ask('task-1', { ...REQUEST, options }, 'none');
       await flush();
 
       // Act
       let decision: unknown;
       let started: unknown;
       void permissions
-        .ask('task-1', { ...REQUEST, title: 'One too many', options })
+        .ask('task-1', { ...REQUEST, title: 'One too many', options }, 'none')
         .then((value) => (decision = value));
       await flush();
       void permissions.commandToStart('task-1', START).then((value) => (started = value[1]));
@@ -3228,12 +3305,12 @@ describe('PermissionDesk', () => {
       // Arrange
       const { journal, permissions } = await working();
       for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
-        void permissions.ask('task-1', REQUEST);
+        void permissions.ask('task-1', REQUEST, 'none');
       await flush();
       const title = 'a'.repeat(CARD_TITLE_MAX + 4);
 
       // Act
-      void permissions.ask('task-1', { ...REQUEST, title });
+      void permissions.ask('task-1', { ...REQUEST, title }, 'none');
       await flush();
       const [transcript] = await journal.transcript('task-1');
 
@@ -3247,16 +3324,20 @@ describe('PermissionDesk', () => {
       // Arrange
       const { permissions } = await working();
       for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
-        void permissions.ask('task-1', REQUEST);
+        void permissions.ask('task-1', REQUEST, 'none');
       await flush();
 
       // Act
       let decision: unknown;
       void permissions
-        .ask('task-1', {
-          ...QUESTION,
-          options: [{ id: 'decline', name: 'Decline', kind: 'reject_once' as const }],
-        })
+        .ask(
+          'task-1',
+          {
+            ...QUESTION,
+            options: [{ id: 'decline', name: 'Decline', kind: 'reject_once' as const }],
+          },
+          'none',
+        )
         .then((value) => (decision = value));
       await flush();
 
@@ -3271,10 +3352,10 @@ describe('PermissionDesk', () => {
         aTask({ id: 'task-2', status: 'working' }),
       ]);
       for (let card = 0; card <= MAX_QUEUED_CARDS; card += 1)
-        void permissions.ask('task-1', REQUEST);
+        void permissions.ask('task-1', REQUEST, 'none');
 
       // Act
-      void permissions.ask('task-2', REQUEST);
+      void permissions.ask('task-2', REQUEST, 'none');
       await flush();
 
       // Assert
@@ -3287,7 +3368,7 @@ describe('PermissionDesk', () => {
       const title = `echo ${'a'.repeat(CARD_TITLE_MAX)}`;
 
       // Act
-      void permissions.ask('task-1', { ...REQUEST, title, detail: 'why' });
+      void permissions.ask('task-1', { ...REQUEST, title, detail: 'why' }, 'none');
       await flush();
 
       // Assert
@@ -3306,7 +3387,7 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await working({}, { goneAhead });
       const long = 'a'.repeat(CARD_TITLE_MAX);
       const run = { ...START, command: 'git', args: ['push', long] };
-      void permissions.ask('task-1', { ...REQUEST, title: `git push ${long}` });
+      void permissions.ask('task-1', { ...REQUEST, title: `git push ${long}` }, 'none');
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
 
@@ -3328,11 +3409,15 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await working({ levels }, { goneAhead });
 
       // Act
-      void permissions.ask('task-1', {
-        ...REQUEST,
-        title: 'Run command',
-        commandParts: [['git', 'push']],
-      });
+      void permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          title: 'Run command',
+          commandParts: [['git', 'push']],
+        },
+        'none',
+      );
       await flush();
       const card = pendingOf(journal);
       permissions.answer('task-1', cardOf(journal), 'ok');
@@ -3438,7 +3523,7 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await working();
 
       // Act
-      void permissions.ask('task-1', { ...REQUEST, title });
+      void permissions.ask('task-1', { ...REQUEST, title }, 'none');
       await flush();
 
       // Assert
@@ -3462,7 +3547,7 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await working();
 
       // Act
-      void permissions.ask('task-1', { ...REQUEST, detail });
+      void permissions.ask('task-1', { ...REQUEST, detail }, 'none');
       await flush();
 
       // Assert
@@ -3478,7 +3563,7 @@ describe('PermissionDesk', () => {
       const kept = ACTED_DETAIL_MAX - title.length - 3;
 
       // Act
-      await permissions.ask('task-1', { ...REQUEST, title, detail });
+      await permissions.ask('task-1', { ...REQUEST, title, detail }, 'none');
 
       // Assert
       expect(goneAhead).toHaveBeenCalledWith(
@@ -3501,7 +3586,7 @@ describe('PermissionDesk', () => {
       const title = `git push ${'a'.repeat(CARD_TITLE_MAX)} --mirror`;
 
       // Act
-      await permissions.ask('task-1', { ...REQUEST, title, detail: detail ?? 'why' });
+      await permissions.ask('task-1', { ...REQUEST, title, detail: detail ?? 'why' }, 'none');
 
       // Assert
       expect(goneAhead).toHaveBeenCalledWith(expect.objectContaining({ detail: kept(title) }));
@@ -3516,7 +3601,7 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await working();
       const title = `a\u200B${'b'.repeat(CARD_TITLE_MAX)}`;
       const options = [...REQUEST.options, { id: 'no', name: 'No', kind: 'reject_once' as const }];
-      void permissions.ask('task-1', { ...REQUEST, title, options });
+      void permissions.ask('task-1', { ...REQUEST, title, options }, 'none');
       await flush();
 
       // Act
@@ -3562,11 +3647,15 @@ describe('PermissionDesk', () => {
       const { journal, permissions } = await working();
 
       // Act
-      void permissions.ask('task-1', {
-        ...REQUEST,
-        title: 'a\u202Eb\u2066c\u200F',
-        detail: 'd\u061Ce\u2069',
-      });
+      void permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          title: 'a\u202Eb\u2066c\u200F',
+          detail: 'd\u061Ce\u2069',
+        },
+        'none',
+      );
       await flush();
 
       // Assert
@@ -3584,7 +3673,7 @@ describe('PermissionDesk', () => {
       const title = 'Which? '.repeat(CARD_TITLE_MAX);
 
       // Act
-      void permissions.ask('task-1', { ...QUESTION, title });
+      void permissions.ask('task-1', { ...QUESTION, title }, 'none');
       await flush();
 
       // Assert
@@ -3675,7 +3764,7 @@ describe('PermissionDesk', () => {
       const { permissions } = await deleting();
 
       // Act
-      const decision = await permissions.ask('task-1', REQUEST);
+      const decision = await permissions.ask('task-1', REQUEST, 'none');
 
       // Assert
       expect(decision).toEqual({ outcome: 'cancelled' });
@@ -3707,7 +3796,7 @@ describe('PermissionDesk', () => {
       const goneAhead = vi.fn();
       const levels = { ...PRESET_LEVELS.careful, read: 'tell', run: 'tell' } as const;
       const { permissions } = await desk([aTask({ status: 'working', levels })], { goneAhead });
-      await permissions.ask('task-1', { ...REQUEST, title: 'npm test', toolKind: 'read' });
+      await permissions.ask('task-1', { ...REQUEST, title: 'npm test', toolKind: 'read' }, 'none');
 
       // Act
       permissions.commandStarted('task-1', RUN, 'tell');
@@ -3719,7 +3808,11 @@ describe('PermissionDesk', () => {
     it('asks again in a new turn for a command allowed in the one before', async () => {
       // Arrange
       const { journal, permissions } = await desk([aTask({ status: 'working' })]);
-      void permissions.ask('task-1', { ...REQUEST, starts: { command: 'npm', args: ['test'] } });
+      void permissions.ask(
+        'task-1',
+        { ...REQUEST, starts: { command: 'npm', args: ['test'] } },
+        'none',
+      );
       await flush();
       permissions.answer('task-1', cardOf(journal), 'ok');
 
@@ -3737,7 +3830,7 @@ describe('PermissionDesk', () => {
       const goneAhead = vi.fn();
       const levels = { ...PRESET_LEVELS.careful, run: 'tell' } as const;
       const { permissions } = await desk([aTask({ status: 'working', levels })], { goneAhead });
-      await permissions.ask('task-1', { ...REQUEST, title: 'npm test' });
+      await permissions.ask('task-1', { ...REQUEST, title: 'npm test' }, 'none');
 
       // Act
       permissions.turnStarted('task-1');
@@ -3784,11 +3877,15 @@ describe('PermissionDesk', () => {
       // Arrange
       const { permissions, listed, start } = await watched();
       // The harness's card holds the command in its parts, which reads as any command.
-      await permissions.ask('task-1', {
-        ...REQUEST,
-        title: 'Publish',
-        starts: { command: 'git', args: ['push'] },
-      });
+      await permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          title: 'Publish',
+          starts: { command: 'git', args: ['push'] },
+        },
+        'none',
+      );
 
       // Act
       await start({ ...RUN, command: 'git', args: ['push'] });
@@ -3807,11 +3904,15 @@ describe('PermissionDesk', () => {
       // Arrange
       const { permissions, listed, start } = await watched();
       const title = [run.command, ...run.args].join(' ');
-      await permissions.ask('task-1', {
-        ...REQUEST,
-        title,
-        starts: { command: run.command, args: run.args },
-      });
+      await permissions.ask(
+        'task-1',
+        {
+          ...REQUEST,
+          title,
+          starts: { command: run.command, args: run.args },
+        },
+        'none',
+      );
 
       // Act
       await start(run);
@@ -3865,7 +3966,7 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
     const { permissions, pending } = await watched({ levels });
 
     // Act
-    void permissions.ask('task-1', BARE);
+    void permissions.ask('task-1', BARE, 'none');
     await flush();
 
     // Assert
@@ -3880,7 +3981,7 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
     const { journal, permissions, goneAhead } = await watched(how);
 
     // Act
-    void permissions.ask('task-1', BARE);
+    void permissions.ask('task-1', BARE, 'none');
     await flush();
     const [transcript] = await journal.transcript('task-1');
 
@@ -3903,13 +4004,17 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
     );
 
     // Act
-    const decision = await permissions.ask('task-1', {
-      id: 'p1',
-      title: 'Permission requested',
-      reportedKind: 'edit',
-      paths: ['/work/.env'],
-      options: REFUSABLE,
-    });
+    const decision = await permissions.ask(
+      'task-1',
+      {
+        id: 'p1',
+        title: 'Permission requested',
+        reportedKind: 'edit',
+        paths: ['/work/.env'],
+        options: REFUSABLE,
+      },
+      'none',
+    );
 
     // Assert
     expect(decision).toEqual({ outcome: 'selected', optionId: 'no', limit: limit.title });
@@ -3924,12 +4029,16 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
     const { permissions } = await watched({ runMode: 'yolo' }, { agentTypes });
 
     // Act
-    const decision = await permissions.ask('task-1', {
-      id: 'p1',
-      title: 'Permission requested',
-      reportedKind,
-      options: REFUSABLE,
-    });
+    const decision = await permissions.ask(
+      'task-1',
+      {
+        id: 'p1',
+        title: 'Permission requested',
+        reportedKind,
+        options: REFUSABLE,
+      },
+      'none',
+    );
 
     // Assert
     expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
@@ -3938,12 +4047,16 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
   it('keeps on what went ahead as you that part of it was not read', async () => {
     // Arrange
     const { journal, permissions, goneAhead } = await watched({ runMode: 'yolo' });
-    void permissions.ask('task-1', {
-      ...REQUEST,
-      title: 'git push',
-      toolKind: 'execute',
-      partlyUnread: true,
-    });
+    void permissions.ask(
+      'task-1',
+      {
+        ...REQUEST,
+        title: 'git push',
+        toolKind: 'execute',
+        partlyUnread: true,
+      },
+      'none',
+    );
     await flush();
 
     // Act
@@ -3971,7 +4084,7 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
       const { permissions, pending } = await watched({}, { limits: typed });
 
       // Act
-      void permissions.ask('task-1', ASKED_OTHERWISE);
+      void permissions.ask('task-1', ASKED_OTHERWISE, 'none');
       await flush();
 
       // Assert
@@ -3995,7 +4108,7 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
       const { permissions, pending } = await watched(how, { limits: typed });
 
       // Act
-      void permissions.ask('task-1', request);
+      void permissions.ask('task-1', request, 'none');
       await flush();
 
       // Assert
@@ -4079,12 +4192,16 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
     const { permissions, goneAhead } = await watched({ runMode: 'yolo' });
 
     // Act
-    await permissions.ask('task-1', {
-      ...REQUEST,
-      title: 'git push',
-      detail: 'abc…',
-      detailCut: 7,
-    });
+    await permissions.ask(
+      'task-1',
+      {
+        ...REQUEST,
+        title: 'git push',
+        detail: 'abc…',
+        detailCut: 7,
+      },
+      'none',
+    );
 
     // Assert
     expect(goneAhead).toHaveBeenCalledWith(expect.objectContaining({ detailCut: 7 }));

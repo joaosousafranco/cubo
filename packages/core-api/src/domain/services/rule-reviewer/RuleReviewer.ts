@@ -9,6 +9,7 @@ import type { Rule } from '../../models/Rule';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type ReviewedAction, RuleReviewing } from '../../models/RuleReviewing';
 import {
+  MAX_CHECKS_AT_ONCE,
   REUSE_DECISIONS,
   REVIEW_TIER,
   REVIEW_TIMEOUT_MS,
@@ -50,8 +51,19 @@ type Asked = {
   readonly row: ActionKind;
   readonly signal: AbortSignal;
   readonly input: ReviewInput | undefined;
-  readonly deadline: Deadline;
+  /** Starts with the first asking, so waiting for a turn takes none of it, and is the same for a second. */
+  readonly deadline: () => Deadline;
+  readonly turn: Turn;
 };
+
+/** A check's place among those asked at once: held from its first asking to its end. */
+type Turn = { done?: () => void };
+
+/** The checks of one task and its sub-tasks: how many are asked now, and who waits, in the order they came. */
+type Line = { asking: number; readonly waiting: (() => void)[] };
+
+/** The checks used in one run of a task, or in all of one that does not repeat. */
+type Used = { readonly run: number | undefined; readonly count: number };
 
 /** The one time limit of a check, however often it asks. */
 type Deadline = { readonly ends: number; readonly passed: AbortSignal };
@@ -62,9 +74,6 @@ type Judge = Required<Pick<PermissionReview, 'harnessId' | 'checks'>>;
 /** One asking: its verdict, and whether the rules changed before it came. */
 type Checked = { readonly verdict: RuleReviewVerdict; readonly stale: boolean };
 
-/** How strict a decision is: of two for the same request, the stricter is kept. */
-const STRICTNESS: Readonly<Record<Decision['kind'], number>> = { none: 0, ask: 1, block: 2 };
-
 /**
  * Checks a task's permission request against the rules written as sentences. It asks a model which of them the action
  * falls under and takes the strictest; a check that cannot be made says so and is never taken for "no rule applies".
@@ -72,13 +81,16 @@ const STRICTNESS: Readonly<Record<Decision['kind'], number>> = { none: 0, ask: 1
  * asked again. A block stands.
  * The model reads the request's full text, never a part of it: a request without it, or with a longer one, is not asked
  * about, and "no rule applies" is not taken for one that had something hidden. A task and its sub-tasks share one budget
- * of checks. Checks of one task may run at once: each asks and counts on its own.
+ * of checks, and a few of them are asked at once: the rest wait their turn, and identical ones share one asking.
  */
 @Injectable()
 export class RuleReviewer {
   private readonly tasks = new Map<string, TaskReviews>();
   /** The checks used, by root task. */
-  private readonly used = new Map<string, number>();
+  private readonly used = new Map<string, Used>();
+  private readonly lines = new Map<string, Line>();
+  /** The askings under way, by what makes two checks the same. */
+  private readonly flights = new Map<string, Promise<Checked>>();
 
   constructor(
     private readonly rulesService: RulesService,
@@ -94,6 +106,16 @@ export class RuleReviewer {
     private readonly taskLifecycle: TaskLifecycle,
   ) {}
 
+  /** Whether any rule written as a sentence applies to the task: with none, nothing is checked. */
+  applies(task: Task): boolean {
+    return this.rulesService.sentenceRulesFor(task).length > 0;
+  }
+
+  /** The verdict on a request that is not judged, for a reason the caller found: the person looks. */
+  unjudged(task: Task, cause: ReviewFailureCause): RuleReviewVerdict {
+    return this.namingUnchecked(task, this.failed(cause, 0));
+  }
+
   /**
    * `input` is the request's full text. Without it, or with nothing in it that says what would run, the check fails.
    */
@@ -106,15 +128,20 @@ export class RuleReviewer {
   ): Promise<RuleReviewVerdict> {
     if (row === 'plan' || request.question || UNREVIEWED_ROWS.includes(row)) return { kind: 'off' };
     const late = new AbortController();
-    const timer = setTimeout(() => late.abort(), REVIEW_TIMEOUT_MS);
-    const deadline = {
-      ends: Date.parse(this.clock.now()) + REVIEW_TIMEOUT_MS,
-      passed: late.signal,
+    let timer: NodeJS.Timeout | undefined;
+    let started: Deadline | undefined;
+    const deadline = () => {
+      if (started) return started;
+      timer = setTimeout(() => late.abort(), REVIEW_TIMEOUT_MS);
+      const ends = Date.parse(this.clock.now()) + REVIEW_TIMEOUT_MS;
+      started = { ends, passed: late.signal };
+      return started;
     };
+    const asked: Asked = { task, request, row, signal, input, deadline, turn: {} };
     try {
-      const asked = { task, request, row, signal, input, deadline };
       return this.namingUnchecked(task, await this.judged(asked));
     } finally {
+      asked.turn.done?.();
       clearTimeout(timer);
     }
   }
@@ -138,7 +165,10 @@ export class RuleReviewer {
 
   /** A block stands whatever the rules become; "no rule applies", hidden or not, and "ask" do not. */
   private holdsOnlyForItsRules(verdict: RuleReviewVerdict): boolean {
-    if (verdict.kind === 'failed') return verdict.review.cause === 'hidden';
+    if (verdict.kind === 'failed') {
+      const { cause } = verdict.review;
+      return cause === 'hidden' || cause === 'invisible' || cause === 'unclear';
+    }
     return verdict.kind === 'none' || verdict.kind === 'ask';
   }
 
@@ -160,7 +190,10 @@ export class RuleReviewer {
     if (rules.length === 0) return settled({ kind: 'off' });
     const version = this.rulesService.version;
     const reviews = this.reviewsOf(task.id, version);
-    if (input?.tooLong) return settled(this.failed('too-long', 0));
+    // Nested too deeply or with too many values: never written out, let alone judged.
+    if (input?.tooLong || (input && this.reviewing.tooLarge(input)))
+      return settled(this.failed('too-long', 0));
+    if (request.partlyUnread) return settled(this.failed('missing', 0));
     if (!input || !this.reviewing.saysWhatRuns(input, request.toolKind))
       return settled(this.failed('missing', 0));
     const action = this.reviewing.read(input);
@@ -174,17 +207,117 @@ export class RuleReviewer {
     const key = REUSE_DECISIONS && text !== undefined ? this.digest.digest(text) : undefined;
     const known = key === undefined ? undefined : reviews.decisions.get(key);
     if (known) return settled(this.again(known));
-    const root = this.rootOf(task);
-    const used = this.used.get(root) ?? 0;
-    if (used >= TASK_REVIEW_BUDGET) return settled(this.spentOut(used));
-    this.used.set(root, used + 1);
-    const judge = { harnessId, checks: { used: used + 1, limit: TASK_REVIEW_BUDGET } };
-    const verdict = await this.ask(asked, action, rules, judge);
-    // Rules that changed while the model was asked leave its decision behind them.
-    const stale = this.rulesService.version !== version;
-    if (stale || key === undefined || verdict.kind === 'off' || verdict.kind === 'failed')
+    const asking = async (): Promise<Checked> => {
+      if (!asked.turn.done) {
+        asked.turn.done = await this.turnFor(this.rootOf(task), asked.signal);
+        if (!asked.turn.done) return settled(this.failed('cancelled', 0));
+        // The rules may have changed while it waited: what is asked is read again.
+        if (this.rulesService.version !== version) return this.underCurrentRules(asked);
+      }
+      const root = this.rootOf(task);
+      const { run, count: used } = this.usedBy(root);
+      if (used >= TASK_REVIEW_BUDGET) {
+        // The run is noted with no check left too, so that a later one starts the count again.
+        this.used.set(root, { run, count: used });
+        return settled(this.spentOut(used));
+      }
+      this.used.set(root, { run, count: used + 1 });
+      const judge = { harnessId, checks: { used: used + 1, limit: TASK_REVIEW_BUDGET } };
+      const verdict = await this.ask(asked, action, rules, judge);
+      // Rules that changed while the model was asked leave its decision behind them.
+      const stale = this.rulesService.version !== version;
+      if (stale || key === undefined || verdict.kind === 'off' || verdict.kind === 'failed')
+        return { verdict, stale };
+      reviews.decisions.set(key, verdict);
       return { verdict, stale };
-    return { verdict: this.keep(reviews, key, verdict), stale };
+    };
+    return key === undefined ? asking() : this.shared(key, asked, asking);
+  }
+
+  /**
+   * The checks of the run a root task is in. Only a later run starts the count again: a schedule stopped, or set again,
+   * is no new run.
+   */
+  private usedBy(root: string): Used {
+    const run = this.journal.get(root)?.repeat?.runs;
+    const spent = this.used.get(root);
+    if (run === undefined) return { run: spent?.run, count: spent?.count ?? 0 };
+    const later = spent?.run !== undefined && run > spent.run;
+    return { run, count: later ? 0 : (spent?.count ?? 0) };
+  }
+
+  /**
+   * One asking for the identical requests made together: the rest wait for the first and share what it comes to, at no
+   * cost of their own. A first that is stopped leaves the next to ask.
+   */
+  private async shared(
+    key: string,
+    asked: Asked,
+    asking: () => Promise<Checked>,
+  ): Promise<Checked> {
+    const flight = this.flights.get(key);
+    if (!flight) {
+      const first = asking();
+      this.flights.set(key, first);
+      try {
+        return await first;
+      } finally {
+        this.flights.delete(key);
+      }
+    }
+    // A turn kept while waiting could be the one the first is waiting for.
+    asked.turn.done?.();
+    delete asked.turn.done;
+    const theirs = await this.unlessStopped(flight, asked.signal);
+    if (!theirs) return { verdict: this.failed('cancelled', 0), stale: false };
+    const { verdict, stale } = theirs;
+    if (verdict.kind === 'off') return theirs;
+    if (verdict.kind !== 'failed') return { verdict: this.again(verdict), stale };
+    if (verdict.review.cause === 'cancelled') return this.underCurrentRules(asked);
+    const { tokens: _tokens, checks: _checks, ...review } = verdict.review;
+    return { verdict: { kind: 'failed', review: { ...review, ms: 0 } }, stale };
+  }
+
+  /** What an asking comes to; nothing once `signal` is aborted. */
+  private unlessStopped<T>(asking: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+    return new Promise((resolve, reject) => {
+      const stop = () => resolve(undefined);
+      if (signal.aborted) stop();
+      else signal.addEventListener('abort', stop, { once: true });
+      void asking.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+    });
+  }
+
+  /**
+   * A turn to ask, among the few of a root task at once, and how to give it up; none for a check stopped before its turn
+   * came, which leaves the line. A stop, a close and a restart abort the signal of every check they end.
+   */
+  private turnFor(root: string, signal: AbortSignal): Promise<(() => void) | undefined> {
+    if (signal.aborted) return Promise.resolve(undefined);
+    const line = this.lines.get(root) ?? { asking: 0, waiting: [] };
+    this.lines.set(root, line);
+    const done = () => {
+      const next = line.waiting.shift();
+      if (next) return next();
+      line.asking -= 1;
+      if (line.asking === 0) this.lines.delete(root);
+    };
+    if (line.asking < MAX_CHECKS_AT_ONCE) {
+      line.asking += 1;
+      return Promise.resolve(done);
+    }
+    return new Promise((resolve) => {
+      const leave = () => {
+        line.waiting.splice(line.waiting.indexOf(take), 1);
+        resolve(undefined);
+      };
+      const take = () => {
+        signal.removeEventListener('abort', leave);
+        resolve(done);
+      };
+      signal.addEventListener('abort', leave, { once: true });
+      line.waiting.push(take);
+    });
   }
 
   /** The task of the user's that this one is part of, through every task between; itself when it is no sub-task. */
@@ -218,31 +351,6 @@ export class RuleReviewer {
     return reviews;
   }
 
-  /** Keeps the stricter of this decision and one kept meanwhile for the same request, and gives that one. */
-  private keep(reviews: TaskReviews, key: string, decision: Decision): Decision {
-    const known = reviews.decisions.get(key);
-    if (known && STRICTNESS[known.kind] > STRICTNESS[decision.kind])
-      return this.paidBy(known, decision);
-    reviews.decisions.set(key, decision);
-    return decision;
-  }
-
-  /** An earlier decision given for a check that did ask: with that check's model, time, tokens and count. */
-  private paidBy(earlier: Decision, asked: Decision): Decision {
-    const { model: _model, ms: _ms, tokens: _tokens, checks: _checks, ...said } = earlier.review;
-    const { model, ms, tokens, checks } = asked.review;
-    return {
-      ...earlier,
-      review: {
-        ...said,
-        ms,
-        checks,
-        ...(model ? { model } : {}),
-        ...(tokens ? { tokens } : {}),
-      },
-    };
-  }
-
   /** A decision used again: nothing was asked, so it cost nothing. */
   private again(decision: Decision): Decision {
     const { tokens: _tokens, checks: _checks, ...review } = decision.review;
@@ -250,7 +358,7 @@ export class RuleReviewer {
   }
 
   private async ask(
-    { task, request, row, signal, deadline }: Asked,
+    { task, request, row, signal, deadline: startDeadline }: Asked,
     action: ReviewedAction,
     rules: readonly Rule[],
     judge: Judge,
@@ -264,6 +372,7 @@ export class RuleReviewer {
         kind: 'failed',
         review: { verdict: 'failed', cause, ms: elapsed(), ...cost, ...judge },
       }) as const;
+    const deadline = startDeadline();
     const stopped = AbortSignal.any([signal, deadline.passed]);
     try {
       // Read before anything is sent: what cannot be hidden is not sent.
@@ -280,6 +389,7 @@ export class RuleReviewer {
           row,
           action: sent.text,
           nonce: this.ids.newId('review'),
+          invisible: sent.invisible,
         }),
         harnessId,
         scratchOnly: true,
@@ -303,6 +413,14 @@ export class RuleReviewer {
       const [said, unreadable] = this.reviewing.answer(text, aliased);
       if (unreadable) return failed('unreadable', cost);
       const verdict = this.reviewing.verdict(said.cited);
+      // A block it names stands. Otherwise, not telling is no answer to a rule it did not name.
+      const blocks = aliased.some((rule) => rule.outcome === 'block');
+      if (said.unclear && verdict !== 'block' && (verdict === 'none' || blocks)) {
+        const mayApply = said.cited.map((cited) => cited.sentence);
+        return failed('unclear', { ...cost, ...(mayApply.length > 0 ? { mayApply } : {}) });
+      }
+      // What does not show may say something else to whoever runs it.
+      if (verdict === 'none' && sent.invisible) return failed('invisible', cost);
       // What was hidden may be what a rule is about, so finding none says nothing.
       if (verdict === 'none' && sent.hidden) return failed('hidden', cost);
       const review = {

@@ -75,6 +75,7 @@ import { Repeat } from '../src/domain/models/Repeat';
 import { RepositorySkills } from '../src/domain/models/RepositorySkills';
 import { RequestKinds } from '../src/domain/models/RequestKinds';
 import { Review } from '../src/domain/models/Review';
+import { ReviewRedaction } from '../src/domain/models/ReviewRedaction';
 import { Rewind } from '../src/domain/models/Rewind';
 import { RuleMatching } from '../src/domain/models/RuleMatching';
 import { RuleReviewing } from '../src/domain/models/RuleReviewing';
@@ -242,7 +243,10 @@ export class TestModels {
   readonly wav = new Wav();
   readonly workshopRules = new WorkshopRules(this.permissionPolicy, this.skillFiles);
   readonly worktreeNames = new WorktreeNames();
-  readonly ruleReviewing = new RuleReviewing(this.payloadSecrets);
+  readonly ruleReviewing = new RuleReviewing(
+    this.payloadSecrets,
+    new ReviewRedaction(this.payloadSecrets, new WrittenOutTexts()),
+  );
   readonly exactRequests = new ExactRequests(
     this.ruleReviewing,
     this.payloadSecrets,

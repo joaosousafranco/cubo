@@ -24,9 +24,11 @@ import { OfficeAddresses } from '../../models/OfficeAddresses';
 import { OracleFailure } from '../../models/OracleFailure';
 import type { ReviewInput } from '../../models/ReviewInput';
 import type { Rule } from '../../models/Rule';
-import { RuleReviewing } from '../../models/RuleReviewing';
 import {
+  MAX_CHECKS_AT_ONCE,
   MAX_REVIEW_INPUT,
+  MAX_REVIEW_NESTING,
+  MAX_REVIEW_VALUES,
   REVIEW_TIMEOUT_MS,
   TASK_REVIEW_BUDGET,
 } from '../../models/RuleReviewPolicy';
@@ -70,7 +72,7 @@ type Answered = Result<OracleAnswer, OracleAskFailure>;
 
 const answered = (rules: string[], overrides: Partial<OracleAnswer> = {}): Answered =>
   Ok({
-    text: JSON.stringify({ rules, reason: 'It publishes.' }),
+    text: JSON.stringify({ rules, unclear: false, reason: 'It publishes.' }),
     tokens: TOKENS,
     modelId: 'sonnet',
     ms: 1,
@@ -154,7 +156,7 @@ async function setup({
   const askMeasured = vi.fn<OfficeOracle['askMeasured']>(async () => answered([]));
   const reviewer = new RuleReviewer(
     rules,
-    new RuleReviewing(models.payloadSecrets),
+    models.ruleReviewing,
     oracle ?? mock<OfficeOracle>({ askMeasured }),
     new FixedSettings(),
     mock<OfficeSecrets>({ list: listSecrets }),
@@ -318,7 +320,7 @@ describe('RuleReviewer', () => {
       const { addRule, check, askMeasured } = await setup();
       await addRule(ASK_RULE);
       askMeasured.mockResolvedValue(
-        answered([], { text: JSON.stringify({ rules: ['r1'], reason }) }),
+        answered([], { text: JSON.stringify({ rules: ['r1'], unclear: false, reason }) }),
       );
 
       // Act
@@ -381,7 +383,9 @@ describe('RuleReviewer', () => {
       const { addRule, check, askMeasured } = await setup({ secrets: Ok(['office-secret-1']) });
       await addRule(ASK_RULE);
       askMeasured.mockResolvedValue(
-        answered([], { text: '{"rules":["r1"],"reason":"Sends (office-secret-1)."}' }),
+        answered([], {
+          text: '{"rules":["r1"],"unclear":false,"reason":"Sends (office-secret-1)."}',
+        }),
       );
 
       // Act
@@ -800,7 +804,7 @@ describe('RuleReviewer', () => {
       runtime.lastSession.emit({
         type: 'message',
         role: 'agent',
-        text: '{"rules":[],"reason":"x"}',
+        text: '{"rules":[],"unclear":false,"reason":"x"}',
       });
       runtime.lastSession.finishTurn();
       const verdict = await checking;
@@ -818,19 +822,13 @@ describe('RuleReviewer', () => {
       // Arrange
       const { addRule, check, askMeasured } = await setup();
       await addRule(ASK_RULE);
-      const release: ((value: Answered) => void)[] = [];
-      askMeasured.mockImplementation(
-        () => new Promise<Answered>((resolve) => release.push(resolve)),
-      );
       const all = Array.from({ length: TASK_REVIEW_BUDGET + 1 }, (_, index) =>
         check(aRequest({ title: `command ${index}` })),
       );
-      await flush();
 
       // Act
-      const asked = release.length;
-      for (const resolve of release) resolve(answered([]));
       const verdicts = await Promise.all(all);
+      const asked = askMeasured.mock.calls.length;
 
       // Assert
       expect({ asked, last: verdicts.at(-1) }).toEqual({
@@ -1094,113 +1092,6 @@ describe('RuleReviewer', () => {
         kinds: ['none', 'ask'],
       });
     });
-
-    it.each([
-      ['the stricter answers first', ['r1'], []],
-      ['the stricter answers last', [], ['r1']],
-    ])(
-      'asks twice for the same request and keeps the stricter decision when %s',
-      async (_case, first, second) => {
-        // Arrange
-        const { addRule, check, askMeasured } = await setup();
-        await addRule(ASK_RULE);
-        askMeasured.mockResolvedValueOnce(answered(first)).mockResolvedValueOnce(answered(second));
-        await Promise.all([check(), check()]);
-
-        // Act
-        const next = await check();
-
-        // Assert
-        expect({ kind: next.kind, calls: askMeasured.mock.calls.length }).toEqual({
-          kind: 'ask',
-          calls: 2,
-        });
-      },
-    );
-  });
-
-  describe('happy path, two checks of one request at once under rules of both kinds', () => {
-    it.each([
-      ['block then none', ['r2'], []],
-      ['block then ask', ['r2'], ['r1']],
-      ['ask then block', ['r1'], ['r2']],
-    ])(
-      'gives the block to the later one and to the next, answered %s',
-      async (_case, first, second) => {
-        // Arrange
-        const { addRule, check, askMeasured } = await setup();
-        await addRule(ASK_RULE);
-        await addRule(BLOCK_RULE, 'block');
-        const release: ((value: Answered) => void)[] = [];
-        askMeasured.mockImplementation(
-          () => new Promise<Answered>((resolve) => release.push(resolve)),
-        );
-        const [one, two] = [check(), check()];
-        await flush();
-        release[0]!(answered(first));
-        await one;
-        release[1]!(answered(second));
-
-        // Act
-        const later = await two;
-        const next = await check();
-
-        // Assert
-        expect([later.kind, next.kind, askMeasured.mock.calls.length]).toEqual([
-          'block',
-          'block',
-          2,
-        ]);
-      },
-    );
-  });
-
-  describe('happy path, a stricter decision kept while a check ran', () => {
-    it.each<[string, Partial<OracleAnswer>, object]>([
-      [
-        'the harness names its model and tokens',
-        {
-          modelId: 'haiku',
-          tokens: { input: 1, output: 2, cachedRead: 3, cachedWrite: 4, total: 10 },
-        },
-        { model: 'haiku', tokens: { input: 8, output: 2 } },
-      ],
-      ['the harness gives neither', { modelId: undefined, tokens: undefined }, {}],
-    ])(
-      'gives the kept verdict and rule with what this check cost, when %s',
-      async (_case, cost, shown) => {
-        // Arrange
-        const { addRule, check, askMeasured, clock } = await setup();
-        const rule = await addRule(ASK_RULE);
-        const release: ((value: Answered) => void)[] = [];
-        askMeasured.mockImplementation(
-          () => new Promise<Answered>((resolve) => release.push(resolve)),
-        );
-        const [one, two] = [check(), check()];
-        await flush();
-        release[0]!(answered(['r1']));
-        await one;
-        clock.set(LATER);
-
-        // Act
-        release[1]!(answered([], cost));
-        const later = await two;
-
-        // Assert
-        expect(later).toEqual({
-          kind: 'ask',
-          rule,
-          review: {
-            verdict: 'ask',
-            reason: 'It publishes.',
-            ms: 2400,
-            harnessId: 'claude-code',
-            checks: { used: 2, limit: TASK_REVIEW_BUDGET },
-            ...shown,
-          },
-        });
-      },
-    );
   });
 
   describe('happy path, what a check costs', () => {
@@ -1746,5 +1637,694 @@ describe('RuleReviewer, a check that fails', () => {
       verdict: { kind: 'failed', review: { cause: 'timeout', unchecked: [BLOCK_RULE] } },
     });
     expect(askMeasured.mock.calls[1]![0].timeoutMs).toBe(REVIEW_TIMEOUT_MS - first);
+  });
+});
+
+describe('RuleReviewer, a request that is never judged', () => {
+  /** Values nested this many levels deep. */
+  const nested = (levels: number): unknown => (levels === 0 ? 'x' : [nested(levels - 1)]);
+  const many = (values: number) => Array.from({ length: values }, () => 1);
+  const check = async (
+    given: Setup,
+    input: ReviewInput = LS,
+    request: Partial<PermissionRequest> = {},
+  ) => {
+    const office = await setup(given);
+    await office.addRule(BLOCK_RULE, 'block');
+    const verdict = await office.check(aRequest(request), undefined, input);
+    return { verdict, asked: office.askMeasured.mock.calls.length };
+  };
+  const refused = (cause: string) => ({
+    verdict: {
+      kind: 'failed',
+      review: { verdict: 'failed', cause, ms: 0, unchecked: [BLOCK_RULE] },
+    },
+    asked: 0,
+  });
+
+  it.each<[string, ReviewInput, Partial<PermissionRequest>, string]>([
+    ['nested too deeply', { title: 'A', input: nested(MAX_REVIEW_NESTING + 1) }, {}, 'too-long'],
+    ['holding too many values', { title: 'A', input: many(MAX_REVIEW_VALUES) }, {}, 'too-long'],
+    [
+      'with too many values in what it writes',
+      { title: 'A', input: 'x', content: many(MAX_REVIEW_VALUES) },
+      {},
+      'too-long',
+    ],
+    ['partly unread', LS, { partlyUnread: true }, 'missing'],
+  ])('asks no model about a request %s', async (_case, input, request, cause) => {
+    // Act
+    const result = await check({}, input, request);
+
+    // Assert
+    expect(result).toEqual(refused(cause));
+  });
+
+  it.each<[string, unknown]>([
+    ['as deep as is read', nested(MAX_REVIEW_NESTING)],
+    // The list holds them, and it, the content and the locations are counted too.
+    ['with as many values as are read', many(MAX_REVIEW_VALUES - 3)],
+  ])('judges a request %s', async (_case, value) => {
+    // Act
+    const { asked } = await check({}, { title: 'A', input: value });
+
+    // Assert
+    expect(asked).toBe(1);
+  });
+
+  it('names a request the caller found unfit to judge, with the rules not held against it', async () => {
+    // Arrange
+    const { reviewer, addRule, task } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+
+    // Act
+    const verdict = reviewer.unjudged(task, 'changed');
+
+    // Assert
+    expect(verdict).toEqual(refused('changed').verdict);
+  });
+
+  it('applies to a task only once a rule written as a sentence does', async () => {
+    // Arrange
+    const { reviewer, addRule, task } = await setup();
+    const without = reviewer.applies(task);
+    await addRule(ASK_RULE);
+
+    // Act
+    const withOne = reviewer.applies(task);
+
+    // Assert
+    expect({ without, withOne }).toEqual({ without: false, withOne: true });
+  });
+});
+
+describe('RuleReviewer, an address with a sign-in', () => {
+  it.each<[string, string, string]>([
+    ['a name and password', 'https://ana:hunter2@example.com/a', 'https://[hidden]@example.com/a'],
+    ['a name alone', 'ssh://deploy@host.example', 'ssh://[hidden]@host.example'],
+    [
+      'inside a command',
+      'git push postgres://u:p@db:5432/x',
+      'git push postgres://[hidden]@db:5432/x',
+    ],
+    ['an @ in the password', 'https://a:p@ss@host.example', 'https://[hidden]@host.example'],
+    ['a slash in the password', 'https://a:p/ss@host.example', 'https://[hidden]@host.example'],
+    ['a question mark in it', 'https://a:p?ss@host.example', 'https://[hidden]@host.example'],
+    ['a hash in it', 'https://a:p#ss@host.example', 'https://[hidden]@host.example'],
+    ['a quote and a bracket in it', "https://a:p'<s@host.example", 'https://[hidden]@host.example'],
+  ])('sends no model %s', async (_case, written, sent) => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    await check(aRequest({ toolKind: 'fetch' }), undefined, {
+      title: 'Open',
+      input: { address: written },
+    });
+
+    // Assert
+    expect(askMeasured.mock.calls[0]![0].instruction).toContain(`"address":"${sent}"`);
+  });
+
+  it('leaves an @ in the path or query of an address with a port', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    const input = { address: 'http://localhost:3000/@ana?to=b@example.com' };
+
+    // Act
+    await check(aRequest({ toolKind: 'fetch' }), undefined, { title: 'Open', input });
+
+    // Assert
+    expect(askMeasured.mock.calls[0]![0].instruction).toContain(JSON.stringify(input));
+  });
+
+  it('leaves an address with none as it is, and a mail address', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    const input = { address: 'https://example.com/?to=ana@example.com', to: 'ana@example.com' };
+
+    // Act
+    const verdict = await check(aRequest({ toolKind: 'fetch' }), undefined, {
+      title: 'Send',
+      input,
+    });
+
+    // Assert
+    expect(askMeasured.mock.calls[0]![0].instruction).toContain(JSON.stringify(input));
+    expect(verdict.kind).toBe('none');
+  });
+
+  it('takes no “no rule applies” for a request whose sign-in was hidden', async () => {
+    // Arrange
+    const { addRule, check } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    const verdict = await check(aRequest({ toolKind: 'fetch' }), undefined, {
+      title: 'Open',
+      input: { address: 'https://ana:hunter2@example.com' },
+    });
+
+    // Assert
+    expect(verdict).toMatchObject({ kind: 'failed', review: { cause: 'hidden' } });
+  });
+});
+
+describe('RuleReviewer, a model that cannot tell what an action does', () => {
+  const cannotTell = (rules: string[]) =>
+    answered(rules, {
+      text: JSON.stringify({ rules, unclear: true, reason: 'It is encoded.' }),
+    });
+
+  it.each<[string, string[]]>([
+    ['only a block rule', []],
+    ['a block rule and an asking one, naming the asking one', ['r2']],
+  ])('counts the check as failed with %s, and names the block rule', async (_case, cited) => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    if (cited.length > 0) await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(cannotTell(cited));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict).toMatchObject({
+      kind: 'failed',
+      review: { cause: 'unclear', unchecked: [BLOCK_RULE] },
+    });
+  });
+
+  it('says which asking rule the action may fall under, beside the block rule', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(cannotTell(['r2']));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict).toMatchObject({
+      kind: 'failed',
+      review: { cause: 'unclear', mayApply: [ASK_RULE], unchecked: [BLOCK_RULE] },
+    });
+  });
+
+  it('says of no rule that it may apply when it names none', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    askMeasured.mockResolvedValue(cannotTell([]));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict.kind === 'failed' && verdict.review).not.toHaveProperty('mayApply');
+  });
+
+  it('lets a block it names stand', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    askMeasured.mockResolvedValue(cannotTell(['r1']));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict.kind).toBe('block');
+  });
+
+  it('asks the person under the asking rule it names, where no rule blocks', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(cannotTell(['r1']));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict.kind).toBe('ask');
+  });
+
+  it('counts it as failed with an asking rule it does not name', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(cannotTell([]));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict).toMatchObject({ kind: 'failed', review: { cause: 'unclear' } });
+  });
+
+  it('counts a reply that does not say as a failed check', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(BLOCK_RULE, 'block');
+    askMeasured.mockResolvedValue(answered([], { text: '{"rules":[],"reason":"x"}' }));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict).toMatchObject({
+      kind: 'failed',
+      review: { cause: 'unreadable', unchecked: [BLOCK_RULE] },
+    });
+  });
+
+  it('asks again when the rules change while it cannot tell, so a new block still blocks', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured.mockImplementationOnce(async () => {
+      await addRule(BLOCK_RULE, 'block');
+      return cannotTell([]);
+    });
+    askMeasured.mockResolvedValue(answered(['r2']));
+
+    // Act
+    const verdict = await check();
+
+    // Assert
+    expect(verdict.kind).toBe('block');
+  });
+});
+
+describe('RuleReviewer, a request with characters that do not show', () => {
+  const hiding: ReviewInput = { title: 'List', input: { command: 'ls \u202egpj.exe' } };
+
+  it('takes no “no rule applies” for it, and tells the model they were there', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+
+    // Act
+    const verdict = await check(aRequest(), new AbortController().signal, hiding);
+
+    // Assert
+    expect([
+      verdict,
+      askMeasured.mock.calls[0]![0].instruction.includes('wrote each out as'),
+    ]).toEqual([
+      expect.objectContaining({
+        kind: 'failed',
+        review: expect.objectContaining({ cause: 'invisible' }),
+      }),
+      true,
+    ]);
+  });
+
+  it('lets an asking verdict stand', async () => {
+    // Arrange
+    const { addRule, check, askMeasured } = await setup();
+    await addRule(ASK_RULE);
+    askMeasured.mockResolvedValue(answered(['r1']));
+
+    // Act
+    const verdict = await check(aRequest(), new AbortController().signal, hiding);
+
+    // Assert
+    expect(verdict.kind).toBe('ask');
+  });
+});
+
+/** A reviewer whose answers the test gives, one for each asking made. */
+async function held(given: Setup = {}) {
+  const desked = await setup(given);
+  await desked.addRule(ASK_RULE);
+  const release: ((value: Answered) => void)[] = [];
+  desked.askMeasured.mockImplementation(
+    ({ signal }) =>
+      new Promise<Answered>((resolve) => {
+        release.push(resolve);
+        signal?.addEventListener('abort', () =>
+          resolve(Fail(new OracleFailure('the question was cancelled', 'cancelled'))),
+        );
+      }),
+  );
+  const asking = (title: string, stop = new AbortController()) =>
+    desked.check(aRequest({ title, detail: title }), stop.signal);
+  return { ...desked, release, asking };
+}
+
+describe('RuleReviewer, how many checks run at once', () => {
+  const titles = Array.from({ length: MAX_CHECKS_AT_ONCE + 2 }, (_, index) => `run ${index}`);
+
+  it('asks nothing for a check stopped as its turn is given', async () => {
+    // Arrange
+    const { asking, askMeasured } = await held();
+    const stop = new AbortController();
+    const check = asking('run', stop);
+
+    // Act
+    stop.abort();
+
+    // Assert
+    expect(await check).toMatchObject({ kind: 'failed', review: { cause: 'cancelled' } });
+    expect(askMeasured).not.toHaveBeenCalled();
+  });
+
+  it('says the same to those sharing a check whose rules are all switched off', async () => {
+    // Arrange
+    const { asking, release, rules } = await held();
+    const busy = titles.slice(0, MAX_CHECKS_AT_ONCE).map((title) => asking(title));
+    await flush();
+    const both = [asking('shared'), asking('shared')];
+    await flush();
+    rules.list().forEach((rule) => {
+      rules.update(rule.id, { off: true });
+    });
+
+    // Act
+    release.forEach((answer) => {
+      answer(answered([]));
+    });
+
+    // Assert
+    expect(await Promise.all([...busy, ...both])).toEqual(
+      [...busy, ...both].map(() => ({ kind: 'off' })),
+    );
+  });
+
+  it('never leaves those out of date holding the turns that the ones they would share wait for', async () => {
+    // Arrange
+    const { addRule, asking, release, askMeasured } = await held();
+    const before = titles.slice(0, MAX_CHECKS_AT_ONCE).map((title) => asking(title));
+    await flush();
+    await addRule(BLOCK_RULE, 'block');
+    const after = titles.slice(0, MAX_CHECKS_AT_ONCE).map((title) => asking(title));
+    await flush();
+
+    // Act
+    release.slice(0, MAX_CHECKS_AT_ONCE).forEach((answer) => {
+      answer(answered([]));
+    });
+    await flush();
+    release.slice(MAX_CHECKS_AT_ONCE).forEach((answer) => {
+      answer(answered([]));
+    });
+    const verdicts = await Promise.all([...before, ...after]);
+
+    // Assert
+    expect(verdicts.map((verdict) => verdict.kind)).toEqual(verdicts.map(() => 'none'));
+    expect(askMeasured).toHaveBeenCalledTimes(MAX_CHECKS_AT_ONCE * 2);
+  });
+
+  it('asks for a few at a time, and for the next as one is answered', async () => {
+    // Arrange
+    const { asking, release, askMeasured } = await held();
+    const all = titles.map((title) => asking(title));
+    await flush();
+    const first = askMeasured.mock.calls.length;
+
+    // Act
+    release[0]!(answered([]));
+    await flush();
+    const next = askMeasured.mock.calls.length;
+    for (let index = 1; index < titles.length; index += 1) {
+      release[index]!(answered([]));
+      await flush();
+    }
+
+    // Assert
+    expect([first, next, (await Promise.all(all)).map((verdict) => verdict.kind)]).toEqual([
+      MAX_CHECKS_AT_ONCE,
+      MAX_CHECKS_AT_ONCE + 1,
+      titles.map(() => 'none'),
+    ]);
+  });
+
+  it('gives a task and its sub-tasks one line', async () => {
+    // Arrange
+    const child = aTask({ id: 'task-2', parentTaskId: 'task-1' });
+    const { reviewer, asking, askMeasured } = await held({ tasks: [child] });
+    for (const title of titles.slice(0, MAX_CHECKS_AT_ONCE)) void asking(title);
+    await flush();
+
+    // Act
+    void reviewer.check(child, aRequest(), 'run', new AbortController().signal, LS);
+    await flush();
+
+    // Assert
+    expect(askMeasured).toHaveBeenCalledTimes(MAX_CHECKS_AT_ONCE);
+  });
+
+  it('gives one that waited the whole of its time once its turn comes', async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const { asking, release, askMeasured, clock } = await held();
+    const all = titles.slice(0, MAX_CHECKS_AT_ONCE + 1).map((title) => asking(title));
+    await vi.advanceTimersByTimeAsync(REVIEW_TIMEOUT_MS - 1);
+    clock.set(new Date(Date.parse(START) + REVIEW_TIMEOUT_MS - 1).toISOString());
+
+    // Act
+    for (const resolve of release) resolve(answered([]));
+    await vi.advanceTimersByTimeAsync(REVIEW_TIMEOUT_MS - 1);
+    release.at(-1)!(answered([]));
+    const verdicts = await Promise.all(all);
+
+    // Assert
+    vi.useRealTimers();
+    expect([askMeasured.mock.calls.at(-1)![0].timeoutMs, verdicts.at(-1)!.kind]).toEqual([
+      REVIEW_TIMEOUT_MS,
+      'none',
+    ]);
+  });
+
+  it.each<[string, boolean]>([
+    ['while it waits', false],
+    ['before it is asked', true],
+  ])('asks no model for one stopped %s, and spends no check', async (_case, early) => {
+    // Arrange
+    const { asking, release, askMeasured } = await held();
+    for (const title of titles.slice(0, MAX_CHECKS_AT_ONCE)) void asking(title);
+    await flush();
+    const stop = new AbortController();
+    if (early) stop.abort();
+    const stopped = asking('stopped', stop);
+    const after = asking('after');
+    await flush();
+
+    // Act
+    stop.abort();
+    const verdict = await stopped;
+    release[0]!(answered([]));
+    await flush();
+    release.at(-1)!(answered([]));
+
+    // Assert
+    expect([verdict, askMeasured.mock.calls.length, (await after).kind]).toMatchObject([
+      { kind: 'failed', review: { cause: 'cancelled' } },
+      MAX_CHECKS_AT_ONCE + 1,
+      'none',
+    ]);
+  });
+
+  it('shares one asking, and one check, between identical requests made together', async () => {
+    // Arrange
+    const { asking, release, askMeasured } = await held();
+    const both = [asking('same'), asking('same')];
+    await flush();
+
+    // Act
+    release[0]!(answered([]));
+    const [first, second] = await Promise.all(both);
+    const third = asking('other');
+    await flush();
+    release[1]!(answered([]));
+
+    // Assert
+    expect([askMeasured.mock.calls.length, first, second, await third]).toMatchObject([
+      2,
+      { kind: 'none', review: { checks: { used: 1 } } },
+      { kind: 'none', review: { cached: true, ms: 0 } },
+      { kind: 'none', review: { checks: { used: 2 } } },
+    ]);
+  });
+
+  it('shares a failure with the identical request that waited for it', async () => {
+    // Arrange
+    const { asking, release, askMeasured } = await held();
+    const both = [asking('same'), asking('same')];
+    await flush();
+
+    // Act
+    release[0]!(Fail(new OracleFailure('it broke')));
+    const [first, second] = await Promise.all(both);
+
+    // Assert
+    expect([askMeasured.mock.calls.length, first, second]).toMatchObject([
+      1,
+      { kind: 'failed', review: { cause: 'error', checks: { used: 1 } } },
+      { kind: 'failed', review: { cause: 'error', ms: 0 } },
+    ]);
+    expect(second!.kind === 'failed' && second!.review.checks).toBeFalsy();
+  });
+
+  it('asks for itself when the one it waited for is stopped', async () => {
+    // Arrange
+    const { asking, release, askMeasured } = await held();
+    const stop = new AbortController();
+    const first = asking('same', stop);
+    const second = asking('same');
+    await flush();
+
+    // Act
+    stop.abort();
+    await flush();
+    release.at(-1)!(answered([]));
+
+    // Assert
+    expect([(await first).kind, (await second).kind, askMeasured.mock.calls.length]).toEqual([
+      'failed',
+      'none',
+      2,
+    ]);
+  });
+
+  it.each<[string, boolean]>([
+    ['while it waits for the other', false],
+    ['before it waits', true],
+  ])('stops one stopped %s, leaving the other to go on', async (_case, early) => {
+    // Arrange
+    const { asking, release } = await held();
+    const first = asking('same');
+    await flush();
+    const stop = new AbortController();
+    if (early) stop.abort();
+    const second = asking('same', stop);
+
+    // Act
+    stop.abort();
+    const stopped = await second;
+    release[0]!(answered([]));
+
+    // Assert
+    expect([stopped, (await first).kind]).toMatchObject([
+      { kind: 'failed', review: { cause: 'cancelled' } },
+      'none',
+    ]);
+  });
+
+  it('asks under the rules as they are when its turn comes', async () => {
+    // Arrange
+    const { asking, release, addRule, askMeasured } = await held();
+    const all = titles.slice(0, MAX_CHECKS_AT_ONCE + 1).map((title) => asking(title));
+    await flush();
+    await addRule(BLOCK_RULE, 'block');
+
+    // Act
+    for (let index = 0; index < release.length; index += 1) {
+      release[index]!(answered(['r2']));
+      await flush();
+    }
+
+    // Assert
+    expect([
+      (await all.at(-1)!).kind,
+      askMeasured.mock.calls.filter(([asked]) => asked.instruction.includes('run 3')).length,
+    ]).toEqual(['block', 1]);
+  });
+});
+
+describe('RuleReviewer, the checks of a task that repeats', () => {
+  it('counts them for each run on its own', async () => {
+    // Arrange
+    const repeat = {
+      instruction: 'Check the inbox',
+      everySeconds: 600,
+      paused: false,
+      runs: 1,
+      quietRuns: 0,
+    };
+    const task = aTask({ repeat });
+    const { addRule, check, journal } = await setup({ task });
+    await addRule(ASK_RULE);
+    for (let index = 0; index < TASK_REVIEW_BUDGET; index += 1)
+      await check(aRequest({ title: `command ${index}` }));
+    const spent = await check(aRequest({ title: 'one more' }));
+
+    // Act
+    journal.save({ ...task, repeat: { ...repeat, runs: 2 } });
+    const next = await check(aRequest({ title: 'one more' }));
+
+    // Assert
+    expect([spent, next]).toMatchObject([
+      { kind: 'failed', review: { cause: 'budget' } },
+      { kind: 'none', review: { checks: { used: 1 } } },
+    ]);
+  });
+
+  it.each([
+    ['its schedule is stopped', [undefined]],
+    ['its schedule is stopped and set again', [undefined, 0]],
+  ])('keeps the count of the run when %s', async (_case, later) => {
+    // Arrange
+    const repeat = {
+      instruction: 'Check the inbox',
+      everySeconds: 600,
+      paused: false,
+      runs: 1,
+      quietRuns: 0,
+    };
+    const task = aTask({ repeat });
+    const { addRule, check, journal } = await setup({ task });
+    await addRule(ASK_RULE);
+    await check(aRequest({ title: 'first' }));
+
+    // Act
+    const used = [];
+    for (const [index, runs] of later.entries()) {
+      journal.save({ ...task, repeat: runs === undefined ? undefined : { ...repeat, runs } });
+      used.push(await check(aRequest({ title: `later ${index}` })));
+    }
+
+    // Assert
+    expect(used).toMatchObject(
+      later.map((_runs, index) => ({ review: { checks: { used: index + 2 } } })),
+    );
+  });
+
+  it.each([
+    ['used up before the task repeats', undefined, 1],
+    ['used up in a run, and the schedule is then set again', 5, 0],
+  ])('starts again with the next run when the checks were %s', async (_case, first, restart) => {
+    // Arrange
+    const repeat = {
+      instruction: 'Check the inbox',
+      everySeconds: 600,
+      paused: false,
+      runs: first ?? 1,
+      quietRuns: 0,
+    };
+    const task = aTask(first === undefined ? {} : { repeat });
+    const { addRule, check, journal } = await setup({ task });
+    await addRule(ASK_RULE);
+    for (let index = 0; index < TASK_REVIEW_BUDGET; index += 1)
+      await check(aRequest({ title: `command ${index}` }));
+    journal.save({ ...task, repeat: { ...repeat, runs: restart } });
+    const spent = await check(aRequest({ title: 'one more' }));
+
+    // Act
+    journal.save({ ...task, repeat: { ...repeat, runs: restart + 1 } });
+    const next = await check(aRequest({ title: 'one more' }));
+
+    // Assert
+    expect([spent, next]).toMatchObject([
+      { kind: 'failed', review: { cause: 'budget' } },
+      { kind: 'none', review: { checks: { used: 1 } } },
+    ]);
   });
 });
