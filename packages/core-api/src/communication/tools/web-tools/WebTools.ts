@@ -65,6 +65,12 @@ const CLICK = { click: true } as const;
 const AWAY = { x: -100_000, y: -100_000 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
 const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
+/**
+ * A `data:` address, and its media type when it has one of a known kind: the rest of it is the page's own words, which a
+ * card does not show.
+ */
+const DATA_ADDRESS =
+  /^data:((?:application|audio|font|image|message|model|multipart|text|video)\/[\w.+-]{1,40}(?=[;,]))?/i;
 /** What runs, or is read as written, and names no host: a card shows it whole. */
 const AS_WRITTEN = /^(?:javascript|data|mailto|tel|facetime|npm|node|blob|about|file):/i;
 /** `user:password@host`, typed with no scheme. */
@@ -212,7 +218,10 @@ type Choice = Chosen | { readonly read: Point; readonly done?: never };
  */
 type Clicked = 'clicked' | 'came-over' | 'covered';
 
-type Focused = z.output<typeof focusedShape>;
+type Focused = z.output<typeof focusedShape> & {
+  /** A frame's whole address, as the browser gave it. */
+  readonly shows?: string;
+};
 
 /**
  * The floor browser for agents, Playwright-like: the same tabs the user watches live in the dock. Reading a page,
@@ -492,7 +501,7 @@ export class WebTools extends ToolFamily {
           const [, denied] = await card(point, `Type in browser tab ${open.number}`);
           if (denied) return Fail(denied);
           const [, unheld] = await this.focusHeld(open);
-          if (unheld) return Fail(unheld);
+          if (unheld) return Fail(this.unentered(unheld, submit));
           const [typing, unready] = await this.judge.landed<Typing>(
             { read: point, how: 'approved' },
             ({ read }) =>
@@ -607,6 +616,8 @@ export class WebTools extends ToolFamily {
             () => this.keyTarget(open),
             (on, now) =>
               on.focused?.identity === now.focused?.identity &&
+              // A frame's whole address, of which the card may say only a part.
+              on.focused?.shows === now.focused?.shows &&
               this.judge.sameRead(on.focused ?? {}, now.focused ?? {}),
             (on) => card(on, CHANGED),
           );
@@ -1264,13 +1275,16 @@ export class WebTools extends ToolFamily {
       const cause = 'The page did not answer as expected and may still be loading.';
       return Fail(this.unsent(`Nothing was sent to the page. ${cause} Try again.`, cause));
     }
-    const lost = await this.through(open, sent);
+    const { lost, delivered } = await this.through(open, sent);
     await held.release();
     if (!lost) return Ok(hold.seen());
     const why = this.refused(lost);
-    // A dialog that opens on an input, and a page that stops answering with it, may have it already.
+    // What went in and was not held back reached the page, whether or not it said so before the rest failed. A dialog
+    // that opens on an input, and a page that stops answering with it, may have it already.
+    const { received, heldBack } = hold.seen();
     const reached =
-      hold.seen().received ||
+      received ||
+      (delivered && !heldBack) ||
       (isFailure(PageHeldByDialogFailure)(lost) && lost.sent === 'input') ||
       isFailure(PageNotAnsweringFailure)(lost);
     return Fail(new SendFailure(why, why.message, reached));
@@ -1373,12 +1387,19 @@ export class WebTools extends ToolFamily {
       open.id,
       this.scripts.script({ do: 'frame', identity: focused.identity ?? '' }),
     );
-    const read = address?.replace(LOGIN, '$1') || 'an address that could not be read';
+    const read = this.onCard(address) || 'an address that could not be read';
     const shown = read.length > MAX_REVIEW_INPUT ? `${read.slice(0, MAX_REVIEW_INPUT)}…` : read;
     return {
       ...focused,
       label: `${focused.label}, anything inside this frame, now showing ${shown}`,
+      ...(address === undefined ? {} : { shows: address }),
     };
+  }
+
+  /** A frame's address as a card says it: with no login, and of a `data:` address only its media type. */
+  private onCard(address: string | undefined): string | undefined {
+    const data = address === undefined ? null : DATA_ADDRESS.exec(address);
+    return data ? `data:${data[1] ?? ''}` : address?.replace(LOGIN, '$1');
   }
 
   private async seated(taskId: string): Promise<Result<TerminalSeat, ToolRefusal>> {
@@ -1564,10 +1585,11 @@ export class WebTools extends ToolFamily {
     return Ok(undefined);
   }
 
-  /** As a dialog stops typing that was to be followed by Enter: the agent is told Enter was not pressed. */
+  /** As typing that was to be followed by Enter fails: the agent is told Enter was not pressed. */
   private unentered(why: ToolRefusal, submit: boolean | undefined): ToolRefusal {
-    return submit && isFailure(DialogRefusal)(why)
-      ? new ToolRefusal(`${why.message} Enter was not pressed.`)
+    const { message } = why;
+    return submit
+      ? new ToolRefusal(`${message}${message.endsWith('.') ? '' : '.'} Enter was not pressed.`)
       : why;
   }
 
@@ -1575,19 +1597,24 @@ export class WebTools extends ToolFamily {
     open: BrowserTab,
     sent: readonly BrowserInput[],
   ): Promise<Result<void, ToolRefusal>> {
-    const lost = await this.through(open, sent);
+    const { lost } = await this.through(open, sent);
     return lost ? Fail(this.refused(lost)) : Ok(undefined);
   }
 
-  /** Sends inputs one after another, up to the first that cannot be, and says why that one could not. */
+  /**
+   * Sends inputs one after another, up to the first that cannot be: says whether any went in, and why that one could
+   * not.
+   */
   private async through(
     open: BrowserTab,
     sent: readonly BrowserInput[],
-  ): Promise<BrowserFailure | BrowserTabNotFoundFailure | undefined> {
+  ): Promise<{ delivered: boolean; lost?: BrowserFailure | BrowserTabNotFoundFailure }> {
+    let delivered = false;
     for (const input of sent) {
-      const [, failure] = await this.browsers.input(open.id, input);
-      if (failure) return failure;
+      const [, lost] = await this.browsers.input(open.id, input);
+      if (lost) return { delivered, lost };
+      delivered = true;
     }
-    return undefined;
+    return { delivered };
   }
 }

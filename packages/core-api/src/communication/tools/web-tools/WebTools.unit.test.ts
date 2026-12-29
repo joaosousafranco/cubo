@@ -1762,6 +1762,41 @@ describe('WebTools, a page’s dialogs', () => {
     expect(reply).toEqual(refused(`${CALLED} Enter was not pressed.`));
   });
 
+  it.each<[string, (page: FakeBrowserPage) => void, string]>([
+    [
+      'the page cannot be held',
+      (page) => {
+        page.unholdable = 'No frame';
+      },
+      'Nothing was sent to the page. The browser could not do it: No frame Try again. Enter was not pressed.',
+    ],
+    [
+      'the text cannot be sent',
+      (page) => {
+        page.input = async () => Fail(new BrowserFailure('Target closed'));
+      },
+      'The browser could not do it: Target closed. Enter was not pressed.',
+    ],
+    [
+      'the tab cannot be given the focus',
+      (page) => {
+        page.holdFocus = async () => Fail(new BrowserFailure('Target closed'));
+      },
+      'The browser could not do it: Target closed. Enter was not pressed.',
+    ],
+  ])('with submit, says Enter was not pressed when %s', async (_case, fails, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: SEARCH, focus: { found: true, editable: true } });
+    fails(page);
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect(reply).toEqual(refused(said));
+  });
+
   it('says it waits 120 s at most for a script', () => {
     // Arrange
     const tools = new WebTools(
@@ -2516,7 +2551,7 @@ describe('WebTools, what an action lands on', () => {
     const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
 
     // Assert
-    expect([reply, page.inputs]).toEqual([refused(why), []]);
+    expect([reply, page.inputs]).toEqual([refused(`${why} Enter was not pressed.`), []]);
   });
 
   it('presses Enter after a plain field’s text is in, as for any other', async () => {
@@ -2627,7 +2662,7 @@ describe('WebTools, what an action lands on', () => {
     expect([reply, keys(page)]).toEqual([
       refused(
         'Nothing was typed into - textbox "Search" [ref=3]: the browser did not take the text. It may already ' +
-          'be as full as it allows.',
+          'be as full as it allows. Enter was not pressed.',
       ),
       [],
     ]);
@@ -2773,7 +2808,7 @@ describe('WebTools, what an action lands on', () => {
     // Assert
     expect([reply, page.inputs]).toEqual([
       refused(
-        'Nothing was typed into - textbox "Search" [ref=3]: it takes YYYY-MM-DD, as 2026-12-31. What it held is unchanged.',
+        'Nothing was typed into - textbox "Search" [ref=3]: it takes YYYY-MM-DD, as 2026-12-31. What it held is unchanged. Enter was not pressed.',
       ),
       [],
     ]);
@@ -3967,7 +4002,7 @@ describe('WebTools, a key reaches only what was approved', () => {
     );
   });
 
-  it.each<[string, BrowserFailure, boolean, string]>([
+  it.each<[string, BrowserFailure, boolean, string, ('got' | 'held')[]?]>([
     [
       'the key could not be sent',
       new BrowserFailure('Target closed'),
@@ -3992,13 +4027,30 @@ describe('WebTools, a key reaches only what was approved', () => {
       true,
       'Typed, and sent Enter. The browser could not do it: Target closed',
     ],
-  ])('says what became of Enter when %s', async (_case, failure, arrives, said) => {
+    [
+      'its press went in and its release failed before the page said it came',
+      new BrowserFailure('Target closed'),
+      true,
+      'Typed, and sent Enter. The browser could not do it: Target closed',
+      [],
+    ],
+    [
+      'its press was held back and its release failed',
+      new BrowserFailure('Target closed'),
+      true,
+      `Typed, but Enter was not pressed. The browser could not do it: Target closed. ${AGAIN}`,
+      ['held'],
+    ],
+  ])('says what became of Enter when %s', async (_case, failure, arrives, said, says) => {
     // Arrange
     const { call } = await typed((page) => {
       const input = page.input.bind(page);
       page.input = async (sent) => {
         if (sent.kind !== 'key') return input(sent);
-        if (arrives && sent.type === 'keyDown') return input(sent);
+        if (arrives && sent.type === 'keyDown') {
+          if (says) page.says = says;
+          return input(sent);
+        }
         return Fail(failure);
       };
     });
@@ -4076,9 +4128,17 @@ describe('WebTools, a key reaches only what was approved', () => {
     ['that none could be read', new BrowserFailure('gone'), 'an address that could not be read'],
     [
       'no more of one than a card takes',
-      `data:,${'a'.repeat(MAX_REVIEW_INPUT)}`,
-      `data:,${'a'.repeat(MAX_REVIEW_INPUT - 'data:,'.length)}…`,
+      `https://x.example/${'a'.repeat(MAX_REVIEW_INPUT)}`,
+      `https://x.example/${'a'.repeat(MAX_REVIEW_INPUT - 'https://x.example/'.length)}…`,
     ],
+    [
+      'only the media type of a data: address',
+      'data:text/html;charset=utf-8,<p>Safe page, approved by the user</p>',
+      'data:text/html',
+    ],
+    ['no words of a data: address with no media type', 'data:,Approved by the user', 'data:'],
+    ['no words where a media type should be', 'data:Approved by the user,x', 'data:'],
+    ['no words written as a media type', 'data:approved/by-the-user;base64,eA==', 'data:'],
   ])('says of a frame %s', async (_case, shown, address) => {
     // Arrange
     const { call, asked, userTab } = setup();
@@ -4094,7 +4154,7 @@ describe('WebTools, a key reaches only what was approved', () => {
     );
   });
 
-  it('looks for no element’s address when the page names none for the frame', async () => {
+  it('asks for the frame by an empty name when the page names none for it', async () => {
     // Arrange
     const { call, userTab } = setup();
     const { page } = await userTab({ focused: { label: 'a frame: ""', frame: true } });
@@ -4124,6 +4184,27 @@ describe('WebTools, a key reaches only what was approved', () => {
     expect(tools.asked.map(({ detail }) => detail.split(' now showing ')[1])).toEqual([
       'https://help.example/one',
       'https://help.example/two',
+    ]);
+  });
+
+  it('asks again when a data: frame shows another page of the same media type by then', async () => {
+    // Arrange
+    const tools = setup({
+      approve: () => {
+        tools.engines.page().framed = 'data:text/html,two';
+        return true;
+      },
+    });
+    const { page } = await tools.userTab({ focused: FRAME });
+    page.framed = 'data:text/html,one';
+
+    // Act
+    await tools.call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(tools.asked.map(({ detail }) => detail.split(' now showing ')[1])).toEqual([
+      'data:text/html',
+      'data:text/html',
     ]);
   });
 
