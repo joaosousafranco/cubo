@@ -1,7 +1,3 @@
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import type * as acp from '@agentclientprotocol/sdk';
 import type { SessionCommand } from '@cubo/contract/kernel/Compaction';
 import type { HarnessSignIn } from '@cubo/contract/kernel/HarnessSignIn';
@@ -19,6 +15,8 @@ import type {
   SessionListing,
   SessionRequest,
 } from '../../domain/ports/AgentRuntime';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 
 import type { ACPConnection } from '../acp-connection/ACPConnection';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -32,8 +30,6 @@ import { ACPToolServers } from '../acp-tool-servers/ACPToolServers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ACPTranslation } from '../acp-translation/ACPTranslation';
 import { AgentProcess } from '../agent-process/AgentProcess';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { QuietRemover } from '../quiet-remover/QuietRemover';
 import { ACPAgentSession } from './ACPAgentSession';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { LaunchResolver } from './LaunchResolver';
@@ -66,8 +62,8 @@ const OWN_SETTINGS_OPTIONS = { settingSources: ['user'] };
 /** What it reads for a harness check: the person's own settings alone, and no record of the session in their history. */
 const CHECK_OPTIONS = { ...OWN_SETTINGS_OPTIONS, persistSession: false };
 
-/** Starts the name of the folder a harness check or a terminal sign-in runs in. */
-const PRIVATE_FOLDER_PREFIX = 'cubo-harness-';
+/** The kind of scratch folder a harness check or a terminal sign-in runs in. */
+const SCRATCH_KIND = 'harness';
 
 /** What it reads to open a session without tools, kept out of the person's history. */
 const TOOLLESS_OPTIONS = {
@@ -90,7 +86,7 @@ export class ACPAgentRuntime implements AgentRuntime {
     private readonly toolServers: ACPToolServers,
     private readonly translation: ACPTranslation,
     private readonly errors: ACPErrors,
-    private readonly remover: QuietRemover,
+    private readonly scratch: ScratchSpace,
   ) {}
 
   async openSession(request: SessionRequest): Promise<Result<AgentSession, ConnectionFailure>> {
@@ -343,8 +339,8 @@ export class ACPAgentRuntime implements AgentRuntime {
   }
 
   /**
-   * Runs `work` in a new, empty folder of its own, which on macOS and Linux only this user can open, and removes it.
-   * A harness reads settings from the folder it starts in, so it is never one other programs share.
+   * Runs `work` in a new, empty scratch folder under the office's data folder, and removes it. A harness reads settings
+   * from the folder it starts in and from folders above it, so none of them is one other users share.
    */
   private async inPrivateFolder<T>(
     harness: Harness,
@@ -352,7 +348,7 @@ export class ACPAgentRuntime implements AgentRuntime {
   ): Promise<Result<T, ConnectionFailure>> {
     let folder: string;
     try {
-      folder = await mkdtemp(join(tmpdir(), PRIVATE_FOLDER_PREFIX));
+      folder = await this.scratch.create(SCRATCH_KIND);
     } catch (error) {
       return Fail(
         new HarnessUnavailableFailure(
@@ -364,7 +360,7 @@ export class ACPAgentRuntime implements AgentRuntime {
     try {
       return await work(folder);
     } finally {
-      await this.remover.remove(folder);
+      await this.scratch.remove(folder);
     }
   }
 

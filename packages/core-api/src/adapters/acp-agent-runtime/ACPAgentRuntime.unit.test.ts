@@ -1,6 +1,5 @@
 import {
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -14,6 +13,7 @@ import { join } from 'node:path';
 import type { AgentActivity } from '@cubo/contract/kernel/AgentActivity';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aHarness } from '../../../test/builders';
+import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { AgentRequestFailure } from '../../domain/models/AgentRequestFailure';
 import { AgentTurnFailure } from '../../domain/models/AgentTurnFailure';
 import { BUILT_IN_SKILLS } from '../../domain/models/BuiltInSkills';
@@ -34,7 +34,7 @@ import { ACPToolServers, type ToolShim } from '../acp-tool-servers/ACPToolServer
 import { ACPTranslation } from '../acp-translation/ACPTranslation';
 import type { McpShimLocator } from '../mcp-shim-locator/McpShimLocator';
 import { NodeRuntime } from '../node-runtime/NodeRuntime';
-import { QuietRemover } from '../quiet-remover/QuietRemover';
+import { NodeScratchSpace } from '../node-scratch-space/NodeScratchSpace';
 import { ACPAgentRuntime, REPLACED_INSTRUCTIONS_HEADER } from './ACPAgentRuntime';
 import { LaunchResolver } from './LaunchResolver';
 
@@ -80,6 +80,13 @@ function request(
 
 const runtimes: ACPAgentRuntime[] = [];
 
+/** The office's data folder, under which a check or a terminal sign-in has its scratch folder. */
+let office: string;
+
+beforeEach(() => {
+  office = realpathSync(mkdtempSync(join(tmpdir(), 'cubo-acp-office-')));
+});
+
 /** A runtime with a terminal sign-in that gives up soon. */
 class ImpatientRuntime extends ACPAgentRuntime {
   protected override readonly loginTimeoutMs = 300;
@@ -98,7 +105,9 @@ function newRuntime(
     new ACPToolServers(mock<McpShimLocator>({ shim: () => shim })),
     translation,
     errors,
-    new QuietRemover(),
+    new NodeScratchSpace(
+      mock<OfficeDataFolder>({ globalPath: (...segments: string[]) => join(office, ...segments) }),
+    ),
   );
   runtimes.push(runtime);
   return runtime;
@@ -124,6 +133,7 @@ function messages(recorder: Recorder): string[] {
 
 afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((runtime) => runtime.shutdown()));
+  rmSync(office, { recursive: true, force: true });
 });
 
 describe('ACPAgentRuntime', () => {
@@ -1431,25 +1441,17 @@ describe('ACPAgentRuntime', () => {
       readonly meta: unknown;
     };
 
-    /** The temp folder every program of the computer shares, standing in with a settings file in it. */
-    let shared: string;
     let logs: string;
 
     beforeEach(() => {
-      shared = realpathSync(mkdtempSync(join(tmpdir(), 'cubo-acp-shared-')));
       logs = mkdtempSync(join(tmpdir(), 'cubo-acp-logs-'));
-      mkdirSync(join(shared, '.claude'));
-      writeFileSync(join(shared, '.claude', 'settings.json'), '{}');
-      vi.stubEnv('TMPDIR', shared);
-      vi.stubEnv('TEMP', shared);
-      vi.stubEnv('TMP', shared);
     });
 
     afterEach(() => {
-      vi.unstubAllEnvs();
-      rmSync(shared, { recursive: true, force: true });
       rmSync(logs, { recursive: true, force: true });
     });
+
+    const scratch = () => join(office, 'scratch');
 
     const logging = (env: Record<string, string> = {}) =>
       fakeHarness({ FAKE_ACP_FOLDER_LOG: join(logs, 'folders.jsonl'), ...env });
@@ -1460,16 +1462,16 @@ describe('ACPAgentRuntime', () => {
         .split('\n')
         .map((line) => JSON.parse(line));
 
-    /** Windows has no such permissions: there the folder has those of the person's temp folder. */
+    /** Windows has no such permissions: there the folder has those of the office's data folder. */
     const onlyThisUser = process.platform === 'win32' ? expect.any(Number) : 0o700;
 
     const privateFolder = () => ({
-      folder: expect.stringContaining(join(shared, 'cubo-harness-')),
+      folder: expect.stringContaining(join(scratch(), 'harness-')),
       entries: [],
       permissions: onlyThisUser,
     });
 
-    it('opens a check’s session in a new, empty folder that only this user can read', async () => {
+    it('opens a check’s session in a new, empty scratch folder of the office that only this user can read', async () => {
       // Arrange
       const runtime = newRuntime();
 
@@ -1493,7 +1495,7 @@ describe('ACPAgentRuntime', () => {
       await newRuntime().probe(logging(env));
 
       // Assert
-      expect(readdirSync(shared)).toEqual(['.claude']);
+      expect(readdirSync(scratch())).toEqual([]);
     });
 
     it('asks the bundled adapter for the person’s own settings alone, keeping no record of the session', async () => {
@@ -1525,7 +1527,7 @@ describe('ACPAgentRuntime', () => {
 
       // Assert
       expect(logged()).toEqual([{ event: 'login', meta: null, ...privateFolder() }]);
-      expect(readdirSync(shared)).toEqual(['.claude']);
+      expect(readdirSync(scratch())).toEqual([]);
     });
 
     it('removes the folder of a terminal sign-in that is given up', async () => {
@@ -1533,16 +1535,13 @@ describe('ACPAgentRuntime', () => {
       await newRuntime(undefined, ImpatientRuntime).authenticate(logging(), 'fake-bare-login');
 
       // Assert
-      expect(readdirSync(shared)).toEqual(['.claude']);
+      expect(readdirSync(scratch())).toEqual([]);
     });
 
     it('fails a check and a terminal sign-in when no private folder can be made', async () => {
       // Arrange
       const runtime = newRuntime();
-      const missing = join(shared, 'missing');
-      vi.stubEnv('TMPDIR', missing);
-      vi.stubEnv('TEMP', missing);
-      vi.stubEnv('TMP', missing);
+      writeFileSync(scratch(), 'a file where the scratch folders go');
 
       // Act
       const [, probe] = await runtime.probe(logging());
@@ -1551,7 +1550,7 @@ describe('ACPAgentRuntime', () => {
       // Assert
       const failure = new HarnessUnavailableFailure(
         'harness-1',
-        expect.stringContaining('No private folder could be made to run it in: Error: ENOENT'),
+        expect.stringContaining('No private folder could be made to run it in: Error: EEXIST'),
       );
       expect([probe, login]).toEqual([failure, failure]);
       expect(existsSync(join(logs, 'folders.jsonl'))).toBe(false);
