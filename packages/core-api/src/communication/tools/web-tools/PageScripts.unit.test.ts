@@ -2848,6 +2848,36 @@ describe('onPage, whether the focus is still on the element approved', () => {
   });
 });
 
+describe('onPage, whether the focus is still on the page itself', () => {
+  it('says so while nothing has it, and no once an element does', () => {
+    // Arrange
+    show('<button>Pay</button>');
+
+    // Act
+    const nothing = onPage({ do: 'focusOn', page: true });
+    document.querySelector('button')!.focus();
+    const moved = onPage({ do: 'focusOn', page: true });
+
+    // Assert
+    expect([nothing, moved]).toEqual([true, false]);
+  });
+
+  it.each<[string, () => Element | null]>([
+    ['the document element', () => document.documentElement],
+    ['no element', () => null],
+  ])('says so with %s as the active one', (_case, element) => {
+    // Arrange
+    show('');
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(element());
+
+    // Act
+    const on = onPage({ do: 'focusOn', page: true });
+
+    // Assert
+    expect(on).toBe(true);
+  });
+});
+
 describe('onPage, what has the focus inside a field read to type in', () => {
   it.each<[string, string, string, boolean]>([
     [

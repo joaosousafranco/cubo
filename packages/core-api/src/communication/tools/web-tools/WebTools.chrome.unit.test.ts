@@ -3199,6 +3199,28 @@ onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent 
         },
       );
 
+      it('sends no key once the focus moved, and says where it is', async () => {
+        // Arrange
+        await openThere(`<button id="a">Pay</button><button id="o">Other</button>`);
+        await inTab(`document.getElementById('a').focus()`);
+        const hold = browsers.hold.bind(browsers);
+        vi.spyOn(browsers, 'hold').mockImplementationOnce(async (...args) => {
+          const held = await hold(...args);
+          await inTab(`document.getElementById('o').focus()`);
+          return held;
+        });
+        const input = vi.spyOn(browsers, 'input');
+
+        // Act
+        const pressed = await call('web_press', { key: 'Enter', tab: tab.number });
+
+        // Assert
+        expect([pressed, input.mock.calls]).toEqual([
+          expect.stringMatching(/Cubo sent no key\. Focus is now on - button "Other"/),
+          [],
+        ]);
+      });
+
       it('sends no text once the focus moved, and says where it is', async () => {
         // Arrange
         await openThere(
@@ -3455,6 +3477,139 @@ customElements.define('closed-note', class extends HTMLElement {
         ]);
       },
     );
+
+    const BUTTONS = `<button id="a">Pay</button><button id="o">Other</button>`;
+    const PAY_FOCUSED = `document.getElementById('a').focus()`;
+
+    it.each<[string, string, string, string]>([
+      ['another element', PAY_FOCUSED, `document.getElementById('o').focus()`, '- button "Other"'],
+      [
+        'nothing',
+        PAY_FOCUSED,
+        'document.activeElement.blur()',
+        'the page itself: nothing has focus',
+      ],
+      ['a frame', PAY_FOCUSED, ask('focus'), 'a frame'],
+      [
+        'an element, from the page itself,',
+        'document.activeElement.blur()',
+        `document.getElementById('o').focus()`,
+        '- button "Other"',
+      ],
+    ])(
+      'sends no key once the focus moved to %s, and says where it is',
+      async (_case, approved, move, now) => {
+        // Arrange
+        served.set('/editor', EDITOR);
+        await open(`${BUTTONS}<iframe src="${there('/editor')}"></iframe>`);
+        await change(approved)();
+        onceHeld(() => change(move)());
+        const input = vi.spyOn(browsers, 'input');
+
+        // Act
+        const pressed = await call('web_press', { key: 'Enter' });
+
+        // Assert
+        expect([pressed, input.mock.calls]).toEqual([
+          expect.stringMatching(
+            new RegExp(
+              `^ERROR Enter was not pressed: the focus moved off what was approved, so Cubo sent no key\\. Focus is now on ${now}`,
+            ),
+          ),
+          [],
+        ]);
+      },
+    );
+
+    it('says where the focus went when it left a frame approved for a key', async () => {
+      // Arrange
+      served.set('/editor', EDITOR);
+      await open(`${BUTTONS}<iframe src="${there('/editor')}"></iframe>`);
+      await change(ask('focus'))();
+      onceHeld(() => change(`document.getElementById('o').focus()`)());
+
+      // Act
+      const pressed = await call('web_press', { key: 'x' });
+
+      // Assert
+      expect(pressed).toEqual(expect.stringContaining('Focus is now on - button "Other"'));
+    });
+
+    it('presses no Enter once the focus moved after typing, and says the text is in', async () => {
+      // Arrange
+      await open(`<input id="i" aria-label="Note">${BUTTONS}${RECORD}`);
+      const ref = await refOf('Note');
+      onceHeld(() => change(`document.getElementById('o').focus()`)());
+      const input = vi.spyOn(browsers, 'input');
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'today', submit: true });
+      const [value] = await change(`document.getElementById('i').value`)();
+
+      // Assert
+      expect([typed, value, input.mock.calls]).toEqual([
+        expect.stringMatching(
+          /^ERROR Typed, but Enter was not pressed\. The focus moved off the element approved\. Focus is now on - button "Other".*Do not type it again/,
+        ),
+        'today',
+        [],
+      ]);
+    });
+
+    it.each<[string, string]>([
+      ['an element', 'a'],
+      ['the page itself', ''],
+    ])(
+      'sends no key approved for %s to a frame that rewrote itself and regained the focus',
+      async (_case, approved) => {
+        // Arrange: a document that opens itself again can listen ahead of the office's guard.
+        served.set(
+          '/rewritten',
+          `<script>onload = () => setTimeout(() => {
+  document.open();
+  let heard = '';
+  addEventListener('keydown', () => (heard += 'key'), true);
+  addEventListener('message', ({ data }) => {
+    if (data === 'focus') { focus(); parent.postMessage('ready', '*'); }
+    if (data === 'regain') { window.focus(); parent.postMessage('ready', '*'); }
+    if (data === 'holds') parent.postMessage('holds:' + heard, '*');
+  });
+  document.write('<p>x</p>');
+  document.close();
+  parent.postMessage('rewritten', '*');
+})</script>`,
+        );
+        await open(
+          `<button id="a">Pay</button><script>window.rewritten = new Promise((done) => addEventListener('message', ({ data }) => data === 'rewritten' && done(true)))</script><iframe src="${there('/rewritten')}"></iframe>`,
+        );
+        await change('rewritten')();
+        await change(ask('focus'))();
+        await change(
+          approved ? `document.getElementById('a').focus()` : 'document.activeElement.blur()',
+        )();
+        onceHeld(() => change(ask('regain'))());
+
+        // Act
+        const pressed = await call('web_press', { key: 'x' });
+        const [heard] = await change(HOLDS)();
+
+        // Assert
+        expect([pressed, heard]).toEqual([expect.stringContaining('Cubo sent no key'), '']);
+      },
+    );
+
+    it('still presses a key on an editor inside a closed shadow root', async () => {
+      // Arrange
+      await open(CLOSED('about:blank'));
+      await change(`document.querySelector('closed-note').focus()`)();
+
+      // Act
+      const pressed = await call('web_press', { key: 'x' });
+      const [kept] = await change('kept()')();
+
+      // Assert
+      expect([pressed, kept]).toEqual([expect.anything(), expect.stringContaining('x')]);
+    });
 
     it('gives an editor built on EditContext no text once the focus is elsewhere', async () => {
       // Arrange

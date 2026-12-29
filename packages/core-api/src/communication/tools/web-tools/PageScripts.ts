@@ -41,8 +41,12 @@ export type PageCommand =
     }
   | { readonly do: 'contains'; readonly text: string }
   | { readonly do: 'focused'; readonly limit: number }
-  /** Whether the focus is on the element of this name, as far as the page can tell: asked as text is about to be sent. */
+  /**
+   * Whether the focus is on the element of this name, or on the page itself, as far as the page can tell: asked as
+   * text or a key is about to be sent.
+   */
   | { readonly do: 'focusOn'; readonly identity: string }
+  | { readonly do: 'focusOn'; readonly page: true }
   /** Gives the element with the focus itself, when it is still the one of this name. */
   | { readonly do: 'frame'; readonly identity: string }
   | { readonly do: 'ready' };
@@ -1042,6 +1046,9 @@ export class PageScripts {
       }
       case 'focusOn': {
         const element = deepFocus();
+        // The page itself, as `focused` tells of it.
+        if ('page' in command)
+          return !element || element === root || element === document.documentElement;
         if (!element || known(element) !== command.identity) return false;
         // An element with a closed shadow root stays the focused one while a frame in there has the focus, and matches
         // `:focus` no longer. A page without the focus, as a followed one behind other windows, matches nothing, and a

@@ -3693,14 +3693,13 @@ describe('WebTools, what else it says of an action', () => {
   });
 
   it('says why the browser could not press the key', async () => {
-    // Arrange: the browser is lost as the focus is read for the second time.
+    // Arrange: the browser is lost after the last look, as the key is sent.
     const { call, userTab } = setup();
-    let count = 0;
     const { page } = await userTab({
-      focused: () => {
-        count += 1;
-        if (count > 1) page.failing = 'Target closed';
-        return { label: '- textbox "Draft" [ref=2]' };
+      focused: { label: '- textbox "Draft" [ref=2]' },
+      focusOn: () => {
+        page.failing = 'Target closed';
+        return true;
       },
     });
 
@@ -4044,6 +4043,99 @@ describe('WebTools, a key reaches only what was approved', () => {
     expect(reply).toEqual(ok('Typed into - textbox "Note" [ref=3].'));
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ['an element', { label: '- button "Pay" [ref=3]', identity: 'pay' }],
+    ['the page itself', { label: 'the page itself: nothing has focus', page: true }],
+  ])('sends no key when the focus moved off %s by the time it would', async (_case, approved) => {
+    // Arrange
+    const { call, userTab } = setup();
+    let looks = 0;
+    const { page } = await userTab({
+      // Read for the card and again once approved; only the third read, after the look, tells of the move.
+      focused: () => (++looks > 2 ? { label: '- button "Delete" [ref=4]' } : approved),
+      focusOn: false,
+    });
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, page.inputs, page.calls.at(-1)]).toEqual([
+      refused(
+        `Enter was not pressed: the focus moved off what was approved, so Cubo sent no key. ${ELSEWHERE} Take a new web_snapshot.`,
+      ),
+      [],
+      'release',
+    ]);
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['the element approved', { label: 'Pay', identity: 'pay' }, { identity: 'pay' }],
+    ['the page itself', { label: 'the page', page: true }, { page: true }],
+  ])('asks whether the focus is still on %s', async (_case, approved, target) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const asked: unknown[] = [];
+    await userTab({
+      focused: approved,
+      focusOn: (command: Record<string, unknown>) => {
+        asked.push(command);
+        return true;
+      },
+    });
+
+    // Act
+    await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect(asked).toEqual([{ do: 'focusOn', ...target }]);
+  });
+
+  it('does not look for the focus once the page is no longer held', async () => {
+    // Arrange: another page is shown, where the element approved is not.
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      focused: { label: '- button "Pay" [ref=3]', identity: 'pay' },
+      focusOn: false,
+    });
+    page.intact = () => false;
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply, page.inputs]).toEqual([
+      refused(
+        'Nothing was sent to the page. The page navigated, or a frame of it could not be held. Try again.',
+      ),
+      [],
+    ]);
+  });
+
+  it('presses no Enter after typing when the focus moved by the time it would', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: { ...FIELD, fillable: true },
+      fill: { outcome: 'done' },
+      focused: { label: '- button "Delete" [ref=4]' },
+      focusOn: false,
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply, page.inputs, page.calls.at(-1)]).toEqual([
+      refused(
+        `Typed, but Enter was not pressed. The focus moved off the element approved. ${ELSEWHERE} ` +
+          'Do not type it again: press Enter with web_press if it is still wanted.',
+      ),
+      [],
+      'release',
+    ]);
+  });
+
   it('says nothing of where the focus is when the page does not tell', async () => {
     // Arrange
     const { call, userTab } = setup();
@@ -4382,12 +4474,16 @@ describe('WebTools, a key reaches only what was approved', () => {
     return { ...tools, page };
   };
 
-  it.each<[string, Shown]>([
-    ['another address', { ...SHOWN, address: 'https://help.example/two' }],
-    ['its address loaded again', { ...SHOWN, loader: 'second' }],
-    ['no document that can be named', { address: SHOWN.address }],
-    ['no frame', undefined],
-  ])('sends a frame nothing when it shows %s once the page is held', async (_case, then) => {
+  it.each<[string, Shown, string]>([
+    [
+      'another address',
+      { ...SHOWN, address: 'https://help.example/two' },
+      'https://help.example/two',
+    ],
+    ['its address loaded again', { ...SHOWN, loader: 'second' }, SHOWN.address],
+    ['no document that can be named', { address: SHOWN.address }, SHOWN.address],
+    ['no frame', undefined, 'an address that could not be read'],
+  ])('sends a frame nothing when it shows %s once the page is held', async (_case, then, now) => {
     // Arrange
     const { call, page } = await movesAsHeld(SHOWN, then);
 
@@ -4400,6 +4496,7 @@ describe('WebTools, a key reaches only what was approved', () => {
         isError: true,
         text:
           'Nothing was sent to the page. The focus is no longer in a frame showing what was approved. ' +
+          `Focus is now on a frame: "Help", anything inside this frame, now showing ${now}. ` +
           'Take a web_snapshot before trying again.',
       },
       [],
@@ -4448,6 +4545,7 @@ describe('WebTools, a key reaches only what was approved', () => {
     // Assert
     expect([reply.text, page.inputs]).toEqual([
       'Nothing was sent to the page. The focus is no longer in a frame showing what was approved. ' +
+        'Focus is now on a frame: "Help", anything inside this frame, now showing an address that could not be read. ' +
         'Take a web_snapshot before trying again.',
       [],
     ]);
