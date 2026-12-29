@@ -102,9 +102,9 @@ const HELPERS = ['', ' (GPU)', ' (Plugin)', ' (Renderer)'].map((kind) => {
 });
 
 /** onnxruntime-node publishes no Intel Mac files: an x64 app has its arm64 ones only, and no voice input. */
-const NO_INTEL_ONNX =
-  'onnxruntime-node has no Intel Mac files, so voice input does not work in the x64 app.';
-const ARM64_ONNX = '/onnxruntime-node/bin/napi-v6/darwin/arm64/';
+const noIntelOnnx = (parts) =>
+  `Voice input does not work in the x64 app, which has no Intel Mac copy of ${parts.join(' and ')}.`;
+const ARM64_ONNX = '/node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/';
 
 /** What the office cannot run without, and where it is in the app. */
 function requiredParts(cpu) {
@@ -160,11 +160,11 @@ export function problemsOf({ app, cpu, codesign = runCodesign }) {
   const problems = foreign
     .filter((file) => !expected(file))
     .map((file) => `${file.path} is built for ${file.archs.join(' and ')}, not ${cpu}.`);
-  let noIntelOnnx = foreign.some(expected);
+  const noIntel = [];
   for (const part of requiredParts(cpu)) {
     const found = native.filter((file) => part.at.test(file.path) && file.archs.includes(cpu));
     if (found.length === 0) {
-      if (part.unpublished) noIntelOnnx = true;
+      if (part.unpublished) noIntel.push(part.name);
       else problems.push(`Missing: ${part.name} (no ${cpu} program at its place).`);
     }
     if (part.runs)
@@ -179,12 +179,12 @@ export function problemsOf({ app, cpu, codesign = runCodesign }) {
     const reason = verified.error?.message ?? verified.stderr.trim();
     problems.push(`The signature does not verify: ${reason}`);
   }
-  return { problems, warnings: noIntelOnnx ? [NO_INTEL_ONNX] : [] };
+  return { problems, warnings: noIntel.length > 0 ? [noIntelOnnx(noIntel)] : [] };
 }
 
-/** A warning on the run's summary. A new line would end it, so GitHub takes them encoded. */
-const annotation = (text) =>
-  `::warning::${text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`;
+/** An error or a warning on the run's summary. A new line would end it, so GitHub takes them encoded. */
+const annotation = (level, text) =>
+  `::${level}::${text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`;
 
 /** Exit code: 0 the app can be released, 1 it has problems, 2 there was nothing to check. */
 export function main(
@@ -196,11 +196,12 @@ export function main(
     return 2;
   }
   if (!existsSync(app)) {
-    print(annotation(`No app at ${app}.`));
+    print(annotation('error', `No app at ${app}.`));
     return 2;
   }
   const { problems, warnings } = problemsOf({ app, cpu, codesign });
-  for (const each of [...warnings, ...problems]) print(annotation(each));
+  for (const each of warnings) print(annotation('warning', each));
+  for (const each of problems) print(annotation('error', each));
   if (problems.length > 0) return 1;
   print(`${app} is a whole ${cpu} app.`);
   return 0;

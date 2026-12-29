@@ -57,8 +57,10 @@ const OFFICE_FILES = [
 
 const ONNX = `${MODULES}/onnxruntime-node/bin/napi-v6/darwin`;
 
-const NO_VOICE =
-  'onnxruntime-node has no Intel Mac files, so voice input does not work in the x64 app.';
+const noVoice = (...parts) =>
+  `Voice input does not work in the x64 app, which has no Intel Mac copy of ${parts.join(' and ')}.`;
+
+const NO_VOICE = noVoice("onnxruntime-node's binding", "onnxruntime-node's library");
 
 const signed = () => ({ status: 0, stderr: '' });
 
@@ -263,6 +265,41 @@ describe('check-mac-app', () => {
       assert.deepEqual(result, { problems: [], warnings: [NO_VOICE] });
     });
 
+    for (const [file, part] of [
+      ['onnxBinding', "onnxruntime-node's binding"],
+      ['onnxLibrary', "onnxruntime-node's library"],
+    ]) {
+      it(`names ${part} alone when it is the only Intel file missing`, async () => {
+        // Arrange
+        await build('x64');
+        await unlink(join(app, filesOf('x64')[file]));
+
+        // Act
+        const result = problemsOf({ app, cpu: 'x64', codesign: signed });
+
+        // Assert
+        assert.deepEqual(result, { problems: [], warnings: [noVoice(part)] });
+      });
+    }
+
+    it('excuses onnxruntime-node under node_modules only, however deep', async () => {
+      // Arrange
+      await build('x64');
+      const nested = `${MODULES}/a/node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/a.node`;
+      const elsewhere = 'Contents/Resources/onnxruntime-node/bin/napi-v6/darwin/arm64/b.node';
+      await put(nested, thin('arm64'));
+      await put(elsewhere, thin('arm64'));
+
+      // Act
+      const result = problemsOf({ app, cpu: 'x64', codesign: signed });
+
+      // Assert
+      assert.deepEqual(result, {
+        problems: [`${elsewhere} is built for arm64, not x64.`],
+        warnings: [],
+      });
+    });
+
     it('stops an x64 app for anything else, onnxruntime-node or not', async () => {
       // Arrange
       await build('x64');
@@ -387,7 +424,7 @@ describe('check-mac-app', () => {
       assert.deepEqual(result, { code: 0, lines: [`${app} is a whole arm64 app.`] });
     });
 
-    it('fails with a warning for each problem', async () => {
+    it('fails with an error for each problem', async () => {
       // Arrange
       await build('arm64');
       await unlink(join(app, filesOf('arm64').libvips));
@@ -398,7 +435,7 @@ describe('check-mac-app', () => {
       // Assert
       assert.deepEqual(result, {
         code: 1,
-        lines: ["::warning::Missing: sharp's libvips (no arm64 program at its place)."],
+        lines: ["::error::Missing: sharp's libvips (no arm64 program at its place)."],
       });
     });
 
@@ -418,6 +455,25 @@ describe('check-mac-app', () => {
       });
     });
 
+    it('keeps what does not stop a release a warning, beside the errors', async () => {
+      // Arrange
+      await build('x64');
+      await unlink(join(app, filesOf('x64').onnxBinding));
+      await unlink(join(app, filesOf('x64').libvips));
+
+      // Act
+      const result = run([app, 'x64']);
+
+      // Assert
+      assert.deepEqual(result, {
+        code: 1,
+        lines: [
+          `::warning::${noVoice("onnxruntime-node's binding")}`,
+          "::error::Missing: sharp's libvips (no x64 program at its place).",
+        ],
+      });
+    });
+
     it('keeps the whole of a long codesign message in its annotation', async () => {
       // Arrange
       await build('arm64');
@@ -430,7 +486,7 @@ describe('check-mac-app', () => {
       assert.deepEqual(result, {
         code: 1,
         lines: [
-          '::warning::The signature does not verify: a.app: 100%25 bad%0D%0AIn subcomponent: b',
+          '::error::The signature does not verify: a.app: 100%25 bad%0D%0AIn subcomponent: b',
         ],
       });
     });
@@ -445,7 +501,7 @@ describe('check-mac-app', () => {
       // Assert
       const usage = 'Usage: node scripts/lib/check-mac-app.mjs <Cubo.app> <arm64|x64>';
       assert.deepEqual(results, [
-        { code: 2, lines: [`::warning::No app at ${missing}.`] },
+        { code: 2, lines: [`::error::No app at ${missing}.`] },
         { code: 2, lines: [usage] },
         { code: 2, lines: [usage] },
       ]);
