@@ -75,8 +75,10 @@ export type SessionRequest = {
   /** More MCP servers the agent starts itself, such as its test browser. */
   readonly servers?: readonly StdioToolServer[];
   /**
-   * Only the person's own settings and the computer's managed settings count: nothing the folder's settings say runs or
-   * applies, where the harness can be opened so; elsewhere this changes nothing.
+   * Keeps what the folder holds for the agent from running or instructing it: its settings' hooks, sign-in command and
+   * environment values, its MCP servers and its instruction files. The person's own settings and the computer's managed
+   * settings apply. The harness's adapter may still read the folder's settings for what the session starts with, such as
+   * the model list, the model and the mode. Where the harness can be opened so; elsewhere this changes nothing.
    */
   readonly ownSettingsOnly?: true;
   /**
