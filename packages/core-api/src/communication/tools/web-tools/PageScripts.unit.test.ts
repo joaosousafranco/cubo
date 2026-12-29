@@ -2811,8 +2811,8 @@ describe('onPage, whether the focus is still on the element approved', () => {
     expect([on, moved, nothing]).toEqual([true, false, false]);
   });
 
-  it.each<[string, boolean, boolean, boolean]>([
-    ['says no while a frame it cannot see into has it', true, false, false],
+  it.each<[string, boolean, boolean, boolean | string]>([
+    ['says it is inside while a frame it cannot see into has it', true, false, 'inside'],
     ['goes by the focused element where the page is without the focus', false, false, true],
     ['says so where the element matches', true, true, true],
   ])('%s', (_case, page, matches, expected) => {
@@ -2845,6 +2845,41 @@ describe('onPage, whether the focus is still on the element approved', () => {
 
     // Assert
     expect(on).toBe(true);
+  });
+});
+
+describe('onPage, whether the focus is still on a frame', () => {
+  it.each(['iframe', 'frame'])('goes by the focused element alone for an %s', (kind) => {
+    // Arrange
+    show('');
+    const element = document.createElement(kind);
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(element);
+    Reflect.set(globalThis, 'cuboKnown', new WeakMap([[element, 'shown']]));
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+
+    // Act
+    const on = onPage({ do: 'focusOn', identity: 'shown' });
+
+    // Assert
+    expect(on).toBe(true);
+  });
+});
+
+describe('onPage, the body a key would be sent through', () => {
+  it.each<[string, { page: true } | { identity: string }, boolean]>([
+    ['the page itself', { page: true }, true],
+    ['the body by its name', { identity: 'body' }, true],
+    ['another element', { identity: 'button' }, false],
+  ])('gives it for %s: %j', (_case, target, given) => {
+    // Arrange
+    show('');
+    Reflect.set(globalThis, 'cuboKnown', new WeakMap([[document.body, 'body']]));
+
+    // Act
+    const body = onPage({ do: 'body', ...target });
+
+    // Assert
+    expect(body).toBe(given ? document.body : null);
   });
 });
 

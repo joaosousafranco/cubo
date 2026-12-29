@@ -136,6 +136,14 @@ export class FakeBrowserPage implements BrowserPage {
     return Ok(typeof this.framed === 'string' ? { address: this.framed } : this.framed);
   }
 
+  /** Whether the element a script gives holds a closed shadow root of its own. */
+  closedRoot: boolean | BrowserFailure = false;
+
+  async holdsClosedRoot(expression: string): Promise<Result<boolean, BrowserFailure>> {
+    this.calls.push(`holdsClosedRoot ${expression}`);
+    return this.closedRoot instanceof BrowserFailure ? Fail(this.closedRoot) : Ok(this.closedRoot);
+  }
+
   async holdFocus() {
     return this.act('holdFocus');
   }

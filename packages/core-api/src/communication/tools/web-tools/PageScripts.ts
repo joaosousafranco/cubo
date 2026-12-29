@@ -43,10 +43,14 @@ export type PageCommand =
   | { readonly do: 'focused'; readonly limit: number }
   /**
    * Whether the focus is on the element of this name, or on the page itself, as far as the page can tell: asked as
-   * text or a key is about to be sent.
+   * text or a key is about to be sent. 'inside' when it is the focused element and what has the focus is within it,
+   * where no script sees.
    */
   | { readonly do: 'focusOn'; readonly identity: string }
   | { readonly do: 'focusOn'; readonly page: true }
+  /** Gives the page's body when text or a key for this target would be sent through it. */
+  | { readonly do: 'body'; readonly identity: string }
+  | { readonly do: 'body'; readonly page: true }
   /** Gives the element with the focus itself, when it is still the one of this name. */
   | { readonly do: 'frame'; readonly identity: string }
   | { readonly do: 'ready' };
@@ -1044,12 +1048,18 @@ export class PageScripts {
         const element = deepFocus();
         return element && known(element) === command.identity ? element : null;
       }
+      case 'body':
+        return 'page' in command || known(document.body) === command.identity
+          ? document.body
+          : null;
       case 'focusOn': {
         const element = deepFocus();
         // The page itself, as `focused` tells of it.
         if ('page' in command)
           return !element || element === root || element === document.documentElement;
         if (!element || known(element) !== command.identity) return false;
+        // A frame's element need not match `:focus` while its own document has the focus.
+        if (element.localName === 'iframe' || element.localName === 'frame') return true;
         // An element with a closed shadow root stays the focused one while a frame in there has the focus, and matches
         // `:focus` no longer. A page without the focus, as a followed one behind other windows, matches nothing, and a
         // page in design mode takes text with nothing focused in it.
@@ -1057,7 +1067,8 @@ export class PageScripts {
           element === document.body ||
           element === document.documentElement ||
           !document.hasFocus() ||
-          element.matches(':focus')
+          element.matches(':focus') ||
+          'inside'
         );
       }
       case 'contains':

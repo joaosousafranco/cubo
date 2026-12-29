@@ -392,6 +392,22 @@ class ChromePage implements BrowserPage {
   }
 
   async framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>> {
+    const [about, failure] = await this.describedBy(expression);
+    if (failure) return Fail(failure);
+    const frameId = this.fields.text(this.fields.record(about ?? {}, 'node'), 'frameId');
+    return frameId ? this.addressOfFrame(frameId) : Ok(undefined);
+  }
+
+  async holdsClosedRoot(expression: string): Promise<Result<boolean, BrowserFailure>> {
+    const [about, failure] = await this.describedBy(expression);
+    if (failure) return Fail(failure);
+    return Ok(about !== undefined && this.hasClosedRoot(about));
+  }
+
+  /** What the browser says of the element a script gives in the office's world; nothing when it gives none. */
+  private async describedBy(
+    expression: string,
+  ): Promise<Result<Fields | undefined, BrowserFailure>> {
     const [uniqueContextId, failure] = await this.inTurn(() => this.officeWorld());
     if (failure) return Fail(failure);
     this.looks += 1;
@@ -406,9 +422,7 @@ class ChromePage implements BrowserPage {
     if (!objectId) return Ok(undefined);
     const [about, gone] = await this.send('DOM.describeNode', { objectId });
     await this.send('Runtime.releaseObjectGroup', { objectGroup });
-    if (gone) return Fail(gone);
-    const frameId = this.fields.text(this.fields.record(about, 'node'), 'frameId');
-    return frameId ? this.addressOfFrame(frameId) : Ok(undefined);
+    return gone ? Fail(gone) : Ok(about);
   }
 
   /** What a frame shows: from the frame trees, or, for one of another site not attached to, from its target. */

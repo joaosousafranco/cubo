@@ -2632,6 +2632,45 @@ describe('ChromeBrowserEngines', () => {
       expect([shown, failure]).toEqual([address, undefined]);
     });
 
+    it.each<[string, Replies, boolean]>([
+      [
+        'yes, of one with a closed root',
+        { 'DOM.describeNode': { node: { shadowRoots: [{ shadowRootType: 'closed' }] } } },
+        true,
+      ],
+      [
+        'no, of one whose root is open',
+        { 'DOM.describeNode': { node: { shadowRoots: [{ shadowRootType: 'open' }] } } },
+        false,
+      ],
+      ['no, of one with no root', {}, false],
+      ['no, when the script gives no element', { 'Runtime.evaluate': { result: {} } }, false],
+    ])('says whether an element holds a closed root: %s', async (_case, replies, expected) => {
+      // Arrange
+      const { page } = await aPage(framed(replies));
+
+      // Act
+      const [holds, failure] = await page.holdsClosedRoot('ELEMENT');
+
+      // Assert
+      expect([holds, failure]).toEqual([expected, undefined]);
+    });
+
+    it.each<[string, Replies]>([
+      ['the element cannot be described', { 'DOM.describeNode': { error: 'gone' } }],
+      ['the script cannot be run', { 'Runtime.evaluate': { error: 'gone' } }],
+      ['no world can be made to read it in', { 'Page.createIsolatedWorld': { error: 'gone' } }],
+    ])('does not say of a closed root when %s', async (_case, replies) => {
+      // Arrange
+      const { page } = await aPage(framed(replies));
+
+      // Act
+      const [holds, failure] = await page.holdsClosedRoot('ELEMENT');
+
+      // Assert
+      expect([holds, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
     it.each<[string, Replies, object]>([
       [
         'with the document its own tree names',

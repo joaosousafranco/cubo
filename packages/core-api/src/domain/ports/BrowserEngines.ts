@@ -48,6 +48,11 @@ export abstract class BrowserPage {
    */
   abstract framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>>;
   /**
+   * Whether the element `expression` gives in the office's own world holds a closed shadow root of its own, which only
+   * the browser can tell; no when it gives no element.
+   */
+  abstract holdsClosedRoot(expression: string): Promise<Result<boolean, BrowserFailure>>;
+  /**
    * From now on the page has the focus, as one a person is using does: a page without it hears of no field getting the
    * focus from a script. Nothing changes in a browser that is only followed.
    */
