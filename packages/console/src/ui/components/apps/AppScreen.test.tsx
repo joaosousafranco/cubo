@@ -1,15 +1,17 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anApp, aSnapshot, aStateMark, NOW } from '../../../../test/fixtures';
+import { flushPromises } from '../../../../test/flush';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { AppScreen } from './AppScreen';
 import { UpdatedNote } from './UpdatedNote';
 import { useOpenApp } from './useOpenApp';
+import { STILL_DELAY_MS } from './useStillness';
 
 /** A line as long as a command may be. */
 const LINE = `npm run notes -- ${'--since=last-release '.repeat(20)}--publish`;
@@ -233,6 +235,436 @@ describe('AppScreen', () => {
     });
   });
 
+  describe('A Run button that moved', () => {
+    const SENT = {
+      name: 'apps.run',
+      input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+    };
+    const button = () => within(row('Refresh')).getByRole('button', { name: 'Run' });
+    const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+    const click = () => fireEvent.click(button(), { detail: 1 });
+    const settling = () => button().hasAttribute('data-settling');
+    const runs = (client: FakeOfficeClient) =>
+      client.commands.filter((command) => command.name === 'apps.run');
+
+    /** The screen with the clock faked, and a way to put the Run button lower on screen. */
+    async function placed() {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { client } = screenOf(BOTH);
+      await flushPromises();
+      let top = 100;
+      vi.spyOn(button(), 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(10, top, 112, 32),
+      );
+      const move = () => {
+        top += 40;
+      };
+      // The place it is first seen at; jsdom gave it no size before, so this is where watching its layout begins.
+      await act(async () => {
+        fireEvent.resize(window);
+        fireEvent.scroll(window);
+      });
+      return { client, move };
+    }
+
+    it('ignores a click until it has been still for long enough, dimmed meanwhile', async () => {
+      // Arrange
+      const { client } = await placed();
+
+      // Act
+      wait(STILL_DELAY_MS - 1);
+      click();
+      const early = { sent: runs(client), dimmed: settling(), off: button().ariaDisabled };
+      wait(1);
+      click();
+
+      // Assert
+      expect({ early, dimmed: settling(), sent: runs(client) }).toEqual({
+        early: { sent: [], dimmed: true, off: null },
+        dimmed: false,
+        sent: [SENT],
+      });
+    });
+
+    it('runs from the keyboard however lately it moved', async () => {
+      // Arrange
+      const { client } = await placed();
+
+      // Act
+      fireEvent.click(button(), { detail: 0 });
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
+    it('waits again after a scroll moves it, and not after one that leaves it', async () => {
+      // Arrange
+      const { client, move } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      fireEvent.scroll(window);
+      const left = settling();
+      move();
+      act(() => {
+        fireEvent.scroll(window);
+      });
+      click();
+      const moved = { dimmed: settling(), sent: runs(client) };
+      wait(STILL_DELAY_MS);
+      click();
+
+      // Assert
+      expect({ left, moved, sent: runs(client) }).toEqual({
+        left: false,
+        moved: { dimmed: true, sent: [] },
+        sent: [SENT],
+      });
+    });
+
+    it('ignores a click on a place it took with nothing said of it', async () => {
+      // Arrange
+      const { client, move } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      move();
+      act(() => click());
+
+      // Assert
+      expect({ sent: runs(client), dimmed: settling() }).toEqual({ sent: [], dimmed: true });
+    });
+
+    it('waits again when the layout moves it', async () => {
+      // Arrange
+      const watching: (() => void)[] = [];
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(seen: (entries: object[]) => void) {
+            watching.push(() => seen([{ isIntersecting: true, intersectionRatio: 0.5 }]));
+          }
+          observe(): void {}
+          disconnect(): void {}
+        },
+      );
+      const { move } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      move();
+      act(() => {
+        for (const see of [...watching]) see();
+      });
+
+      // Assert
+      expect(settling()).toBe(true);
+    });
+
+    const said = () =>
+      screen
+        .getAllByRole('status')
+        .map((region) => region.textContent)
+        .join('');
+    const NOT_RUN =
+      'Not run: the button had just appeared, moved or been uncovered. Press it again.';
+
+    /** What is on top of the Run button: itself, or a notice laid over it, which `remove` takes away. */
+    function notice() {
+      const layer = document.createElement('div');
+      document.body.append(layer);
+      const original = document.elementFromPoint;
+      document.elementFromPoint = () => (layer.isConnected ? layer : button());
+      onTestFinished(() => {
+        document.elementFromPoint = original;
+        layer.remove();
+      });
+      return { layer, remove: () => act(async () => layer.remove()) };
+    }
+
+    it('says each click it leaves out, and nothing once one counts', async () => {
+      // Arrange
+      await placed();
+      const before = said();
+
+      // Act
+      click();
+      const first = screen.getByText(NOT_RUN);
+      click();
+      const second = screen.getByText(NOT_RUN);
+      wait(STILL_DELAY_MS);
+      click();
+
+      // Assert: a new node each time, so it is read again.
+      expect({ before, again: first !== second, after: said() }).toEqual({
+        before: '',
+        again: true,
+        after: '',
+      });
+    });
+
+    it('waits again once a notice over it goes away by itself', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      const over = notice();
+      await act(async () => {
+        over.layer.setAttribute('data-mounted', 'true');
+      });
+
+      // Act
+      await over.remove();
+      const gone = settling();
+      wait(STILL_DELAY_MS - 1);
+      click();
+      const early = runs(client);
+      wait(1);
+      click();
+
+      // Assert
+      expect({ gone, early, sent: runs(client) }).toEqual({ gone: true, early: [], sent: [SENT] });
+    });
+
+    it('leaves out the second click of a double click on what was over it', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      const over = notice();
+
+      // Act: the notice was never told of until it is pressed, and goes as it is.
+      fireEvent.pointerDown(over.layer);
+      over.layer.remove();
+      act(() => click());
+
+      // Assert
+      expect({ sent: runs(client), said: said() }).toEqual({ sent: [], said: NOT_RUN });
+    });
+
+    // The button is at (10, 100), 112 by 32; the press is inside it, on the layer's Dismiss.
+    const PRESSED = { clientX: 60, clientY: 116 };
+
+    it.each([
+      ['off to the right, still over the right corners', (x: number) => x > 100],
+      ['off to the left, still over the left corners', (x: number) => x < 30],
+      ['away from between the points looked at', () => false],
+    ])('refuses the second press on a spot a layer slid %s', async (_, stillOver) => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      const over = notice();
+      // It holds the same points before and after it slides, so only the pressed spot changes hands.
+      document.elementFromPoint = (x) => (stillOver(x) ? over.layer : button());
+      await act(async () => {
+        over.layer.setAttribute('data-mounted', 'true');
+      });
+      wait(STILL_DELAY_MS);
+
+      // Act
+      fireEvent.pointerDown(over.layer, PRESSED);
+      wait(STILL_DELAY_MS - 1);
+      fireEvent.pointerDown(button(), PRESSED);
+      act(() => click());
+
+      // Assert
+      expect({ sent: runs(client), said: said() }).toEqual({ sent: [], said: NOT_RUN });
+    });
+
+    it('refuses a second click on a spot whose first press was held before it let go', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      const over = notice();
+      // A layer between the points looked at, so only the pressed spot changes hands.
+      document.elementFromPoint = () => button();
+
+      // Act: the layer goes as the press lets go, long after it went down.
+      fireEvent.pointerDown(over.layer, PRESSED);
+      wait(STILL_DELAY_MS);
+      fireEvent.click(over.layer, { ...PRESSED, detail: 1 });
+      over.layer.remove();
+      act(() => click());
+
+      // Assert
+      expect({ sent: runs(client), said: said() }).toEqual({ sent: [], said: NOT_RUN });
+    });
+
+    it('runs at once on a press and click of its own after its wait', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      fireEvent.pointerDown(button(), PRESSED);
+      fireEvent.click(button(), { ...PRESSED, detail: 1 });
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
+    it('does not wait again for a click the keyboard sent elsewhere, placed at the corner', async () => {
+      // Arrange
+      const { client } = await placed();
+      // Partly out of the window, where the position such a click reports falls inside it.
+      vi.mocked(button().getBoundingClientRect).mockReturnValue(new DOMRect(-10, -10, 112, 32));
+      act(() => {
+        fireEvent.scroll(window);
+      });
+      wait(STILL_DELAY_MS);
+
+      // Act
+      act(() => {
+        fireEvent.click(document.body, { clientX: 0, clientY: 0, detail: 0 });
+      });
+      click();
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
+    it.each([
+      ['on the button itself', () => button(), PRESSED],
+      ['left of the button', () => document.body, { clientX: 9, clientY: 116 }],
+      ['right of the button', () => document.body, { clientX: 122, clientY: 116 }],
+      ['above the button', () => document.body, { clientX: 60, clientY: 99 }],
+      ['below the button', () => document.body, { clientX: 60, clientY: 132 }],
+    ])('runs at once on a click after a press %s', async (_, target, at) => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      act(() => {
+        fireEvent.pointerDown(target(), at);
+      });
+      click();
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
+    it.each(['transitionEnd', 'animationEnd'] as const)(
+      'sees what came over it when %s says it arrived',
+      async (event) => {
+        // Arrange
+        await placed();
+        wait(STILL_DELAY_MS);
+        const over = notice();
+
+        // Act
+        fireEvent[event](over.layer);
+        over.layer.remove();
+        act(() => {
+          fireEvent[event](document.body);
+        });
+
+        // Assert
+        expect(settling()).toBe(true);
+      },
+    );
+
+    it('looks at what is over it only while it can be pressed', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      (button() as HTMLButtonElement).disabled = true;
+      const over = notice();
+
+      // Act
+      fireEvent.pointerDown(over.layer);
+      over.layer.remove();
+      (button() as HTMLButtonElement).disabled = false;
+      click();
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
+    it('watches only while it is in view, and waits again when it comes back', async () => {
+      // Arrange
+      const watching: ((inView: boolean) => void)[] = [];
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(seen: (entries: object[]) => void, options?: object) {
+            // Ours asks for no options; the layout watcher inside autoUpdate asks for a margin.
+            if (!options)
+              watching.push((isIntersecting) =>
+                seen([{ isIntersecting, intersectionRatio: isIntersecting ? 1 : 0 }]),
+              );
+          }
+          observe(): void {}
+          disconnect(): void {}
+        },
+      );
+      const listening = vi.spyOn(window, 'addEventListener');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      screenOf(BOTH);
+      await flushPromises();
+      const resizes = () => listening.mock.calls.filter(([type]) => type === 'resize').length;
+      const see = (inView: boolean) =>
+        act(() => {
+          for (const each of watching) each(inView);
+        });
+      const none = resizes();
+
+      // Act
+      see(true);
+      const started = resizes() - none;
+      see(true);
+      wait(STILL_DELAY_MS);
+      const shown = { more: resizes() - none - started, dimmed: settling() };
+      see(false);
+      const hidden = settling();
+      see(true);
+      const back = settling();
+
+      // Assert
+      expect({ started: started > 0, shown, hidden, back }).toEqual({
+        started: true,
+        shown: { more: 0, dimmed: false },
+        hidden: true,
+        back: true,
+      });
+    });
+
+    it('stops watching when the screen closes', async () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { unmount } = screenOf(BOTH);
+      await flushPromises();
+      const listened = vi.spyOn(document, 'removeEventListener');
+      const disconnected = vi.spyOn(MutationObserver.prototype, 'disconnect');
+
+      // Act
+      unmount();
+
+      // Assert
+      expect({
+        events: listened.mock.calls.map(([type]) => type),
+        watched: disconnected.mock.calls.length >= 2,
+        timers: vi.getTimerCount(),
+      }).toEqual({
+        events: expect.arrayContaining(['pointerdown', 'transitionend', 'animationend']),
+        watched: true,
+        timers: 0,
+      });
+    });
+
+    it('cancels a held Enter, so a command runs once at most', async () => {
+      // Arrange
+      screenOf(BOTH);
+      await settle();
+
+      // Act
+      const first = fireEvent.keyDown(button(), { key: 'Enter' });
+      const held = fireEvent.keyDown(button(), { key: 'Enter', repeat: true });
+      const other = fireEvent.keyDown(button(), { key: 'Tab', repeat: true });
+
+      // Assert: false is a keydown whose click the browser does not make.
+      expect([first, held, other]).toEqual([true, false, true]);
+    });
+  });
+
   describe('Separate places', () => {
     const SCROLLS = /(^|\s|:)overflow(-[xy])?-(auto|scroll|hidden)(\s|$)/;
 
@@ -308,7 +740,7 @@ describe('AppScreen', () => {
       expect({
         before,
         after: rows(),
-        said: screen.getByRole('status').textContent,
+        said: screen.getByText('This app was updated.').closest('[role="status"]')?.textContent,
       }).toEqual({
         before: [
           ['Refresh', false],
@@ -335,7 +767,7 @@ describe('AppScreen', () => {
       expect({
         rows: rows(),
         line: screen.queryByText('npm publish --force') !== null,
-        said: screen.queryByRole('status'),
+        said: screen.queryByText('This app was updated.'),
       }).toEqual({
         rows: [
           ['Publish', undefined],

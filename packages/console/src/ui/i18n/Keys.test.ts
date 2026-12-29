@@ -236,6 +236,13 @@ function withoutComments(source: string): string {
 
 const code = Object.values(sources).map(withoutComments).join('\n');
 
+/**
+ * All that stands between a quote and the next one, in one pass over the source: a key, which holds no quote, is in it
+ * exactly when the source holds it in quotes. Every quote both ends a stretch and starts the next, so an apostrophe in a
+ * text never pairs with a key's own quote and hides it. One expression per key over the whole source took seconds.
+ */
+const betweenQuotes = (source: string) => new Set(source.split(/['"`]/).slice(1, -1));
+
 describe('i18n keys', () => {
   it('reads keys from the code, never from its comments', () => {
     // Arrange
@@ -283,6 +290,19 @@ describe('i18n keys', () => {
     expect(matched).toEqual({ named: ['files.diff'], any: ['dock.files.title'], template: true });
   });
 
+  it('finds a key in any quotes, even after an apostrophe in a text', () => {
+    // Arrange
+    const source = `<p>Don't</p>; t('a.single'); t("a.double"); t(\`a.template\`); a.bare`;
+
+    // Act
+    const found = ['a.single', 'a.double', 'a.template', 'a.bare', 'a.sing'].filter((key) =>
+      betweenQuotes(source).has(key),
+    );
+
+    // Assert
+    expect(found).toEqual(['a.single', 'a.double', 'a.template']);
+  });
+
   it('gives English and Portuguese the same keys', () => {
     // Arrange
     const english = new Set(keysOf({ ...en, docs: docsEn }));
@@ -306,12 +326,11 @@ describe('i18n keys', () => {
       ),
     ];
     const built = BUILT_KEYS.map(builtPattern);
+    const quoted = betweenQuotes(code);
 
     // Act
     const unused = keys.filter(
-      (key) =>
-        !new RegExp(`['"\`]${literally(key)}['"\`]`).test(code) &&
-        !built.some((pattern) => pattern.test(key)),
+      (key) => !quoted.has(key) && !built.some((pattern) => pattern.test(key)),
     );
 
     // Assert

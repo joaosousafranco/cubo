@@ -1464,6 +1464,7 @@ export const en = {
       files: 'Files on {{floor}}',
     },
     keys: { go: 'go', actions: 'actions', close: 'close', back: 'back' },
+    moreBelow: 'More below: scroll, or press Page Down',
     kind: {
       command: 'Command',
       task: 'Task',
@@ -1837,6 +1838,7 @@ export const en = {
     commands: 'Commands',
     run: 'Run',
     running: 'Running…',
+    notRun: 'Not run: the button had just appeared, moved or been uncovered. Press it again.',
     off: 'Switched off',
     ran: '{{when}}, by {{by}}',
     note: {

@@ -17,6 +17,7 @@ import { cn } from '../primitives/utils';
 import type { AppPlace } from './AppHeights';
 import { AppPage } from './AppPage';
 import type { OpenApp } from './useOpenApp';
+import { useStillness } from './useStillness';
 
 /** An app's commands on the floor it is used on: run each switched on, and see how its last run went. */
 export function AppCommands({ open, floorId }: { open: OpenApp; floorId: string }) {
@@ -24,7 +25,10 @@ export function AppCommands({ open, floorId }: { open: OpenApp; floorId: string 
   const floorApps = useInjection(Apps);
   const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
-  return (
+  // How many clicks were left out since the last one that ran.
+  const [leftOut, setLeftOut] = useState(0);
+  const clicked = (ran: boolean) => setLeftOut((count) => (ran ? 0 : count + 1));
+  const list = (
     <ul aria-label={t('apps.commands')} className="flex flex-col gap-2">
       {app.commands.map((command) => {
         const last = floorApps.lastRun(app, command.name);
@@ -40,7 +44,7 @@ export function AppCommands({ open, floorId }: { open: OpenApp; floorId: string 
               <span className="min-w-0 flex-1 text-sm font-medium break-words">
                 {texts.writtenOut(command.title)}
               </span>
-              <RunButton open={open} command={command.name} floorId={floorId} />
+              <RunButton open={open} command={command.name} floorId={floorId} onClicked={clicked} />
             </div>
             {/* In full: a line cut short would hide what Run starts. */}
             <code className="block text-xs break-all whitespace-pre-wrap text-muted-foreground">
@@ -62,25 +66,42 @@ export function AppCommands({ open, floorId }: { open: OpenApp; floorId: string 
       })}
     </ul>
   );
+  return (
+    <>
+      {list}
+      {/* A new node for each click left out, so the same words are read again. */}
+      <p role="status" className="sr-only">
+        {leftOut > 0 && <span key={leftOut}>{t('apps.notRun')}</span>}
+      </p>
+    </>
+  );
 }
 
 /**
  * Starts a command as the person's own click, so every Run click goes through here. A command turned off, or changed by a
  * new version of the app, takes the button's room all the same, so no row under it moves.
+ *
+ * A click on a button that only just came to where it is, or was just uncovered, may have been meant for something else,
+ * so it is left out until the button has been still a moment, dimmed and dashed meanwhile, and saying so. A click that
+ * counts no presses (a key's, say) is not held back; a screen reader's may count one, and is then treated as any other.
+ * A held Enter clicks once only.
  */
 function RunButton({
   open,
   command,
   floorId,
+  onClicked,
 }: {
   open: OpenApp;
   command: string;
   floorId: string;
+  onClicked(ran: boolean): void;
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const changed = open.changed(command);
   const running = open.app.running.includes(command);
+  const { ref, still, isStill } = useStillness();
   if (!changed && !open.runnable(command))
     return (
       <span className="flex h-8 w-28 shrink-0 items-center justify-center text-xs text-muted-foreground">
@@ -89,13 +110,22 @@ function RunButton({
     );
   return (
     <Button
+      ref={ref}
       size="sm"
       variant="outline"
-      className="w-28 shrink-0"
+      className="w-28 shrink-0 data-settling:border-dashed data-settling:border-muted-foreground data-settling:opacity-70 disabled:data-settling:opacity-50"
+      data-settling={still ? undefined : ''}
       disabled={running || changed}
-      onClick={() =>
-        void run('apps.run', { appId: open.app.id, command, floorId, mark: PERSON_RUN_MARK })
-      }
+      onKeyDown={(event) => {
+        // Each repeat of a held Enter would click again, or click a button the focus just came back to.
+        if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      }}
+      onClick={(event) => {
+        const ran = event.detail === 0 || isStill(event.currentTarget);
+        onClicked(ran);
+        if (!ran) return;
+        void run('apps.run', { appId: open.app.id, command, floorId, mark: PERSON_RUN_MARK });
+      }}
     >
       <Play />
       {running ? t('apps.running') : t('apps.run')}

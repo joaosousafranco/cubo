@@ -232,6 +232,23 @@ describe('Teamwork', () => {
       });
     });
 
+    it('spells out to a lead how to size, share, check and staff a task', () => {
+      // Act
+      const section = models.teamwork.colleaguesSection(developer, [developer, tester])!;
+
+      // Assert
+      const wordings = [
+        'do it yourself, start to finish: a question, a look, a fix, a small feature, or a new self-contained piece such ' +
+          'as a script, page or single-file app.',
+        'independent parts (send them to several colleagues at once)',
+        'to the agent type most specialised for it',
+        'check a small or self-contained one yourself (run it, and its tests when it has them).',
+        'Unsure who works here → call colleagues_list first.',
+        'start each with colleagues_start_task, never with colleagues_delegate',
+      ];
+      expect(wordings.filter((wording) => !section.includes(wording))).toEqual([]);
+    });
+
     it('leaves a hidden type out of the colleagues and out of the requirements', () => {
       // Arrange
       const director = anAgentType({
