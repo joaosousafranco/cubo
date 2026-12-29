@@ -77,6 +77,41 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     });
   });
 
+  it.each([
+    ['runs a script that never ends', 'for (;;);'],
+    ['opens a dialog after every dialog', 'for (;;) alert(1);'],
+  ])('ends the calls waiting on a tab that %s once it is closed', async (_case, script) => {
+    // Arrange
+    const folder = mkdtempSync(join(tmpdir(), 'xpo-real-chrome-'));
+    const engines = new ChromeBrowserEngines(
+      new ChromeLocations(),
+      new ChromeProcess(new ProfileHolders(new NodeProcesses())),
+      new CdpSockets(),
+      new QuietRemover(),
+      new CdpFields(),
+      listeningOffice(),
+    );
+    const [engine, failure] = await engines.launch(join(folder, 'profile'), {
+      changed: () => undefined,
+      opened: () => undefined,
+      closed: () => undefined,
+      ended: () => undefined,
+    });
+    if (!engine) throw new Error(String(failure?.message));
+    const [page] = await engine.newPage('data:text/html,<p>Busy</p>');
+    if (!page) throw new Error('no page');
+    const running = page.evaluate(script);
+
+    // Act
+    await page.close();
+    const [, ended] = await running;
+    await engine.close();
+    rmSync(folder, { recursive: true, force: true });
+
+    // Assert
+    expect(ended).toBeDefined();
+  });
+
   it('looks at the point clicked in a pinch-zoomed page', async () => {
     // Arrange: a session of the test's own zooms the page, over the socket the engine uses.
     const folder = mkdtempSync(join(tmpdir(), 'xpo-real-chrome-'));

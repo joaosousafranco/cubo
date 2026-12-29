@@ -19,6 +19,7 @@ import {
   OfficeAddresses,
 } from '../../../domain/models/OfficeAddresses';
 import { PageHeldByDialogFailure } from '../../../domain/models/PageHeldByDialogFailure';
+import { PageNotAnsweringFailure } from '../../../domain/models/PageNotAnsweringFailure';
 import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
@@ -1327,8 +1328,14 @@ export class WebTools extends ToolFamily {
         open.id,
         this.scripts.script({ do: 'ready' }),
       );
-      // A dialog nobody here answers holds the page: there is nothing to wait for.
-      if (ready === true || (failure && isFailure(PageHeldByDialogFailure)(failure))) break;
+      // A dialog nobody here answers holds the page, and one that does not answer was waited for already.
+      if (
+        ready === true ||
+        (failure &&
+          (isFailure(PageHeldByDialogFailure)(failure) ||
+            isFailure(PageNotAnsweringFailure)(failure)))
+      )
+        break;
       await this.sleep(POLL_MS);
     }
     const now = this.browsers.list(open.floorId).find((t) => t.id === open.id);

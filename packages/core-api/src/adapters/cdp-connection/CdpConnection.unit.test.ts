@@ -1,6 +1,8 @@
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { FakeCdpSocket } from '../../../test/FakeCdpSocket';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
-import { CdpConnection, type CdpEvent } from './CdpConnection';
+import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
+import { CALL_LIMIT_MS, CdpConnection, type CdpEvent } from './CdpConnection';
 
 describe('CdpConnection', () => {
   it('numbers each call and hands back its answer, on the page session when there is one', async () => {
@@ -103,5 +105,78 @@ describe('CdpConnection', () => {
 
     // Assert
     expect(socket.closed).toBe(true);
+  });
+
+  it('gives up on a call that is not answered within the limit, and hears no late answer', async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const socket = new FakeCdpSocket(() => undefined);
+    const cdp = new CdpConnection(socket);
+    let answer: unknown;
+    void cdp.send('A', {}, 'session-1').then((result) => {
+      answer = result;
+    });
+
+    // Act
+    await vi.advanceTimersByTimeAsync(CALL_LIMIT_MS - 1);
+    const early = answer;
+    await vi.advanceTimersByTimeAsync(1);
+    socket.raw(JSON.stringify({ id: 1, result: {} }));
+
+    // Assert
+    expect([early, answer]).toEqual([undefined, Fail(new PageNotAnsweringFailure())]);
+    vi.useRealTimers();
+  });
+
+  it('waits as long as it takes for a call asked to be patient, and leaves no timer behind', async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const socket = new FakeCdpSocket(() => undefined);
+    const cdp = new CdpConnection(socket);
+    let answered = false;
+    const patient = cdp.send('A', {}, 'session-1', { patient: true }).then((result) => {
+      answered = true;
+      return result;
+    });
+    const prompt = cdp.send('B');
+    const ended = cdp.send('C');
+
+    // Act
+    await vi.advanceTimersByTimeAsync(0);
+    socket.raw(JSON.stringify({ id: 2, result: {} }));
+    await prompt;
+    cdp.close();
+    const timers = vi.getTimerCount();
+    await ended;
+
+    // Assert
+    expect([await patient, answered, timers]).toEqual([
+      Fail(new BrowserFailure('The browser has closed.')),
+      true,
+      0,
+    ]);
+    vi.useRealTimers();
+  });
+
+  it('ends the calls of a session the browser detaches from, and no other', async () => {
+    // Arrange
+    const socket = new FakeCdpSocket(() => undefined);
+    const cdp = new CdpConnection(socket);
+    const gone = cdp.send('A', {}, 'session-1');
+    const kept = cdp.send('B', {}, 'session-2');
+    const own = cdp.send('C');
+
+    // Act
+    socket.emit('Target.detachedFromTarget', { sessionId: 'session-1' });
+    socket.emit('Target.detachedFromTarget', {});
+    socket.raw(JSON.stringify({ id: 2, result: {} }));
+    socket.raw(JSON.stringify({ id: 3, result: {} }));
+
+    // Assert
+    expect(await Promise.all([gone, kept, own])).toEqual([
+      Fail(new BrowserFailure('The tab has closed.')),
+      Ok({}),
+      Ok({}),
+    ]);
   });
 });

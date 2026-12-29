@@ -21,6 +21,7 @@ import {
   OFFICE_ADDRESS_REFUSAL,
 } from '../../../domain/models/OfficeAddresses';
 import { PageHeldByDialogFailure } from '../../../domain/models/PageHeldByDialogFailure';
+import { PageNotAnsweringFailure } from '../../../domain/models/PageNotAnsweringFailure';
 import { RuleReviewing } from '../../../domain/models/RuleReviewing';
 import { MAX_REVIEW_INPUT } from '../../../domain/models/RuleReviewPolicy';
 import type { StaffMember } from '../../../domain/models/StaffMember';
@@ -1652,6 +1653,19 @@ describe('WebTools, a page’s dialogs', () => {
 
     // Assert
     expect(reply).toEqual(refused(said));
+  });
+
+  it('does not look again at a page that did not answer in all the time it had', async () => {
+    // Arrange
+    const { call, userTab, sleeps } = setup();
+    const { page } = await userTab();
+    page.inspect = async () => Fail(new PageNotAnsweringFailure());
+
+    // Act
+    const reply = await call('web_go', { url: 'back' });
+
+    // Assert
+    expect([reply.isError, sleeps]).toEqual([false, []]);
   });
 
   it('does not wait for a page to load while a dialog nobody here answers holds it', async () => {

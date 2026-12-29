@@ -1,4 +1,4 @@
-import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
 import type {
@@ -11,6 +11,7 @@ import { BrowserFailure } from '../../domain/models/BrowserFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
+import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
 import type {
   BrowserEngine,
   BrowserEngines,
@@ -193,7 +194,8 @@ class ChromePage implements BrowserPage {
       }, FOLLOWED_PAGE_MS);
     });
     // Its answer, however late, says the page goes on.
-    const answered = this.cdp.send('Page.enable', {}, this.sessionId).then(() => {
+    const enabling = this.cdp.send('Page.enable', {}, this.sessionId, { patient: true });
+    const answered = enabling.then(() => {
       clearTimeout(timer);
       this.unanswering = false;
     });
@@ -460,7 +462,9 @@ class ChromePage implements BrowserPage {
    */
   private async officeWorld(): Promise<Result<string, BrowserFailure>> {
     this.worlds.clear();
-    await this.send('Runtime.discardConsoleEntries');
+    // A page that does not answer is given its time once, not by each call of the look in turn.
+    const [, stuck] = await this.send('Runtime.discardConsoleEntries');
+    if (stuck && isFailure(PageNotAnsweringFailure)(stuck)) return Fail(stuck);
     const [, deaf] = await this.send('Runtime.enable');
     const found: Result<string, BrowserFailure> = deaf ? Fail(deaf) : await this.madeWorld();
     await this.send('Runtime.disable');

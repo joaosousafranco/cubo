@@ -1,6 +1,7 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
+import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
 
 /** A text socket, as the DevTools protocol travels over it. */
 export type CdpSocket = {
@@ -17,7 +18,15 @@ export type CdpEvent = {
   readonly sessionId?: string;
 };
 
-type Waiting = (result: Result<Record<string, unknown>, BrowserFailure>) => void;
+/**
+ * How long a call waits for its answer. Far longer than a slow page takes, a navigation on a slow server or a script
+ * that awaits the network among them; what takes longer, as a script that never stops, would hold its caller for good.
+ */
+export const CALL_LIMIT_MS = 120_000;
+
+type Answer = Result<Record<string, unknown>, BrowserFailure>;
+
+type Waiting = { readonly sessionId: string | undefined; give(result: Answer): void };
 
 /** Calls the DevTools protocol over one connection to the browser; pages answer on their own sessions. */
 export class CdpConnection {
@@ -32,16 +41,30 @@ export class CdpConnection {
     socket.onClose(() => this.ended());
   }
 
+  /** `patient` waits as long as the browser takes: for what is answered only once a person has acted. */
   send(
     method: string,
     params: Record<string, unknown> = {},
     sessionId?: string,
-  ): Promise<Result<Record<string, unknown>, BrowserFailure>> {
+    { patient = false }: { readonly patient?: boolean } = {},
+  ): Promise<Answer> {
     if (this.closed) return Promise.resolve(Fail(new BrowserFailure('The browser has closed.')));
     this.next += 1;
     const id = this.next;
     return new Promise((resolve) => {
-      this.waiting.set(id, resolve);
+      const timer = patient
+        ? undefined
+        : setTimeout(() => {
+            this.waiting.delete(id);
+            resolve(Fail(new PageNotAnsweringFailure()));
+          }, CALL_LIMIT_MS);
+      this.waiting.set(id, {
+        sessionId,
+        give: (result) => {
+          clearTimeout(timer);
+          resolve(result);
+        },
+      });
       this.socket.send(
         JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }),
       );
@@ -71,13 +94,13 @@ export class CdpConnection {
     }
     if (!this.isRecord(message)) return;
     if (typeof message.id === 'number') {
-      const resolve = this.waiting.get(message.id);
+      const waiting = this.waiting.get(message.id);
       this.waiting.delete(message.id);
       const error =
         this.isRecord(message.error) && typeof message.error.message === 'string'
           ? message.error.message
           : '';
-      resolve?.(
+      waiting?.give(
         error
           ? Fail(new BrowserFailure(error))
           : Ok(this.isRecord(message.result) ? message.result : {}),
@@ -90,14 +113,25 @@ export class CdpConnection {
       params: this.isRecord(message.params) ? message.params : {},
       ...(typeof message.sessionId === 'string' ? { sessionId: message.sessionId } : {}),
     };
+    // A closed tab's session is detached, and a page that was busy then answers nothing more.
+    if (event.method === 'Target.detachedFromTarget') this.detached(event.params.sessionId);
     for (const listener of [...this.listeners]) listener(event);
+  }
+
+  private detached(sessionId: unknown): void {
+    if (typeof sessionId !== 'string') return;
+    for (const [id, waiting] of this.waiting) {
+      if (waiting.sessionId !== sessionId) continue;
+      this.waiting.delete(id);
+      waiting.give(Fail(new BrowserFailure('The tab has closed.')));
+    }
   }
 
   private ended(): void {
     if (this.closed) return;
     this.closed = true;
-    for (const resolve of this.waiting.values())
-      resolve(Fail(new BrowserFailure('The browser has closed.')));
+    for (const waiting of this.waiting.values())
+      waiting.give(Fail(new BrowserFailure('The browser has closed.')));
     this.waiting.clear();
     for (const listener of this.closeListeners) listener();
   }

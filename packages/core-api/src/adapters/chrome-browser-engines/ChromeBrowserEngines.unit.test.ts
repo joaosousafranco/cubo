@@ -9,9 +9,10 @@ import type { BrowserFrame } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
+import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
 import type { BrowserPageEvents } from '../../domain/ports/BrowserEngines';
 import type { MachineAddresses } from '../../domain/ports/MachineAddresses';
-import type { CdpSocket } from '../cdp-connection/CdpConnection';
+import { CALL_LIMIT_MS, type CdpSocket } from '../cdp-connection/CdpConnection';
 import { CdpFields } from '../cdp-fields/CdpFields';
 import { CdpSockets } from '../cdp-sockets/CdpSockets';
 import { ChromeLocations } from '../chrome-locations/ChromeLocations';
@@ -581,6 +582,25 @@ describe('ChromeBrowserEngines', () => {
         ],
         [...LOOK, ...LOOK],
       ]);
+    });
+
+    it('gives a page that does not answer its time once, not for each call of a look', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const socket = new FakeCdpSocket((call) => {
+        if (call.method.startsWith('Runtime.')) return undefined;
+        if (call.method === 'Target.createTarget') return { targetId: 'target-1' };
+        return call.method === 'Target.attachToTarget' ? { sessionId: 'session-1' } : {};
+      });
+      const { page } = await aPage(socket);
+      const looking = page.inspect('1');
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CALL_LIMIT_MS);
+
+      // Assert
+      expect(await looking).toEqual(Fail(new PageNotAnsweringFailure()));
+      vi.useRealTimers();
     });
 
     it('stops hearing of worlds when it cannot start to', async () => {
