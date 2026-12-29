@@ -32,6 +32,7 @@ import {
 import { LimitRefusal } from '../office-tool/LimitRefusal';
 import { type OfficeTool, ToolRefusal } from '../office-tool/OfficeTool';
 import { type ToolDefinition, ToolFamily } from '../tool-family/ToolFamily';
+import { DialogRefusal } from './DialogRefusal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type PageCommand, PageScripts } from './PageScripts';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -104,6 +105,8 @@ const pointShape = z.union([
     label: z.string(),
     x: z.number(),
     y: z.number(),
+    /** How far the page was scrolled when the point was read. */
+    scrolled: z.object({ x: z.number(), y: z.number() }).default({ x: 0, y: 0 }),
     visible: z.boolean(),
     unread: unreadShape,
     /** A click there would go into a frame or embedded content. */
@@ -175,6 +178,7 @@ type Point = Read & {
   readonly label: string;
   readonly x: number;
   readonly y: number;
+  readonly scrolled: { readonly x: number; readonly y: number };
   readonly focused?: boolean | undefined;
   readonly blocked?: boolean | undefined;
   readonly landed?: boolean | undefined;
@@ -512,7 +516,7 @@ export class WebTools extends ToolFamily {
             (_, { how }) => how !== 'changed',
             ({ read }) => card(read, `Type in browser tab ${open.number}${CHANGED}`),
           );
-          if (unready) return Fail(unready);
+          if (unready) return Fail(this.unentered(unready, submit));
           const { read: field, how, differs } = typing;
           // What a script cannot fill takes the text from the browser, wherever its focus is by then.
           // A script reads back what it typed; what the browser typed is looked for afterwards.
@@ -520,7 +524,7 @@ export class WebTools extends ToolFamily {
           if (how === 'focused') {
             const typed: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
             const [, failure] = await this.inputs(open, typed);
-            if (failure) return Fail(failure);
+            if (failure) return Fail(this.unentered(failure, submit));
             sight = await this.lookedFor(open, at, field, text, !append);
           }
           const unseen = sight && sight.seen !== 'held' ? UNSEEN[sight.seen] : undefined;
@@ -726,7 +730,7 @@ export class WebTools extends ToolFamily {
         name: 'web_eval',
         description:
           'Runs a JavaScript expression in the page and answers its value as JSON; a promise is awaited. For what the ' +
-          'other tools cannot do.',
+          'other tools cannot do. It waits 120 s at most.',
         input: z.object({
           expression: z.string().min(1).max(20000).describe('The expression to run.'),
           tab,
@@ -906,9 +910,12 @@ export class WebTools extends ToolFamily {
         const unmade = clickCount > 1 ? 'The second click was not made.' : 'Nothing was clicked.';
         return Fail(this.zoomed(unmade));
       }
-      const [, unpressed] = await this.inputs(open, [
-        this.button('mousePressed', target, clickCount),
-      ]);
+      // A dialog the press itself opens leaves the click half made.
+      const [, unpressed] = await this.clickInputs(
+        open,
+        [this.button('mousePressed', target, clickCount)],
+        (sent) => sent !== undefined,
+      );
       if (unpressed) return Fail(unpressed);
       const now = await this.underPress(open, at, target);
       // Zoomed and moved since the last look, the button would be let go elsewhere than it was pressed.
@@ -927,15 +934,24 @@ export class WebTools extends ToolFamily {
         !now.blocked &&
         this.sameRoute(this.uncovered(target, under), this.uncovered(now, under));
       const onIt = now?.landed === true;
-      const [, failure] = await this.inputs(
+      // A dialog found open here opened before the button was let go; one the release opens comes after the click.
+      const [, failure] = await this.clickInputs(
         open,
         reaches || cameOver
           ? [this.button('mouseReleased', target, clickCount)]
           : [this.move(AWAY, 'left'), this.button('mouseReleased', AWAY, clickCount)],
+        (sent) => sent === undefined,
       );
       if (failure) return Fail(failure);
       if (!reaches && !cameOver) {
         const what = clickCount > 1 ? 'the second click' : 'the click';
+        if (now?.strayed)
+          return Fail(
+            new ToolRefusal(
+              `The press landed on something other than the element, so ${what} did not happen. What the page does ` +
+                'on a press alone may already have happened there. Take a new web_snapshot.',
+            ),
+          );
         if (shifted) {
           const unfinished = clickCount > 1 ? 'The second click' : 'The click';
           return Fail(
@@ -944,13 +960,6 @@ export class WebTools extends ToolFamily {
             ),
           );
         }
-        if (now?.strayed)
-          return Fail(
-            new ToolRefusal(
-              `The press landed on something other than the element, so ${what} did not happen. What the page does ` +
-                'on a press alone may already have happened there. Take a new web_snapshot.',
-            ),
-          );
         return Fail(
           new ToolRefusal(
             now !== undefined && target.link !== undefined && now.link !== target.link
@@ -1373,8 +1382,11 @@ export class WebTools extends ToolFamily {
 
   private refused(failure: BrowserFailure | BrowserTabNotFoundFailure): ToolRefusal {
     // What had already gone to the page is not said to be undone: an agent would send it again.
-    if (isFailure(PageHeldByDialogFailure)(failure) && failure.sent)
-      return new ToolRefusal(failure.message);
+    if (isFailure(PageHeldByDialogFailure)(failure)) {
+      return new DialogRefusal(
+        failure.sent ? failure.message : `The browser could not do it: ${failure.message}`,
+      );
+    }
     return new ToolRefusal(
       isFailure(BrowserFailure)(failure)
         ? `The browser could not do it: ${failure.message}`
@@ -1436,7 +1448,8 @@ export class WebTools extends ToolFamily {
    * from them. The browser is asked too, so that what was not read is said, and a frame hidden there takes no click.
    */
   private async under(open: BrowserTab, read: Point): Promise<Result<Point, ToolRefusal>> {
-    const [there, failure] = await this.browsers.beneath(open.id, read.x, read.y);
+    const { x, y, scrolled } = read;
+    const [there, failure] = await this.browsers.beneath(open.id, x + scrolled.x, y + scrolled.y);
     if (failure) return Fail(this.refused(failure));
     if (there === 'nothing') {
       return Fail(
@@ -1464,6 +1477,35 @@ export class WebTools extends ToolFamily {
     if (!point.visible)
       return Fail(new ToolRefusal(`${point.label} is not visible, so it cannot be used.`));
     return Ok(point);
+  }
+
+  /** The inputs of a click; `unfinished` says which dialog, by what had been sent, leaves the click in doubt. */
+  private async clickInputs(
+    open: BrowserTab,
+    sent: readonly BrowserInput[],
+    unfinished: (sent: PageHeldByDialogFailure['sent']) => boolean,
+  ): Promise<Result<void, ToolRefusal>> {
+    for (const input of sent) {
+      const [, failure] = await this.browsers.input(open.id, input);
+      if (!failure) continue;
+      if (isFailure(PageHeldByDialogFailure)(failure) && unfinished(failure.sent)) {
+        return Fail(
+          new DialogRefusal(
+            'A dialog opened on the page as the button was pressed, left to whoever drives this browser to answer. ' +
+              'The click may not have completed: check before trying again.',
+          ),
+        );
+      }
+      return Fail(this.refused(failure));
+    }
+    return Ok(undefined);
+  }
+
+  /** As a dialog stops typing that was to be followed by Enter: the agent is told Enter was not pressed. */
+  private unentered(why: ToolRefusal, submit: boolean | undefined): ToolRefusal {
+    return submit && isFailure(DialogRefusal)(why)
+      ? new ToolRefusal(`${why.message} Enter was not pressed.`)
+      : why;
   }
 
   private async inputs(

@@ -1535,6 +1535,18 @@ describe('WebTools, what lies under the point a click goes to', () => {
     ]);
   });
 
+  it('asks about the point from the page’s scroll origin', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: { ...BUTTON, scrolled: { x: -150, y: 100 } } });
+
+    // Act
+    await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(page.looked[0]).toEqual([-90, 140]);
+  });
+
   it('says why the browser could not look there', async () => {
     // Arrange
     const { call, asked, userTab } = setup();
@@ -1653,6 +1665,100 @@ describe('WebTools, a page’s dialogs', () => {
 
     // Assert
     expect(reply).toEqual(refused(said));
+  });
+
+  const HELD_AT_PRESS =
+    'A dialog opened on the page as the button was pressed, left to whoever drives this browser to answer. The click ' +
+    'may not have completed: check before trying again.';
+
+  it.each<[string, 'mousePressed' | 'mouseReleased', 'input' | undefined, string]>([
+    ['opens as the button is pressed', 'mousePressed', 'input', HELD_AT_PRESS],
+    ['is open when the button is let go', 'mouseReleased', undefined, HELD_AT_PRESS],
+    [
+      'is open before the press',
+      'mousePressed',
+      undefined,
+      'The browser could not do it: A dialog is open on the page, left to whoever drives this browser to answer.',
+    ],
+    [
+      'opens as the button is let go',
+      'mouseReleased',
+      'input',
+      'Sent, and a dialog then opened on the page, left to whoever drives this browser to answer. Do not send it again.',
+    ],
+  ])('says what became of a click when a dialog %s', async (_case, type, sent, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: BUTTON });
+    page.input = async (input) =>
+      input.kind === 'mouse' && input.type === type
+        ? Fail(new PageHeldByDialogFailure(sent))
+        : Ok(undefined);
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect(reply).toEqual(refused(said));
+  });
+
+  const SEARCH = { ...BUTTON, label: '- textbox "Search" [ref=3]', focused: true };
+  const SENT =
+    'Sent, and a dialog then opened on the page, left to whoever drives this browser to answer. Do not send it again.';
+  const CALLED =
+    'A dialog opened on the page, left to whoever drives this browser to answer. What was sent may still happen once ' +
+    'it is answered: check before trying again.';
+
+  it.each<[string, boolean, string]>([
+    ['with submit, says Enter was not pressed', true, `${SENT} Enter was not pressed.`],
+    ['without it, says nothing of Enter', false, SENT],
+  ])('when a dialog opens as the browser types: %s', async (_case, submit, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: SEARCH, focus: { found: true, editable: true } });
+    page.input = async (input) =>
+      input.kind === 'text' ? Fail(new PageHeldByDialogFailure('input')) : Ok(undefined);
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit });
+
+    // Assert
+    expect(reply).toEqual(refused(said));
+  });
+
+  it('says Enter was not pressed when a dialog opens as a script types', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: { ...SEARCH, fillable: true } });
+    const inspect = page.inspect.bind(page);
+    page.inspect = async (expression) =>
+      expression.includes('"do":"fill"')
+        ? Fail(new PageHeldByDialogFailure('call'))
+        : inspect(expression);
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect(reply).toEqual(refused(`${CALLED} Enter was not pressed.`));
+  });
+
+  it('says it waits 120 s at most for a script', () => {
+    // Arrange
+    const tools = new WebTools(
+      mock<FloorBrowsers>(),
+      mock<TaskTerminalAccess>(),
+      new PageScripts(),
+      new WebKeys(),
+      listeningOffice(),
+      models.browser,
+    ).tools();
+
+    // Act
+    const evaluate = tools.find((tool) => tool.name === 'web_eval');
+
+    // Assert
+    expect(evaluate?.description).toContain('120 s at most');
   });
 
   it('does not look again at a page that did not answer in all the time it had', async () => {

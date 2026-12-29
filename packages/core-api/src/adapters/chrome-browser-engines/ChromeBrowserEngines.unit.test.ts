@@ -10,6 +10,7 @@ import { BrowserFailure } from '../../domain/models/BrowserFailure';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
 import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
+import { PageSilentFailure } from '../../domain/models/PageSilentFailure';
 import type { BrowserPageEvents } from '../../domain/ports/BrowserEngines';
 import type { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import { CALL_LIMIT_MS, type CdpSocket } from '../cdp-connection/CdpConnection';
@@ -658,10 +659,9 @@ describe('ChromeBrowserEngines', () => {
       readonly slots?: Readonly<Record<string, number>>;
     };
 
-    /** A browser whose point holds node 7, scrolled by -150 and 100, with node 8 drawn inside it. */
+    /** A browser whose point holds node 7, with node 8 drawn inside it. */
     const lookingAt = ({ kinds = {}, slots = {} }: Holds = {}, replies: Replies = {}) =>
       withWorld({
-        'Runtime.evaluate': { result: { value: [-150, 100] } },
         'Page.createIsolatedWorld': { executionContextId: 7 },
         'DOM.getNodeForLocation': (params) => ({
           backendNodeId: params.includeUserAgentShadowDOM ? 8 : 7,
@@ -782,18 +782,6 @@ describe('ChromeBrowserEngines', () => {
         { 'DOM.getNodeForLocation': { error: 'Target closed' } },
         Fail(new BrowserFailure('Target closed')),
       ],
-      [
-        'a page that cannot be read',
-        {},
-        { 'Runtime.evaluate': { error: 'No' } },
-        Fail(new BrowserFailure('No')),
-      ],
-      [
-        'a page that does not say how far it is scrolled',
-        {},
-        { 'Runtime.evaluate': { result: {} } },
-        Fail(new BrowserFailure('The page could not be measured.')),
-      ],
     ])('says, of the point in the page, %s', async (_case, holds, replies, expected) => {
       // Arrange
       const { page } = await aPage(lookingAt(holds, replies));
@@ -807,15 +795,8 @@ describe('ChromeBrowserEngines', () => {
 
     it('says why it could not look: no world can be made to look from', async () => {
       // Arrange
-      let worlds = 0;
       const { page } = await aPage(
-        lookingAt(
-          {},
-          {
-            'Page.createIsolatedWorld': () =>
-              ++worlds === 1 ? { executionContextId: 7 } : { error: 'No world' },
-          },
-        ),
+        lookingAt({}, { 'Page.createIsolatedWorld': { error: 'No world' } }),
       );
 
       // Act
@@ -825,13 +806,13 @@ describe('ChromeBrowserEngines', () => {
       expect(beneath).toEqual(Fail(new BrowserFailure('No world')));
     });
 
-    it('asks for the node by where it is from the scroll origin, and lets go of all it took', async () => {
+    it('asks for the node at the point, in whole pixels, and lets go of all it took', async () => {
       // Arrange
       const socket = lookingAt();
       const { page } = await aPage(socket);
 
       // Act
-      await page.beneath(200, 20);
+      await page.beneath(50.4, 119.6);
 
       // Assert
       expect([
@@ -1555,7 +1536,7 @@ describe('ChromeBrowserEngines', () => {
       expect(await clicking).toEqual(Fail(new PageHeldByDialogFailure('input')));
     });
 
-    it('takes a page that does not answer as it is followed for one a dialog holds, until it answers', async () => {
+    it('takes a page that does not answer as it is followed for one a dialog may hold, until it answers', async () => {
       // Arrange
       vi.useFakeTimers();
       const { engine, socket } = await silent('Page.enable');
@@ -1578,11 +1559,7 @@ describe('ChromeBrowserEngines', () => {
       const after = await page!.reload();
 
       // Assert
-      expect([early, held, after]).toEqual([
-        false,
-        Fail(new PageHeldByDialogFailure()),
-        Ok(undefined),
-      ]);
+      expect([early, held, after]).toEqual([false, Fail(new PageSilentFailure()), Ok(undefined)]);
       vi.useRealTimers();
     });
 

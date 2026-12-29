@@ -12,6 +12,7 @@ import { BrowserFailure } from '../../domain/models/BrowserFailure';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
 import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
+import { PageSilentFailure } from '../../domain/models/PageSilentFailure';
 import type {
   BrowserEngine,
   BrowserEngines,
@@ -99,22 +100,6 @@ const NODE_KIND = `function () {
   return node instanceof SVGUseElement ? 'use' : 'seen';
 }`;
 
-/**
- * Run on a node: it and all above it, through the hosts of its shadow roots, or only to the root it is in. A page can
- * name a form's fields like anything the form is read with, so each parent is read with the node's own getter.
- */
-const chainScript = (throughHosts: boolean) => `function () {
-  ${ITS_NODE}
-  const chain = [];
-  while (node) {
-    if (node instanceof Element || node instanceof Text) chain.push(node);
-    node = ${throughHosts ? 'node instanceof ShadowRoot ? node.host : ' : ''}Reflect.get(Node.prototype, 'parentNode', node);
-  }
-  return chain;
-}`;
-const CHAIN = chainScript(true);
-const CHAIN_IN_ROOT = chainScript(false);
-
 /** Run on a node of what a drawing draws: whether a link there is what a click would follow. */
 const DRAWN_LINK = `function () {
   ${ITS_NODE}
@@ -168,11 +153,12 @@ class ChromePage implements BrowserPage {
   private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
     if (!this.followed) return this.cdp.send(method, params, this.sessionId);
     const held = this.shown !== undefined || this.unanswering;
-    if (held && method !== 'Runtime.disable')
-      return Promise.resolve(Fail(new PageHeldByDialogFailure()));
+    // Held with no dialog heard of: the page has only not answered.
+    const unheard = () => (this.shown ? new PageHeldByDialogFailure() : new PageSilentFailure());
+    if (held && method !== 'Runtime.disable') return Promise.resolve(Fail(unheard()));
     return new Promise((resolve) => {
       const sent = method.startsWith('Input.') ? 'input' : 'call';
-      const give = () => resolve(Fail(new PageHeldByDialogFailure(held ? undefined : sent)));
+      const give = () => resolve(Fail(held ? unheard() : new PageHeldByDialogFailure(sent)));
       if (held) give();
       else this.behindDialog.add(give);
       void this.cdp.send(method, params, this.sessionId).then((answer) => {
@@ -363,16 +349,7 @@ class ChromePage implements BrowserPage {
   }
 
   async beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>> {
-    // The point is asked for by where it is from the page's scroll origin, which in a page that runs from the right is
-    // not the left edge of its content.
-    const [scrolled, unread] = await this.inspect('[scrollX, scrollY]');
-    if (unread) return Fail(unread);
-    if (!Array.isArray(scrolled))
-      return Fail(new BrowserFailure('The page could not be measured.'));
-    const spot = {
-      x: Math.round(x + Number(scrolled[0])),
-      y: Math.round(y + Number(scrolled[1])),
-    };
+    const spot = { x: Math.round(x), y: Math.round(y) };
     const [node, none] = await this.nodeAt(spot, false);
     if (none) return none.message.startsWith('No node found') ? Ok('nothing') : Fail(none);
     // A frame of the same site gives the node in it; one from another site gives the frame itself.
@@ -418,7 +395,7 @@ class ChromePage implements BrowserPage {
     if (kind === 'frame') return 'frame';
     if (kind !== 'seen' && kind !== 'use') return 'closed';
     if (kind === 'use' && (await this.drawsLink(spot, held))) return 'closed';
-    return (await this.slotted(objectId, CHAIN, held)) ? 'closed' : 'seen';
+    return (await this.slotted(objectId, this.chain(true), held)) ? 'closed' : 'seen';
   }
 
   /** A node as an object of the office's world; none when it cannot be shown to it. */
@@ -446,6 +423,24 @@ class ChromePage implements BrowserPage {
     const [node] = await this.nodeAt(spot, true);
     const inside = await this.objectOf(this.fields.number(node ?? {}, 'backendNodeId'), held);
     return (await this.textOn(inside, DRAWN_LINK)) !== 'none';
+  }
+
+  /**
+   * What is run on a node to give it and all above it, through the hosts of its shadow roots, or only to the root it is
+   * in. A page can name a form's fields like anything the form is read with, so each parent is read with the node's own
+   * getter.
+   */
+  private chain(throughHosts: boolean): string {
+    const up = throughHosts ? 'node instanceof ShadowRoot ? node.host : ' : '';
+    return `function () {
+  ${ITS_NODE}
+  const chain = [];
+  while (node) {
+    if (node instanceof Element || node instanceof Text) chain.push(node);
+    node = ${up}Reflect.get(Node.prototype, 'parentNode', node);
+  }
+  return chain;
+}`;
   }
 
   /**
@@ -482,7 +477,7 @@ class ChromePage implements BrowserPage {
       const shownBy = await this.objectOf(this.fields.number(slot, 'backendNodeId'), held);
       if ((await this.textOn(shownBy, NODE_KIND)) !== 'seen') return true;
       // An open root's slot may itself be shown through a closed one.
-      if (await this.slotted(shownBy, CHAIN_IN_ROOT, held)) return true;
+      if (await this.slotted(shownBy, this.chain(false), held)) return true;
     }
     return false;
   }

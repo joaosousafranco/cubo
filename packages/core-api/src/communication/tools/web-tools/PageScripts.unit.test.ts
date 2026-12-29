@@ -2357,6 +2357,24 @@ describe('onPage, where a press lands', () => {
     expect(read().strayed).toBe(strayed);
   });
 
+  it.each<[string, number, number, unknown]>([
+    ['is not scrolled', 0, 0, undefined],
+    ['is scrolled down', 0, 100, { x: 0, y: 100 }],
+    ['is scrolled to the left of where it starts', -150, 0, { x: -150, y: 0 }],
+  ])('says how far the page is scrolled: it %s', (_case, x, y, scrolled) => {
+    // Arrange
+    show(PAGE);
+    vi.stubGlobal('scrollX', x);
+    vi.stubGlobal('scrollY', y);
+
+    // Act
+    const answer = read();
+    vi.unstubAllGlobals();
+
+    // Assert
+    expect(answer.scrolled).toEqual(scrolled);
+  });
+
   it.each<[string, number, number, boolean | undefined]>([
     ['starts where the page does', 0, 0, undefined],
     ['is moved aside to the right', 230, 0, true],

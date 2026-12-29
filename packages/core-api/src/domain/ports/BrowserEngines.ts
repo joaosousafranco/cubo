@@ -31,7 +31,10 @@ export abstract class BrowserPage {
    * focus from a script. Nothing changes in a browser that is only followed.
    */
   abstract holdFocus(): Promise<Result<void, BrowserFailure>>;
-  /** What is at a point of what the page shows, in CSS pixels from its top left. */
+  /**
+   * What is at a point of the page, in CSS pixels from its scroll origin, which in a page that runs from the right is
+   * not the left edge of its content.
+   */
   abstract beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>>;
   /**
    * The dialogs to tell of. A browser the office started has each dismissed as it opens, and gives it here once. One

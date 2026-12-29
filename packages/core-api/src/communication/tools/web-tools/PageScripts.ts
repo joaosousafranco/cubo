@@ -793,6 +793,10 @@ export class PageScripts {
         ...(focused && chainOf(focused).includes(element) ? { focused: true } : {}),
         x,
         y,
+        // Where that point is from the page's scroll origin, read with it; left out in a page not scrolled.
+        ...(window.scrollX || window.scrollY
+          ? { scrolled: { x: window.scrollX, y: window.scrollY } }
+          : {}),
         // A menu hides all but itself from screen readers as it opens, its own button among them: still in sight.
         visible: box.width > 0 && box.height > 0 && !(landed ? unshown : hidden)(element),
       };

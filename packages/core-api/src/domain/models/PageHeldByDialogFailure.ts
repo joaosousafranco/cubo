@@ -12,7 +12,10 @@ const MESSAGES = {
 /** A dialog is open in a page of a browser the office only follows, so the page does nothing until someone answers. */
 export class PageHeldByDialogFailure extends BrowserFailure {
   /** `sent` says what had gone to the page before the dialog opened: an input, another call, or nothing. */
-  constructor(readonly sent?: 'input' | 'call') {
-    super(MESSAGES[sent ?? 'unsent']);
+  constructor(
+    readonly sent?: 'input' | 'call',
+    message: string = MESSAGES[sent ?? 'unsent'],
+  ) {
+    super(message);
   }
 }
