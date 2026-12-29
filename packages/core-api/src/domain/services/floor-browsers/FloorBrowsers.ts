@@ -11,9 +11,11 @@ import {
   type BrowserOpener,
   type BrowserSource,
   type BrowserTab,
+  type FrameScripts,
   type FrameWatcher,
   type PageBeneath,
   type PageDialog,
+  type PageHold,
   type Unwatch,
 } from '../../models/Browser';
 import type { BrowserFailure } from '../../models/BrowserFailure';
@@ -38,6 +40,8 @@ type Open = {
   readonly page: BrowserPage;
   readonly watchers: Set<FrameWatcher>;
   readonly browser: string;
+  /** Ends when the tab's last hold is released; the next waits for it. */
+  holding: Promise<void>;
 };
 
 /** A browser that runs already, an agent's Playwright one, whose pages the floor's browser shows. */
@@ -152,6 +156,36 @@ export class FloorBrowsers {
 
   input(tabId: string, input: BrowserInput): Promise<Result<void, TabFailure>> {
     return this.onPage(tabId, (page) => page.input(input));
+  }
+
+  /**
+   * Holds a tab's page as the scripts say, until released. One hold at a time: two would undo each other, so a second
+   * waits for the first.
+   */
+  async hold(
+    tabId: string,
+    scripts: () => FrameScripts,
+    said: (text: string) => void,
+  ): Promise<Result<PageHold, TabFailure>> {
+    const entry = this.open.get(tabId);
+    if (!entry) return Fail(new BrowserTabNotFoundFailure(tabId));
+    const before = entry.holding;
+    let done = () => {};
+    entry.holding = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    await before;
+    const [held, failure] = await entry.page.hold(scripts(), said);
+    if (failure) {
+      done();
+      return Fail(failure);
+    }
+    return Ok({
+      release: async () => {
+        await held.release();
+        done();
+      },
+    });
   }
 
   evaluate(tabId: string, expression: string): Promise<Result<unknown, TabFailure>> {
@@ -304,7 +338,13 @@ export class FloorBrowsers {
       ...(from ? { from } : {}),
       createdAt: this.clock.now(),
     };
-    this.open.set(tab.id, { tab, page, watchers: new Set(), browser });
+    this.open.set(tab.id, {
+      tab,
+      page,
+      watchers: new Set(),
+      browser,
+      holding: Promise.resolve(),
+    });
     this.events.publish({ type: 'office.changed' });
     return tab;
   }

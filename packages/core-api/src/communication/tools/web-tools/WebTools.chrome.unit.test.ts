@@ -26,6 +26,7 @@ import type {
 } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { OfficeTool } from '../office-tool/OfficeTool';
 import { ActionJudge } from './ActionJudge';
+import { KeyGuard } from './KeyGuard';
 import { PageScripts } from './PageScripts';
 import { WebKeys } from './WebKeys';
 import { WebTools } from './WebTools';
@@ -135,7 +136,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
       socket.send = (text) => {
         const { method, sessionId } = JSON.parse(text) as { method: string; sessionId?: string };
         // The session of the file's one tab: the first page the engine turns on.
-        if (method === 'Page.enable' && !tab) {
+        if (method === 'Runtime.enable' && !tab) {
           tab = sessionId;
           zoom = (scale) =>
             send(
@@ -160,6 +161,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         new QuietRemover(),
         new CdpFields(),
         listeningOffice(),
+        new KeyGuard(),
       ),
       new RecordingEvents(),
       new SequentialIds(),

@@ -11,7 +11,7 @@ import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
 import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
 import { PageSilentFailure } from '../../domain/models/PageSilentFailure';
-import type { BrowserPageEvents } from '../../domain/ports/BrowserEngines';
+import type { BrowserPage, BrowserPageEvents } from '../../domain/ports/BrowserEngines';
 import type { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import { CALL_LIMIT_MS, type CdpSocket } from '../cdp-connection/CdpConnection';
 import { CdpFields } from '../cdp-fields/CdpFields';
@@ -50,7 +50,9 @@ function enginesWith({
     : new ChromeProcess(new ProfileHolders(new NodeProcesses()));
   const sockets = connect ? mock<CdpSockets>({ open: connect }) : new CdpSockets();
   const remover = remove ? mock<QuietRemover>({ remove }) : new QuietRemover();
-  return new ChromeBrowserEngines(locations, chrome, sockets, remover, new CdpFields(), office);
+  return new ChromeBrowserEngines(locations, chrome, sockets, remover, new CdpFields(), office, {
+    atStart: 'AT_START',
+  });
 }
 
 type Scripted = Record<string, unknown> | { error: string };
@@ -981,6 +983,10 @@ describe('ChromeBrowserEngines', () => {
     const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 
     /** What was sent on one target's session, in order. */
+    const STARTED = [
+      ['Page.enable', {}],
+      ['Page.addScriptToEvaluateOnNewDocument', { source: 'AT_START', worldName: 'cubo' }],
+    ];
     const sentOn = (socket: FakeCdpSocket, sessionId: string) =>
       socket.sent
         .filter((call) => call.sessionId === sessionId)
@@ -1000,6 +1006,7 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(sentOn(socket, 'guard-1')).toEqual([
+        ...STARTED,
         ['Fetch.enable', { patterns: PATTERNS }],
         ['Target.setAutoAttach', AUTO_ATTACH],
         ['Runtime.runIfWaitingForDebugger', {}],
@@ -1024,6 +1031,7 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(sentOn(socket, 'frame-1')).toEqual([
+        ...STARTED,
         ['Fetch.enable', { patterns: PATTERNS }],
         ['Target.setAutoAttach', AUTO_ATTACH],
       ]);
@@ -1067,7 +1075,7 @@ describe('ChromeBrowserEngines', () => {
       await flush();
 
       // Assert
-      expect(sentOn(socket, 'guard-1')[0]).toEqual([
+      expect(sentOn(socket, 'guard-1')[STARTED.length]).toEqual([
         'Fetch.enable',
         {
           patterns: [
@@ -1296,6 +1304,8 @@ describe('ChromeBrowserEngines', () => {
         connected: ['ws://127.0.0.1:9222/devtools/browser/abc'],
         refused: true,
         sent: [
+          ['Page.enable', {}],
+          ['Page.addScriptToEvaluateOnNewDocument', { source: 'AT_START', worldName: 'cubo' }],
           [
             'Fetch.enable',
             { patterns: [{ urlPattern: '*://*:4517/*' }, { urlPattern: '*://*:9222/*' }] },
@@ -1836,6 +1846,174 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(removed).toEqual(['/profiles/floor-1']);
+    });
+  });
+
+  describe('a page held', () => {
+    const SCRIPTS = { says: 'cuboSaid', top: 'TOP', other: 'OTHER', release: 'RELEASE' };
+    const AT_START = { source: 'AT_START', worldName: 'cubo' };
+
+    /** A Chrome whose pages have one frame each, and tell of its world once Runtime is on. */
+    function framing() {
+      const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        const session = call.sessionId ?? '';
+        const frame = session === 'session-1' ? 'target-1' : 'apart';
+        if (call.method === 'Target.createTarget') return { targetId: 'target-1' };
+        if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
+        if (call.method === 'Page.getFrameTree') return { frameTree: { frame: { id: frame } } };
+        if (call.method === 'Runtime.enable')
+          socket.emit(
+            'Runtime.executionContextCreated',
+            {
+              context: {
+                id: 1,
+                uniqueId: `unique-${frame}`,
+                name: 'cubo',
+                auxData: { type: 'isolated', frameId: frame },
+              },
+            },
+            session,
+          );
+        return {};
+      });
+      return socket;
+    }
+
+    const attached = (socket: FakeCdpSocket, sessionId: string, type: string, parent?: string) =>
+      socket.emit(
+        'Target.attachedToTarget',
+        {
+          sessionId,
+          waitingForDebugger: true,
+          targetInfo: { targetId: type === 'page' ? 'target-1' : sessionId, type },
+        },
+        parent,
+      );
+
+    const sentOn = (socket: FakeCdpSocket, sessionId: string) =>
+      socket.sent
+        .filter((call) => call.sessionId === sessionId)
+        .map((call) => [call.method, call.params] as const);
+
+    it.each(['page', 'iframe'])(
+      'gives a %s its start script before it goes on, without waiting for the answer',
+      async (type) => {
+        // Arrange
+        const socket = new FakeCdpSocket((call) =>
+          call.method === 'Page.addScriptToEvaluateOnNewDocument' || call.method === 'Page.enable'
+            ? undefined
+            : {},
+        );
+        await started(socket);
+
+        // Act
+        attached(socket, 'guard-1', type);
+        await flush();
+
+        // Assert
+        const methods = sentOn(socket, 'guard-1').map(([method]) => method);
+        expect([
+          sentOn(socket, 'guard-1')[1],
+          methods.indexOf('Page.addScriptToEvaluateOnNewDocument') <
+            methods.indexOf('Runtime.runIfWaitingForDebugger'),
+        ]).toEqual([['Page.addScriptToEvaluateOnNewDocument', AT_START], true]);
+      },
+    );
+
+    it('holds the page and its frames of other sites, those that come meanwhile too', async () => {
+      // Arrange
+      const socket = framing();
+      const { page } = await aPage(socket);
+      attached(socket, 'guard-1', 'page');
+      attached(socket, 'frame-1', 'iframe', 'guard-1');
+      attached(socket, 'elsewhere', 'iframe', 'other-page');
+      await flush();
+
+      // Act
+      const [held, failure] = await page.hold(SCRIPTS, () => undefined);
+      attached(socket, 'frame-2', 'iframe', 'frame-1');
+      await flush();
+      await held!.release();
+      attached(socket, 'frame-3', 'iframe', 'guard-1');
+      await flush();
+
+      // Assert
+      const ran = socket.sent
+        .filter((call) => call.method === 'Runtime.evaluate')
+        .map((call) => `${call.sessionId} ${call.params.expression}`);
+      const registered = socket.sent
+        .filter((call) => call.params.source === 'OTHER')
+        .map((call) => call.sessionId);
+      expect([failure, ran, registered]).toEqual([
+        undefined,
+        [
+          'session-1 TOP',
+          'frame-1 OTHER',
+          'session-1 RELEASE',
+          'frame-1 RELEASE',
+          'frame-2 RELEASE',
+        ],
+        ['session-1', 'frame-1', 'frame-2'],
+      ]);
+    });
+
+    it('passes on what the guard says, while the page is held', async () => {
+      // Arrange
+      const socket = framing();
+      const { page } = await aPage(socket);
+      const said: string[] = [];
+      const say = (name: string, payload: string) =>
+        socket.emit('Runtime.bindingCalled', { name, payload }, 'session-1');
+
+      // Act
+      const [held] = await page.hold(SCRIPTS, (text) => said.push(text));
+      say('cuboSaid', 'got');
+      say('another', 'not this');
+      await held!.release();
+      say('cuboSaid', 'late');
+
+      // Assert
+      expect(said).toEqual(['got']);
+    });
+
+    it('says why a page could not be held', async () => {
+      // Arrange
+      const socket = fakeChrome({ 'Page.getFrameTree': { error: 'Target closed' } });
+      const { page } = await aPage(socket);
+
+      // Act
+      const [held, failure] = await page.hold(SCRIPTS, () => undefined);
+
+      // Assert
+      expect([held, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    it('holds the frames of a followed browser that attach for the hold', async () => {
+      // Arrange
+      const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        if (call.method === 'Target.getTargets')
+          return { targetInfos: [{ targetId: 'theirs', type: 'page' }] };
+        if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
+        if (call.method === 'Target.setAutoAttach' && call.sessionId === 'session-1')
+          attached(socket, 'frame-1', 'iframe', 'session-1');
+        return {};
+      });
+      let followed: BrowserPage | undefined;
+      const engines = enginesWith({ connect: async () => Ok(socket) });
+      await engines.connect('ws://127.0.0.1:9/x', {
+        ...listener(),
+        opened: (page) => {
+          followed = page;
+        },
+      });
+
+      // Act
+      await followed!.hold(SCRIPTS, () => undefined);
+
+      // Assert
+      expect(socket.sent.filter((call) => call.method === 'Page.getFrameTree')).toContainEqual(
+        expect.objectContaining({ sessionId: 'frame-1' }),
+      );
     });
   });
 });

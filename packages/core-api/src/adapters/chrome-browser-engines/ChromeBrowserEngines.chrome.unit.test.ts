@@ -31,6 +31,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       new QuietRemover(),
       new CdpFields(),
       listeningOffice(),
+      { atStart: '' },
     );
     const changes: string[] = [];
     const [engine, failure] = await engines.launch(join(folder, 'profile'), {
@@ -90,6 +91,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       new QuietRemover(),
       new CdpFields(),
       listeningOffice(),
+      { atStart: '' },
     );
     const [engine, failure] = await engines.launch(join(folder, 'profile'), {
       changed: () => undefined,
@@ -144,6 +146,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       new QuietRemover(),
       new CdpFields(),
       listeningOffice(),
+      { atStart: '' },
     );
     const [engine, failure] = await engines.launch(join(folder, 'profile'), {
       changed: () => undefined,
@@ -185,6 +188,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       new QuietRemover(),
       new CdpFields(),
       listeningOffice(),
+      { atStart: '' },
     );
     const [engine, failure] = await engines.connect(running.endpoint, {
       changed: () => undefined,
@@ -253,6 +257,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       new QuietRemover(),
       new CdpFields(),
       addresses,
+      { atStart: '' },
     );
     const [engine, failure] = await engines.launch(join(folder, 'profile'), {
       changed: () => undefined,
@@ -358,6 +363,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       new QuietRemover(),
       new CdpFields(),
       listeningOffice(),
+      { atStart: '' },
     );
     const [engine, failure] = await engines.launch(join(folder, 'profile'), {
       changed: () => undefined,
@@ -427,6 +433,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       new QuietRemover(),
       new CdpFields(),
       listeningOffice(),
+      { atStart: '' },
     );
     const [engine, failure] = await engines.launch(join(folder, 'profile'), {
       changed: () => undefined,

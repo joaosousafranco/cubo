@@ -22,6 +22,7 @@ import { TestRunTools } from '../../communication/tools/test-run-tools/TestRunTo
 import { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
 import { ToolProposalTools } from '../../communication/tools/tool-proposal-tools/ToolProposalTools';
 import { ActionJudge } from '../../communication/tools/web-tools/ActionJudge';
+import { KeyGuard } from '../../communication/tools/web-tools/KeyGuard';
 import { PageScripts } from '../../communication/tools/web-tools/PageScripts';
 import { WebKeys } from '../../communication/tools/web-tools/WebKeys';
 import { WebTools } from '../../communication/tools/web-tools/WebTools';
@@ -36,6 +37,7 @@ export const toolsProviders: Provider[] = [
   TaskSkills,
   SkillPrompts,
   ActionJudge,
+  KeyGuard,
   PageScripts,
   WebKeys,
   ColleagueTools,

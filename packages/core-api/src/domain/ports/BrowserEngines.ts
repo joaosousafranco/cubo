@@ -1,6 +1,13 @@
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { BrowserFrame, BrowserInput, PageBeneath, PageDialog } from '../models/Browser';
+import type {
+  BrowserFrame,
+  BrowserInput,
+  FrameScripts,
+  PageBeneath,
+  PageDialog,
+  PageHold,
+} from '../models/Browser';
 import type { BrowserFailure } from '../models/BrowserFailure';
 
 /** One page of a browser. */
@@ -19,6 +26,14 @@ export abstract class BrowserPage {
   ): Promise<Result<void, BrowserFailure>>;
   abstract unwatch(): Promise<void>;
   abstract input(input: BrowserInput): Promise<Result<void, BrowserFailure>>;
+  /**
+   * Runs `scripts` in every frame of the page, frames of other sites and documents made meanwhile among them, until
+   * released; `said` hears what they tell the office.
+   */
+  abstract hold(
+    scripts: FrameScripts,
+    said: (text: string) => void,
+  ): Promise<Result<PageHold, BrowserFailure>>;
   /** Runs a script in the page and gives back its value, as JSON allows. */
   abstract evaluate(expression: string): Promise<Result<unknown, BrowserFailure>>;
   /**

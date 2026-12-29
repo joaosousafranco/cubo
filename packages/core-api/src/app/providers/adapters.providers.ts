@@ -85,6 +85,7 @@ import { WebSkillSources } from '../../adapters/web-skill-sources/WebSkillSource
 import { WhisperModelLoader } from '../../adapters/whisper-model-loader/WhisperModelLoader';
 import { WhisperSpeechModel } from '../../adapters/whisper-speech-model/WhisperSpeechModel';
 import { WindowsInstaller } from '../../adapters/windows-installer/WindowsInstaller';
+import { KeyGuard } from '../../communication/tools/web-tools/KeyGuard';
 import { ConsoleOrigins } from '../../domain/models/ConsoleOrigins';
 import { Files } from '../../domain/models/Files';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
@@ -119,6 +120,7 @@ import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
 import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 import { OfficeToken } from '../../domain/ports/OfficeToken';
+import { PageStartScript } from '../../domain/ports/PageStartScript';
 import { PairingLog } from '../../domain/ports/PairingLog';
 import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { ProposalKey } from '../../domain/ports/ProposalKey';
@@ -292,6 +294,8 @@ export const adaptersProviders: Provider[] = [
   { provide: AttachmentStore, useClass: FileAttachmentStore },
   { provide: Branches, useClass: GitBranches },
   { provide: BrowserEngines, useClass: ChromeBrowserEngines },
+  // The guard keeps nothing between holds, so the tools' own instance and this one are the same to a page.
+  { provide: PageStartScript, useClass: KeyGuard },
   { provide: ChatTranscriptStore, useClass: JsonChatTranscriptStore },
   { provide: CheckCommands, useClass: ShellCheckCommands },
   { provide: Checkpoints, useClass: FolderCheckpoints },
