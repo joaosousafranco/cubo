@@ -2882,6 +2882,25 @@ describe('WebTools, what an action lands on', () => {
     ]);
   });
 
+  it('says it only sent the text when the text was not seen and Enter was held back', async () => {
+    // Arrange: the editor takes the text unseen, and the focus leaves before Enter.
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: READ, focus: FOCUS });
+    const input = page.input.bind(page);
+    vi.spyOn(page, 'input').mockImplementation((sent) => {
+      if (sent.kind === 'key') page.says = ['held'];
+      return input(sent);
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'new', submit: true });
+
+    // Assert
+    expect(reply.text).toMatch(
+      /^Sent the text, but Enter was not pressed: the focus was no longer on /,
+    );
+  });
+
   const DRAFT = { url: URL_NOW, label: '- textbox "Draft" [ref=2]' };
 
   it.each<[string, unknown, string]>([

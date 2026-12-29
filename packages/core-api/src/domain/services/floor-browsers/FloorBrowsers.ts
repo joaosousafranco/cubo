@@ -170,9 +170,9 @@ export class FloorBrowsers {
     const entry = this.open.get(tabId);
     if (!entry) return Fail(new BrowserTabNotFoundFailure(tabId));
     const before = entry.holding;
-    let done = () => {};
-    entry.holding = new Promise<void>((resolve) => {
-      done = resolve;
+    // The next one waits from this moment, and is let through when this one is done.
+    const done = await new Promise<() => void>((take) => {
+      entry.holding = new Promise<void>((resolve) => take(resolve));
     });
     await before;
     const [held, failure] = await entry.page.hold(scripts(), said);

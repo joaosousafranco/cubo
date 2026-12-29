@@ -1652,7 +1652,10 @@ describe('onPage, what a click on an element really hits', () => {
     const form = document.querySelector('form')!;
     Object.defineProperty(form, 'localName', { value: form.querySelector('input') });
     const button = document.querySelector('button')!;
-    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => button });
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => button,
+    });
 
     // Act
     const answer = Object(onPage({ do: 'point', ref: 1 }));

@@ -236,7 +236,7 @@ describe('ChromeFrameHold', () => {
   });
 
   it('goes on past a frame that left as it was held', async () => {
-    // Arrange
+    // Arrange: it is listed once, takes nothing, and is gone when the frames are listed again.
     const host = new FakeHost();
     host.trees = {
       main: [{ id: 'page', children: [{ id: 'leaving', parentId: 'page' }] }],
@@ -245,8 +245,10 @@ describe('ChromeFrameHold', () => {
     host.reply = ({ method, params, sessionId }) => {
       if (method === 'Page.getFrameTree' && sessionId === 'gone')
         return Fail(new BrowserFailure('detached'));
-      if (method === 'Page.createIsolatedWorld' && params.frameId === 'leaving')
+      if (method === 'Page.createIsolatedWorld' && params.frameId === 'leaving') {
+        host.trees = { main: [{ id: 'page' }] };
         return Fail(new BrowserFailure('No frame'));
+      }
       return undefined;
     };
 
@@ -255,6 +257,89 @@ describe('ChromeFrameHold', () => {
 
     // Assert
     expect([held === undefined, host.ran()]).toEqual([false, ['main world-page TOP']]);
+  });
+
+  it('tries again a frame that did not take its script the first time', async () => {
+    // Arrange
+    const host = new FakeHost();
+    host.trees = { main: [{ id: 'page', children: [{ id: 'slow', parentId: 'page' }] }] };
+    let refused = 0;
+    host.reply = ({ method, params }) =>
+      method === 'Page.createIsolatedWorld' && params.frameId === 'slow' && refused++ === 0
+        ? Fail(new BrowserFailure('navigating'))
+        : undefined;
+
+    // Act
+    const [held] = await holding(host).arm();
+
+    // Assert
+    expect([held === undefined, host.ran()]).toEqual([
+      false,
+      ['main world-page TOP', 'main world-slow OTHER'],
+    ]);
+  });
+
+  it('fails, and releases, when a frame that is still there cannot be held', async () => {
+    // Arrange
+    const host = new FakeHost();
+    host.trees = { main: [{ id: 'page', children: [{ id: 'closed', parentId: 'page' }] }] };
+    host.reply = ({ method, params }) =>
+      method === 'Page.createIsolatedWorld' && params.frameId === 'closed'
+        ? Fail(new BrowserFailure('refused'))
+        : undefined;
+
+    // Act
+    const [held, failure] = await holding(host).arm();
+
+    // Assert
+    expect([held, failure, host.of('Page.removeScriptToEvaluateOnNewDocument').length]).toEqual([
+      undefined,
+      new BrowserFailure('A frame of the page could not be held.'),
+      1,
+    ]);
+  });
+
+  it('passes over a frame that leaves just after the frames are last listed', async () => {
+    // Arrange
+    const host = new FakeHost();
+    host.trees = { main: [{ id: 'page', children: [{ id: 'leaving', parentId: 'page' }] }] };
+    let refused = 0;
+    host.reply = ({ method, params }) => {
+      if (method !== 'Page.createIsolatedWorld' || params.frameId !== 'leaving') return undefined;
+      if (++refused === 2) host.trees = { main: [{ id: 'page' }] };
+      return Fail(new BrowserFailure('No frame'));
+    };
+
+    // Act
+    const [held] = await holding(host).arm();
+
+    // Assert
+    expect([held === undefined, host.of('Page.getFrameTree').length]).toEqual([false, 3]);
+  });
+
+  it('releases once, whatever Chrome would not do for the hold', async () => {
+    // Arrange: neither a script for new documents nor a frame’s element is to be had.
+    const host = new FakeHost();
+    host.trees = { main: [{ id: 'page', children: [{ id: 'child', parentId: 'page' }] }] };
+    host.reply = ({ method }) =>
+      method === 'Page.addScriptToEvaluateOnNewDocument' || method === 'DOM.getFrameOwner'
+        ? Fail(new BrowserFailure('no'))
+        : undefined;
+    const [held] = await holding(host, {
+      ...SCRIPTS,
+      within: { owner: 'OWNS', script: 'WITHIN' },
+    }).arm();
+    const armed = host.ran();
+
+    // Act
+    await held!.release();
+    await held!.release();
+
+    // Assert
+    expect([
+      armed,
+      host.of('Page.removeScriptToEvaluateOnNewDocument').map((c) => c.params),
+    ]).toEqual([['main world-page TOP', 'main world-child OTHER'], [{ identifier: '' }]]);
   });
 
   it('gives a frame that does not answer a limited time, then fails and releases', async () => {

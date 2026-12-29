@@ -1976,6 +1976,22 @@ describe('ChromeBrowserEngines', () => {
       expect(said).toEqual(['got']);
     });
 
+    it('keeps the later hold’s listener when an earlier one lets go late', async () => {
+      // Arrange
+      const socket = framing();
+      const { page } = await aPage(socket);
+      const said: string[] = [];
+      const [first] = await page.hold(SCRIPTS, () => undefined);
+      await page.hold(SCRIPTS, (text) => said.push(text));
+
+      // Act
+      await first!.release();
+      socket.emit('Runtime.bindingCalled', { name: 'cuboSaid', payload: 'got' }, 'session-1');
+
+      // Assert
+      expect(said).toEqual(['got']);
+    });
+
     it('says why a page could not be held', async () => {
       // Arrange
       const socket = fakeChrome({ 'Page.getFrameTree': { error: 'Target closed' } });

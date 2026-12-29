@@ -8,8 +8,11 @@ let listeners: Map<string, Listener>;
 let added: number;
 let said: string[];
 
-/** Runs a script as a frame's world does, and keeps what it listens with. */
-const run = (script: string) => new Function(script)();
+/** Runs the function a script calls, with what it calls it with, and keeps what that listens with. */
+const run = (script: string) => {
+  const [, command, says] = /\)\((\{.*\}), ("\w+")\)$/.exec(script)!;
+  guard.inPage(JSON.parse(command!), JSON.parse(says!));
+};
 
 /** A key event as the browser makes it, sent to the listeners; says whether it was cancelled. */
 function key(type: string, target: unknown, { trusted = true, at = performance.now() } = {}) {
@@ -74,6 +77,14 @@ function armed(target: KeyTarget) {
 }
 
 describe('KeyGuard', () => {
+  it('sends its page function whole, so it runs on its own', () => {
+    // Act
+    new Function(guard.atStart)();
+
+    // Assert
+    expect([...listeners.keys()]).toEqual(['keydown', 'keypress', 'beforeinput', 'keyup']);
+  });
+
   it('listens at the start of a document, and holds nothing until armed', () => {
     // Act
     run(guard.atStart);

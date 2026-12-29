@@ -75,25 +75,43 @@ export class ChromeFrameHold {
   private async armed(): Promise<Result<void, BrowserFailure>> {
     const held = new Set<string>();
     const within = new Set<string>();
+    const refused = new Map<string, BrowserFailure>();
+    let listed: Frame[] = [];
     // Listed again after: a frame made meanwhile has the script for new documents, not yet what the main frame does.
-    for (let pass = 0; pass < 2; pass += 1) {
-      await Promise.all(this.host.sessions().map((sessionId) => this.opened(sessionId)));
-      const frames = (await this.frames()).filter((frame) => !held.has(frame.id));
-      const scripted: [Frame, string][] = [];
-      for (const frame of frames) {
-        held.add(frame.id);
-        scripted.push([frame, await this.scriptFor(frame, within)]);
-      }
-      const results = await Promise.all(
-        scripted.map(async ([frame, script]) => [frame, await this.run(frame, script)] as const),
+    for (let pass = 0; pass < 2; pass += 1) listed = await this.sweep(held, within, refused);
+    if (!held.has(this.host.pageId))
+      return Fail(
+        refused.get(this.host.pageId) ?? new BrowserFailure('The page changed while it was held.'),
       );
-      const top = results.find(([frame]) => frame.id === this.host.pageId);
-      if (top?.[1][1]) return Fail(top[1][1]);
-      if (!held.has(this.host.pageId))
-        return Fail(new BrowserFailure('The page changed while it was held.'));
+    // One that is gone when listed once more needs no hold; one that is still there and took none fails it.
+    if (listed.some((frame) => !held.has(frame.id))) {
+      if ((await this.frames()).some((frame) => !held.has(frame.id)))
+        return Fail(new BrowserFailure('A frame of the page could not be held.'));
     }
     await this.closed();
     return Ok(undefined);
+  }
+
+  /** Runs its script in each frame that has not taken one, noting those that did; gives the frames there are. */
+  private async sweep(
+    held: Set<string>,
+    within: Set<string>,
+    refused: Map<string, BrowserFailure>,
+  ): Promise<Frame[]> {
+    await Promise.all(this.host.sessions().map((sessionId) => this.opened(sessionId)));
+    const listed = await this.frames();
+    const scripted: [Frame, string][] = [];
+    for (const frame of listed) {
+      if (!held.has(frame.id)) scripted.push([frame, await this.scriptFor(frame, within)]);
+    }
+    await Promise.all(
+      scripted.map(async ([frame, script]) => {
+        const [, failure] = await this.run(frame, script);
+        if (failure) refused.set(frame.id, failure);
+        else held.add(frame.id);
+      }),
+    );
+    return listed;
   }
 
   private async released(): Promise<Result<void, BrowserFailure>> {
