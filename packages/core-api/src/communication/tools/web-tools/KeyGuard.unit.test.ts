@@ -82,7 +82,13 @@ describe('KeyGuard', () => {
     new Function(guard.atStart)();
 
     // Assert
-    expect([...listeners.keys()]).toEqual(['keydown', 'keypress', 'beforeinput', 'keyup']);
+    expect([...listeners.keys()]).toEqual([
+      'keydown',
+      'keypress',
+      'beforeinput',
+      'textInput',
+      'keyup',
+    ]);
   });
 
   it('listens at the start of a document, and holds nothing until armed', () => {
@@ -91,7 +97,7 @@ describe('KeyGuard', () => {
 
     // Assert
     expect([[...listeners.keys()], key('keydown', inner())]).toEqual([
-      ['keydown', 'keypress', 'beforeinput', 'keyup'],
+      ['keydown', 'keypress', 'beforeinput', 'textInput', 'keyup'],
       'passed',
     ]);
   });
@@ -157,6 +163,42 @@ describe('KeyGuard', () => {
 
     // Assert
     expect([event, hold.seen()]).toEqual(['passed', { received: true, heldBack: false }]);
+  });
+
+  it('holds back text that arrives with no beforeinput, as in a frame that regained the focus', () => {
+    // Arrange
+    const hold = armed(known(inner(), 'one'));
+
+    // Act
+    const event = key('textInput', dialog());
+
+    // Assert
+    expect([event, hold.seen()]).toEqual(['held', { received: false, heldBack: true }]);
+  });
+
+  it('counts text that arrives with no beforeinput in the approved editor as received', () => {
+    // Arrange
+    const hold = armed(known(inner(), 'one'));
+
+    // Act
+    const event = key('textInput', inner());
+
+    // Assert
+    expect([event, hold.seen()]).toEqual(['passed', { received: true, heldBack: false }]);
+  });
+
+  it('says once that text was received, though the browser tells of it twice', () => {
+    // Arrange
+    armed(known(inner(), 'one'));
+
+    // Act
+    const events = [key('beforeinput', inner()), key('textInput', inner())];
+
+    // Assert
+    expect([events, said.map((text) => JSON.parse(text).kind)]).toEqual([
+      ['passed', 'passed'],
+      ['got'],
+    ]);
   });
 
   it('takes an approved page for its body alone, and only in the top frame', () => {
@@ -252,7 +294,13 @@ describe('KeyGuard', () => {
     comment.remove();
 
     // Assert
-    expect([...listeners.keys()]).toEqual(['keydown', 'keypress', 'beforeinput', 'keyup']);
+    expect([...listeners.keys()]).toEqual([
+      'keydown',
+      'keypress',
+      'beforeinput',
+      'textInput',
+      'keyup',
+    ]);
   });
 
   it('listens again when the document that replaced the world’s first one reopens itself', async () => {
@@ -268,7 +316,13 @@ describe('KeyGuard', () => {
     await Promise.resolve();
 
     // Assert
-    expect([...listeners.keys()]).toEqual(['keydown', 'keypress', 'beforeinput', 'keyup']);
+    expect([...listeners.keys()]).toEqual([
+      'keydown',
+      'keypress',
+      'beforeinput',
+      'textInput',
+      'keyup',
+    ]);
   });
 
   it('keeps one set of listeners in a world, and reads only what its own hold said', () => {
@@ -283,7 +337,7 @@ describe('KeyGuard', () => {
     // Assert
     expect([listeners.get('keydown') === first, added, hold.seen()]).toEqual([
       true,
-      8,
+      10,
       { received: false, heldBack: false },
     ]);
   });
@@ -319,12 +373,15 @@ describe('KeyGuard', () => {
     const late = { at: performance.now() + HOLD_MS * 100 };
 
     // Act
-    const held = key('beforeinput', dialog(), late);
+    const held = [key('beforeinput', dialog(), late), key('textInput', dialog(), late)];
     run(hold.frames.release);
-    const released = key('beforeinput', dialog(), late);
+    const released = [key('beforeinput', dialog(), late), key('textInput', dialog(), late)];
 
     // Assert
-    expect([held, released]).toEqual(['held', 'passed']);
+    expect([held, released]).toEqual([
+      ['held', 'held'],
+      ['passed', 'passed'],
+    ]);
   });
 
   it('gives up on text once its steps have run, however long each was late', () => {

@@ -149,14 +149,16 @@ export class KeyGuard extends PageStartScript {
       const hear = (event: Event) => {
         const { hold } = world;
         if (!event.isTrusted || !hold) return;
+        // Text is told of by `beforeinput`, `textInput` or both: in a frame that regains the focus, by the second alone.
+        const text = event.type === 'beforeinput' || event.type === 'textInput';
         // A key by its own time: one made within the hold is held however late the page gets to it. Text by the steps.
-        if (event.type === 'beforeinput' ? hold.left === 0 : event.timeStamp > hold.until) return;
+        if (text ? hold.left === 0 : event.timeStamp > hold.until) return;
         // A key comes up where its press passed, wherever the press took the focus.
         if (event.type === 'keyup' && hold.pressed) return;
         // Exactly the element: inside an approved dialog is not the dialog.
         if (approved(hold, event.composedPath()[0])) {
           if (event.type === 'keydown') hold.pressed = true;
-          if (event.type === 'keydown' || event.type === 'beforeinput') tell(hold, 'got');
+          if (event.type === 'keydown' || text) tell(hold, 'got');
           return;
         }
         event.preventDefault();
@@ -164,7 +166,7 @@ export class KeyGuard extends PageStartScript {
         tell(hold, 'held');
       };
       const listen = () => {
-        for (const type of ['keydown', 'keypress', 'beforeinput', 'keyup'])
+        for (const type of ['keydown', 'keypress', 'beforeinput', 'textInput', 'keyup'])
           addEventListener(type, hear, true);
         // A document that reopens itself drops its listeners; its new content is seen before the next event is. The
         // world can be older than its document, so whichever is there now is watched.

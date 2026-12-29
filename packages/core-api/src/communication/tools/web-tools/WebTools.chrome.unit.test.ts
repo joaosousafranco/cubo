@@ -2126,6 +2126,25 @@ onmessage = ({ data }) => {
   document.querySelector('iframe').contentWindow.postMessage('${what}', '*');
 })`;
 
+    /**
+     * A frame with an editor of its own, which takes the focus as it is told: on the editor, or back on its window,
+     * where the editor it had still is.
+     */
+    const EDITOR = `<div id="ed" contenteditable>x</div><script>
+onmessage = ({ data }) => {
+  if (data === 'focus') { focus(); ed.focus(); parent.postMessage('ready', '*'); }
+  if (data === 'regain') { window.focus(); parent.postMessage('ready', '*'); }
+  if (data === 'holds') parent.postMessage('holds:' + ed.textContent, '*');
+};
+</script>`;
+    /** What the frame's editor holds. */
+    const HOLDS = `new Promise((done) => {
+  addEventListener('message', ({ data }) => String(data).startsWith('holds:') && done(data.slice(6)));
+  document.querySelector('iframe').contentWindow.postMessage('holds', '*');
+})`;
+    /** An editor with markup of its own, as rich editors have. */
+    const RICH = `<div id="e" contenteditable aria-label="Note"><p><b>Hi</b> there</p></div>`;
+
     /** Records every key and click that reaches anything on the page. */
     const RECORD = `<p id="out"></p><script>
 const seen = (what) => (out.textContent += what + ' ');
@@ -2275,6 +2294,54 @@ addEventListener('pageshow', ({ persisted }) => {
 
       // Assert
       expect([pressed, there]).toEqual([NOT_SENT, ['Kept', '']]);
+    });
+
+    it.each<[string, (path: string) => string]>([
+      ['the page’s site', here],
+      ['another site', there],
+    ])(
+      'keeps text from a frame of %s that regains the focus as the text is sent',
+      async (_case, at) => {
+        // Arrange
+        served.set('/editor', EDITOR);
+        await open(
+          `<div id="e" contenteditable aria-label="Note">old</div><iframe src="${at('/editor')}"></iframe>`,
+        );
+        const ref = await refOf('Note');
+        await change(ask('focus'))();
+        await change(`document.getElementById('e').focus()`)();
+        const input = browsers.input.bind(browsers);
+        vi.spyOn(browsers, 'input').mockImplementationOnce(async (id, sent) => {
+          await change(ask('regain'))();
+          return input(id, sent);
+        });
+
+        // Act
+        const typed = await call('web_type', { ref, text: 'secret' });
+        const [held] = await change(HOLDS)();
+
+        // Assert
+        expect([typed, held]).toEqual([
+          expect.stringMatching(/^ERROR Nothing was typed into .*so Cubo held the text back/),
+          'x',
+        ]);
+      },
+    );
+
+    it('types into an editor with markup of its own', async () => {
+      // Arrange
+      await open(RICH);
+      const ref = await refOf('Note');
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'today' });
+      const [held] = await change('e.textContent')();
+
+      // Assert
+      expect([typed, held]).toEqual([
+        { isError: false, text: expect.stringMatching(/^Typed into/) },
+        expect.stringContaining('today'),
+      ]);
     });
 
     it.each<[string, (path: string) => string]>([
@@ -3081,6 +3148,50 @@ onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent 
           expect([before, theirs.answered, told]).toEqual([[], [true], 'answer true']);
         },
       );
+
+      it.each<[string, string]>([
+        ['the same site', '127.0.0.1'],
+        ['another site', 'a.localhost'],
+      ])(
+        'keeps text from a frame of %s that regains the focus as the text is sent',
+        async (_case, site) => {
+          // Arrange
+          served.set('/editor', EDITOR);
+          await openThere(
+            `<div id="e" contenteditable aria-label="Note">old</div><iframe src="${at(site, '/editor')}"></iframe>`,
+          );
+          const ref = await refOf('Note');
+          await inTab(ask('focus'));
+          await inTab(`document.getElementById('e').focus()`);
+          asSent(ask('regain'));
+
+          // Act
+          const typed = await call('web_type', { ref, text: 'secret', tab: tab.number });
+          const held = await inTab(HOLDS);
+
+          // Assert
+          expect([typed, held]).toEqual([
+            expect.stringMatching(/^ERROR Nothing was typed into .*so Cubo held the text back/),
+            'x',
+          ]);
+        },
+      );
+
+      it('types into an editor with markup of its own', async () => {
+        // Arrange
+        await openThere(RICH);
+        const ref = await refOf('Note');
+
+        // Act
+        const typed = await call('web_type', { ref, text: 'today', tab: tab.number });
+        const held = await inTab('e.textContent');
+
+        // Assert
+        expect([typed, held]).toEqual([
+          { isError: false, text: expect.stringMatching(/^Typed into/) },
+          expect.stringContaining('today'),
+        ]);
+      });
 
       it('sends no key when a frame of another site loads its address again after it was last read', async () => {
         // Arrange
