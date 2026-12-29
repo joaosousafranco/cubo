@@ -118,7 +118,9 @@ export class PageScripts {
       range: (field) => {
         const bound = (written: string, otherwise: number) =>
           written && Number.isFinite(Number(written)) ? Number(written) : otherwise;
-        return `a number from ${bound(field.min, 0)} to ${bound(field.max, 100)} in steps of ${bound(field.step, 1)}`;
+        const steps =
+          field.step.toLowerCase() === 'any' ? '' : ` in steps of ${bound(field.step, 1)}`;
+        return `a number from ${bound(field.min, 0)} to ${bound(field.max, 100)}${steps}`;
       },
     };
     /** List markers that are only a sign. */
@@ -589,16 +591,24 @@ export class PageScripts {
           : field.type === 'datetime-local'
             ? wanted.replace(' ', 'T')
             : wanted;
-      if (field.value !== written) {
+      const taken = field.value;
+      // A range's numbers may be written several ways, and a date and time drops seconds that are zero.
+      const plain = (value: string) => {
+        if (field.type === 'range') return value.trim() ? `${Number(value)}` : value;
+        return field.type === 'datetime-local'
+          ? value.replace(/(T\d\d:\d\d):00(?:\.0+)?$/, '$1')
+          : value;
+      };
+      if (plain(taken) !== plain(written)) {
         field.value = before;
         return { outcome: 'format', format: format(field) };
       }
-      if (written !== before) {
+      if (taken !== before) {
         field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
         field.dispatchEvent(new Event('change', { bubbles: true }));
       }
       const content = contentOf(field);
-      return field.value === written
+      return field.value === taken
         ? { outcome: 'done', content }
         : { outcome: 'done', held: false, content };
     };

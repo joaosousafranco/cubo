@@ -761,6 +761,8 @@ describe('onPage', () => {
       ['datetime-local', '', '2026-12-31 14:30', '2026-12-31T14:30'],
       ['color', '', '#FF8800', '#ff8800'],
       ['range', 'min="10" max="20"', '14', '14'],
+      ['range', 'min="10" max="20"', '14.0', '14.0'],
+      ['datetime-local', '', '2026-12-31T14:30:00', '2026-12-31T14:30'],
     ])('sets a %s field, with the input and change a page expects', (type, more, text, value) => {
       // Arrange
       marked(`<input type="${type}" ${more}>`);
@@ -800,6 +802,8 @@ describe('onPage', () => {
         'a number from 10 to 20 in steps of 2',
       ],
       ['range', 'value="12" max="<b>"', 'many', 'a number from 0 to 100 in steps of 1'],
+      ['range', 'value="12" step="any"', '', 'a number from 0 to 100'],
+      ['range', 'value="12" max="20" step="ANY"', '25', 'a number from 0 to 20'],
     ])(
       'keeps what a %s field holds, unheard, when it cannot take the text',
       (type, attributes, text, format) => {

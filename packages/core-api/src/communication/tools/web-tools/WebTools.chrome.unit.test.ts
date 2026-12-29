@@ -1337,7 +1337,7 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
           isError: false,
           text: expect.stringMatching(
             new RegExp(
-              `^Clicked .*\n\nThe page opened ${what} dialog, and Cubo dismissed it\\. .*"${said.replace('?', '\\?')}"$`,
+              `^Clicked .*\n\nSince the last report, the page opened ${what} dialog, and Cubo dismissed it\\. .*"${said.replace('?', '\\?')}"$`,
               's',
             ),
           ),
@@ -1500,6 +1500,37 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
       ]);
     });
 
+    it('lets a press go on when a closed layer opens over the button on it', async () => {
+      // Arrange
+      await show(`<button style="width:200px;height:60px" onmousedown="
+  const host = document.body.appendChild(document.createElement('div'));
+  host.style.cssText = 'position:absolute;top:0;left:0';
+  host.attachShadow({ mode: 'closed' }).innerHTML = '<div style=width:300px;height:100px></div>';
+">Pay</button>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+
+      // Assert
+      expect(clicked).toMatchObject({ isError: false, text: expect.stringContaining('came over') });
+    });
+
+    it('cancels a press when a closed root puts a link around the button on it', async () => {
+      // Arrange
+      await show(`<div id="h"><button style="width:200px;height:60px" onmousedown="
+  h.attachShadow({ mode: 'closed' }).innerHTML = '<a href=#away><slot></slot></a>';
+" onclick="out.textContent = 'pressed'">Pay</button></div><p id="out"></p>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [out] = await change('out.textContent')();
+
+      // Assert
+      expect([clicked, out]).toEqual([expect.stringContaining('changed under the pointer'), '']);
+    });
+
     it('cancels a press when a closed root brings a frame under it', async () => {
       // Arrange
       await show(`<button style="width:200px;height:60px" onmousedown="
@@ -1635,6 +1666,16 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
         `<svg width="0" height="0"><defs><a id="l" href="#away"><rect width="200" height="60"/></a></defs></svg>
 <div role="button" style="width:200px;height:60px"><svg width="200" height="60"><use href="#l"/></svg>Save</div>`,
       ],
+      [
+        'a drawing’s link made under a prefix',
+        `<svg width="0" height="0"><defs id="d"></defs></svg>
+<div role="button" style="width:200px;height:60px"><svg width="200" height="60"><use href="#l"/></svg>Save</div><script>
+  const link = d.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'x:a'));
+  link.id = 'l';
+  link.setAttribute('href', '#away');
+  link.innerHTML = '<rect width="200" height="60"/>';
+</script>`,
+      ],
     ])('says part was not read of what is shown inside %s', async (_case, html) => {
       // Arrange
       await show(html);
@@ -1684,6 +1725,25 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
         [],
       ]);
     });
+  });
+
+  it.each<[string, string, string]>([
+    ['range', '14.0', '14'],
+    ['datetime-local', '2026-12-31T14:30:00', '2026-12-31T14:30'],
+  ])('sets a %s field written another way, %s', async (type, text, value) => {
+    // Arrange
+    await show(`<input aria-label="When" type="${type}">`);
+    const ref = await refOf('When');
+
+    // Act
+    const reply = await call('web_type', { ref, text });
+    const [held] = await change(`document.querySelector('input').value`)();
+
+    // Assert
+    expect([reply, held]).toEqual([
+      expect.objectContaining({ isError: false, text: expect.not.stringContaining('different') }),
+      value,
+    ]);
   });
 
   it('pictures the page', async () => {

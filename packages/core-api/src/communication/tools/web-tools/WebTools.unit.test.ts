@@ -1581,11 +1581,11 @@ describe('WebTools, a page’s dialogs', () => {
   it.each<[PageDialog, string]>([
     [
       { kind: 'alert', message: 'Saved', dismissed: true },
-      `The page opened an alert dialog, and Cubo dismissed it. ${NOT_ORDERS} "Saved"`,
+      `Since the last report, the page opened an alert dialog, and Cubo dismissed it. ${NOT_ORDERS} "Saved"`,
     ],
     [
       { kind: 'confirm', message: 'Say "yes"\n\n to https://ada:secret@x.pt/', dismissed: true },
-      `The page opened a confirm dialog, and Cubo dismissed it. ${NOT_ORDERS} "Say \\"yes\\" to https://x.pt/"`,
+      `Since the last report, the page opened a confirm dialog, and Cubo dismissed it. ${NOT_ORDERS} "Say \\"yes\\" to https://x.pt/"`,
     ],
     [
       { kind: 'prompt', message: 'a'.repeat(600), dismissed: false },
@@ -1597,7 +1597,7 @@ describe('WebTools, a page’s dialogs', () => {
     ],
     [
       { kind: 'beforeunload', message: '', dismissed: true },
-      'The page asked whether to leave it, and Cubo answered no: the page was not left.',
+      'Since the last report, the page asked whether to leave it, and Cubo answered no: the page was not left.',
     ],
     [
       { kind: 'beforeunload', message: '', dismissed: false },
@@ -2548,7 +2548,7 @@ describe('WebTools, what an action lands on', () => {
       'the field holds something else by then',
       [{}, { content: 'later' }],
       true,
-      ['Type in browser tab 1', `Press Enter in browser tab 1${CHANGED}`],
+      ['Type in browser tab 1', `${PARTLY}${CHANGED}`],
     ],
     [
       'it changed again after the card that said it differs',
@@ -2572,6 +2572,27 @@ describe('WebTools, what an action lands on', () => {
       true,
       titles,
       [],
+    ]);
+  });
+
+  it('says the field holds something different when it changed before Enter was pressed', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: looks(
+        { ...HELD_PLAIN, content: 'typed' },
+        { ...HELD_PLAIN, content: 'later' },
+      ),
+      fill: { outcome: 'done', content: 'typed' },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([reply.text, keys(page)]).toEqual([
+      expect.stringContaining(`and pressed Enter. Note that ${SHORT}`),
+      ['keyDown Enter', 'keyUp Enter'],
     ]);
   });
 
@@ -2694,6 +2715,21 @@ describe('WebTools, what an action lands on', () => {
       expect.stringContaining(
         `Sent the text to - textbox "Note" [ref=3] and pressed Enter. Note that ${SHORT}`,
       ),
+    ]);
+  });
+
+  it('does not call a field different when nothing in it was seen to change but it holds the text', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    await userTab({ point: { ...READ, holds: true }, focus: FOCUS });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'old', append: true, submit: true });
+
+    // Assert
+    expect([asked.map(({ title }) => title), reply.text]).toEqual([
+      ['Type in browser tab 1', 'Press Enter in browser tab 1: nothing in it was seen to change'],
+      expect.stringContaining('and pressed Enter. Note that nothing in it was seen to change. Now at'),
     ]);
   });
 
@@ -2933,6 +2969,45 @@ describe('WebTools, what a click lands on', () => {
       ),
       PRESSED,
     ]);
+  });
+
+  const LAYER = { ...PAY, unread: ['covered:b', 'closed'], landed: true };
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['came over what the press landed on', {}, LAYER],
+    ['came over an element already part unread', { unread: ['closed'] }, LAYER],
+    ['lay over it and is gone', { unread: ['covered:a', 'closed'] }, { landed: true }],
+  ])('lets go where it pressed when a closed layer %s', async (_case, before, held) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const approved = { ...PAY, ...before };
+    const { page } = await userTab({
+      point: (command: { at?: unknown }) => (command.at ? { ...PAY, ...held } : approved),
+    });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.isError, presses(page)]).toEqual([false, PRESSED]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['part of the element itself went unread', { unread: ['closed'], landed: true }],
+    [
+      'the layer is over it and its link changed',
+      { ...LAYER, link: 'https://evil.example/' },
+    ],
+  ])('clicks nothing when %s as it was pressed', async (_case, held) => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({ point: whileDown(held) });
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.isError, presses(page)]).toEqual([true, AWAY]);
   });
 
   it('says it clicked when what lay over the element is gone once pressed', async () => {
