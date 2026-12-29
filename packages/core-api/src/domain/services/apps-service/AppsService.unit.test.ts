@@ -758,6 +758,64 @@ describe('AppsService', () => {
     ]);
   });
 
+  it('writes out the titles of an app kept from before, in what it refuses', async () => {
+    // Arrange
+    const [installedApp] = await office().apps.install('floor-1', FOLDER, {
+      ...NONE,
+      commands: ['refresh'],
+    });
+    const older = {
+      ...installedApp!,
+      title: 'Notes\u201D \u202Ex',
+      lead: undefined,
+      commands: installedApp!.commands.map((command) => ({
+        ...command,
+        title: `${command.title} \u202Eq`,
+      })),
+    };
+    const { apps, appCommands } = testOffice({
+      floors: [aFloor(), aFloor({ id: 'floor-2', name: 'web', path: '/work/web' })],
+      apps: [older],
+    });
+    await apps.load();
+    appCommands.hold();
+    const first = apps.run(older.id, 'refresh', 'you');
+    await flush();
+
+    // Act
+    const failures = [
+      apps.page(older.id)[1],
+      apps.state(older.id, 'floor-2')[1],
+      (await apps.run(older.id, 'refresh', 'you', 'floor-2'))[1],
+      (await apps.run(older.id, 'lint\u202E', 'you'))[1],
+      (await apps.run(older.id, 'publish', 'you'))[1],
+      (await apps.run(older.id, 'refresh', 'tool'))[1],
+      (await apps.run(older.id, 'refresh', 'automation'))[1],
+      (await apps.run(older.id, 'refresh', 'you'))[1],
+      (await apps.ask(older.id, 'Go', 'floor-2'))[1],
+      (await apps.ask(older.id, 'Go'))[1],
+      (await apps.setOnWall(older.id, 'floor-2', true))[1],
+    ];
+    appCommands.release();
+    await first;
+
+    // Assert
+    const title = "Notes' \\u202ex";
+    expect(failures).toEqual([
+      new InvalidAppFailure(`${title} may not show its page.`),
+      new InvalidAppFailure(`${title} is not on that floor.`),
+      new InvalidAppFailure(`${title} is not on that floor.`),
+      new InvalidAppFailure(`${title} has no command lint\\u202e.`),
+      new InvalidAppFailure(`Publish \\u202eq of ${title} is switched off.`),
+      new InvalidAppFailure(`People may not run ${title}'s commands.`),
+      new InvalidAppFailure(`Automations may not run ${title}'s commands.`),
+      new InvalidAppFailure('Refresh \\u202eq is running already.'),
+      new InvalidAppFailure(`${title} is not on that floor.`),
+      new InvalidAppFailure(`${title} has no lead to ask.`),
+      new InvalidAppFailure(`${title} is not on that floor.`),
+    ]);
+  });
+
   it('says when the floor is gone or cannot be read, keeps nothing of an app removed while it ran, and when it cannot save', async () => {
     // Arrange
     const { apps, appCommands, appRecords, floors, appId } = await installed();

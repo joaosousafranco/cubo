@@ -1,13 +1,16 @@
 import type { AppView, RuleView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen } from '@testing-library/react';
+import { toast } from 'sonner';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anApp, aRule, aSnapshot, NOW } from '../../../../test/fixtures';
+import { eventually, flushPromises } from '../../../../test/flush';
 import { APP_HEIGHTS_KEY } from '../../../../test/kept-keys';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import i18n from '../../i18n/i18n';
+import { Toaster } from '../primitives/sonner';
 import type { AppPlace } from './AppHeights';
 import { AppPage } from './AppPage';
 import { useOpenApp } from './useOpenApp';
@@ -422,6 +425,54 @@ describe('AppPage', () => {
       expect({ now: now(), range: range() }).toEqual({
         now: ['258', '258px'],
         range: ['258', '338'],
+      });
+    });
+  });
+
+  describe('an input its page may not send', () => {
+    it('leaves one notice for each app, however often its page sends one', async () => {
+      // Arrange
+      const first = anApp();
+      const second = anApp({ id: 'app-2', title: 'Board' });
+      const client = new FakeOfficeClient();
+      client.commandResults['apps.page'] = Ok('<p>board</p>');
+      renderWithOffice(
+        <>
+          <Opened app={first} place="dialog" />
+          <Opened app={second} place="dialog" />
+          <Toaster />
+        </>,
+        { client, snapshot: aSnapshot({ apps: [first, second] }) },
+      );
+      const frames = [
+        (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement,
+        (await screen.findByTitle('Board’s page')) as HTMLIFrameElement,
+      ];
+      const ask = (frame: HTMLIFrameElement) =>
+        act(async () => {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              data: { type: 'cubo:run', command: 'refresh', input: 'card\u00007' },
+              source: frame.contentWindow,
+            }),
+          );
+        });
+      const said = '“Refresh” did not run: the page gave it control characters.';
+
+      // Act
+      await ask(frames[0]!);
+      await ask(frames[0]!);
+      await screen.findByText(said);
+      const one = screen.getAllByText(said).length;
+      await ask(frames[1]!);
+      await eventually(() => expect(screen.getAllByText(said)).toHaveLength(2));
+      await ask(frames[1]!);
+      await flushPromises();
+
+      // Assert
+      expect({ one, both: screen.getAllByText(said).length }).toEqual({ one: 1, both: 2 });
+      act(() => {
+        toast.dismiss();
       });
     });
   });
