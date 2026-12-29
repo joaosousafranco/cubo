@@ -1,6 +1,6 @@
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { BrowserFrame, BrowserInput } from '../models/Browser';
+import type { BrowserFrame, BrowserInput, PageBeneath, PageDialog } from '../models/Browser';
 import type { BrowserFailure } from '../models/BrowserFailure';
 
 /** One page of a browser. */
@@ -26,6 +26,21 @@ export abstract class BrowserPage {
    * change what they read.
    */
   abstract inspect(expression: string): Promise<Result<unknown, BrowserFailure>>;
+  /**
+   * From now on the page has the focus, as one a person is using does: a page without it hears of no field getting the
+   * focus from a script. Nothing changes in a browser that is only followed.
+   */
+  abstract holdFocus(): Promise<Result<void, BrowserFailure>>;
+  /**
+   * What is at a point of the page, in CSS pixels from its scroll origin, which in a page that runs from the right is
+   * not the left edge of its content.
+   */
+  abstract beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>>;
+  /**
+   * The dialogs to tell of. A browser the office started has each dismissed as it opens, and gives it here once. One
+   * that is only followed answers none: the one open, if any, is given until it is answered.
+   */
+  abstract takeDialogs(): readonly PageDialog[];
   /** A PNG of what the page shows, in base64. */
   abstract screenshot(): Promise<Result<string, BrowserFailure>>;
   abstract close(): Promise<void>;

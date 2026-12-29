@@ -8,6 +8,15 @@ const scripts = new PageScripts();
 const onPage = (command: PageCommand) => scripts.onPage(command, ADDRESS_LOGIN.source);
 const focused = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
 
+/** The fingerprint a read made to act on an element gives, as the tool holds it between the card and the act. */
+function fingerprintOf(ref: number): string {
+  const read = onPage({ do: 'point', ref, act: true });
+  return typeof read === 'object' && read && 'fingerprint' in read ? `${read.fingerprint}` : '';
+}
+/** Chooses as the tool does: with the fingerprint of what its card was made from. */
+const choose = (ref: number, values: readonly string[], fingerprint = fingerprintOf(ref)) =>
+  onPage({ do: 'select', ref, values, fingerprint });
+
 function show(html: string) {
   document.title = 'Orders';
   document.body.innerHTML = html;
@@ -20,6 +29,13 @@ function boxed(selector: string, box = { x: 10, y: 20, width: 100, height: 40 })
   if (!element) throw new Error(`no ${selector}`);
   element.getBoundingClientRect = () => DOMRect.fromRect(box);
   return element;
+}
+
+/** Gives every element a size, those made later among them: jsdom lays nothing out, and a field must show. */
+function sized() {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 10, y: 20, width: 100, height: 40 }),
+  );
 }
 
 /** What CSS writes before and after an element, by the element's id and the side. */
@@ -436,7 +452,524 @@ describe('onPage', () => {
     });
   });
 
+  describe('fill', () => {
+    let commands: [string, string | undefined][] = [];
+    const fill = (ref: number, text: string, clear = true, fingerprint = fingerprintOf(ref)) =>
+      onPage({ do: 'fill', ref, text, clear, fingerprint });
+
+    beforeEach(() => {
+      commands = [];
+      sized();
+      // jsdom has no editing commands: what is asked of the browser is noted, and done in the field with focus.
+      editing((command, value) => {
+        commands.push([command, value]);
+        type(value ?? '');
+        return true;
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'execCommand');
+    });
+
+    function editing(run: (command: string, value?: string) => boolean) {
+      Object.defineProperty(document, 'execCommand', {
+        configurable: true,
+        value: (command: string, _ui?: boolean, value?: string) => run(command, value),
+      });
+    }
+
+    /** Puts the text over the field's selection, as the browser would, with its input event. */
+    function type(text: string) {
+      const field = document.activeElement;
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+      const start = field.selectionStart ?? 0;
+      const end = field.selectionEnd ?? field.value.length;
+      field.value = `${field.value.slice(0, start)}${text}${field.value.slice(end)}`;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function marked(html: string) {
+      show(html);
+      onPage({ do: 'snapshot', limit: 1000 });
+    }
+
+    it('puts no text anywhere when another element takes the number, then gives it back on focus', () => {
+      // Arrange
+      // The button keeps number 1, where jsdom is told every point lands.
+      marked('<button>Go</button><input aria-label="Other"><input aria-label="Search">');
+      const [other, search] = Array.from(document.querySelectorAll('input'));
+      const read = fingerprintOf(3);
+      search!.removeAttribute('data-xpo-ref');
+      other!.setAttribute('data-xpo-ref', '3');
+      other!.addEventListener('focus', () => {
+        other!.removeAttribute('data-xpo-ref');
+        search!.setAttribute('data-xpo-ref', '3');
+      });
+
+      // Act
+      const answer = fill(3, 'shoes', true, read);
+
+      // Assert
+      expect([answer, commands]).toMatchObject([{ outcome: 'changed' }, []]);
+    });
+
+    it('says which fields it can fill, with what each is known by', () => {
+      // Arrange
+      marked(`<input><input type="password"><input type="email"><input type="number"><input type="search">
+<input type="tel"><input type="url"><textarea></textarea><input type="date"><input type="time">
+<input type="range"><input type="color"><input type="checkbox"><div contenteditable="true">d</div><select></select>`);
+
+      // Act
+      const reads = Array.from({ length: 15 }, (_, at) =>
+        onPage({ do: 'point', ref: at + 1, act: true }),
+      );
+
+      // Assert
+      expect(reads.map((read) => Reflect.get(Object(read), 'fillable') === true)).toEqual([
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(new Set(reads.map((read) => Reflect.get(Object(read), 'fingerprint'))).size).toBe(15);
+    });
+
+    it('focuses the field, selects what it holds and puts the text over it', () => {
+      // Arrange
+      marked('<input value="old">');
+      const field = document.querySelector('input');
+
+      // Act
+      const answer = fill(1, 'new');
+
+      // Assert
+      expect([
+        answer,
+        commands,
+        document.activeElement === field,
+        field?.selectionEnd,
+      ]).toMatchObject([{ outcome: 'done' }, [['insertText', 'new']], true, 3]);
+    });
+
+    it('puts the caret after what the field holds to add to it, and empties it for no text', () => {
+      // Arrange
+      marked('<textarea>old</textarea>');
+      const field = document.querySelector('textarea')!;
+      field.setSelectionRange(0, 0);
+
+      // Act
+      fill(1, '!', false);
+      const added = field.value;
+      fill(1, '');
+
+      // Assert
+      expect([added, field.value, commands]).toEqual([
+        'old!',
+        '',
+        [
+          ['insertText', '!'],
+          ['delete', undefined],
+        ],
+      ]);
+    });
+
+    it('moves the caret off the end of the selection in a field that sets none', () => {
+      // Arrange
+      marked('<input type="email" value="a@b.pt">');
+      const moved: string[][] = [];
+      const selection = document.getSelection()!;
+      Reflect.set(selection, 'modify', (...how: string[]) => moved.push(how));
+
+      // Act
+      fill(1, 'x', false);
+      Reflect.deleteProperty(selection, 'modify');
+      fill(1, 'y', false);
+
+      // Assert
+      expect(moved).toEqual([['move', 'forward', 'character']]);
+    });
+
+    it('does nothing for no text added to what stays', () => {
+      // Arrange
+      marked('<input value="old">');
+
+      // Act
+      const answer = fill(1, '', false);
+
+      // Assert
+      expect([answer, commands]).toEqual([{ outcome: 'done', content: expect.any(String) }, []]);
+    });
+
+    it.each<[string, boolean, string, string, object]>([
+      ['the browser refuses the text', false, '', 'shoes', { outcome: 'nothing' }],
+      ['the browser says it typed and nothing changed', true, 'ab', 'c', { outcome: 'nothing' }],
+      ['the browser refuses to empty it', false, 'ab', '', { outcome: 'nothing' }],
+      [
+        'there was nothing to empty',
+        false,
+        '',
+        '',
+        { outcome: 'done', content: expect.any(String) },
+      ],
+    ])('tells apart when %s', (_case, taken, held, text, expected) => {
+      // Arrange
+      marked(`<input value="${held}">`);
+      editing(() => taken);
+
+      // Act
+      const answer = fill(1, text, text === '');
+
+      // Assert
+      expect(answer).toEqual(expected);
+    });
+
+    it.each<[string, string, string, string, object]>([
+      ['spaces', 'text', '4111111111111111', '4111 1111 1111 1111', { outcome: 'done' }],
+      ['a currency', 'text', '1234', '$1,234.00', { outcome: 'done' }],
+      ['capitals', 'text', 'ab 1', 'AB1', { outcome: 'done' }],
+      ['a phone number’s signs', 'text', '5551234567', '(555) 123-4567', { outcome: 'done' }],
+      ['its own signs, kept', 'text', '1,5', '1,5 €', { outcome: 'done' }],
+      ['a text that is cut', 'text', 'abcdef', 'abc', { outcome: 'done', held: false }],
+      ['a sign that is lost', 'text', '12.50', '1250', { outcome: 'done', held: false }],
+      ['a letter that is lost', 'text', 'abc', 'ac', { outcome: 'done', held: false }],
+      [
+        'a password that changed in any way',
+        'password',
+        'ab c',
+        'abc',
+        { outcome: 'done', held: false },
+      ],
+      ['a password left as typed', 'password', 'ab c', 'ab c', { outcome: 'done' }],
+      ['decimals of its own', 'text', '12.00', '$12.00', { outcome: 'done' }],
+      ['brackets of its own', 'text', '(5)', '(5)', { outcome: 'done' }],
+      ['a point put between digits', 'text', '100', '1.00', { outcome: 'done', held: false }],
+      ['digits added before', 'text', '5', '1005', { outcome: 'done', held: false }],
+      ['a digit added after', 'text', '5', '50', { outcome: 'done', held: false }],
+      ['a minus put before', 'text', '5', '-5', { outcome: 'done', held: false }],
+      ['decimals made of the digits', 'text', '1234', '12.34', { outcome: 'done', held: false }],
+      ['a letter added to digits', 'text', '100', '100k', { outcome: 'done', held: false }],
+      ['thousands taken for one', 'text', '1', '1.000', { outcome: 'done', held: false }],
+      ['a point put first', 'text', '500', '.500', { outcome: 'done', held: false }],
+      ['a minus put last', 'text', '5', '5-', { outcome: 'done', held: false }],
+      ['brackets around a figure', 'text', '5', '(5)', { outcome: 'done', held: false }],
+      ['brackets around a sum', 'text', '5', '($5.00)', { outcome: 'done', held: false }],
+      ['brackets around thousands', 'text', '1234', '(1,234.00)', { outcome: 'done', held: false }],
+      [
+        'a point after four digits',
+        'text',
+        '1234567',
+        '1234.567',
+        { outcome: 'done', held: false },
+      ],
+      ['two kinds of separator', 'text', '1234567', '1.234,567', { outcome: 'done', held: false }],
+      ['a point after a zero', 'text', '0500', '0.500', { outcome: 'done', held: false }],
+      ['thousands of its own', 'text', '1,234', '$1,234', { outcome: 'done' }],
+      ['thousands parted twice', 'text', '1234567', '1,234,567', { outcome: 'done' }],
+      ['a minus before a currency', 'text', '-5', '-$5.00', { outcome: 'done' }],
+      ['a comma’s decimals of nothing', 'text', '1234', '1.234,0 €', { outcome: 'done' }],
+      ['a date’s slashes', 'text', '25122026', '25/12/2026', { outcome: 'done' }],
+      [
+        'anything, in a number field',
+        'number',
+        '1234',
+        '1234.00',
+        { outcome: 'done', held: false },
+      ],
+      ['nothing, in a number field', 'number', '1234', '1234', { outcome: 'done' }],
+      ['letters added before', 'text', 'ana@x.pt', 'joana@x.pt', { outcome: 'done', held: false }],
+      ['words added after', 'text', 'yes', 'yes, delete', { outcome: 'done', held: false }],
+      ['words in capitals', 'text', 'ana silva', 'Ana  Silva', { outcome: 'done' }],
+    ])('says whether the field holds the text, through %s', (_case, kind, text, held, expected) => {
+      // Arrange
+      marked(`<input type="${kind}">`);
+      editing(() => {
+        type(held);
+        return true;
+      });
+
+      // Act
+      const answer = fill(1, text);
+
+      // Assert
+      expect(answer).toEqual({ content: expect.any(String), ...expected });
+    });
+
+    it.each<[string, string, string, boolean, object]>([
+      ['its old figure', '100', '10', true, { outcome: 'done', held: false }],
+      ['its old words', 'abc', 'b', true, { outcome: 'done', held: false }],
+      ['the same figure, as it writes it', '$1,234.00', '1234', true, { outcome: 'done' }],
+      ['the same words', 'Abc', 'abc', true, { outcome: 'done' }],
+      [
+        'what it held before words added to it',
+        'abc',
+        'b',
+        false,
+        { outcome: 'done', held: false },
+      ],
+    ])(
+      'says whether the field holds the text when the page puts back %s',
+      (_case, held, text, clear, expected) => {
+        // Arrange
+        marked(`<input value="${held}">`);
+        const field = document.querySelector('input')!;
+        field.addEventListener('input', () => {
+          field.value = held;
+        });
+
+        // Act
+        const answer = fill(1, text, clear);
+
+        // Assert
+        expect(answer).toEqual({ content: expect.any(String), ...expected });
+      },
+    );
+
+    it('names what a field holds the same while it holds the same, and nothing of it', () => {
+      // Arrange
+      marked('<input type="password">');
+
+      // Act
+      const typed = fill(1, 'hunter2');
+      const read = () => onPage({ do: 'point', ref: 1, act: true });
+      const [same, again] = [read(), read()];
+      document.querySelector('input')!.value = 'other';
+      const changed = read();
+
+      // Assert
+      const content = (answer: unknown) => Reflect.get(Object(answer), 'content');
+      expect([content(same), content(again)]).toEqual([content(typed), content(typed)]);
+      expect(content(changed)).not.toBe(content(typed));
+      expect(content(typed)).not.toContain('hunter');
+    });
+
+    it.each<[string, string, string, string]>([
+      ['date', '', '2026-12-31', '2026-12-31'],
+      ['time', '', '14:30', '14:30'],
+      ['month', '', '2026-03', '2026-03'],
+      ['week', '', '2026-W05', '2026-W05'],
+      ['datetime-local', '', '2026-12-31 14:30', '2026-12-31T14:30'],
+      ['color', '', '#FF8800', '#ff8800'],
+      ['range', 'min="10" max="20"', '14', '14'],
+      ['range', 'min="10" max="20"', '14.0', '14.0'],
+      ['datetime-local', '', '2026-12-31T14:30:00', '2026-12-31T14:30'],
+    ])('sets a %s field, with the input and change a page expects', (type, more, text, value) => {
+      // Arrange
+      marked(`<input type="${type}" ${more}>`);
+      const field = document.querySelector('input')!;
+      const heard: string[] = [];
+      for (const kind of ['input', 'change'])
+        field.addEventListener(kind, (event) => heard.push(event.type));
+
+      // Act
+      const answer = fill(1, text);
+
+      // Assert
+      expect([answer, field.value, heard, commands]).toEqual([
+        { outcome: 'done', content: expect.any(String) },
+        value,
+        ['input', 'change'],
+        [],
+      ]);
+    });
+
+    it.each<[string, string, string, string]>([
+      ['date', 'value="2026-01-01"', '31/12/2026', 'YYYY-MM-DD, as 2026-12-31'],
+      ['time', 'value="09:00"', '2 pm', 'HH:MM in 24 hours, as 14:30'],
+      ['month', 'value="2026-01"', 'March', 'YYYY-MM, as 2026-03'],
+      ['week', 'value="2026-W01"', '5', 'YYYY-Www, as 2026-W05'],
+      [
+        'datetime-local',
+        'value="2026-01-01T09:00"',
+        'now',
+        'YYYY-MM-DDTHH:MM, as 2026-12-31T14:30',
+      ],
+      ['color', 'value="#000000"', 'red', '#rrggbb, as #ff8800'],
+      [
+        'range',
+        'value="12" min="10" max="20" step="2"',
+        '50',
+        'a number from 10 to 20 in steps of 2',
+      ],
+      ['range', 'value="12" max="<b>"', 'many', 'a number from 0 to 100 in steps of 1'],
+      ['range', 'value="12" step="any"', '', 'a number from 0 to 100'],
+      ['range', 'value="12" max="20" step="ANY"', '25', 'a number from 0 to 20'],
+    ])(
+      'keeps what a %s field holds, unheard, when it cannot take the text',
+      (type, attributes, text, format) => {
+        // Arrange
+        marked(`<input type="${type}" ${attributes}>`);
+        const field = document.querySelector('input')!;
+        const before = field.value;
+        const heard: string[] = [];
+        for (const kind of ['input', 'change'])
+          field.addEventListener(kind, (event) => heard.push(event.type));
+
+        // Act
+        const answer = fill(1, text);
+
+        // Assert
+        expect([answer, field.value, heard]).toEqual([{ outcome: 'format', format }, before, []]);
+      },
+    );
+
+    it.each<[string, boolean, string, object]>([
+      ['the date it holds already', true, '2026-01-01', { outcome: 'done' }],
+      ['a date added after the one it holds', false, '2026-12-31', { outcome: 'format' }],
+    ])('says nothing to the page for %s', (_case, clear, text, expected) => {
+      // Arrange
+      marked('<input type="date" value="2026-01-01">');
+      const field = document.querySelector('input')!;
+      const heard: string[] = [];
+      field.addEventListener('input', (event) => heard.push(event.type));
+
+      // Act
+      const answer = fill(1, text, clear);
+
+      // Assert
+      expect([answer, field.value, heard]).toMatchObject([expected, '2026-01-01', []]);
+    });
+
+    it('says a date field the page sets back holds something else', () => {
+      // Arrange
+      marked('<input type="date" value="2026-01-01">');
+      const field = document.querySelector('input')!;
+      field.addEventListener('input', () => {
+        field.value = '2026-01-01';
+      });
+
+      // Act
+      const answer = fill(1, '2026-12-31');
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'done', held: false, content: expect.any(String) });
+    });
+
+    it.each<[string, string, boolean, boolean]>([
+      ['<div contenteditable>two<div>lines</div></div>', 'two\nlines', true, true],
+      ['<div contenteditable>old two lines</div>', 'two lines', true, false],
+      ['<div contenteditable>old two lines</div>', 'two lines', false, true],
+      ['<div contenteditable>old</div>', 'two lines', false, false],
+      ['<textarea>old</textarea>', 'old', true, true],
+    ])(
+      'says whether %s holds the text "%s" typed by the browser, %s',
+      (html, text, clear, holds) => {
+        // Arrange
+        marked(html);
+
+        // Act
+        const answer = onPage({ do: 'point', ref: 1, act: true, typed: { text, clear } });
+
+        // Assert
+        expect(answer).toMatchObject({ holds });
+      },
+    );
+
+    it('tells that a number field took none of the text', () => {
+      // Arrange
+      marked('<input type="number" value="1">');
+      editing(() => false);
+
+      // Act
+      const answer = fill(1, 'abc', false);
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'nothing', number: true });
+    });
+
+    it('says nothing was typed when a full field takes no space after it', () => {
+      // Arrange
+      marked('<input value="abc">');
+      editing(() => true);
+
+      // Act
+      const answer = fill(1, ' ', false);
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'nothing' });
+    });
+
+    it.each<[string, string, object]>([
+      ['holds nothing but a sign', '$', { outcome: 'done' }],
+      ['is filled again', '0.00', { outcome: 'done', held: false }],
+    ])('says whether a field asked to be empty is, when it %s', (_case, held, expected) => {
+      // Arrange
+      marked('<input value="old">');
+      editing(() => {
+        type(held);
+        return true;
+      });
+
+      // Act
+      const answer = fill(1, '');
+
+      // Assert
+      expect(answer).toEqual({ content: expect.any(String), ...expected });
+    });
+
+    it.each<[string, (field: HTMLInputElement) => void, object]>([
+      [
+        'the field’s name changed',
+        (field) => field.setAttribute('aria-label', 'Password'),
+        { outcome: 'changed' },
+      ],
+      ['its type changed', (field) => (field.type = 'password'), { outcome: 'changed' }],
+      ['it became a date field', (field) => (field.type = 'date'), { outcome: 'changed' }],
+      [
+        'it was replaced by one that looks the same',
+        (field) => field.replaceWith(field.cloneNode()),
+        { outcome: 'changed' },
+      ],
+      ['it is gone', (field) => field.remove(), { outcome: 'changed', now: { found: false } }],
+      [
+        'it can no longer be typed in',
+        (field) => (field.readOnly = true),
+        { outcome: 'uneditable' },
+      ],
+      ['it is disabled', (field) => (field.disabled = true), { outcome: 'uneditable' }],
+      [
+        'it is no longer shown',
+        (field) => (field.style.visibility = 'hidden'),
+        { outcome: 'changed', now: { visible: false } },
+      ],
+      [
+        'it passes the focus on',
+        (field) => field.addEventListener('focus', () => document.querySelector('button')!.focus()),
+        { outcome: 'unfocused' },
+      ],
+      [
+        'its focus handler renames it',
+        (field) =>
+          field.addEventListener('focus', () => field.setAttribute('aria-label', 'Password')),
+        { outcome: 'changed' },
+      ],
+    ])('puts no text anywhere when %s', (_case, change, expected) => {
+      // Arrange
+      marked('<input aria-label="Search"><button>Go</button>');
+      const read = fingerprintOf(1);
+      change(document.querySelector('input')!);
+
+      // Act
+      const answer = fill(1, 'shoes', true, read);
+
+      // Assert
+      expect([answer, commands]).toMatchObject([expected, []]);
+    });
+  });
+
   describe('select', () => {
+    beforeEach(() => sized());
+
     function marked(html: string) {
       show(html);
       onPage({ do: 'snapshot', limit: 1000 });
@@ -453,13 +986,13 @@ describe('onPage', () => {
       );
 
       // Act
-      const byText = onPage({ do: 'select', ref: 1, values: ['Closed'] });
-      const byValue = onPage({ do: 'select', ref: 1, values: ['o', 'Unknown'] });
+      const byText = choose(1, ['Closed']);
+      const byValue = choose(1, ['o', 'Unknown']);
 
       // Assert
-      expect([byText, byValue, changes]).toEqual([
-        { found: true, chosen: ['Closed'], missing: [] },
-        { found: true, chosen: ['Open'], missing: ['Unknown'] },
+      expect([byText, byValue, changes]).toMatchObject([
+        { outcome: 'done', chosen: ['Closed'], missing: [] },
+        { outcome: 'done', chosen: ['Open'], missing: ['Unknown'] },
         ['input', 'change', 'input', 'change'],
       ]);
     });
@@ -471,13 +1004,13 @@ describe('onPage', () => {
       );
 
       // Act
-      const none = onPage({ do: 'select', ref: 1, values: ['Z'] });
-      const many = onPage({ do: 'select', ref: 2, values: ['y'] });
+      const none = choose(1, ['Z']);
+      const many = choose(2, ['y']);
 
       // Assert
-      expect([none, many]).toEqual([
-        { found: true, chosen: ['B'], missing: ['Z'] },
-        { found: true, chosen: ['x', 'y'], missing: [] },
+      expect([none, many]).toMatchObject([
+        { chosen: ['B'], missing: ['Z'] },
+        { chosen: ['x', 'y'], missing: [] },
       ]);
     });
 
@@ -486,16 +1019,134 @@ describe('onPage', () => {
       marked('<button>Go</button>');
 
       // Act
-      const answers = [
-        onPage({ do: 'select', ref: 1, values: ['a'] }),
-        onPage({ do: 'select', ref: 9, values: ['a'] }),
-      ];
+      const answers = [choose(1, ['a']), choose(9, ['a'], 'none')];
+
+      // Assert
+      expect(answers).toMatchObject([
+        { outcome: 'done', chosen: [], missing: ['a'] },
+        { outcome: 'changed', now: { found: false } },
+      ]);
+    });
+
+    it.each<[string, (select: HTMLSelectElement) => void]>([
+      ['the words of an option', (select) => (select.options[1]!.text = 'Delete')],
+      ['the value of an option', (select) => (select.options[1]!.value = 'all')],
+      ['an option that was added', (select) => select.add(new Option('Delete'))],
+      ['an option that was disabled', (select) => (select.options[1]!.disabled = true)],
+      ['where its form goes', (select) => select.form!.setAttribute('action', '/wipe')],
+      [
+        'its form, for one that goes to the same place',
+        (select) => {
+          const form = select.form!.cloneNode() as HTMLFormElement;
+          select.form!.replaceWith(form);
+          form.append(select);
+        },
+      ],
+      ['its label', (select) => select.setAttribute('aria-label', 'Account')],
+      [
+        'the element, for one that looks the same',
+        (select) => select.replaceWith(select.cloneNode(true)),
+      ],
+    ])('chooses nothing when what was read changed: %s', (_case, change) => {
+      // Arrange
+      marked(
+        '<form action="/a"><select aria-label="Size"><option>S</option><option>L</option></select></form>',
+      );
+      const read = fingerprintOf(1);
+      change(document.querySelector('select')!);
+
+      // Act
+      const answer = choose(1, ['L'], read);
+
+      // Assert
+      expect([answer, document.querySelector('select')!.selectedIndex]).toMatchObject([
+        { outcome: 'changed', now: { found: true } },
+        0,
+      ]);
+    });
+  });
+
+  describe('select, what the page does with it', () => {
+    beforeEach(() => sized());
+
+    it.each<[string, (select: HTMLSelectElement) => void]>([
+      ['takes the list away', (select) => select.remove()],
+      [
+        'puts one it cannot find in its place',
+        (select) => (select.outerHTML = '<select><option selected>S</option></select>'),
+      ],
+    ])('says it cannot confirm a choice once the page %s', (_case, change) => {
+      // Arrange
+      show('<select><option>S</option><option>L</option></select>');
+      onPage({ do: 'snapshot', limit: 1000 });
+      const select = document.querySelector('select')!;
+      select.addEventListener('change', () => change(select));
+
+      // Act
+      const answer = choose(1, ['L']);
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'done', chosen: [], missing: [], unconfirmed: true });
+    });
+
+    function marked(html: string) {
+      show(html);
+      onPage({ do: 'snapshot', limit: 1000 });
+      return document.querySelector('select')!;
+    }
+
+    it('chooses nothing in a disabled drop-down, or among disabled options', () => {
+      // Arrange
+      marked(
+        '<select disabled><option>A</option></select><select><option>A</option><option disabled>B</option></select>',
+      );
+
+      // Act
+      const answers = [choose(1, ['A']), choose(2, ['B'])];
 
       // Assert
       expect(answers).toEqual([
-        { found: true, chosen: [], missing: ['a'] },
-        { found: false, chosen: [], missing: ['a'] },
+        { outcome: 'uneditable' },
+        { outcome: 'done', chosen: [], missing: [], disabled: ['B'] },
       ]);
+    });
+
+    it.each<[string, (select: HTMLSelectElement) => void, string[]]>([
+      [
+        'rewrites the list',
+        (select) => (select.innerHTML = '<option>Sold out</option>'),
+        ['Sold out'],
+      ],
+      [
+        'puts another list in its place',
+        (select) => {
+          const other = select.cloneNode() as HTMLSelectElement;
+          other.innerHTML = '<option>Other</option>';
+          select.replaceWith(other);
+        },
+        ['Other'],
+      ],
+    ])('reads what is chosen once the page %s', (_case, change, chosen) => {
+      // Arrange
+      const select = marked('<select><option>S</option><option>L</option></select>');
+      select.addEventListener('change', () => change(select));
+
+      // Act
+      const answer = choose(1, ['L']);
+
+      // Assert
+      expect(answer).toMatchObject({ outcome: 'done', chosen });
+    });
+
+    it('takes the last of two names in a list that takes one', () => {
+      // Arrange
+      marked('<select><option>S</option><option>L</option></select>');
+
+      // Act
+      const answer = choose(1, ['S', 'L']);
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'done', chosen: ['L'], missing: [] });
     });
   });
 
@@ -1686,6 +2337,61 @@ describe('onPage, where a press lands', () => {
     expect(read().landed).toBeUndefined();
   });
 
+  it.each<[string, string, string, boolean | undefined]>([
+    ['on something else, nothing lying over the element', 'p', 'button', true],
+    ['on the element', 'button', 'button', undefined],
+    ['on what lies over the element', 'p', 'p', undefined],
+  ])('says whether a press went elsewhere: %s', (_case, on, at, strayed) => {
+    // Arrange
+    show(PAGE);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => document.querySelector(at),
+    });
+    const { press } = armed();
+
+    // Act
+    press(on);
+
+    // Assert
+    expect(read().strayed).toBe(strayed);
+  });
+
+  it.each<[string, number, number, unknown]>([
+    ['is not scrolled', 0, 0, undefined],
+    ['is scrolled down', 0, 100, { x: 0, y: 100 }],
+    ['is scrolled to the left of where it starts', -150, 0, { x: -150, y: 0 }],
+  ])('says how far the page is scrolled: it %s', (_case, x, y, scrolled) => {
+    // Arrange
+    show(PAGE);
+    vi.stubGlobal('scrollX', x);
+    vi.stubGlobal('scrollY', y);
+
+    // Act
+    const answer = read();
+    vi.unstubAllGlobals();
+
+    // Assert
+    expect(answer.scrolled).toEqual(scrolled);
+  });
+
+  it.each<[string, number, number, boolean | undefined]>([
+    ['starts where the page does', 0, 0, undefined],
+    ['is moved aside to the right', 230, 0, true],
+    ['is moved down', 0, 242.5, true],
+  ])('says whether the pointer lands where sent: what is seen %s', (_case, left, top, shifted) => {
+    // Arrange
+    show(PAGE);
+    vi.stubGlobal('visualViewport', { offsetLeft: left, offsetTop: top });
+
+    // Act
+    const answers = [onPage({ do: 'arm' }), onPage({ do: 'placed' }), read().shifted];
+    vi.unstubAllGlobals();
+
+    // Assert
+    expect(answers).toEqual([!shifted, !shifted, shifted]);
+  });
+
   it('keeps a button in sight that a menu hides from screen readers as the press opens it', () => {
     // Arrange
     show('<button data-xpo-ref="1">Actions</button>');
@@ -1981,16 +2687,18 @@ describe('onPage, choosing where the text and the value of options differ', () =
   const DROP_DOWN =
     '<select data-xpo-ref="1"><option value="Keep">Delete</option><option value="x">Keep</option></select>';
 
+  beforeEach(() => sized());
+
   it('chooses nothing, and says which choice reads two ways', () => {
     // Arrange
     show(DROP_DOWN);
 
     // Act
-    const answer = onPage({ do: 'select', ref: 1, values: ['Keep'] });
+    const answer = choose(1, ['Keep']);
 
     // Assert
-    expect([answer, document.querySelector('select')!.selectedIndex]).toEqual([
-      { found: true, chosen: [], missing: [], split: ['Keep'] },
+    expect([answer, document.querySelector('select')!.selectedIndex]).toMatchObject([
+      { outcome: 'done', chosen: [], missing: [], split: ['Keep'] },
       0,
     ]);
   });
@@ -2002,7 +2710,7 @@ describe('onPage, choosing where the text and the value of options differ', () =
     );
 
     // Act
-    const answer = onPage({ do: 'select', ref: 1, values: ['b'] });
+    const answer = choose(1, ['b']);
 
     // Assert
     expect(answer).toMatchObject({ chosen: ['b'], missing: [] });
