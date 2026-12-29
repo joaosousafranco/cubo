@@ -4,6 +4,7 @@ import { I18nextProvider } from 'react-i18next';
 
 import { CommandRefusals } from '../components/failures/CommandRefusals';
 import { TooltipProvider } from '../components/primitives/tooltip';
+import { CheckingRulesAnnouncer } from '../components/rules/CheckingRulesAnnouncer';
 import i18n from '../i18n/i18n';
 import type { ThemeEnvironment } from '../theme/Theme';
 import { ThemeEnvironmentProvider } from '../theme/ThemeContext';
@@ -23,7 +24,7 @@ export function AppProviders({ bindings, theme, children }: AppProvidersProps) {
         <ThemeEnvironmentProvider environment={theme}>
           <TooltipProvider>
             <CommandRefusals />
-            {children}
+            <CheckingRulesAnnouncer>{children}</CheckingRulesAnnouncer>
           </TooltipProvider>
         </ThemeEnvironmentProvider>
       </I18nextProvider>

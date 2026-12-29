@@ -397,6 +397,29 @@ describe('PersonDrawer', () => {
       prompt: 'Write the release notes',
     });
 
+    it('keeps its drawer when the task gets its person, so what is open over it stays in front', () => {
+      // Arrange
+      const { client } = renderWithOffice(<PersonDrawer />, {
+        route: '/?task=task-1',
+        snapshot: aSnapshot({ tasks: [waiting] }),
+      });
+      const drawer = screen.getByRole('dialog');
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({ staff: [aPerson()], tasks: [aTask()] }),
+        }),
+      );
+
+      // Assert
+      expect({
+        same: screen.getByRole('dialog') === drawer,
+        named: within(drawer).getByRole('heading', { level: 2 }).textContent,
+      }).toEqual({ same: true, named: expect.stringContaining(aPerson().name) });
+    });
+
     it('shows the task and what it waits for', () => {
       // Act
       renderWithOffice(<PersonDrawer />, {

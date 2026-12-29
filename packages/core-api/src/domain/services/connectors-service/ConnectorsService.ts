@@ -268,7 +268,7 @@ export class ConnectorsService {
         toolKind: 'fetch',
         actionKind: 'outside',
         detail: written.slice(0, MAX_CARD_INPUT),
-        ...(detailCut > 0 ? { detailCut } : {}),
+        ...(detailCut > 0 ? { detailCut, wholeDetail: written } : {}),
         options: ASK_OPTIONS,
       },
       // Where the write goes is part of what “Always” covers: the same name can be pointed somewhere else.

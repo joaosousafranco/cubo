@@ -571,6 +571,7 @@ export class TaskRunner {
       this.stopRequests.add(taskId);
     }
     this.journal.save(stopped);
+    this.permissions.abortChecks(taskId);
     if (asking) this.permissions.cancel(taskId);
     this.pump();
     return Ok(undefined);
@@ -952,6 +953,7 @@ export class TaskRunner {
       return Fail(workspaceFailure);
     }
     this.workspaces.set(task.id, cwd);
+    this.permissions.worksIn(task.id, cwd);
     const { harness } = context;
     // Best-effort, so the folder shows the floor's skills and agents; a task runs whether or not the write lands.
     await this.harnessFolders.sync(task.floorId, harness).catch(() => undefined);
@@ -980,7 +982,8 @@ export class TaskRunner {
           }
         },
         onReach: REACH_UNHEEDED,
-        onPermission: (request, reviewInput) => this.permissions.ask(task.id, request, reviewInput),
+        onPermission: (request, reviewInput) =>
+          this.permissions.ask(task.id, request, reviewInput ?? 'none'),
       },
       ...(task.sessionId
         ? {
@@ -1163,16 +1166,22 @@ export class TaskRunner {
       handlers.set(ACCESS_OPTIONS.inPlace, inPlace);
     }
     offered.push({ id: ACCESS_OPTIONS.cancel, name: 'Cancel', kind: 'reject_once' });
-    const decision = await this.permissions.ask(task.id, {
-      id: `folder-access-${task.id}-${++this.accessAsks}`,
-      title: need.need
-        ? `Cubo may not make the task's folder in ${folder}`
-        : `Cubo may not read ${count} ${count === 1 ? 'path' : 'paths'} in ${folder}`,
-      detail: [...access.paths, ...(access.more > 0 ? [`and ${access.more} more`] : [])].join('\n'),
-      options: offered,
-      question: true,
-      access,
-    });
+    const decision = await this.permissions.ask(
+      task.id,
+      {
+        id: `folder-access-${task.id}-${++this.accessAsks}`,
+        title: need.need
+          ? `Cubo may not make the task's folder in ${folder}`
+          : `Cubo may not read ${count} ${count === 1 ? 'path' : 'paths'} in ${folder}`,
+        detail: [...access.paths, ...(access.more > 0 ? [`and ${access.more} more`] : [])].join(
+          '\n',
+        ),
+        options: offered,
+        question: true,
+        access,
+      },
+      'none',
+    );
     // Cancel, or the question withdrawn as the task stopped: the task stops. Cancel says the person stopped it, so the
     // transcript never reads as if the office had.
     const chosen = decision.outcome === 'selected' ? handlers.get(decision.optionId) : undefined;

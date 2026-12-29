@@ -1,4 +1,4 @@
-import { MAX_NESTING, NestedInput } from './NestedInput';
+import { MAX_NAMED_VALUES, MAX_NESTING, NestedInput } from './NestedInput';
 
 /** `value` inside `levels` lists. */
 const nested = (levels: number, value: unknown = 1) => {
@@ -54,6 +54,36 @@ describe('NestedInput', () => {
 
       // Assert
       expect(read).toEqual([true, 1]);
+    });
+  });
+
+  describe('what it gives under some keys', () => {
+    it('finds them at every level, one value or a list, and searches no text', () => {
+      // Arrange
+      const input = new NestedInput({
+        path: 'a',
+        edits: [{ path: ['b', 'c'] }, '{"path":"d"}'],
+        group: { inner: { file: 'e' } },
+      });
+
+      // Act
+      const found = input.under(['path', 'file']);
+
+      // Assert
+      expect(found).toEqual(['a', 'b', 'c', 'e']);
+    });
+
+    it('searches no deeper and no further than its bounds', () => {
+      // Arrange
+      let deep: unknown = { path: 'too deep' };
+      for (let level = 0; level < MAX_NESTING; level += 1) deep = [deep];
+      const wide = [...Array.from({ length: MAX_NAMED_VALUES }, () => 1), { path: 'too far' }];
+
+      // Act
+      const found = [deep, wide].map((value) => new NestedInput(value).under(['path']));
+
+      // Assert
+      expect(found).toEqual([[], []]);
     });
   });
 });

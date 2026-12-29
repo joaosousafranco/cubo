@@ -15,9 +15,14 @@ import { CatchUpReport } from './CatchUpReport';
 import { OfficeSelectors } from './OfficeSelectors';
 import { Repeats } from './Repeats';
 import { Review } from './Review';
+import { SentenceRules } from './SentenceRules';
 
 const catchUpReport = new CatchUpReport(
-  new Attention(new OfficeSelectors(new TaskStates()), new Review(new TaskStates())),
+  new Attention(
+    new OfficeSelectors(new TaskStates()),
+    new Review(new TaskStates()),
+    new SentenceRules(new OfficeSelectors(new TaskStates())),
+  ),
   new Repeats(),
   new Review(new TaskStates()),
 );

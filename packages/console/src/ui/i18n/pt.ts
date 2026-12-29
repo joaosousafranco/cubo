@@ -270,6 +270,15 @@ export const pt: Dictionary = {
     decline: 'Recusar',
     cut_one: '… (cortado: mais {{count}} carácter)',
     cut_other: '… (cortado: mais {{count}} caracteres)',
+    cutDenyOnly:
+      'Este pedido é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
+    unreadDenyOnly: 'Este pedido não foi lido por inteiro, por isso não pode ser autorizado.',
+    middleLeftOut_one:
+      'Demasiado longo para mostrar por inteiro: falta {{count}} carácter do meio do texto.',
+    middleLeftOut_other:
+      'Demasiado longo para mostrar por inteiro: faltam {{count}} caracteres do meio do texto.',
+    cutMiddle_one: '… (cortado aqui: falta {{count}} carácter do meio) …',
+    cutMiddle_other: '… (cortado aqui: faltam {{count}} caracteres do meio) …',
     compaction: {
       sized: 'O Cubo compactou o contexto: {{before}} → {{after}}',
       done: 'O Cubo compactou o contexto',
@@ -440,7 +449,7 @@ export const pt: Dictionary = {
       worktreeInPlace:
         'O Cubo não pode criar a pasta própria desta tarefa ao lado da do piso: esta tarefa trabalha diretamente na pasta do piso, ao lado das outras.',
       workshopWriteRefused:
-        'O Cubo recusou uma alteração que o agente pediu: num workshop, ele só pode escrever um ficheiro que o Cubo veja que está na pasta do próprio workshop.',
+        'O Cubo recusou uma alteração que o agente pediu: num workshop, ele só pode escrever o ficheiro do rascunho, e nunca mover um ficheiro.',
       workshopWriteRefusedSize:
         'O Cubo recusou uma alteração que o agente pediu: era demasiado grande para o Cubo a ler por inteiro.',
       accessCancelled:
@@ -733,6 +742,8 @@ export const pt: Dictionary = {
     officeHarness: 'O escritório pergunta através de',
     officeHarnessHint:
       'O harness que o escritório usa para escolher o tipo de agente de uma tarefa, dar-lhe nome e sentar novas contratações. Só responde; nunca altera nada.',
+    officeHarnessRulesHint:
+      'Também verifica o que os agentes pedem para fazer à luz das regras nas suas palavras.',
   },
   living: {
     wall: 'A parede',
@@ -2323,6 +2334,77 @@ export const pt: Dictionary = {
     loadingText: 'A carregar {{id}}…',
     textFailed: 'Não foi possível carregar {{id}}.',
   },
+  sentenceRules: {
+    heading: 'Regras nas suas palavras',
+    hint: 'Um revisor lê cada pedido à luz destas regras e depois pergunta-lhe ou bloqueia-o.',
+    notABoundary:
+      'Um modelo pode ser convencido do contrário, por isso uma regra “Bloquear” nas suas palavras é uma ajuda, não uma barreira de segurança. Para o que nunca pode acontecer, use um limite.',
+    unseen:
+      'O seu harness não pergunta antes de algumas ações neste modo de execução, por isso estas regras não as veem.',
+    add: 'Adicionar uma regra nas suas palavras',
+    addButton: 'Adicionar',
+    rule: 'Regra',
+    placeholder: 'Perguntar-me antes de…',
+    examples: 'Exemplos:',
+    example: {
+      email: 'Perguntar-me antes de enviar um email a alguém de fora da equipa',
+      delete: 'Bloquear a eliminação de pastas fora da pasta da tarefa',
+      publish: 'Perguntar-me antes de enviar (push) ou publicar qualquer coisa',
+      money: 'Perguntar-me antes de qualquer coisa que gaste dinheiro',
+    },
+    outcome: 'O que a regra faz',
+    outcomeOf: 'O que faz “{{rule}}”',
+    ask: 'Perguntar-me',
+    block: 'Bloquear',
+    tooShort: 'Escreva a regra como uma frase completa.',
+    tooLong: 'Uma regra nas suas palavras tem no máximo {{max}} caracteres.',
+    empty: 'Ainda não há regras. O modo de execução decide sozinho.',
+    notInForce: 'Sem efeito',
+    notInForceHint: 'O escritório não verifica estas regras. Pode removê-las.',
+  },
+  ruleReview: {
+    name: 'Revisor de regras',
+    checking: 'A verificar as suas regras…',
+    verdict: {
+      none: 'Nenhuma regra se aplicou.',
+      ask: 'A sua regra manda perguntar-lhe.',
+      block: 'A sua regra bloqueou isto.',
+    },
+    yourRule: 'A sua regra:',
+    reviewerWrote: 'O revisor escreveu:',
+    reasonWithheld: 'Motivo ocultado: citava a ação.',
+    couldNotDecide: 'O revisor de regras não conseguiu decidir:',
+    mayApply: 'Pode enquadrar-se na sua regra:',
+    unchecked: 'Estas regras de bloqueio não foram verificadas por completo para este pedido:',
+    confirm: {
+      question: 'Autorizar apesar de estas regras não terem sido verificadas por completo?',
+      cancel: 'Cancelar',
+      allow: 'Autorizar mesmo assim',
+    },
+    uncheckedCard:
+      'Estas regras de bloqueio não foram verificadas por completo para este pedido e podiam tê-lo recusado:',
+    cause: {
+      timeout: 'demorou demasiado.',
+      cancelled: 'a verificação foi parada.',
+      error: 'a verificação falhou.',
+      signIn: 'inicie sessão no seu harness.',
+      unreadable: 'não foi possível ler a resposta.',
+      budget: 'esta tarefa gastou todas as verificações. Agora, cada pedido é-lhe perguntado.',
+      tooLong: 'o pedido é demasiado longo para ser verificado.',
+      missing: 'o que seria executado não chegou ao escritório.',
+      hidden: 'nenhuma regra se aplicou ao que foi enviado, e parte do pedido ficou-lhe oculta.',
+      harness: 'este harness não diz ao escritório o suficiente para verificar.',
+      webAction: 'as ações em páginas web ainda não são verificadas.',
+      changed: 'aquilo a que o pedido se refere continuou a mudar durante a verificação.',
+      unclear: 'não conseguiu perceber o que a ação faz.',
+      invisible: 'o pedido contém caracteres que não se veem ou que reordenam o texto.',
+      password: 'pode conter uma palavra-passe, por isso ficou para si.',
+    },
+    noModel: 'nenhum modelo foi consultado',
+    defaultModel: 'modelo predefinido',
+    seconds: '{{seconds}} s',
+    again: 'reutilizada uma resposta anterior',
+  },
   rules: {
     about:
       'As regras dizem como o trabalho deve ser feito. Os limites são impostos: o escritório recusa uma edição ou comando correspondente antes de chegar a si. As verificações condicionam um passo. As instruções iniciam todas as tarefas abrangidas. Cada regra aplica-se pelo seu âmbito (todos os pisos ou este, todos os tipos de agente ou um) sem nada para marcar. As pessoas podem propor regras; não fazem nada até as aceitar.',
@@ -3124,14 +3206,19 @@ export const pt: Dictionary = {
     waiting: 'à espera há {{minutes}} min',
     waitingNow: 'agora mesmo',
     allowAll: 'Autorizar todos',
+    allowOthers: 'Autorizar os restantes',
+    cutSome_one:
+      '{{count}} destes pedidos é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
+    cutSome_other:
+      '{{count}} destes pedidos são demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados.',
     allow: 'Autorizar',
     partlyUnread:
-      'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
+      'Parte deste pedido não foi lida: era demasiado longa, tinha demasiados níveis ou tinha demasiados valores. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
     otherTitle:
       'Uma das suas regras tem este título, mas o agente fez o pedido com outro, por isso a regra não abrange este pedido.',
     always: 'Sempre neste piso',
     alwaysHint:
-      'Autoriza este mesmo pedido daqui em diante: o mesmo título, texto, tipo, dados da ferramenta e ficheiros. Para abranger pedidos pelo título, escreva uma regra em Regras. O escritório continua a verificar os seus limites em cada pedido.',
+      'Autoriza este mesmo pedido daqui em diante: o mesmo título, texto, tipo, dados da ferramenta e ficheiros. A descrição e o tempo limite de um comando podem variar. Para abranger pedidos pelo título, escreva uma regra em Regras. O escritório continua a verificar os seus limites em cada pedido.',
     chooseOnCard: 'Há mais do que uma forma de autorizar isto: abra a tarefa e escolha.',
     denyAll: 'Recusar todos',
     deny: 'Recusar',
@@ -3179,6 +3266,10 @@ export const pt: Dictionary = {
       'Não foi aprovado: o plano mudou, por isso nada correu. Leia o cartão como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_key:
       'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
+    FloorRuleLimitFailure: 'Um piso tem no máximo {{limit}} regras nas suas palavras.',
+    OfficeRuleLimitFailure: 'O escritório guarda no máximo {{limit}} regras próprias.',
+    SentenceMarksFailure:
+      'Uma regra nas suas palavras não pode conter caracteres de controlo nem caracteres que mudem a direção do texto.',
     SpecPicksNeededFailure:
       'Há alterações à especificação do piso desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     SpecPicksNeededFailure_one:

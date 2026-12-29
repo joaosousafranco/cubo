@@ -16,6 +16,9 @@ import type { NamedFiles, PermissionRequest, Reported } from './Task';
 /** A rule's title, at its longest. */
 const SHOWN_TITLE = 80;
 
+/** The keys of a command line. A script or code is compared with all that is said beside it. */
+const LINE_KEYS = ['command', 'cmd'];
+
 /** Where a task works: a rule made in one is not used in the other. */
 export type TaskFolderKind = 'own copy' | "floor's folder";
 
@@ -45,8 +48,15 @@ type Start = {
   readonly taskFolder: string;
 };
 
+/** What a request is compared by; `kept` names it, so two ways of comparing never give one digest. */
+type Compared = {
+  readonly kept: 'request' | 'command';
+  readonly request: Held;
+  readonly input: ReviewInput;
+};
+
 /**
- * When two requests are the very same one, to the letter. "Always" keeps a keyed digest of the kind, the title and the
+ * When two requests are the very same one, to the letter; a command's description and how long to wait for it aside. "Always" keeps a keyed digest of the kind, the title and the
  * full uncut text, so nothing of a request is stored to compare it and a digest cannot be guessed from outside the
  * office. A Needs-you row holds only requests with one digest.
  */
@@ -77,7 +87,9 @@ export class ExactRequests {
       return undefined;
     }
     if (!this.showsWhole(request, input)) return undefined;
-    return this.digest(['request', folder, once.name, ...this.matchedWords(request, input)]);
+    const compared = this.compared(request, input);
+    const words = this.matchedWords(compared.request, compared.input);
+    return this.digest([compared.kept, folder, once.name, ...words]);
   }
 
   /**
@@ -133,6 +145,67 @@ export class ExactRequests {
    */
   private filledIn({ asAsked, reportedKind }: Held): readonly unknown[] {
     return asAsked || reportedKind ? [{ asAsked, reportedKind }] : [];
+  }
+
+  /**
+   * The request without what an agent writes anew each time it asks for one command: a text that describes it and a
+   * number that says how long to wait, with their copies in the title and the text. Any other request is compared as it is.
+   */
+  private compared(request: Held, input: ReviewInput): Compared {
+    const given = input.input;
+    const runs =
+      this.requestKinds.of(request) === 'execute' &&
+      this.isRecord(given) &&
+      Object.keys(given).some((name) => LINE_KEYS.includes(name));
+    if (!runs) return { kept: 'request', request, input };
+    const entries: [string, unknown][] = Object.entries(given);
+    const said = new Set(
+      entries.flatMap(([name, value]) =>
+        DESCRIPTION_KEYS.includes(name) && typeof value === 'string' ? [value] : [],
+      ),
+    );
+    const about = ([name, value]: [string, unknown]) =>
+      (DESCRIPTION_KEYS.includes(name) && typeof value === 'string') ||
+      (TIMEOUT_KEYS.includes(name) && typeof value === 'number');
+    const own = (text: string | undefined) =>
+      text === undefined || said.has(text) ? undefined : text;
+    // Read while the input is whole: a text that writes it out holds the description too.
+    const derived = (detail: string | undefined) =>
+      detail !== undefined && this.repeats(request, detail, input);
+    const { title, detail, asAsked, ...rest } = request;
+    const { title: copy, content, input: _, ...full } = input;
+    const shownContent = content?.filter((item) => !this.isTextOf(item, said));
+    return {
+      kept: 'command',
+      request: {
+        ...rest,
+        title: own(title) ?? '',
+        ...(derived(detail) || own(detail) === undefined ? {} : { detail }),
+        ...(asAsked
+          ? {
+              asAsked: {
+                title: own(asAsked.title) ?? '',
+                ...(derived(asAsked.detail) || own(asAsked.detail) === undefined
+                  ? {}
+                  : { detail: asAsked.detail }),
+              },
+            }
+          : {}),
+      },
+      input: {
+        ...full,
+        title: own(copy) ?? '',
+        input: Object.fromEntries(entries.filter((entry) => !about(entry))),
+        ...(shownContent?.length ? { content: shownContent } : {}),
+      },
+    };
+  }
+
+  /** Whether an item the request would show is one of these texts and nothing else. */
+  private isTextOf(item: unknown, texts: ReadonlySet<string>): boolean {
+    if (!this.isRecord(item) || !('type' in item) || item.type !== 'content') return false;
+    const text = this.textOf([item]);
+    return text !== undefined && texts.has(text);
   }
 
   /**

@@ -28,6 +28,7 @@ import { Link } from 'react-router-dom';
 import { type Ask, Attention, type Decision } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
@@ -41,12 +42,17 @@ import { PageAddresses } from '../drawer/PageAddresses';
 import { RequestCard } from '../drawer/PermissionCard';
 import { PlaybookStepActions } from '../drawer/PlaybookSteps';
 import { singlePress } from '../drawer/singlePress';
+import { whyNoAllow } from '../drawer/whyNoAllow';
 import { failureMessage } from '../failures/failureMessage';
 import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
 import { cn } from '../primitives/utils';
 import { LazyEventProposalCard } from '../repeat/LazyEventProposalCard';
+import { OUTCOME_LABELS } from '../rules/outcomeLabels';
+import { Quoted } from '../rules/Quoted';
+import { UncheckedBlocks } from '../rules/UncheckedBlocks';
+import { useAllowConfirmation } from '../rules/useAllowConfirmation';
 
 type Answer = 'allow' | 'deny';
 
@@ -83,12 +89,15 @@ function needsChoice(request: PermissionRequestView): boolean {
   return request.options.filter((each) => each.kind === OPTION_KIND.allow).length > 1;
 }
 
-/** The once-answers a row offers for a request: no allow where the user has to choose which, on its card. */
+/** The once-answers a row offers for a request: no allow where the office takes none, or the user has to choose which, on its card. */
 function offered(
   request: PermissionRequestView,
   option: PermissionRequestView['options'][number],
 ): boolean {
-  return isOnce(option) && !(option.kind === 'allow_once' && needsChoice(request));
+  return (
+    isOnce(option) &&
+    !(option.kind === 'allow_once' && (whyNoAllow(request) !== undefined || needsChoice(request)))
+  );
 }
 
 /** What picking a row does, where the list offers it: the floor's rail shows the row's person and opens its task. */
@@ -185,6 +194,20 @@ function Waiting({ since }: { since: string }) {
   return <>{minutes === 0 ? t('attention.waitingNow') : t('attention.waiting', { minutes })}</>;
 }
 
+/**
+ * What is typed in a row's note. `trim` reads it as it is now, not as it was drawn, so an answer held back for a second
+ * confirmation takes the words typed meanwhile.
+ */
+function useNote() {
+  const [value, setValue] = useState('');
+  const latest = useRef(value);
+  const write = (text: string) => {
+    latest.current = text;
+    setValue(text);
+  };
+  return { value, write, trim: () => latest.current.trim() };
+}
+
 /** Identical requests as one row: answer them all, allow them for good on their floor, or one by one. A note reaches each. */
 function PermissionRow({
   decision,
@@ -201,16 +224,36 @@ function PermissionRow({
   const names = useOfficeView((snapshot) =>
     decision.asks.map((ask) => selectors.personById(snapshot, ask.task.staffId)?.name),
   );
-  const [note, setNote] = useState('');
+  const note = useNote();
   const [picked, setPicked] = useState<boolean>();
   const { people, tasks } = attention.askers(decision.asks);
   const single = decision.asks.length === 1;
+  const allowable = decision.asks.filter((ask) => whyNoAllow(ask.request) === undefined);
+  // In a group these are cut ones: a request not read in full has a row of its own.
+  const cut = decision.asks.length - allowable.length;
+  const denyOnly = allowable.length === 0 ? whyNoAllow(decision.asks[0]!.request) : undefined;
   const mustChoose = decision.asks.some((ask) => needsChoice(ask.request));
   // Such a group starts one by one: that is where the card to choose on is opened.
   const oneByOne = !single && (picked ?? mustChoose);
   const first = decision.asks[0]!;
   const nameOf = (ask: Ask) => names[decision.asks.indexOf(ask)] ?? t('toast.someone');
   const shownTitle = cutText(t, decision.title, decision.titleCut);
+  const rules = useInjection(SentenceRules);
+  const unchecked = useOfficeView((snapshot) =>
+    rules.uncheckedBlocks(
+      snapshot,
+      decision.asks.map((ask) => ask.request),
+    ),
+  );
+  // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
+  const careful = unchecked.length > 0;
+  const { confirmFirst, confirmation } = useAllowConfirmation(
+    decision.asks.map((ask) => ask.request.id).join(' '),
+  );
+  const guarded = (allows: boolean, act: () => void, button: HTMLElement) => {
+    if (careful && allows) confirmFirst(act, button);
+    else act();
+  };
 
   const answer = async (asks: readonly Ask[], reply: Answer) => {
     const words = note.trim();
@@ -225,7 +268,7 @@ function PermissionRow({
         });
     }
     if (words && attention.soundsStanding(words)) onStanding(words, first.task.floorId);
-    setNote('');
+    note.write('');
   };
   const always = async () => {
     // The card may show the title cut: the office makes each rule from the request it holds.
@@ -235,6 +278,17 @@ function PermissionRow({
     }
     await answer(decision.asks, 'allow');
   };
+
+  const denial = (
+    <Button
+      size="sm"
+      variant="outline"
+      data-action="deny"
+      {...singlePress(() => void answer(decision.asks, 'deny'))}
+    >
+      {single ? t('attention.deny') : t('attention.denyAll')}
+    </Button>
+  );
 
   return (
     <Row icon={<ShieldQuestion />} tone="warning" task={first.task}>
@@ -260,9 +314,19 @@ function PermissionRow({
         <p className="text-xs font-medium">{t('attention.partlyUnread')}</p>
       )}
       {decision.otherTitle && <p className="text-xs font-medium">{t('attention.otherTitle')}</p>}
+      {decision.detailCutAt !== undefined && (
+        <p className="text-xs font-medium">
+          {t('drawer.middleLeftOut', { count: decision.detailCut })}
+        </p>
+      )}
       {decision.detail && (
-        <pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
-          {cutText(t, decision.detail, decision.detailCut)}
+        <pre
+          className={cn(
+            'overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words',
+            !careful && 'max-h-32',
+          )}
+        >
+          {cutText(t, decision.detail, decision.detailCut, decision.detailCutAt)}
         </pre>
       )}
       <PageAddresses
@@ -275,12 +339,22 @@ function PermissionRow({
         data-action="reply"
         aria-label={single ? t('attention.note', { name: nameOf(first) }) : t('attention.noteAll')}
         placeholder={t('attention.notePlaceholder')}
-        value={note}
+        value={note.value}
         maxLength={4000}
-        onChange={(event) => setNote(event.target.value)}
+        onChange={(event) => note.write(event.target.value)}
         className="h-8 text-sm"
       />
       {mustChoose && <p className="text-xs text-muted-foreground">{t('attention.chooseOnCard')}</p>}
+      {careful && (
+        <div className="rounded-md border border-warning bg-background p-2 text-sm font-medium">
+          <UncheckedBlocks heading={t('ruleReview.uncheckedCard')} rules={unchecked} />
+        </div>
+      )}
+      {cut > 0 && (
+        <p className="text-sm font-medium">
+          {denyOnly ? t(denyOnly) : t('attention.cutSome', { count: cut })}
+        </p>
+      )}
       {oneByOne ? (
         <ul className="flex flex-col gap-2">
           {decision.asks.map((ask) => (
@@ -298,15 +372,19 @@ function PermissionRow({
                   <Button
                     key={option.id}
                     size="sm"
-                    variant={option.kind.startsWith('allow') ? 'default' : 'outline'}
-                    {...singlePress(
-                      () =>
-                        void run('tasks.answer', {
-                          taskId: ask.task.id,
-                          cardId: ask.request.id,
-                          optionId: option.id,
-                          ...(note.trim() ? { note: note.trim() } : {}),
-                        }),
+                    variant={option.kind.startsWith('allow') && !careful ? 'default' : 'outline'}
+                    {...singlePress((button) =>
+                      guarded(
+                        option.kind.startsWith('allow'),
+                        () =>
+                          void run('tasks.answer', {
+                            taskId: ask.task.id,
+                            cardId: ask.request.id,
+                            optionId: option.id,
+                            ...(note.trim() ? { note: note.trim() } : {}),
+                          }),
+                        button,
+                      ),
                     )}
                   >
                     {/* A one-time answer reads "Allow" or "Deny" as on a single card, whatever the agent calls it. */}
@@ -322,14 +400,20 @@ function PermissionRow({
         key={decision.asks.map((ask) => ask.request.id).join(' ')}
         className="flex flex-wrap gap-2"
       >
-        {!mustChoose ? (
+        {careful && denial}
+        {allowable.length === 0 ? null : !mustChoose ? (
           <>
             <Button
               size="sm"
+              variant={careful ? 'outline' : 'default'}
               data-action="allow"
-              {...singlePress(() => void answer(decision.asks, 'allow'))}
+              {...singlePress((button) =>
+                guarded(true, () => void answer(allowable, 'allow'), button),
+              )}
             >
-              {single ? t('attention.allow') : t('attention.allowAll')}
+              {single
+                ? t('attention.allow')
+                : t(cut > 0 ? 'attention.allowOthers' : 'attention.allowAll')}
             </Button>
             {decision.asks.every((ask) => ask.request.always) && (
               <Button
@@ -345,14 +429,7 @@ function PermissionRow({
         ) : (
           single && <OpenTask task={first.task} />
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          data-action="deny"
-          {...singlePress(() => void answer(decision.asks, 'deny'))}
-        >
-          {single ? t('attention.deny') : t('attention.denyAll')}
-        </Button>
+        {!careful && denial}
         {!single && (
           <Button
             size="sm"
@@ -364,6 +441,7 @@ function PermissionRow({
           </Button>
         )}
       </div>
+      {confirmation}
     </Row>
   );
 }
@@ -586,8 +664,19 @@ function DecisionRow({
           <p className="text-xs text-muted-foreground">
             {t('attention.rule', { name: decision.rule.proposedBy?.name ?? t('rules.colleague') })}
           </p>
-          <p className="font-medium">{texts.writtenOut(decision.rule.title)}</p>
-          <p className="text-sm whitespace-pre-wrap">{texts.writtenOut(decision.rule.text)}</p>
+          {decision.rule.kind === 'sentence' ? (
+            <p className="text-sm">
+              <span className="font-medium">
+                {t(OUTCOME_LABELS[decision.rule.outcome ?? 'ask'])}:{' '}
+              </span>
+              <Quoted text={decision.rule.text} />
+            </p>
+          ) : (
+            <>
+              <p className="font-medium">{texts.writtenOut(decision.rule.title)}</p>
+              <p className="text-sm whitespace-pre-wrap">{texts.writtenOut(decision.rule.text)}</p>
+            </>
+          )}
           <div className="flex gap-2">
             <Button
               size="sm"

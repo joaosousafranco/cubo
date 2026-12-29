@@ -444,6 +444,77 @@ describe('RuleMatching', () => {
       expect(broken).toBeUndefined();
     });
 
+    const other = (input: unknown, extra: object = {}) => ({
+      toolKind: 'other' as const,
+      title: 'Write',
+      paths: ['/work/app/.env'],
+      reviewInput: { title: 'Write', input, ...extra },
+    });
+
+    it.each([
+      ['new text', other({ path: '/work/app/.env', content: 'KEY=1' })],
+      ['text to replace', other({ path: '.env', before: 'a', after: 'b' })],
+      ['a list of changes', other({ edits: [{ path: '.env', new_str: 'x' }] })],
+      ['only a change to show', other({ path: '.env' }, { content: [{ type: 'diff' }] })],
+      ['text the office could not read', other(undefined, { unread: true })],
+      ['text too long to read', other(undefined, { tooLong: true })],
+      ['an empty text to write', other({ path: '.env', content: '' })],
+      ['a switch that deletes', other({ path: '.env', delete: true })],
+      [
+        'a new name for a file it locates too',
+        other({ path: 'a', new_path: '.env' }, { locations: [{ path: 'a' }, { path: '.env' }] }),
+      ],
+      ['text under a file field', other({ file: { path: '.env', content: 'x' } })],
+      ['text in a list of paths', other({ paths: [{ path: '.env', content: 'x' }] })],
+      ['an object as a description', other({ path: '.env', description: { content: 'x' } })],
+      ['a list as a command’s description', other({ path: '.env', command_description: ['x'] })],
+      ['an object as a folder to run in', other({ path: '.env', cwd: { content: 'x' } })],
+      ['a list as a server name', other({ path: '.env', serverName: ['x'] })],
+    ])('holds a path limit for a request of no particular kind with %s', (_, request) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(rules, request, '/work/app');
+
+      // Assert
+      expect(broken?.id).toBe('secrets');
+    });
+
+    it.each([
+      ['new text', other({ path: '.env', content: 'x' })],
+      ['a change to show', other({ path: '.env' }, { content: [{ type: 'diff' }] })],
+    ])('holds a path limit for a request that names no kind, with %s', (_, request) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { ...request, toolKind: undefined },
+        '/work/app',
+      );
+
+      // Assert
+      expect(broken?.id).toBe('secrets');
+    });
+
+    it.each([
+      ['only a path', other({ path: '/work/app/.env' })],
+      ['a path and words about it', other({ path: '.env', description: 'Look', timeout: 5 })],
+      [
+        'a path the request locates too',
+        other('/work/app/.env', { locations: [{ path: '/work/app/.env' }] }),
+      ],
+      ['a list of paths', other({ paths: ['.env', 'a.ts'] })],
+      ['a field with nothing in it', other({ path: '.env', content: null })],
+      ['no kind and only a path', { ...other({ path: '.env' }), toolKind: undefined }],
+      ['no input', other(undefined)],
+      ['no full text', { ...other({}), reviewInput: undefined }],
+      ['another file', { ...other({ text: 'x' }), paths: ['/work/app/a.ts'] }],
+      ['the kind of a read', { ...other({ path: '.env', text: 'x' }), toolKind: 'read' as const }],
+    ])('lets a request with %s pass a path limit', (_, request) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(rules, request, '/work/app');
+
+      // Assert
+      expect(broken).toBeUndefined();
+    });
+
     it('holds a path limit for where a move sends a file', () => {
       // Act
       const broken = models.ruleMatching.brokenLimit(

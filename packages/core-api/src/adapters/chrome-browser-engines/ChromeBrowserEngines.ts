@@ -1,10 +1,18 @@
-import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
-import type { BrowserFrame, BrowserInput } from '../../domain/models/Browser';
+import type {
+  BrowserFrame,
+  BrowserInput,
+  PageBeneath,
+  PageDialog,
+} from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
+import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
+import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
+import { PageSilentFailure } from '../../domain/models/PageSilentFailure';
 import type {
   BrowserEngine,
   BrowserEngines,
@@ -35,10 +43,81 @@ const DEFAULT_WEB_PORTS = [80, 443];
 /** The world the office's own page scripts run in, apart from the page's. */
 const OFFICE_WORLD = 'cubo';
 
+/** The most dialogs kept to tell of: a page that keeps opening them is told of by its latest. */
+const KEPT_DIALOGS = 5;
+
+/**
+ * How long a followed page is waited for as it is attached: one with a dialog already open answers nothing until that
+ * is answered, and a healthy one answers in milliseconds.
+ */
+export const FOLLOWED_PAGE_MS = 3000;
+
+const DIALOGS = ['alert', 'confirm', 'prompt', 'beforeunload'] as const;
+
+/** The node itself; what CSS draws by an element is that element's. */
+const ITS_NODE = `let node = this;
+  while (!(node instanceof Node)) node = node.element;`;
+
+/**
+ * The plain elements a page can give a shadow root of its own, beside its custom elements. Chrome has roots of its own on
+ * others, as <details>, and reading the mode of one of those ends the page. `PageScripts.ts` has its own `SHADOW_HOSTS`,
+ * which differs from this one only by `body`.
+ */
+const SHADOW_HOSTS = [
+  'article',
+  'aside',
+  'blockquote',
+  'body',
+  'div',
+  'footer',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'main',
+  'nav',
+  'p',
+  'section',
+  'span',
+];
+
+/**
+ * Run on a node, in the office's world: whether it is a frame, something a closed shadow root keeps from the page's
+ * scripts, or a drawing of another part of the page.
+ */
+const NODE_KIND = `function () {
+  ${ITS_NODE}
+  // By its local name: an element made under a prefix is called by both.
+  if (['iframe', 'frame', 'fencedframe', 'object', 'embed'].includes(node.localName)) return 'frame';
+  for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+    const { host } = root;
+    // A root of the page's that its host does not give is closed. Chrome's own roots are told apart by their host.
+    const paged = host.localName.includes('-') || ${JSON.stringify(SHADOW_HOSTS)}.includes(host.localName);
+    if (paged && host.shadowRoot !== root) return 'closed';
+  }
+  return node instanceof SVGUseElement ? 'use' : 'seen';
+}`;
+
+/** Run on a node of what a drawing draws: whether a link there is what a click would follow. */
+const DRAWN_LINK = `function () {
+  ${ITS_NODE}
+  for (let root = node.getRootNode(); root instanceof ShadowRoot && root.host.localName === 'use';
+      node = root.host, root = node.getRootNode())
+    for (let each = node; each && each !== root; each = each.parentNode)
+      if (each.localName === 'a') return 'link';
+  return 'none';
+}`;
+
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
 /** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+
+/** Where in the office's world the objects of one look are made, to be let go of together. */
+type Held = { readonly executionContextId: number; readonly objectGroup: string };
 
 /** One page of Chrome, reached on its own DevTools session. */
 class ChromePage implements BrowserPage {
@@ -47,6 +126,16 @@ class ChromePage implements BrowserPage {
   /** The last look for the office's world; the next one waits for it. */
   private looking: Promise<unknown> = Promise.resolve();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
+  private focusHeld = false;
+  /** The dialogs dismissed and not yet told of. */
+  private dismissed: PageDialog[] = [];
+  /** In a followed browser, the dialog open now, and the calls that wait behind it. */
+  private shown: PageDialog | undefined;
+  private readonly behindDialog = new Set<() => void>();
+  /** A followed page that did not answer as it was attached: a dialog open before then holds it. */
+  private unanswering = false;
+  /** How many points were looked at: the objects of each are let go of together. */
+  private looks = 0;
   closing = false;
 
   constructor(
@@ -54,15 +143,89 @@ class ChromePage implements BrowserPage {
     private readonly fields: CdpFields,
     readonly id: string,
     private readonly sessionId: string,
+    /** A page of a followed browser, the person's own: where its focus is stays as they have it. */
+    private readonly followed: boolean,
   ) {}
 
+  /**
+   * A dialog holds its page, and the calls made to it, until it is answered: where the office does not answer, a call
+   * fails at once instead. Turning page logs off is sent all the same, to be done when the page goes on.
+   */
   private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
-    return this.cdp.send(method, params, this.sessionId);
+    if (!this.followed) return this.cdp.send(method, params, this.sessionId);
+    const held = this.shown !== undefined || this.unanswering;
+    // Held with no dialog heard of: the page has only not answered.
+    const unheard = () => (this.shown ? new PageHeldByDialogFailure() : new PageSilentFailure());
+    if (held && method !== 'Runtime.disable') return Promise.resolve(Fail(unheard()));
+    return new Promise((resolve) => {
+      const sent = method.startsWith('Input.') ? 'input' : 'call';
+      const give = () => resolve(Fail(held ? unheard() : new PageHeldByDialogFailure(sent)));
+      if (held) give();
+      else this.behindDialog.add(give);
+      void this.cdp.send(method, params, this.sessionId).then((answer) => {
+        this.behindDialog.delete(give);
+        resolve(answer);
+      });
+    });
+  }
+
+  dialogOpened(params: Fields): void {
+    const type = this.fields.text(params, 'type');
+    const dialog = {
+      kind: DIALOGS.find((kind) => kind === type) ?? 'alert',
+      message: this.fields.text(params, 'message'),
+      dismissed: !this.followed,
+    };
+    if (this.followed) {
+      this.shown = dialog;
+      for (const give of this.behindDialog) give();
+      this.behindDialog.clear();
+      return;
+    }
+    this.dismissed = [...this.dismissed, dialog].slice(-KEPT_DIALOGS);
+    void this.send('Page.handleJavaScriptDialog', { accept: false });
+  }
+
+  dialogClosed(): void {
+    this.shown = undefined;
+  }
+
+  takeDialogs(): readonly PageDialog[] {
+    if (this.followed) return this.shown ? [this.shown] : [];
+    const taken = this.dismissed;
+    this.dismissed = [];
+    return taken;
   }
 
   /** Turns on the page's events. */
   async prepare(): Promise<void> {
-    await this.send('Page.enable');
+    if (!this.followed) {
+      await this.send('Page.enable');
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        this.unanswering = true;
+        resolve();
+      }, FOLLOWED_PAGE_MS);
+    });
+    // Its answer, however late, says the page goes on.
+    const enabling = this.cdp.send('Page.enable', {}, this.sessionId, { patient: true });
+    const answered = enabling.then(() => {
+      clearTimeout(timer);
+      this.unanswering = false;
+    });
+    await Promise.race([answered, silence]);
+  }
+
+  /** Kept on once turned on: turning it off blurs what has the focus, and closes the lists open on it. */
+  async holdFocus(): Promise<Result<void, BrowserFailure>> {
+    if (this.followed || this.focusHeld) return Ok(undefined);
+    const [, failure] = await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    if (failure) return Fail(failure);
+    this.focusHeld = true;
+    return Ok(undefined);
   }
 
   /** A script world was made in the page: the office's own in the main frame, which has the target's id, is kept. */
@@ -186,13 +349,160 @@ class ChromePage implements BrowserPage {
     return failure ? Fail(failure) : this.run(expression, { uniqueContextId });
   }
 
+  async beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>> {
+    const spot = { x: Math.round(x), y: Math.round(y) };
+    const [node, none] = await this.nodeAt(spot, false);
+    if (none) return none.message.startsWith('No node found') ? Ok('nothing') : Fail(none);
+    // A frame of the same site gives the node in it; one from another site gives the frame itself.
+    if (this.fields.text(node, 'frameId') !== this.id) return Ok('frame');
+    return this.kindOf(this.fields.number(node, 'backendNodeId'), spot);
+  }
+
+  private nodeAt(
+    spot: { readonly x: number; readonly y: number },
+    drawn: boolean,
+  ): Promise<Result<Fields, BrowserFailure>> {
+    return this.send('DOM.getNodeForLocation', {
+      ...spot,
+      includeUserAgentShadowDOM: drawn,
+      ignorePointerEventsNone: false,
+    });
+  }
+
+  /** A node the office's world cannot be shown is taken as one no script reads. */
+  private async kindOf(
+    backendNodeId: number,
+    spot: { readonly x: number; readonly y: number },
+  ): Promise<Result<PageBeneath, BrowserFailure>> {
+    const [world, unmade] = await this.createWorld();
+    if (unmade) return Fail(unmade);
+    this.looks += 1;
+    const held = {
+      executionContextId: this.fields.number(world, 'executionContextId'),
+      objectGroup: `cubo-beneath-${this.looks}`,
+    };
+    const kind = await this.readAt(backendNodeId, spot, held);
+    await this.send('Runtime.releaseObjectGroup', { objectGroup: held.objectGroup });
+    return Ok(kind);
+  }
+
+  private async readAt(
+    backendNodeId: number,
+    spot: { readonly x: number; readonly y: number },
+    held: Held,
+  ): Promise<PageBeneath> {
+    const objectId = await this.objectOf(backendNodeId, held);
+    const kind = await this.textOn(objectId, NODE_KIND);
+    if (kind === 'frame') return 'frame';
+    if (kind !== 'seen' && kind !== 'use') return 'closed';
+    if (kind === 'use' && (await this.drawsLink(spot, held))) return 'closed';
+    return (await this.slotted(objectId, this.chain(true), held)) ? 'closed' : 'seen';
+  }
+
+  /** A node as an object of the office's world; none when it cannot be shown to it. */
+  private async objectOf(backendNodeId: number, held: Held): Promise<string> {
+    const [resolved] = await this.send('DOM.resolveNode', { backendNodeId, ...held });
+    return this.fields.text(this.fields.record(resolved ?? {}, 'object'), 'objectId');
+  }
+
+  /** What a function run on an object answers in words; nothing when it cannot be run. */
+  private async textOn(objectId: string, functionDeclaration: string): Promise<string> {
+    if (!objectId) return '';
+    const [answer] = await this.send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration,
+      returnByValue: true,
+    });
+    return this.fields.text(this.fields.record(answer ?? {}, 'result'), 'value');
+  }
+
+  /** What a click on a drawing of another part of the page would follow is inside it, where no script looks. */
+  private async drawsLink(
+    spot: { readonly x: number; readonly y: number },
+    held: Held,
+  ): Promise<boolean> {
+    const [node] = await this.nodeAt(spot, true);
+    const inside = await this.objectOf(this.fields.number(node ?? {}, 'backendNodeId'), held);
+    return (await this.textOn(inside, DRAWN_LINK)) !== 'none';
+  }
+
+  /**
+   * What is run on a node to give it and all above it, through the hosts of its shadow roots, or only to the root it is
+   * in. A page can name a form's fields like anything the form is read with, so each parent is read with the node's own
+   * getter.
+   */
+  private chain(throughHosts: boolean): string {
+    const up = throughHosts ? 'node instanceof ShadowRoot ? node.host : ' : '';
+    return `function () {
+  ${ITS_NODE}
+  const chain = [];
+  while (node) {
+    if (node instanceof Element || node instanceof Text) chain.push(node);
+    node = ${up}Reflect.get(Node.prototype, 'parentNode', node);
+  }
+  return chain;
+}`;
+  }
+
+  /**
+   * Whether a node, or one that holds it, is shown through a slot a closed shadow root keeps: a link, a button or a
+   * label around that slot takes the click, and no script of the page's sees it. Only the browser tells which slot shows
+   * a node. What cannot be looked through counts as kept.
+   */
+  private async slotted(objectId: string, chain: string, held: Held): Promise<boolean> {
+    const [answer] = await this.send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: chain,
+      objectGroup: held.objectGroup,
+    });
+    const listed = this.fields.text(this.fields.record(answer ?? {}, 'result'), 'objectId');
+    const [own] = await this.send('Runtime.getProperties', {
+      objectId: listed,
+      ownProperties: true,
+    });
+    const nodes = this.fields
+      .list(own ?? {}, 'result')
+      .filter((property) => /^\d+$/.test(this.fields.text(property, 'name')))
+      .map((property) => this.fields.text(this.fields.record(property, 'value'), 'objectId'));
+    if (nodes.length === 0) return true;
+    // Asked together: one at a time, a node deep in its page would take far longer.
+    const described = await Promise.all(
+      nodes.map((node) => this.send('DOM.describeNode', { objectId: node })),
+    );
+    for (const [index, [about, undescribed]] of described.entries()) {
+      if (undescribed) return true;
+      // What the node clicked holds itself, text put right in it included, may be shown by a closed root of its own.
+      if (index === 0 && this.hasClosedRoot(about)) return true;
+      const slot = this.fields.record(this.fields.record(about, 'node'), 'assignedSlot');
+      if (Object.keys(slot).length === 0) continue;
+      const shownBy = await this.objectOf(this.fields.number(slot, 'backendNodeId'), held);
+      if ((await this.textOn(shownBy, NODE_KIND)) !== 'seen') return true;
+      // An open root's slot may itself be shown through a closed one.
+      if (await this.slotted(shownBy, this.chain(false), held)) return true;
+    }
+    return false;
+  }
+
+  private hasClosedRoot(described: Fields): boolean {
+    return this.fields
+      .list(this.fields.record(described, 'node'), 'shadowRoots')
+      .some((root) => this.fields.text(root, 'shadowRootType') === 'closed');
+  }
+
+  /** Chrome gives the same world again for one name, until the page is left. */
+  private createWorld(): Promise<Result<Fields, BrowserFailure>> {
+    return this.send('Page.createIsolatedWorld', { frameId: this.id, worldName: OFFICE_WORLD });
+  }
+
   /**
    * The unique id of the office's world, made if it is not there. Chrome tells of worlds only while Runtime is on, which
    * also has it send all the page logs: it is on only for the look, with the logs kept so far discarded.
    */
   private async officeWorld(): Promise<Result<string, BrowserFailure>> {
     this.worlds.clear();
-    await this.send('Runtime.discardConsoleEntries');
+    // A page that does not answer is given its time once, not by each call of the look in turn.
+    const [, stuck] = await this.send('Runtime.discardConsoleEntries');
+    if (stuck && isFailure(PageNotAnsweringFailure)(stuck)) return Fail(stuck);
     const [, deaf] = await this.send('Runtime.enable');
     const found: Result<string, BrowserFailure> = deaf ? Fail(deaf) : await this.madeWorld();
     await this.send('Runtime.disable');
@@ -200,11 +510,7 @@ class ChromePage implements BrowserPage {
   }
 
   private async madeWorld(): Promise<Result<string, BrowserFailure>> {
-    // Chrome gives the same world again for one name, until the page is left.
-    const [world, failure] = await this.send('Page.createIsolatedWorld', {
-      frameId: this.id,
-      worldName: OFFICE_WORLD,
-    });
+    const [world, failure] = await this.createWorld();
     if (failure) return Fail(failure);
     // A world's number may be given to one of the page's own once the page is left; its unique id never is.
     const uniqueContextId = this.worlds.get(this.fields.number(world, 'executionContextId'));
@@ -373,6 +679,7 @@ class ChromeEngine implements BrowserEngine {
       this.fields,
       targetId,
       this.fields.text(attached, 'sessionId'),
+      this.followed,
     );
     this.pages.set(targetId, page);
     await page.prepare();
@@ -454,6 +761,14 @@ class ChromeEngine implements BrowserEngine {
     }
     if (method === 'Page.screencastFrame') {
       this.pageOn(sessionId)?.framed(params);
+      return;
+    }
+    if (method === 'Page.javascriptDialogOpening') {
+      this.pageOn(sessionId)?.dialogOpened(params);
+      return;
+    }
+    if (method === 'Page.javascriptDialogClosed') {
+      this.pageOn(sessionId)?.dialogClosed();
       return;
     }
     if (method === 'Runtime.executionContextCreated') {

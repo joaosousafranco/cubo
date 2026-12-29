@@ -52,6 +52,7 @@ import { PersonCards } from '../../domain/models/PersonCards';
 import { PersonContexts } from '../../domain/models/PersonContexts';
 import { Repeats } from '../../domain/models/Repeats';
 import { Review } from '../../domain/models/Review';
+import { SentenceRules } from '../../domain/models/SentenceRules';
 import { SnapshotSharing } from '../../domain/models/SnapshotSharing';
 import { StartedTasks } from '../../domain/models/StartedTasks';
 import { TaskRoom } from '../../domain/models/TaskRoom';
@@ -173,6 +174,10 @@ export const AppBindings: BindingType<unknown>[] = [
     type: OfficeSelectors,
     dynamicValue: once((context) => new OfficeSelectors(context.get(TaskStates))),
   },
+  {
+    type: SentenceRules,
+    dynamicValue: once((context) => new SentenceRules(context.get(OfficeSelectors))),
+  },
   { type: SnapshotSharing, dynamicValue: once(() => new SnapshotSharing()) },
   {
     type: OfficeStateChanges,
@@ -210,7 +215,12 @@ export const AppBindings: BindingType<unknown>[] = [
   {
     type: Attention,
     dynamicValue: once(
-      (context) => new Attention(context.get(OfficeSelectors), context.get(Review)),
+      (context) =>
+        new Attention(
+          context.get(OfficeSelectors),
+          context.get(Review),
+          context.get(SentenceRules),
+        ),
     ),
   },
   {

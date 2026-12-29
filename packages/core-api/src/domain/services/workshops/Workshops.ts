@@ -364,6 +364,7 @@ export class Workshops {
       unlocated: _unlocated,
       locations: _locations,
       destinations: _destinations,
+      wholeDetail: _wholeDetail,
       ...asked
     } = request;
     // For reading only, as on a task's card: the answer goes back by the option's id.

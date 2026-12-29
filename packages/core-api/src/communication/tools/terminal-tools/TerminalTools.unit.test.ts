@@ -458,8 +458,47 @@ describe('TerminalTools, a screen that cannot be read', () => {
         tool: 'terminal_send_keys',
         input: { folder: SEAT.cwd, tabTitle: 'orders-api', running: true, keys: 'y' },
         unread: true,
+        again: expect.any(Function),
       },
     ]);
+  });
+});
+
+describe('TerminalTools, what a tab shows when it is read again', () => {
+  const sent = async () => {
+    const office = setup();
+    await office.terminals.start('floor-1', MINE);
+    office.ptys.last.print('one');
+    await office.tool('terminal_send_keys').call(CALLER, { tab: 1, keys: 'y' });
+    return office;
+  };
+
+  it('reads the screen as it is now', async () => {
+    // Arrange
+    const { ptys, live } = await sent();
+    ptys.last.print(' two');
+
+    // Act
+    const now = live[0]!.again!();
+
+    // Assert
+    expect(now).toMatchObject({
+      tool: 'terminal_send_keys',
+      input: { screen: 'one two', keys: 'y' },
+    });
+  });
+
+  it('says a tab that is gone could not be read', async () => {
+    // Arrange
+    const { terminals, live } = await sent();
+    terminals.close('tab-1');
+
+    // Act
+    const now = live[0]!.again!();
+
+    // Assert
+    expect(now).toMatchObject({ input: { running: false }, unread: true });
+    expect(now.input).not.toHaveProperty('screen');
   });
 });
 
@@ -537,6 +576,7 @@ describe('TerminalTools, what the rule reviewer is given', () => {
           screen: 'Delete the database? [y/N] ',
           ...parts,
         },
+        again: expect.any(Function),
       },
     ]);
   });

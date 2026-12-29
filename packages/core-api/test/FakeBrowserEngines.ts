@@ -1,7 +1,13 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { BrowserFrame, BrowserInput } from '../src/domain/models/Browser';
+import type {
+  BrowserFrame,
+  BrowserInput,
+  PageBeneath,
+  PageDialog,
+} from '../src/domain/models/Browser';
 import { BrowserFailure } from '../src/domain/models/BrowserFailure';
+import { PageHeldByDialogFailure } from '../src/domain/models/PageHeldByDialogFailure';
 import type {
   BrowserEngine,
   BrowserEngines,
@@ -18,6 +24,13 @@ export class FakeBrowserPage implements BrowserPage {
   answer: ((expression: string) => unknown) | undefined;
   failing: string | undefined;
   closed = false;
+  /** The dialogs the page has to tell of. */
+  dialogs: PageDialog[] = [];
+  /** A dialog nobody here answers is open: no script runs. */
+  held = false;
+  /** What the browser finds at a point, or why it cannot say, and the points it was asked about. */
+  under: PageBeneath | BrowserFailure = 'seen';
+  readonly looked: [number, number][] = [];
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
 
   constructor(
@@ -77,7 +90,22 @@ export class FakeBrowserPage implements BrowserPage {
   private async ran(how: string, expression: string): Promise<Result<unknown, BrowserFailure>> {
     const [, failure] = this.act(`${how} ${expression}`);
     if (failure) return Fail(failure);
+    if (this.held) return Fail(new PageHeldByDialogFailure());
     return Ok(this.answer ? this.answer(expression) : this.evaluated);
+  }
+
+  async holdFocus() {
+    return this.act('holdFocus');
+  }
+
+  async beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>> {
+    this.looked.push([x, y]);
+    this.calls.push(`beneath ${x},${y}`);
+    return this.under instanceof BrowserFailure ? Fail(this.under) : Ok(this.under);
+  }
+
+  takeDialogs(): readonly PageDialog[] {
+    return this.dialogs.splice(0);
   }
 
   async screenshot(): Promise<Result<string, BrowserFailure>> {

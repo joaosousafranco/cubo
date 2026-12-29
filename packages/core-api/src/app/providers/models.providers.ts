@@ -75,6 +75,7 @@ import { Repeat } from '../../domain/models/Repeat';
 import { RepositorySkills } from '../../domain/models/RepositorySkills';
 import { RequestKinds } from '../../domain/models/RequestKinds';
 import { Review } from '../../domain/models/Review';
+import { ReviewRedaction } from '../../domain/models/ReviewRedaction';
 import { Rewind } from '../../domain/models/Rewind';
 import { RuleMatching } from '../../domain/models/RuleMatching';
 import { RuleReviewing } from '../../domain/models/RuleReviewing';
@@ -213,6 +214,7 @@ export const modelsProviders: Provider[] = [
   CommandLine,
   CommandReadings,
   RuleReviewing,
+  ReviewRedaction,
   SettingsRules,
   SkillAdvice,
   SkillFiles,

@@ -6,12 +6,21 @@ import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { FloorRuleLimitFailure } from '../../models/FloorRuleLimitFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { OfficeAddresses } from '../../models/OfficeAddresses';
 import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
-import { BUILT_IN_RULES, MAX_RULES, type Rule, SECURITY_RULES } from '../../models/Rule';
+import { OfficeRuleLimitFailure } from '../../models/OfficeRuleLimitFailure';
+import {
+  BUILT_IN_RULES,
+  MAX_RULES,
+  MAX_SENTENCE_RULES_PER_FLOOR,
+  type Rule,
+  SECURITY_RULES,
+} from '../../models/Rule';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
+import { SentenceMarksFailure } from '../../models/SentenceMarksFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import { RulesService } from './RulesService';
@@ -91,7 +100,7 @@ async function enforcing(rules: Rule[] = []) {
   return { repository, service };
 }
 
-const TOO_MANY = new InvalidRuleFailure('A floor has at most 50 rules in your own words.');
+const TOO_MANY = new FloorRuleLimitFailure(MAX_SENTENCE_RULES_PER_FLOOR);
 
 describe('RulesService.brokenByLine', () => {
   const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
@@ -614,8 +623,63 @@ describe('RulesService', () => {
         new FloorNotFoundFailure('nope'),
         storage,
         new InvalidRuleFailure("A rule's title has 1 to 80 characters."),
-        new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
+        new OfficeRuleLimitFailure(MAX_RULES),
       ]);
+    });
+  });
+
+  describe('a sentence holding characters that turn text around', () => {
+    const hidden = 'Ask me before anything is published, whatever it is called, \u202Eyllaer';
+
+    it('is refused as about the sentence, past where its title is cut too', async () => {
+      // Arrange
+      const { service } = await enforcing();
+
+      // Act
+      const [, failure] = await service.add({
+        kind: 'sentence',
+        title: '',
+        text: `${'x'.repeat(100)} ${hidden}`,
+        outcome: 'ask',
+      });
+
+      // Assert
+      expect(failure).toEqual(new SentenceMarksFailure());
+    });
+
+    it('is refused as a new sentence of a rule, and left alone on one that already has it', async () => {
+      // Arrange
+      const rule = { kind: 'sentence', outcome: 'ask' } as const;
+      const { service } = await enforcing([
+        aRule({ ...rule, id: 'old', title: 'Old one', text: hidden }),
+        aRule({ ...rule, id: 'plain', title: 'Plain', text: 'Ask me before publishing' }),
+      ]);
+
+      // Act
+      const [, rewritten] = service.update('plain', { text: hidden });
+      const [, switched] = service.update('old', { off: true });
+
+      // Assert
+      expect({ rewritten, switched }).toEqual({
+        rewritten: new SentenceMarksFailure(),
+        switched: undefined,
+      });
+    });
+
+    it('takes a sentence over several lines', async () => {
+      // Arrange
+      const { service } = await enforcing();
+
+      // Act
+      const [, failure] = await service.add({
+        kind: 'sentence',
+        title: '',
+        text: 'Ask me before anything\nis published',
+        outcome: 'ask',
+      });
+
+      // Assert
+      expect(failure).toBeUndefined();
     });
   });
 
@@ -779,6 +843,21 @@ describe('RulesService', () => {
   });
 
   describe('rules written as sentences, before the office checks them', () => {
+    it('says it does not check them, and gives no task one, so a kept one is not in force', async () => {
+      // Arrange
+      const { service } = setup([aSentence({ id: 'on' })]);
+      await service.load();
+
+      // Act
+      const given = service.sentenceRulesFor({
+        floorId: 'floor-1',
+        agentTypeId: 'software-engineer',
+      });
+
+      // Assert
+      expect({ checks: service.checksSentences(), given }).toEqual({ checks: false, given: [] });
+    });
+
     const unchecked = new InvalidRuleFailure(
       'The office can’t check rules written in your own words yet, so it doesn’t save them.',
     );
@@ -817,6 +896,17 @@ describe('RulesService', () => {
   });
 
   describe('rules written as sentences', () => {
+    it('says it checks them', async () => {
+      // Arrange
+      const { service } = await enforcing();
+
+      // Act
+      const checks = service.checksSentences();
+
+      // Assert
+      expect(checks).toBe(true);
+    });
+
     it('keeps the outcome of a rule it adds and changes', async () => {
       // Arrange
       const { service, repository } = await enforcing();

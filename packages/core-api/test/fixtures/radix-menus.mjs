@@ -1,9 +1,9 @@
 /**
- * The real Radix Select and modal DropdownMenu the console uses, each as a page's button that opens on the press. Built
- * into one script for the Chrome tests; `location.hash` says which to show.
+ * The real Radix Select and modal DropdownMenu the console uses, each as a page's button that opens on the press, and
+ * fields React controls. Built into one script for the Chrome tests; `location.hash` says which to show.
  */
 import { DropdownMenu, Select } from 'radix-ui';
-import { createElement as h } from 'react';
+import { createElement as h, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 const select = () =>
@@ -44,5 +44,22 @@ const menu = () =>
     ),
   );
 
+/** A text field and a date field whose values are React's own: what the page shows is what React was told. */
+const Fields = () => {
+  const [name, setName] = useState('old');
+  const [day, setDay] = useState('');
+  const field = (label, type, value, set) =>
+    h('input', { 'aria-label': label, type, value, onChange: (event) => set(event.target.value) });
+  return h(
+    'main',
+    null,
+    field('Name', 'text', name, setName),
+    field('Day', 'date', day, setDay),
+    h('p', null, `name=<${name}> day=<${day}>`),
+  );
+};
+
+const PARTS = { '#select': select, '#fields': () => h(Fields) };
+
 // Straight into the body: what a modal menu hides from screen readers then includes its own button.
-createRoot(document.body).render(location.hash === '#select' ? select() : menu());
+createRoot(document.body).render((PARTS[location.hash] ?? menu)());

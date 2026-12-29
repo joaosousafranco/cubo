@@ -864,6 +864,27 @@ describe('NewTaskDialog checks', () => {
 });
 
 describe('SettingsDialog', () => {
+  it.each([
+    ['says', { sentenceRules: true as const }, 'It also checks your rules in your own words.'],
+    ['does not say', {}, undefined],
+  ])(
+    'under who the office asks through, %s that it checks rules in your own words',
+    async (_, inForce, said) => {
+      // Arrange
+      const snapshot = aSnapshot(inForce);
+
+      // Act
+      renderWithOffice(<Open request={{ kind: 'settings' }} />, { snapshot });
+      await screen.findByRole('dialog', { name: 'Office settings' });
+
+      // Assert
+      expect(screen.queryByText(/rules in your own words/)?.textContent).toBe(
+        said &&
+          `The harness the office uses to pick the agent type for a task, name it and seat new hires. It only answers; it never changes anything. ${said}`,
+      );
+    },
+  );
+
   it('starts a task that waits for the user when they switch off finishing on its own, or the office does', async () => {
     // Arrange
     const snapshot = aSnapshot({ settings: { ...aSnapshot().settings, finishOnItsOwn: false } });

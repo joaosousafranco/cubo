@@ -11,6 +11,14 @@ const MIN_SECRET = 8;
 const WEB_TOKENS = 'web-tokens';
 type Shape = RegExp | MixedRunShape | typeof WEB_TOKENS;
 
+/** Tokens known by how they start, as long as the real ones. */
+const PREFIXED_TOKENS: readonly Shape[] = [
+  /\bnpm_[A-Za-z0-9]{36,}/g,
+  /\bglpat-[A-Za-z0-9_-]{20,}/g,
+  /\bAIza[0-9A-Za-z_-]{35,}/g,
+  /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g,
+];
+
 const SHAPES: readonly Shape[] = [
   /\bBearer(?:\s|\\[tnr])+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bAuthorization\s*:\s*Basic(?:\s|\\[tnr])+[A-Za-z0-9+/=._~-]{4,}/gi,
@@ -22,15 +30,27 @@ const SHAPES: readonly Shape[] = [
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bev[sk]_[A-Za-z0-9_-]+/g,
+  ...PREFIXED_TOKENS,
 ];
+
+/** Between two lines of a key: white space, or a line end as it is written inside a text. */
+const LINE_END = String.raw`(?:\s|\\{1,8}[rn])+`;
+const KEY_CHARS = '[A-Za-z0-9+/=]';
+const KEY_LINES = `(?:${LINE_END}${KEY_CHARS}{40,})+(?:${LINE_END}${KEY_CHARS}{1,39})?`;
+const KEY_MARKER = '[A-Z ]{0,40}PRIVATE KEY-----';
 
 /**
  * Shapes that end where the secret does, for text that must keep all the rest: none reads on to the end of a line. Each
- * is as long and as mixed as the real thing, so the name of a folder or a target is not taken for one. A key block
- * counts only whole, with lines of key between its two ends.
+ * is as long and as mixed as the real thing, so the name of a folder or a target is not taken for one. A private key
+ * counts by its lines, with either end of its block beside them: one cut short is still a key.
  */
 const FIXED_SHAPES: readonly Shape[] = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s+[A-Za-z0-9+/=]{40,})+(?:\s+[A-Za-z0-9+/=]{1,39})?\s+-----END [A-Z ]*PRIVATE KEY-----/g,
+  new RegExp(`-----BEGIN ${KEY_MARKER}${KEY_LINES}(?:${LINE_END}-----END ${KEY_MARKER})?`, 'g'),
+  // The start was cut: looked for only where a run of key characters starts, so a long one is read once.
+  new RegExp(
+    String.raw`(?:(?<!${KEY_CHARS})|(?<=\\[rn]))(?:${KEY_CHARS}{40,}${LINE_END})+(?:${KEY_CHARS}{1,39}${LINE_END})?-----END ${KEY_MARKER}`,
+    'g',
+  ),
   /\bBearer\s+(?=[A-Za-z._+=-]*\d)[A-Za-z0-9][A-Za-z0-9._+=-]{19,}/gi,
   /\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}/gi,
   WEB_TOKENS,
@@ -41,6 +61,14 @@ const FIXED_SHAPES: readonly Shape[] = [
   new MixedRunShape(/\bgithub_pat_([A-Za-z0-9_]{36,})/g, [/\d/, /[A-Z]/]),
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   new MixedRunShape(/\bxox[abprs]-([A-Za-z0-9-]{20,})/g, [/\d/]),
+  ...PREFIXED_TOKENS,
+  /\bhf_[A-Za-z0-9]{34,}/g,
+  /\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{40,}/g,
+  /\bxapp-\d-[A-Z0-9]{8,}-\d{8,}-[A-Za-z0-9]{32,}/g,
+  /\bdckr_pat_[A-Za-z0-9_-]{27,}/g,
+  /\bpypi-[A-Za-z0-9_-]{50,}/g,
+  // A chat webhook's address is its own secret: only its path is hidden, so where it posts is still read.
+  /(?<=\bhooks\.slack\.com\/(?:services|workflows|triggers)\/)[A-Za-z0-9_/-]{20,}/g,
   // The office's own event secrets and signing keys: 32 random bytes.
   /\bev[sk]_[A-Za-z0-9_-]{43,}/g,
 ];
@@ -110,6 +138,14 @@ export class PayloadSecrets {
     for (const secret of this.worthHiding(officeSecrets))
       result = result.split(secret).join(HIDDEN);
     return this.hideShapes(result, FIXED_SHAPES, () => HIDDEN);
+  }
+
+  /** Whether a name is like a password's, a token's or a key's. */
+  namesASecret(name: string): boolean {
+    return (
+      SECRET_KEY.test(name) ||
+      [...name.matchAll(KEY_WORDS)].some(([word]) => SECRET_WORDS.has(word.toLowerCase()))
+    );
   }
 
   private hideShapes(text: string, shapes: readonly Shape[], mark: () => string): string {
@@ -186,7 +222,7 @@ export class PayloadSecrets {
     let result = '';
     let cursor = 0;
     for (const key of text.matchAll(KEYED)) {
-      if (key.index < cursor || !this.isSecretKey(String(key[1]))) continue;
+      if (key.index < cursor || !this.namesASecret(String(key[1]))) continue;
       const start = key.index + key[0].length;
       const value = this.valueAt(
         text,
@@ -213,13 +249,6 @@ export class PayloadSecrets {
     } catch {
       return false;
     }
-  }
-
-  private isSecretKey(name: string): boolean {
-    return (
-      SECRET_KEY.test(name) ||
-      [...name.matchAll(KEY_WORDS)].some(([word]) => SECRET_WORDS.has(word.toLowerCase()))
-    );
   }
 
   /** The hidden mark, in the quotes of the JSON value it stands for, so that JSON stays JSON. */

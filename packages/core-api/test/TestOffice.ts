@@ -35,6 +35,7 @@ import type { PermissionRequest, Task } from '../src/domain/models/Task';
 import { TestedInstalls } from '../src/domain/models/TestedInstalls';
 import { ToolCatalogue } from '../src/domain/models/ToolCatalogue';
 import type { ToolProposal } from '../src/domain/models/ToolProposal';
+import { UncheckedRequests } from '../src/domain/models/UncheckedRequests';
 import type { FloorGit } from '../src/domain/models/Worktree';
 import type { AccountDetails } from '../src/domain/ports/AccountDetails';
 import type { AppCommands } from '../src/domain/ports/AppCommands';
@@ -83,6 +84,7 @@ import { PermissionDesk } from '../src/domain/services/permission-desk/Permissio
 import { PlaybookLibrary } from '../src/domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../src/domain/services/playbook-runner/PlaybookRunner';
 import { ReviewDesk } from '../src/domain/services/review-desk/ReviewDesk';
+import { RuleReviewer } from '../src/domain/services/rule-reviewer/RuleReviewer';
 import { RulesService } from '../src/domain/services/rules-service/RulesService';
 import { ChatContexts } from '../src/domain/services/session-contexts/ChatContexts';
 import { WorkshopContexts } from '../src/domain/services/session-contexts/WorkshopContexts';
@@ -270,25 +272,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     events,
     clock,
   );
-  const permissions = new PermissionDesk(
-    journal,
-    clock,
-    agentTypes,
-    acting,
-    rules,
-    models.permissionPolicy,
-    models.taskLifecycle,
-    specChanges,
-    addresses,
-    ids,
-    // The desk and the lead each need the other: the desk reaches the lead once it is built below.
-    mock<FloorLead>({
-      answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
-    }),
-    new WrittenOutTexts(),
-    models.exactRequests,
-    models.requestKinds,
-  );
   const usageStore = new InMemoryUsageStore();
   const usage = new UsageLedger(usageStore, clock, events, models.usageEntries, models.usageReport);
   const skillRecords = new InMemoryRepository<Skill>(options.skills ?? []);
@@ -328,6 +311,41 @@ export function testOffice(options: TestOfficeOptions = {}) {
     folderInspector,
     new FixedClock(),
     models.harnessRules,
+  );
+  const officeSecrets = new FixedOfficeSecrets();
+  const permissions = new PermissionDesk(
+    journal,
+    clock,
+    agentTypes,
+    acting,
+    rules,
+    models.permissionPolicy,
+    models.taskLifecycle,
+    specChanges,
+    addresses,
+    ids,
+    // The desk and the lead each need the other: the desk reaches the lead once it is built below.
+    mock<FloorLead>({
+      answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
+    }),
+    new WrittenOutTexts(),
+    models.exactRequests,
+    models.requestKinds,
+    new RuleReviewer(
+      rules,
+      models.ruleReviewing,
+      oracle,
+      settingsProvider,
+      officeSecrets,
+      new ReadableDigest(),
+      ids,
+      clock,
+      usage,
+      journal,
+      models.taskLifecycle,
+    ),
+    new UncheckedRequests(models.browser),
+    harnesses,
   );
   const leadRecords = new InMemoryRepository<LeadEntry>();
   const grants = new CountingToolGrants();
@@ -610,6 +628,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     dataFolder,
     models.appRules,
     rules,
+    new WrittenOutTexts(),
   );
   const designRecords = new InMemoryRepository<Design>(options.designs ?? []);
   const designs = new DesignStudio(
@@ -650,7 +669,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const eventLogRecords = new InMemoryRepository<EventLog>();
   const eventRateLimits = new EventRateLimits(clock);
   const eventSecrets = new NodeEventSecrets();
-  const officeSecrets = new FixedOfficeSecrets();
   const eventHistory = new EventHistory(
     eventLogRecords,
     models.eventLogs,

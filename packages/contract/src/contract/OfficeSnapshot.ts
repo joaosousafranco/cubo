@@ -332,6 +332,8 @@ export type PermissionRequestView = {
   readonly pageUnread?: true;
   /** How many more characters the whole text has than the one here. */
   readonly detailCut?: number;
+  /** Where in `detail` the left-out characters were, when they are not its end. */
+  readonly detailCutAt?: number;
   /** Part of what it would do could not be read, so it is not all here. */
   readonly partlyUnread?: true;
   /** A typed rule has the card's title, and does not cover it: the agent asked under another one. */
@@ -655,6 +657,11 @@ export type OfficeSnapshot = {
    * itself, or offers to.
    */
   readonly buildId?: string;
+  /**
+   * The office checks requests against rules written as sentences, so the console shows them and what the rule reviewer
+   * said. Left out, they are not in force.
+   */
+  readonly sentenceRules?: true;
   /** The office's connections, oldest first; never their sign-ins. */
   readonly connectors: readonly ConnectorView[];
   /** Where programs on this computer post events for the office, oldest first; never their secrets. */

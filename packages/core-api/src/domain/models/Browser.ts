@@ -71,20 +71,37 @@ export type BrowserInput =
     }
   | { readonly kind: 'text'; readonly text: string };
 
+/**
+ * What the browser itself finds at a point of a page, closed shadow roots and frames included, which no script of the
+ * page's sees into: what a script reads there too, something inside a closed shadow root, a frame or what is in one, or
+ * nothing.
+ */
+export type PageBeneath = 'seen' | 'closed' | 'frame' | 'nothing';
+
+/** A dialog a page opened: alert, confirm, prompt, or the question before a page is left. */
+export type PageDialog = {
+  readonly kind: 'alert' | 'confirm' | 'prompt' | 'beforeunload';
+  /** The page's own words; empty before a page is left. */
+  readonly message: string;
+  /** The office dismissed it; otherwise it is open, left to whoever drives the browser. */
+  readonly dismissed: boolean;
+};
+
 /** Where a new tab goes when no address is given. */
 export const BLANK_PAGE = 'about:blank';
 
 /** Reads an address typed into a floor's browser as a browser would. */
 @Injectable()
 export class Browser {
-  /**
-   * An address as the reader typed it, as a browser would take it: `example.com` gets https, `localhost:3000` http, and
-   * words that are not an address are searched for.
-   */
+  /** Whether what was typed is searched for, not gone to. */
   searches(typed: string): boolean {
     return this.addressOf(typed) === this.searchFor(typed.trim());
   }
 
+  /**
+   * An address as the reader typed it, as a browser would take it: `example.com` gets https, `localhost:3000` http, and
+   * words that are not an address are searched for.
+   */
   addressOf(typed: string): string {
     const text = typed.trim();
     if (!text) return BLANK_PAGE;

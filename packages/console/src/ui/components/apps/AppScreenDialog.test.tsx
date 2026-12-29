@@ -15,7 +15,9 @@ import { useThemeEnvironment } from '../../theme/ThemeContext';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { DEFAULT_DOCK, readDock } from '../dock/DockState';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { error: vi.fn(), dismiss: vi.fn(), getToasts: () => [] },
+}));
 
 function Open({ appId }: { appId: string }) {
   const { openDialog } = useDialogs();
@@ -359,9 +361,10 @@ describe('AppScreenDialog', () => {
         input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', input: longest },
       },
     ]);
+    const ownKey = expect.objectContaining({ id: expect.stringMatching(/^app-input:app-1:\d+$/) });
     expect(vi.mocked(toast.error).mock.calls).toEqual([
-      ['“Refresh” did not run: the page gave it more than 200 characters.'],
-      ['“Refresh” did not run: the page gave it control characters.'],
+      ['“Refresh” did not run: the page gave it more than 200 characters.', ownKey],
+      ['“Refresh” did not run: the page gave it control characters.', ownKey],
     ]);
   });
 
