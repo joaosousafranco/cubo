@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-29 · published · Series post 1 (a marketing team in Cubo runs this launch) on LinkedIn and as an Instagram Reel, at about 18:15 instead of 09:00 because the morning run was interrupted; first comment with the repo link added on LinkedIn
+- 2026-12-29 · metrics · Daily snapshot: 7 stars, 117 unique visitors and 398 views in 14 days, 785 downloads; LinkedIn still the top referrer; launch post 784 impressions, 333 video views; Reel 47 views. No new comments on LinkedIn, Instagram or the Reddit comment
 - 2026-12-28 · decided · awesome-claude-code submission skipped by the maintainer (the list requires a human to file it); draft marked rejected, reminders stopped
 - 2026-12-28 · metrics · Daily snapshot: 7 stars, 108 unique visitors and 402 views in 14 days, 677 downloads (up 163, most likely the new releases' assets); LinkedIn still the top referrer (12 uniques); launch post 753 impressions, 305 video views, 33 engagements, 2 followers gained; Reel 45 views. No new comments on LinkedIn, Instagram or the Reddit comment
 - 2026-12-27 · metrics · Daily snapshot: 7 stars, 103 unique visitors and 390 views in 14 days, 514 downloads; LinkedIn is now the top referrer (11 uniques); launch post 726 impressions, 288 video views, 33 engagements, 2 reposts; Reel 44 views. No new comments on LinkedIn, Instagram or the Reddit comment; all 5 comments by others answered and liked. LinkedIn still counts 12 comments with 11 shown
@@ -75,6 +77,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Published
 
+- 2026-12-29 · Instagram (Reel) · https://www.instagram.com/reel/DhildjQIhu7/ · drafts/2026-12-29-instagram-series-01-marketing-team.md
+- 2026-12-29 · LinkedIn · https://www.linkedin.com/feed/update/urn:li:activity:7543725182713098240/ · drafts/2026-12-29-linkedin-series-01-marketing-team.md
 - 2026-12-24 · Reddit r/ClaudeAI (weekly showcase thread comment) · https://www.reddit.com/r/ClaudeAI/comments/1ys5bg5/show_us_what_youve_created_with_claude/19ukyn2plab8g/ · text in the Activity entry; moderators' answer to the modmail: "We are going with the bot's determination for your post. Feel free to comment in the relevant megathread."
 - 2026-12-23 · GitHub PR agentclientprotocol · https://github.com/agentclientprotocol/agent-client-protocol/pull/3189 · drafts/2027-01-06-acp-clients-directory-pr.md · merged 2026-12-23
 - 2026-12-23 · Instagram (Reel) · https://www.instagram.com/reel/DhS2gbjI0zs/ · drafts/2026-12-23-instagram-launch-reel-repost.md
