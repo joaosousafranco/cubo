@@ -71,6 +71,8 @@ class FakeHost implements FrameHost {
   }
 }
 
+const NOT_REGISTERED = new BrowserFailure('A frame of the page could not be held.');
+
 const holding = (host: FakeHost, scripts = SCRIPTS) =>
   new ChromeFrameHold(new CdpFields(), host, scripts);
 
@@ -163,6 +165,117 @@ describe('ChromeFrameHold', () => {
       'main',
       'fresh',
     ]);
+  });
+
+  it.each<[string, boolean, string[], object]>([
+    [
+      'a followed browser turns the frame’s page events on, then runs the script at once too',
+      true,
+      ['Page.enable', 'Page.addScriptToEvaluateOnNewDocument'],
+      { source: 'OTHER', worldName: 'cubo', runImmediately: true },
+    ],
+    [
+      'a browser the office started only registers the script',
+      false,
+      ['Page.addScriptToEvaluateOnNewDocument'],
+      { source: 'OTHER', worldName: 'cubo' },
+    ],
+  ])('for a frame that attaches, %s', async (_case, followed, methods, params) => {
+    // Arrange
+    const host = new FakeHost();
+    host.followed = followed;
+
+    // Act
+    await holding(host).join('fresh');
+
+    // Assert
+    expect([
+      host.sent.map(({ method }) => method),
+      host.of('Page.addScriptToEvaluateOnNewDocument')[0]?.params,
+    ]).toEqual([methods, params]);
+  });
+
+  it('does not wait for the page events of a frame before it registers', async () => {
+    // Arrange
+    const host = new FakeHost();
+    host.followed = true;
+    host.reply = ({ method }) => (method === 'Page.enable' ? 'never' : undefined);
+
+    // Act
+    await holding(host).join('fresh');
+
+    // Assert
+    expect(host.of('Page.addScriptToEvaluateOnNewDocument')).toHaveLength(1);
+  });
+
+  it.each([3, 4])(
+    'holds frames %i sites deep, each attached as the one above it is',
+    async (depth) => {
+      // Arrange: each look reaches one site further.
+      const host = new FakeHost();
+      host.followed = true;
+      host.reply = ({ method, params, sessionId }) => {
+        const level = Number(sessionId.replace('level-', '')) || 0;
+        if (method === 'Target.setAutoAttach' && params.autoAttach === true && level < depth)
+          host.trees[`level-${level + 1}`] ??= [{ id: `frame-${level + 1}`, parentId: 'page' }];
+        return undefined;
+      };
+
+      // Act
+      const [, failure] = await holding(host).arm();
+
+      // Assert
+      expect([failure, host.ran().at(-1)]).toEqual([
+        undefined,
+        `level-${depth} world-frame-${depth} OTHER`,
+      ]);
+    },
+  );
+
+  it('stops looking for deeper frames once its time is up', async () => {
+    // Arrange: a page that attaches another frame at every look.
+    vi.useFakeTimers();
+    const host = new FakeHost();
+    let looks = 0;
+    host.send = async function (method: string, params: Fields, sessionId: string) {
+      if (method === 'Page.getFrameTree' && sessionId === 'main') {
+        this.trees[`more-${++looks}`] = [{ id: `more-${looks}`, parentId: 'page' }];
+        await new Promise((resolve) => setTimeout(resolve, ARM_LIMIT_MS / 4));
+      }
+      return FakeHost.prototype.send.call(this, method, params, sessionId);
+    };
+    const arming = holding(host).arm();
+    // As long again for the release, which looks at the frames too.
+    await vi.advanceTimersByTimeAsync(ARM_LIMIT_MS * 2);
+    const [, failure] = await arming;
+    const settled = looks;
+
+    // Act
+    await vi.advanceTimersByTimeAsync(ARM_LIMIT_MS);
+
+    // Assert
+    expect([failure, looks]).toEqual([new PageNotAnsweringFailure(), settled]);
+  });
+
+  it.each<[string, boolean, BrowserFailure | undefined]>([
+    ['refuses the hold, when the frame is still attached', false, NOT_REGISTERED],
+    ['does not count, when the frame has gone', true, undefined],
+  ])('a script for new documents that was not registered %s', async (_case, gone, expected) => {
+    // Arrange
+    const host = new FakeHost();
+    host.trees = { main: [{ id: 'page' }], apart: [{ id: 'other-site', parentId: 'page' }] };
+    host.reply = ({ method, sessionId }) => {
+      if (method !== 'Page.addScriptToEvaluateOnNewDocument' || sessionId !== 'apart')
+        return undefined;
+      if (gone) delete host.trees.apart;
+      return Fail(new BrowserFailure('no'));
+    };
+
+    // Act
+    const [, failure] = await holding(host).arm();
+
+    // Assert
+    expect(failure).toEqual(expected);
   });
 
   it('gives the frames inside the approved frame, and theirs, their own script', async () => {
@@ -322,13 +435,11 @@ describe('ChromeFrameHold', () => {
   });
 
   it('releases once, whatever Chrome would not do for the hold', async () => {
-    // Arrange: neither a script for new documents nor a frame’s element is to be had.
+    // Arrange: a frame’s element is not to be had.
     const host = new FakeHost();
     host.trees = { main: [{ id: 'page', children: [{ id: 'child', parentId: 'page' }] }] };
     host.reply = ({ method }) =>
-      method === 'Page.addScriptToEvaluateOnNewDocument' || method === 'DOM.getFrameOwner'
-        ? Fail(new BrowserFailure('no'))
-        : undefined;
+      method === 'DOM.getFrameOwner' ? Fail(new BrowserFailure('no')) : undefined;
     const [held] = await holding(host, {
       ...SCRIPTS,
       within: { owner: 'OWNS', script: 'WITHIN' },
@@ -343,7 +454,7 @@ describe('ChromeFrameHold', () => {
     expect([
       armed,
       host.of('Page.removeScriptToEvaluateOnNewDocument').map((c) => c.params),
-    ]).toEqual([['main world-page TOP', 'main world-child OTHER'], [{ identifier: '' }]]);
+    ]).toEqual([['main world-page TOP', 'main world-child OTHER'], [{ identifier: 'script-1' }]]);
   });
 
   it('gives a frame that does not answer a limited time, then fails and releases', async () => {

@@ -43,6 +43,8 @@ type Send = FrameHost['send'];
 export class ChromeFrameHold {
   /** The script registered for new documents, by session. */
   private readonly registered = new Map<string, string>();
+  /** The sessions that did not take the script for new documents. */
+  private readonly unregistered = new Set<string>();
   private over = false;
 
   constructor(
@@ -65,11 +67,20 @@ export class ChromeFrameHold {
     if (this.over) return;
     // Kept at once, so the same session is not registered again while Chrome answers.
     this.registered.set(sessionId, '');
-    const [added] = await this.host.send(
+    // In a followed browser a frame's document may load before the script is registered. With the page's events on, the
+    // script reaches the documents made from here on, and runs at once in the one there is. Not waited for: Chrome takes
+    // a session's calls in the order they are made.
+    if (this.host.followed) void this.host.send('Page.enable', {}, sessionId);
+    const [added, failure] = await this.host.send(
       'Page.addScriptToEvaluateOnNewDocument',
-      { source: this.scripts.other, worldName: OFFICE_WORLD },
+      {
+        source: this.scripts.other,
+        worldName: OFFICE_WORLD,
+        ...(this.host.followed ? { runImmediately: true } : {}),
+      },
       sessionId,
     );
+    if (failure) this.unregistered.add(sessionId);
     const identifier = this.fields.text(added ?? {}, 'identifier');
     this.registered.set(sessionId, identifier);
     // Answered once released: taken back here, for the release has gone by.
@@ -88,12 +99,24 @@ export class ChromeFrameHold {
     const refused = new Map<string, BrowserFailure>();
     let listed: Frame[] = [];
     // Listed again after: a frame made meanwhile has the script for new documents, not yet what the main frame does.
-    for (let pass = 0; pass < 2; pass += 1) listed = await this.sweep(held, within, refused);
+    // And again while frames of further sites attach, each only once the one above it has, until time is up.
+    let attached = 0;
+    for (
+      let pass = 0;
+      pass < 2 || (!this.over && this.host.sessions().length > attached);
+      pass += 1
+    ) {
+      attached = this.host.sessions().length;
+      listed = await this.sweep(held, within, refused);
+    }
     if (!held.has(this.host.pageId))
       return Fail(
         refused.get(this.host.pageId) ?? new BrowserFailure('The page changed while it was held.'),
       );
     if (listed.some(({ id }) => !held.has(id)) && (await this.leftUnheld(held, within, listed)))
+      return Fail(UNHELD);
+    // One that has gone since needs no script.
+    if (this.host.sessions().some((sessionId) => this.unregistered.has(sessionId)))
       return Fail(UNHELD);
     await this.closed(this.arming);
     return Ok(undefined);

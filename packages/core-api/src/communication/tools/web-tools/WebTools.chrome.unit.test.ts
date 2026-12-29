@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { build } from 'vite';
+import { z } from 'zod';
 import { aFloor } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { listeningOffice } from '../../../../test/ListeningOffice';
@@ -207,7 +208,9 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     // Every test starts with the file's one tab, however the one before it ended.
-    for (const extra of browsers.list('floor-1').slice(1)) await browsers.close(extra.id);
+    // A followed browser's pages are its owner's, and go when it is let go of.
+    for (const extra of browsers.list('floor-1').slice(1))
+      if (!extra.from) await browsers.close(extra.id);
     const missed = unrun;
     unrun = undefined;
     expect(missed, 'the script meant to run before the act').toBeUndefined();
@@ -2509,6 +2512,338 @@ addEventListener('keydown', (event) => { heard += 1; event.stopImmediatePropagat
         expect.stringMatching(/(x was not pressed|Sent x, but)/),
         '',
       ]);
+    });
+
+    describe('in a followed browser', () => {
+      let launch: { readonly endpoint: string; stop(): void; readonly exited: Promise<unknown> };
+      let tab: { readonly id: string; readonly number: number };
+
+      /** A frame’s page that takes the focus once it has loaded, and tells the top page what reaches it. */
+      const LEAF = `<div id="ed" contenteditable>x</div><button id="k" onclick="top.postMessage('reached', '*')">k</button>
+<script>
+ed.addEventListener('input', () => top.postMessage('reached', '*'));
+onmessage = ({ data }) => data === 'ping' && top.postMessage('pong', '*');
+onload = () => {
+  focus();
+  (location.search === '?key' ? k : ed).focus();
+  top.postMessage('ready', '*');
+};
+</script>`;
+
+      /** A frame’s page that loads another document, or a frame, when told to. */
+      const IDLE = `<body><script>
+let made;
+onmessage = ({ data }) => {
+  const [what, to] = data.split(' ');
+  if (what === 'go') location = to;
+  if (what === 'add') document.body.append(Object.assign(document.createElement('iframe'), { src: to }));
+  if (what === 'still') {
+    made = document.createElement('iframe');
+    made.sandbox = 'allow-same-origin';
+    made.srcdoc = '<div id=x contenteditable>x</div>';
+    made.onload = () => {
+      focus();
+      made.contentWindow.focus();
+      made.contentDocument.getElementById('x').focus();
+      top.postMessage('ready', '*');
+    };
+    document.body.append(made);
+  }
+  if (what === 'ping') {
+    const x = made.contentDocument.getElementById('x');
+    // Text changes what it holds, and Enter adds a line to it.
+    if (x.innerHTML !== 'x') top.postMessage('reached', '*');
+    top.postMessage('pong', '*');
+  }
+};
+</script>`;
+
+      const SITE = `<p id="out"></p><script>
+onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
+</script>`;
+
+      /** A third name of the local server is a third site. */
+      const at = (site: string, path: string) => `http://${site}:${port}${path}`;
+
+      const inTab = async (script: string) => (await browsers.evaluate(tab.id, script))[0];
+
+      const openThere = async (html: string) => {
+        served.set('/page', `<title>Keys</title>${html}`);
+        await call('web_go', { url: here('/page'), tab: tab.number });
+        await call('web_snapshot', { tab: tab.number });
+      };
+
+      /** Runs `script` in the followed page just before the first key or text is sent. */
+      const asSent = (script: string) => {
+        const input = browsers.input.bind(browsers);
+        let pending = true;
+        vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
+          if (pending && (sent.kind === 'text' || sent.kind === 'key')) {
+            pending = false;
+            await inTab(script);
+          }
+          return input(id, sent);
+        });
+      };
+
+      beforeAll(async () => {
+        served.set('/leaf', LEAF);
+        served.set('/idle', IDLE);
+        const processes = new ChromeProcess(new ProfileHolders(new NodeProcesses()));
+        const [launched, unlaunched] = await processes.launch(chrome!, join(folder, 'loading'));
+        if (unlaunched) throw new Error(unlaunched.message);
+        launch = launched;
+        const before = browsers.list('floor-1').length;
+        const [, unfollowed] = await browsers.follow(
+          'floor-1',
+          'loading',
+          launch.endpoint,
+          { kind: 'agent', taskId: 'task-1', name: 'Ada' },
+          'testRun',
+        );
+        if (unfollowed) throw new Error(unfollowed.message);
+        tab = await vi.waitFor(
+          () => {
+            const followed = browsers.list('floor-1')[before];
+            if (!followed) throw new Error('no page yet');
+            return followed;
+          },
+          { timeout: 4_000, interval: 10 },
+        );
+      });
+
+      afterAll(async () => {
+        await browsers.release('loading');
+        launch.stop();
+        await launch.exited;
+      });
+
+      type Load = {
+        /** The frame the page has from the start, if any. */
+        readonly frame?: () => string;
+        /** What the page does as the key is on its way. */
+        readonly load: (key: boolean) => string;
+        /** The window that says what reached the new document. */
+        readonly asks: string;
+      };
+      const leaf = (site: string, key: boolean) => at(site, `/leaf${key ? '?key' : ''}`);
+      const told = (what: string) => `window[0].postMessage('${what}', '*')`;
+      const added = (src: string) =>
+        `document.body.append(Object.assign(document.createElement('iframe'), { src: '${src}' }))`;
+      const idle = (site: string) => () => at(site, '/idle');
+
+      const LOADS: [string, Load][] = [
+        [
+          'another site’s frame reloads',
+          {
+            frame: idle('a.localhost'),
+            load: (key) => told(`go ${leaf('a.localhost', key)}`),
+            asks: 'window[0]',
+          },
+        ],
+        [
+          'another site’s frame goes to a third site',
+          {
+            frame: idle('a.localhost'),
+            load: (key) => told(`go ${leaf('b.localhost', key)}`),
+            asks: 'window[0]',
+          },
+        ],
+        [
+          'a frame of the same site goes to another site',
+          {
+            frame: idle('127.0.0.1'),
+            load: (key) => told(`go ${leaf('a.localhost', key)}`),
+            asks: 'window[0]',
+          },
+        ],
+        [
+          'another site’s frame adds a frame',
+          {
+            frame: idle('a.localhost'),
+            load: (key) => told(`add ${leaf('b.localhost', key)}`),
+            asks: 'window[0][0]',
+          },
+        ],
+        [
+          'the page adds another site’s frame',
+          { load: (key) => added(leaf('a.localhost', key)), asks: 'window[0]' },
+        ],
+        [
+          'another site’s frame adds a frame that runs no script',
+          {
+            frame: idle('a.localhost'),
+            load: () => told('still'),
+            asks: 'window[0]',
+          },
+        ],
+      ];
+
+      it.each(
+        LOADS.flatMap(([name, load]): [string, string, Load][] => [
+          ['Enter', name, load],
+          ['text', name, load],
+        ]),
+      )('keeps %s from a document that loads as %s', async (sent, _name, { frame, load, asks }) => {
+        // Arrange
+        await openThere(
+          `<div id="e" contenteditable aria-label="Note">old</div><button id="a">Pay</button>${
+            frame ? `<iframe src="${frame()}"></iframe>` : ''
+          }${SITE}`,
+        );
+        const ref = await refOf('Note');
+        await inTab(`document.getElementById('a').focus()`);
+        const key = sent === 'Enter';
+        asSent(`new Promise((done) => {
+  addEventListener('message', ({ data }) => data === 'ready' && done());
+  ${load(key)};
+})`);
+
+        // Act
+        await (key
+          ? call('web_press', { key: 'Enter', tab: tab.number })
+          : call('web_type', { ref, text: 'secret', tab: tab.number }));
+        const reached = await inTab(`new Promise((done) => {
+  addEventListener('message', ({ data }) => data === 'pong' && done(out.textContent));
+  ${asks}.postMessage('ping', '*');
+})`);
+
+        // Assert
+        expect(reached).toBe('');
+      });
+
+      /** A frame that asks its owner to confirm, on its button or when told to, and tells the top page the answer. */
+      const ASK = `<button id="b">Buy</button><script>
+const ask = () => top.postMessage('answer ' + confirm('Sure?'), '*');
+b.onclick = ask;
+onmessage = ({ data }) => {
+  if (data === 'focus') { focus(); b.focus(); top.postMessage('ready', '*'); }
+  if (data === 'ask') setTimeout(ask);
+};
+</script>`;
+
+      /** The browser's owner: hears its dialogs on a connection of their own, and answers them. */
+      const owner = async () => {
+        const [connection, failure] = await new CdpSockets().connect(launch.endpoint);
+        if (failure) throw new Error(failure.message);
+        const [targets] = await connection.send('Target.getTargets');
+        const { targetInfos } = z
+          .object({ targetInfos: z.array(z.object({ targetId: z.string(), url: z.string() })) })
+          .parse(targets);
+        const [attached] = await connection.send('Target.attachToTarget', {
+          targetId: targetInfos.find(({ url }) => url === here('/page'))?.targetId,
+          flatten: true,
+        });
+        const { sessionId } = z.object({ sessionId: z.string() }).parse(attached);
+        const answered: unknown[] = [];
+        let opened = () => {};
+        const asked = new Promise<void>((resolve) => (opened = resolve));
+        connection.on(({ method, params }) => {
+          if (method === 'Page.javascriptDialogOpening') opened();
+          if (method === 'Page.javascriptDialogClosed') answered.push(params.result);
+        });
+        await connection.send('Page.enable', {}, sessionId);
+        return {
+          asked,
+          /** What has been answered so far, by anyone. */
+          answered,
+          accept: () => connection.send('Page.handleJavaScriptDialog', { accept: true }, sessionId),
+          leave: () => connection.close(),
+        };
+      };
+
+      /** What the frame was told, once it has been. */
+      const answer = () =>
+        inTab(`new Promise((done) => {
+  const look = () => (out.textContent ? done(out.textContent) : setTimeout(look));
+  look();
+})`);
+
+      const ASKING = `<button id="a">Pay</button><p id="out"></p><script>
+onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent += data);
+</script>`;
+
+      it.each<[string, string]>([
+        ['the same site', '127.0.0.1'],
+        ['another site', 'a.localhost'],
+      ])(
+        'leaves the dialog a key opens in a frame of %s for the browser’s owner to answer',
+        async (_case, site) => {
+          // Arrange
+          served.set('/ask', ASK);
+          await openThere(`<iframe src="${at(site, '/ask')}"></iframe>${ASKING}`);
+          await inTab(`new Promise((done) => {
+  addEventListener('message', ({ data }) => data === 'ready' && done());
+  window[0].postMessage('focus', '*');
+})`);
+          const theirs = await owner();
+
+          // Act
+          await call('web_press', { key: 'Enter', tab: tab.number });
+          await theirs.asked;
+          const before = [...theirs.answered];
+          await theirs.accept();
+          const told = await answer();
+          theirs.leave();
+
+          // Assert
+          expect([before, theirs.answered, told]).toEqual([[], [true], 'answer true']);
+        },
+      );
+
+      it.each<[string, string]>([
+        ['the same site', '127.0.0.1'],
+        ['another site', 'a.localhost'],
+      ])(
+        'leaves a dialog a frame of %s opens while a key is held for the browser’s owner',
+        async (_case, site) => {
+          // Arrange
+          served.set('/ask', ASK);
+          await openThere(`<iframe src="${at(site, '/ask')}"></iframe>${ASKING}`);
+          await inTab(`document.getElementById('a').focus()`);
+          const theirs = await owner();
+          const input = browsers.input.bind(browsers);
+          vi.spyOn(browsers, 'input').mockImplementationOnce(async (id, sent) => {
+            await browsers.evaluate(tab.id, `window[0].postMessage('ask', '*')`);
+            await theirs.asked;
+            return input(id, sent);
+          });
+
+          // Act
+          await call('web_press', { key: 'Enter', tab: tab.number });
+          const before = [...theirs.answered];
+          await theirs.accept();
+          const told = await answer();
+          theirs.leave();
+
+          // Assert
+          expect([before, theirs.answered, told]).toEqual([[], [true], 'answer true']);
+        },
+      );
+
+      it.each([3, 4])('presses a key on a page with frames %i sites deep', async (depth) => {
+        // Arrange
+        const sites = ['a', 'b', 'c', 'd'].map((name) => `${name}.localhost`);
+        for (let level = 1; level < depth; level += 1)
+          served.set(
+            `/deep${level}`,
+            `<iframe src="${at(sites[level]!, `/deep${level + 1}`)}"></iframe>`,
+          );
+        served.set(`/deep${depth}`, '<p>bottom</p>');
+        await openThere(
+          `<button id="a">Pay</button><iframe src="${at(sites[0]!, '/deep1')}"></iframe>`,
+        );
+        await inTab(`document.getElementById('a').focus()`);
+
+        // Act
+        const pressed = await call('web_press', { key: 'Enter', tab: tab.number });
+
+        // Assert
+        expect(pressed).toEqual({
+          isError: false,
+          text: expect.stringMatching(/^Pressed Enter\./),
+        });
+      });
     });
 
     it('presses nothing elsewhere on a followed page with an element named as the guard’s world', async () => {
