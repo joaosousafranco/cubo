@@ -1461,6 +1461,39 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
       await new Promise((resolve) => site.close(resolve));
     });
 
+    // Chrome shows the content of each through a slot in a shadow root of its own.
+    it.each<[string, string]>([
+      [
+        'a button in open details',
+        '<details open><summary>More</summary><button>Pay</button></details>',
+      ],
+      ['the summary of details', '<details open><summary>Pay</summary><p>More</p></details>'],
+      [
+        'a drop-down that holds a button of its own',
+        '<style>select, ::picker(select) { appearance: base-select }</style><select aria-label="Pay"><button>Pay</button><option>One</option></select>',
+      ],
+      [
+        'a choice in a group of a list',
+        '<select size="3" aria-label="List"><optgroup label="Group"><option>Pay</option></optgroup></select>',
+      ],
+      ['a button in a marquee', '<marquee scrollamount="0"><button>Pay</button></marquee>'],
+    ])('reads in full %s', async (_case, html) => {
+      // Arrange
+      await show(html);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [alive] = await change('1 + 1')();
+
+      // Assert
+      expect([clicked, alive, asked.map(({ live }) => live?.unread)]).toMatchObject([
+        { isError: false },
+        2,
+        [undefined],
+      ]);
+    });
+
     it('asks, saying part was not read, about what a closed root lays over a button', async () => {
       // Arrange
       await show(over('<div style="width:300px;height:100px"></div>'));

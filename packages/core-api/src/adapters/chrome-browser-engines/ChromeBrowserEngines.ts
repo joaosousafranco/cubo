@@ -58,6 +58,31 @@ const ITS_NODE = `let node = this;
   while (!(node instanceof Node)) node = node.element;`;
 
 /**
+ * The plain elements a page can give a shadow root of its own, beside its custom elements. Chrome has roots of its own on
+ * others, as <details>, and reading the mode of one of those ends the page.
+ */
+const SHADOW_HOSTS = [
+  'article',
+  'aside',
+  'blockquote',
+  'body',
+  'div',
+  'footer',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'main',
+  'nav',
+  'p',
+  'section',
+  'span',
+];
+
+/**
  * Run on a node, in the office's world: whether it is a frame, something a closed shadow root keeps from the page's
  * scripts, or a drawing of another part of the page.
  */
@@ -65,8 +90,12 @@ const NODE_KIND = `function () {
   ${ITS_NODE}
   // By its local name: an element made under a prefix is called by both.
   if (['iframe', 'frame', 'fencedframe', 'object', 'embed'].includes(node.localName)) return 'frame';
-  for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode())
-    if (root.mode === 'closed') return 'closed';
+  for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+    const { host } = root;
+    // A root of the page's that its host does not give is closed. Chrome's own roots are told apart by their host.
+    const paged = host.localName.includes('-') || ${JSON.stringify(SHADOW_HOSTS)}.includes(host.localName);
+    if (paged && host.shadowRoot !== root) return 'closed';
+  }
   return node instanceof SVGUseElement ? 'use' : 'seen';
 }`;
 
