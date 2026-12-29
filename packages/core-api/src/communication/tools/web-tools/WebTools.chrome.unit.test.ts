@@ -1655,8 +1655,14 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
           `i.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>';`,
         ),
       ],
-      ['a submit button', around(SAVE, '<form action="#away"><button><slot></slot></button></form>')],
-      ['a label', around(SAVE, '<input type="checkbox" id="c"><label for="c"><slot></slot></label>')],
+      [
+        'a submit button',
+        around(SAVE, '<form action="#away"><button><slot></slot></button></form>'),
+      ],
+      [
+        'a label',
+        around(SAVE, '<input type="checkbox" id="c"><label for="c"><slot></slot></label>'),
+      ],
       [
         'a link around an open link',
         around('<a href="#near">Save</a>', '<a href="#away"><slot></slot></a>'),

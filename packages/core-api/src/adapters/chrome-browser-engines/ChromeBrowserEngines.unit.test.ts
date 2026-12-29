@@ -695,12 +695,7 @@ describe('ChromeBrowserEngines', () => {
         { 'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'inner' } },
         Ok('frame'),
       ],
-      [
-        'a node that cannot be looked at',
-        {},
-        { 'DOM.resolveNode': { error: 'No' } },
-        Ok('closed'),
-      ],
+      ['a node that cannot be looked at', {}, { 'DOM.resolveNode': { error: 'No' } }, Ok('closed')],
       [
         'a node that answers nothing',
         {},
@@ -727,6 +722,30 @@ describe('ChromeBrowserEngines', () => {
         Ok('closed'),
       ],
       [
+        'a node whose holders cannot be asked for',
+        {},
+        {
+          'Runtime.callFunctionOn': (params) =>
+            params.returnByValue ? { result: { value: 'seen' } } : { error: 'Gone' },
+          // As Chrome answers when asked for the properties of no object.
+          'Runtime.getProperties': { error: 'No object' },
+        },
+        Ok('closed'),
+      ],
+      [
+        'a drawing whose inside cannot be found',
+        { kinds: { 7: 'use', 0: '' } },
+        {
+          'DOM.getNodeForLocation': (params) =>
+            params.includeUserAgentShadowDOM
+              ? { error: 'Gone' }
+              : { backendNodeId: 7, frameId: 'target-1' },
+          'DOM.resolveNode': (params) =>
+            params.backendNodeId ? { object: { objectId: '7' } } : { error: 'No node' },
+        },
+        Ok('closed'),
+      ],
+      [
         'a node that cannot be described',
         {},
         { 'DOM.describeNode': { error: 'Gone' } },
@@ -734,12 +753,7 @@ describe('ChromeBrowserEngines', () => {
       ],
       ['a drawing that draws a link', { kinds: { 7: 'use', 8: 'link' } }, {}, Ok('closed')],
       ['a drawing that draws none', { kinds: { 7: 'use', 8: 'none' } }, {}, Ok('seen')],
-      [
-        'a drawing that cannot be looked into',
-        { kinds: { 7: 'use', 8: '' } },
-        {},
-        Ok('closed'),
-      ],
+      ['a drawing that cannot be looked into', { kinds: { 7: 'use', 8: '' } }, {}, Ok('closed')],
       [
         'no node',
         {},

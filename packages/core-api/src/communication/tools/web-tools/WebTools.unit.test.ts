@@ -2579,10 +2579,7 @@ describe('WebTools, what an action lands on', () => {
     // Arrange
     const { call, userTab } = setup();
     const { page } = await userTab({
-      point: looks(
-        { ...HELD_PLAIN, content: 'typed' },
-        { ...HELD_PLAIN, content: 'later' },
-      ),
+      point: looks({ ...HELD_PLAIN, content: 'typed' }, { ...HELD_PLAIN, content: 'later' }),
       fill: { outcome: 'done', content: 'typed' },
     });
 
@@ -2729,7 +2726,9 @@ describe('WebTools, what an action lands on', () => {
     // Assert
     expect([asked.map(({ title }) => title), reply.text]).toEqual([
       ['Type in browser tab 1', 'Press Enter in browser tab 1: nothing in it was seen to change'],
-      expect.stringContaining('and pressed Enter. Note that nothing in it was seen to change. Now at'),
+      expect.stringContaining(
+        'and pressed Enter. Note that nothing in it was seen to change. Now at',
+      ),
     ]);
   });
 
@@ -2994,10 +2993,7 @@ describe('WebTools, what a click lands on', () => {
 
   it.each<[string, Record<string, unknown>]>([
     ['part of the element itself went unread', { unread: ['closed'], landed: true }],
-    [
-      'the layer is over it and its link changed',
-      { ...LAYER, link: 'https://evil.example/' },
-    ],
+    ['the layer is over it and its link changed', { ...LAYER, link: 'https://evil.example/' }],
   ])('clicks nothing when %s as it was pressed', async (_case, held) => {
     // Arrange
     const { call, userTab } = setup();

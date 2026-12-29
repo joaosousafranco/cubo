@@ -338,7 +338,8 @@ class ChromePage implements BrowserPage {
     // not the left edge of its content.
     const [scrolled, unread] = await this.inspect('[scrollX, scrollY]');
     if (unread) return Fail(unread);
-    if (!Array.isArray(scrolled)) return Fail(new BrowserFailure('The page could not be measured.'));
+    if (!Array.isArray(scrolled))
+      return Fail(new BrowserFailure('The page could not be measured.'));
     const spot = {
       x: Math.round(x + Number(scrolled[0])),
       y: Math.round(y + Number(scrolled[1])),
@@ -430,7 +431,10 @@ class ChromePage implements BrowserPage {
       objectGroup: held.objectGroup,
     });
     const listed = this.fields.text(this.fields.record(answer ?? {}, 'result'), 'objectId');
-    const [own] = await this.send('Runtime.getProperties', { objectId: listed, ownProperties: true });
+    const [own] = await this.send('Runtime.getProperties', {
+      objectId: listed,
+      ownProperties: true,
+    });
     const nodes = this.fields
       .list(own ?? {}, 'result')
       .filter((property) => /^\d+$/.test(this.fields.text(property, 'name')))
