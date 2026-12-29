@@ -1585,6 +1585,68 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
       await new Promise((resolve) => site.close(resolve));
     });
 
+    /** A link in a closed root, around the slot that shows what the host holds. */
+    const linked = (options = '') =>
+      `<script>h.attachShadow({ mode: 'closed'${options} }).innerHTML = '<a href="#away"><slot></slot></a>';</script>`;
+    const BIG = 'style="font-size:60px;display:inline-block"';
+
+    it.each<[string, string]>([
+      [
+        'the host is the button',
+        `<div id="h" role="button" style="display:block;width:200px;height:60px">Pay</div>${linked()}`,
+      ],
+      [
+        'the link is only as large as the text',
+        `<div id="h" role="button" ${BIG}>Pay</div>${linked()}`,
+      ],
+      [
+        'the host is inside the button',
+        `<div role="button" ${BIG}><span id="h">Pay</span></div>${linked()}`,
+      ],
+      [
+        'the text is put in the slot by hand',
+        `<div id="h" role="button" ${BIG}>Pay</div>
+<script>const root = h.attachShadow({ mode: 'closed', slotAssignment: 'manual' });
+root.innerHTML = '<a href="#away"><slot></slot></a>';
+root.querySelector('slot').assign(h.firstChild);</script>`,
+      ],
+    ])(
+      'asks, saying part was not read, about text a closed link shows: %s',
+      async (_case, html) => {
+        // Arrange
+        await show(html);
+        const ref = await refOf('Pay');
+
+        // Act
+        await call('web_click', { ref });
+
+        // Assert
+        expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
+      },
+    );
+
+    it.each<[string, string]>([
+      ['a submit input', '<input type="submit" value="Pay">'],
+      [
+        'a button with a picture',
+        '<button>Pay<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="150" height="50"></button>',
+      ],
+      [
+        'text in a button of a zoomed page',
+        `<html style="zoom:1.5"><div role="button" ${BIG}>Pay</div>`,
+      ],
+    ])('reads in full %s', async (_case, html) => {
+      // Arrange
+      await show(html);
+      const ref = await refOf('Pay');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([undefined]);
+    });
+
     // Chrome shows the content of each through a slot in a shadow root of its own.
     it.each<[string, string]>([
       [

@@ -710,6 +710,22 @@ describe('ChromeBrowserEngines', () => {
       ],
       ['a node shown through an open root’s slot', { slots: { 7: 9 } }, {}, Ok('seen')],
       [
+        'a node with a closed root of its own',
+        {},
+        { 'DOM.describeNode': { node: { shadowRoots: [{ shadowRootType: 'closed' }] } } },
+        Ok('closed'),
+      ],
+      [
+        'a node with an open root or one of Chrome’s own',
+        {},
+        {
+          'DOM.describeNode': {
+            node: { shadowRoots: [{ shadowRootType: 'open' }, { shadowRootType: 'user-agent' }] },
+          },
+        },
+        Ok('seen'),
+      ],
+      [
         'a node shown through an open slot that a closed one shows',
         { slots: { 7: 9, 9: 11 }, kinds: { 11: 'closed' } },
         {},

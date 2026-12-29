@@ -473,8 +473,10 @@ class ChromePage implements BrowserPage {
     const described = await Promise.all(
       nodes.map((node) => this.send('DOM.describeNode', { objectId: node })),
     );
-    for (const [about, undescribed] of described) {
+    for (const [index, [about, undescribed]] of described.entries()) {
       if (undescribed) return true;
+      // What the node clicked holds itself, text put right in it included, may be shown by a closed root of its own.
+      if (index === 0 && this.hasClosedRoot(about)) return true;
       const slot = this.fields.record(this.fields.record(about, 'node'), 'assignedSlot');
       if (Object.keys(slot).length === 0) continue;
       const shownBy = await this.objectOf(this.fields.number(slot, 'backendNodeId'), held);
@@ -483,6 +485,12 @@ class ChromePage implements BrowserPage {
       if (await this.slotted(shownBy, CHAIN_IN_ROOT, held)) return true;
     }
     return false;
+  }
+
+  private hasClosedRoot(described: Fields): boolean {
+    return this.fields
+      .list(this.fields.record(described, 'node'), 'shadowRoots')
+      .some((root) => this.fields.text(root, 'shadowRootType') === 'closed');
   }
 
   /** Chrome gives the same world again for one name, until the page is left. */
