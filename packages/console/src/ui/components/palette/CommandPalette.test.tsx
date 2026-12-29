@@ -1122,6 +1122,7 @@ describe('CommandPalette', () => {
 
       // Act
       press('Enter');
+      press('Enter');
       fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
       await user.type(await screen.findByRole('combobox'), 'Open app');
       const apps = options().map((option) => option.textContent);
@@ -1156,6 +1157,124 @@ describe('CommandPalette', () => {
 
       // Assert
       expect(i18n.language).toBe('pt-PT');
+    });
+  });
+
+  describe('an app’s command', () => {
+    const LINE = `npm run notes -- ${'--since=last-release '.repeat(20)}--publish`;
+    const RUN_SENT = {
+      name: 'apps.run',
+      input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+    };
+    const releaseApp = (run: string) =>
+      anApp({ commands: [{ name: 'refresh', title: 'Refresh', run, state: false }] });
+    const withApp = (run: string) => ({ ...SNAPSHOT, apps: [releaseApp(run)] });
+    const openOnCommand = (run = LINE) => openAndType('Run Release', { snapshot: withApp(run) });
+    const chosen = () => activeOption() as HTMLElement;
+
+    it('shows its command line in the list, with what would not show written out', async () => {
+      // Act
+      await openOnCommand('make \u202E# x');
+
+      // Assert
+      expect(within(chosen()).getByText('make \\u202e# x')).toBeInTheDocument();
+    });
+
+    it('runs nothing on the first Enter and shows the whole line, then runs on the second', async () => {
+      // Arrange
+      const { client } = await openOnCommand();
+
+      // Act
+      press('Enter');
+      const asked = {
+        sent: [...client.commands],
+        option: chosen().textContent,
+        line: within(chosen()).getByText(LINE).className,
+        said: screen.getByRole('status').textContent,
+      };
+      press('Enter');
+
+      // Assert
+      expect({ asked, sent: client.commands }).toEqual({
+        asked: {
+          sent: [],
+          option: expect.stringContaining(
+            'Press Enter again to confirm: Run Release notes: Refresh',
+          ),
+          line: expect.stringMatching(/^(?!.*truncate).*break-all.*whitespace-pre-wrap/),
+          said: expect.stringContaining(LINE),
+        },
+        sent: [RUN_SENT],
+      });
+    });
+
+    it('asks first among its actions too', async () => {
+      // Arrange
+      const { client } = await openOnCommand();
+      press('Tab');
+
+      // Act
+      press('Enter');
+      const asked = { sent: [...client.commands], option: chosen().textContent };
+      press('Enter');
+
+      // Assert
+      expect({ asked, sent: client.commands }).toEqual({
+        asked: { sent: [], option: expect.stringContaining(LINE) },
+        sent: [RUN_SENT],
+      });
+    });
+
+    it('asks first when clicked, and takes neither a double click nor a held key as the answer', async () => {
+      // Arrange
+      const { client } = await openOnCommand();
+
+      // Act
+      fireEvent.click(chosen(), { detail: 1 });
+      fireEvent.click(chosen(), { detail: 2 });
+      press('Enter', { repeat: true });
+      const held = [...client.commands];
+      fireEvent.click(chosen(), { detail: 1 });
+
+      // Assert
+      expect({ held, sent: client.commands }).toEqual({ held: [], sent: [RUN_SENT] });
+    });
+
+    it('asks again when the line changed since it was shown', async () => {
+      // Arrange
+      const { client } = await openOnCommand('make notes');
+      press('Enter');
+
+      // Act
+      act(() => {
+        client.emit({ type: 'snapshot', snapshot: withApp('make publish') });
+      });
+      press('Enter');
+      const sent = [...client.commands];
+
+      // Assert
+      expect({ sent, line: within(chosen()).getByText('make publish').isConnected }).toEqual({
+        sent: [],
+        line: true,
+      });
+    });
+
+    it('scrolls a line taller than the list with Page Down and Page Up', async () => {
+      // Arrange
+      await openOnCommand();
+      const list = screen.getByRole('listbox');
+      Object.defineProperty(list, 'clientHeight', { value: 100 });
+      press('PageDown');
+      const before = list.scrollTop;
+      press('Enter');
+
+      // Act
+      press('PageDown');
+      press('PageDown');
+      press('PageUp');
+
+      // Assert
+      expect([before, list.scrollTop]).toEqual([0, 80]);
     });
   });
 

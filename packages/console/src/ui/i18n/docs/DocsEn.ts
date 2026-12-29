@@ -257,6 +257,7 @@ export const docsEn = {
           s1: 'Press Ctrl+K (⌘K on a Mac), or choose {palette.search}.',
           s2: 'Type to search, or type a sentence and start it as a task.',
           t1: 'Ask it “What happened in the last 4 hours?” for one catch-up summary.',
+          t2: 'An app’s command shows its command line. Enter shows the line in full and asks once more before it runs; Page Down scrolls a long one.',
         },
         repeating: {
           q: 'How do I make a task repeat?',

@@ -61,6 +61,8 @@ type OptionProps = {
   readonly title: string;
   readonly detail?: string | undefined;
   readonly warn?: boolean | undefined;
+  /** A command line to read in full before it is started: the title and it wrap, never cut. */
+  readonly line?: string | undefined;
   readonly onPick: () => void;
   readonly onHover: () => void;
   readonly children?: ReactNode;
@@ -78,6 +80,7 @@ function Option({
   title,
   detail,
   warn,
+  line,
   onPick,
   onHover,
   children,
@@ -89,6 +92,10 @@ function Option({
     if (index === 0 && list) list.scrollTop = 0;
     else row.current?.scrollIntoView?.({ block: 'nearest' });
   }, [active, index]);
+  // It grows as it shows the line: brought back into sight.
+  useEffect(() => {
+    if (line !== undefined) row.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [line]);
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox above handles the keys for every option
     <div
@@ -98,7 +105,10 @@ function Option({
       tabIndex={-1}
       aria-selected={active}
       onMouseMove={onHover}
-      onClick={onPick}
+      // The second click of a double click is no answer to what the first one showed.
+      onClick={(event) => {
+        if (line === undefined || event.detail < 2) onPick();
+      }}
       className={cn(
         'flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 text-sm',
         active && 'bg-accent text-accent-foreground',
@@ -106,8 +116,20 @@ function Option({
     >
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 flex-1">
-        <span className={cn('block truncate', warn && 'font-medium text-warning')}>{title}</span>
-        {detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>}
+        <span
+          className={cn(
+            'block',
+            line === undefined ? 'truncate' : 'break-words',
+            warn && 'font-medium text-warning',
+          )}
+        >
+          {title}
+        </span>
+        {line === undefined ? (
+          detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>
+        ) : (
+          <code className="mt-1 block text-xs break-all whitespace-pre-wrap">{line}</code>
+        )}
       </span>
       {children}
       {active && <CornerDownLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
@@ -167,6 +189,7 @@ function PalettePanel({
   const [acting, setActing] = useState<PaletteItem | undefined>(undefined);
   const [confirming, setConfirming] = useState<string | undefined>(undefined);
   const [found, setFound] = useState<Found | undefined>(undefined);
+  const listbox = useRef<HTMLDivElement>(null);
   const typed = query.trim();
   const fileFloor = floor?.id;
 
@@ -218,8 +241,15 @@ function PalettePanel({
     setConfirming(undefined);
   };
 
-  const perform = ({ item, action }: Pick) => {
-    const key = `${item.key}|${action.id}`;
+  // The line is part of it: a command changed since it was shown is asked about again.
+  const askKey = ({ item, action }: Pick) => `${item.key}|${action.id}|${action.line ?? ''}`;
+  const asking = (pick: Pick) => confirming === askKey(pick);
+  const shownPick = picks[active];
+  const askedLine = shownPick && asking(shownPick) ? shownPick.action.line : undefined;
+
+  const perform = (pick: Pick) => {
+    const { item, action } = pick;
+    const key = askKey(pick);
     if (action.confirm && confirming !== key) {
       setConfirming(key);
       return;
@@ -247,7 +277,13 @@ function PalettePanel({
       if (count > 0) select((active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      if (pick) perform(pick);
+      // A key held down is no answer to what its first press showed.
+      if (pick && !(event.repeat && pick.action.line !== undefined)) perform(pick);
+    } else if ((event.key === 'PageDown' || event.key === 'PageUp') && askedLine !== undefined) {
+      // The field keeps the focus, so a line taller than the list is read with these keys.
+      event.preventDefault();
+      const list = listbox.current!;
+      list.scrollTop += (event.key === 'PageDown' ? 1 : -1) * list.clientHeight * 0.8;
     } else if (event.key === 'Tab') {
       event.preventDefault();
       if (acting && event.shiftKey) back(acting);
@@ -312,6 +348,7 @@ function PalettePanel({
         />
       </div>
       <div
+        ref={listbox}
         id="palette-list"
         role="listbox"
         aria-label={
@@ -321,7 +358,7 @@ function PalettePanel({
       >
         {acting
           ? picks.map((pick, index) => {
-              const asking = confirming === `${pick.item.key}|${pick.action.id}`;
+              const asked = asking(pick);
               return (
                 <Option
                   key={pick.action.id}
@@ -329,9 +366,10 @@ function PalettePanel({
                   active={index === active}
                   icon={pick.action.icon}
                   title={
-                    asking ? t('palette.confirm', { action: pick.action.label }) : pick.action.label
+                    asked ? t('palette.confirm', { action: pick.action.label }) : pick.action.label
                   }
-                  warn={asking}
+                  warn={asked}
+                  line={asked ? pick.action.line : undefined}
                   onPick={() => perform(pick)}
                   onHover={hover(index)}
                 />
@@ -346,14 +384,17 @@ function PalettePanel({
                 {listed.map((pick, index) => {
                   if (pick.group !== group) return null;
                   const shown = view(pick.item);
+                  const asked = asking(pick);
                   return (
                     <Option
                       key={pick.item.key}
                       index={index}
                       active={index === active}
                       icon={shown.icon}
-                      title={shown.title}
+                      title={asked ? t('palette.confirm', { action: shown.title }) : shown.title}
                       detail={shown.detail}
+                      warn={asked}
+                      line={asked ? pick.action.line : undefined}
                       onPick={() => perform(pick)}
                       onHover={hover(index)}
                     >
@@ -377,6 +418,12 @@ function PalettePanel({
           </p>
         )}
       </div>
+      {/* The field keeps the focus, so what Enter now asks is said from here. */}
+      <p role="status" className="sr-only">
+        {shownPick &&
+          askedLine !== undefined &&
+          `${t('palette.confirm', { action: acting ? shownPick.action.label : view(shownPick.item).title })} ${askedLine}`}
+      </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Key>Enter</Key>
