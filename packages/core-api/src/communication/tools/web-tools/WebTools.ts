@@ -1481,7 +1481,13 @@ export class WebTools extends ToolFamily {
     const [framed, failure] = await this.framedBy(open, approved);
     if (failure) return this.unheld(failure);
     const { shows, loader } = approved;
-    if (framed?.address === shows && (loader === undefined || framed?.loader === loader)) return;
+    // With no address there is nothing to tell it is the same frame by.
+    if (
+      framed?.address &&
+      framed.address === shows &&
+      (loader === undefined || framed.loader === loader)
+    )
+      return;
     const cause = 'The focus is no longer in a frame showing what was approved.';
     return this.unsent(
       `Nothing was sent to the page. ${cause} Take a web_snapshot before trying again.`,

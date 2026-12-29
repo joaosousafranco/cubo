@@ -3758,6 +3758,7 @@ describe('WebTools, a key reaches only what was approved', () => {
       // Arrange
       const { call, userTab } = setup();
       const { page } = await userTab({ focused });
+      page.framed = 'https://help.example/one';
 
       // Act
       const reply = await call('web_press', { key: 'Enter' });
@@ -4380,7 +4381,6 @@ describe('WebTools, a key reaches only what was approved', () => {
   it.each<[string, Shown, Shown]>([
     ['the document that was approved', SHOWN, SHOWN],
     ['the address approved, when no document was named then', { address: SHOWN.address }, SHOWN],
-    ['an address that could not be read either time', undefined, undefined],
   ])('sends the key to a frame that shows %s', async (_case, first, then) => {
     // Arrange
     const { call, page } = await movesAsHeld(first, then);
@@ -4390,6 +4390,24 @@ describe('WebTools, a key reaches only what was approved', () => {
 
     // Assert
     expect(page.inputs).not.toEqual([]);
+  });
+
+  it.each<[string, Shown]>([
+    ['no frame', undefined],
+    ['an empty address', { address: '' }],
+  ])('sends a frame nothing when both looks give %s, so no address', async (_case, shown) => {
+    // Arrange
+    const { call, page } = await movesAsHeld(shown, shown);
+
+    // Act
+    const reply = await call('web_press', { key: 'Enter' });
+
+    // Assert
+    expect([reply.text, page.inputs]).toEqual([
+      'Nothing was sent to the page. The focus is no longer in a frame showing what was approved. ' +
+        'Take a web_snapshot before trying again.',
+      [],
+    ]);
   });
 
   it.each<[string, object | undefined, string]>([
