@@ -527,7 +527,7 @@ export const docsEn = {
           s1: 'Open {nav.harnesses} and choose the sign-in the harness offers.',
           s2: 'Finish in the window or terminal that opens.',
           t1: 'Open {profile.open} to see who each harness is signed in as.',
-          t2: 'After a check, a card says {harnesses.needsSignIn} when its agent refuses to work, or says that nobody is signed in. A key or gateway token in the harness’s variables, your own settings or your organisation’s counts as a sign-in.',
+          t2: 'After a check, a card says {harnesses.needsSignIn} when its agent refuses to work, or says that nobody is signed in. A key or gateway token in the harness’s variables or your own settings counts as a sign-in.',
         },
         restart: {
           q: 'Cubo stopped while agents were working.',

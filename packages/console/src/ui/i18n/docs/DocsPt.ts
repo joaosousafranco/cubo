@@ -529,7 +529,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra {nav.harnesses} e escolha o início de sessão que o harness oferece.',
           s2: 'Termine na janela ou no terminal que abrir.',
           t1: 'Abra {profile.open} para ver com que conta cada harness está iniciado.',
-          t2: 'Depois de uma verificação, o cartão diz {harnesses.needsSignIn} quando o agente se recusa a trabalhar ou diz que ninguém tem sessão iniciada. Uma chave ou o token de um gateway nas variáveis do harness, nas suas definições ou nas da sua organização conta como início de sessão.',
+          t2: 'Depois de uma verificação, o cartão diz {harnesses.needsSignIn} quando o agente se recusa a trabalhar ou diz que ninguém tem sessão iniciada. Uma chave ou o token de um gateway nas variáveis do harness ou nas suas definições conta como início de sessão.',
         },
         restart: {
           q: 'O Cubo parou enquanto os agentes trabalhavam.',

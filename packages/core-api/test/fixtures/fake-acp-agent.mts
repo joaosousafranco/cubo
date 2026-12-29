@@ -98,6 +98,19 @@ if (env.FAKE_ACP_IGNORE_TERM === '1') {
 // With FAKE_ACP_PID_FILE, the agent says which process it is, for a test to see when it stops.
 if (env.FAKE_ACP_PID_FILE) writeFileSync(env.FAKE_ACP_PID_FILE, String(process.pid));
 
+/** What the agent was told about reading projects' settings. */
+function projectSettings(): { projectSettings?: string } {
+  return env.OPENCODE_DISABLE_PROJECT_CONFIG
+    ? { projectSettings: env.OPENCODE_DISABLE_PROJECT_CONFIG }
+    : {};
+}
+
+/** With FAKE_ACP_FOLDER_LOG, the agent says in the same log what it was told when asked about the sign-in. */
+function logAsked(event: 'authenticate' | 'status' | 'logout'): void {
+  if (!env.FAKE_ACP_FOLDER_LOG) return;
+  appendFileSync(env.FAKE_ACP_FOLDER_LOG, `${JSON.stringify({ event, ...projectSettings() })}\n`);
+}
+
 /** With FAKE_ACP_FOLDER_LOG, the agent says what each folder it is asked to work in is like, a line of JSON each. */
 function logFolder(event: 'login' | 'session', folder: string, meta?: unknown): void {
   if (!env.FAKE_ACP_FOLDER_LOG) return;
@@ -107,9 +120,7 @@ function logFolder(event: 'login' | 'session', folder: string, meta?: unknown): 
     entries: readdirSync(folder),
     permissions: statSync(folder).mode & 0o777,
     meta: meta ?? null,
-    ...(env.OPENCODE_DISABLE_PROJECT_CONFIG
-      ? { projectSettings: env.OPENCODE_DISABLE_PROJECT_CONFIG }
-      : {}),
+    ...projectSettings(),
   };
   appendFileSync(env.FAKE_ACP_FOLDER_LOG, `${JSON.stringify(entry)}\n`);
 }
@@ -382,12 +393,19 @@ acp
     };
   })
   .onRequest(acp.methods.agent.authenticate, ({ params }) => {
+    logAsked('authenticate');
     if (params.methodId !== 'fake-token')
       throw acp.RequestError.invalidParams({}, 'Unknown sign-in method');
     signedIn = true;
     return {};
   })
-  .onRequest(acp.methods.agent.auth.status, () => {
+  .onRequest(acp.methods.agent.auth.status, async () => {
+    logAsked('status');
+    // With FAKE_ACP_STATUS_SILENT_FILE, the agent says in that file that it was asked, and never answers.
+    if (env.FAKE_ACP_STATUS_SILENT_FILE) {
+      writeFileSync(env.FAKE_ACP_STATUS_SILENT_FILE, '');
+      await new Promise<never>(() => undefined);
+    }
     if (env.FAKE_ACP_STATUS_FAILS === '1')
       throw acp.RequestError.internalError({}, 'No status today');
     return {
@@ -402,6 +420,7 @@ acp
     };
   })
   .onRequest(acp.methods.agent.logout, () => {
+    logAsked('logout');
     if (env.FAKE_ACP_LOGOUT_FAILS === '1')
       throw acp.RequestError.internalError({}, 'Cannot sign out now');
     signedIn = false;

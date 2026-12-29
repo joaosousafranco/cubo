@@ -1,4 +1,4 @@
-import { AgentProcess } from './AgentProcess';
+import { AGENT_EXIT_WAIT_MS, AgentProcess } from './AgentProcess';
 
 function nodeRunning(script: string): AgentProcess {
   return AgentProcess.start(
@@ -8,6 +8,18 @@ function nodeRunning(script: string): AgentProcess {
 }
 
 describe('AgentProcess', () => {
+  it('can end an agent within the time the desktop app gives the office to stop', () => {
+    // Arrange
+    // STOP_TIMEOUT_MS of packages/desktop's DesktopShell.
+    const desktopStopTimeout = 5_000;
+
+    // Act
+    const longestEnd = 2 * AGENT_EXIT_WAIT_MS;
+
+    // Assert
+    expect(longestEnd).toBeLessThan(desktopStopTimeout);
+  });
+
   it("reads the agent's messages from its output until it ends", async () => {
     // Arrange
     const agent = nodeRunning(

@@ -56,6 +56,9 @@ const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
  */
 export const CHECK_TIMEOUT_MS = 3 * 60 * 1000;
 
+/** How long a check waits for the sign-in status of an agent that already opened a session. */
+export const STATUS_TIMEOUT_MS = 10_000;
+
 const CHECK_TOO_LONG = `Its agent did not answer within ${CHECK_TIMEOUT_MS / 60_000} minutes. Check that it starts in a terminal, then check it again.`;
 const LOGIN_TOO_LONG = 'The sign-in was not finished in time.';
 const CLOSING = 'The office is shutting down.';
@@ -77,13 +80,11 @@ const OWN_SETTINGS_OPTIONS = { settingSources: ['user'] };
 const CHECK_OPTIONS = { ...OWN_SETTINGS_OPTIONS, persistSession: false };
 
 /**
- * What OpenCode reads in its environment to leave projects' settings unread. For its checks and terminal sign-ins only:
- * a task reads its project's settings.
+ * What OpenCode reads in its environment to leave projects' settings unread; nothing else the office supports reads it.
+ * Every harness with a command of its own is given it, as OpenCode can be behind any command, and only for checks and
+ * sign-ins: a task reads its project's settings.
  */
 const OPENCODE_CHECK_ENV = { OPENCODE_DISABLE_PROJECT_CONFIG: '1' };
-
-/** A word of a command that is OpenCode's executable or package, whatever its folder, version or extension. */
-const OPENCODE_NAME = /(^|[\\/])opencode(-ai)?(@[^\\/]*)?(\.(cmd|exe))?$/i;
 
 /** The kind of scratch folder a harness check or a terminal sign-in runs in. */
 const SCRATCH_KIND = 'harness';
@@ -200,6 +201,10 @@ export class ACPAgentRuntime implements AgentRuntime {
 
   probe(harness: Harness): Promise<Result<Probed, ConnectionFailure>> {
     return this.inPrivateFolder(harness, async (folder, stop) => {
+      const stopped = (): Result<Probed, ConnectionFailure> =>
+        Fail(new HarnessUnavailableFailure(harness.id, String(stop.signal.reason)));
+      // The office can shut down while the folder is made: no agent is started then.
+      if (stop.signal.aborted) return stopped();
       const limit = setTimeout(() => stop.abort(CHECK_TOO_LONG), CHECK_TIMEOUT_MS);
       const [connection, failure] = await this.connect(
         harness,
@@ -209,16 +214,16 @@ export class ACPAgentRuntime implements AgentRuntime {
       const checked = failure
         ? Fail<Probed, ConnectionFailure>(failure)
         : await this.unlessStopped(stop.signal, this.check(harness, connection, folder));
-      await connection?.end();
+      // The limit is on the answers: an agent that gave them and is slow to exit answered in time.
       clearTimeout(limit);
-      return checked && !stop.signal.aborted
-        ? checked
-        : Fail(new HarnessUnavailableFailure(harness.id, String(stop.signal.reason)));
+      const result = checked && !stop.signal.aborted ? checked : stopped();
+      await connection?.end();
+      return result;
     });
   }
 
   async authenticate(harness: Harness, methodId: string): Promise<Result<void, ConnectionFailure>> {
-    const [connection, failure] = await this.connect(harness);
+    const [connection, failure] = await this.connect(harness, this.checkLaunch(harness));
     if (failure) return Fail(failure);
     const method = connection.init.authMethods?.find((m) => m.id === methodId);
     if (!method || !('type' in method) || method.type !== 'terminal') {
@@ -235,7 +240,7 @@ export class ACPAgentRuntime implements AgentRuntime {
   }
 
   async signInStatus(harness: Harness): Promise<Result<HarnessSignIn, ConnectionFailure>> {
-    const [connection, failure] = await this.connect(harness);
+    const [connection, failure] = await this.connect(harness, this.checkLaunch(harness));
     if (failure) return Fail(failure);
     const auth = connection.capabilities.auth;
     const [status] = auth?.status ? await connection.authStatus() : [undefined];
@@ -244,7 +249,7 @@ export class ACPAgentRuntime implements AgentRuntime {
   }
 
   async signOut(harness: Harness): Promise<Result<void, ConnectionFailure>> {
-    const [connection, failure] = await this.connect(harness);
+    const [connection, failure] = await this.connect(harness, this.checkLaunch(harness));
     if (failure) return Fail(failure);
     if (!connection.capabilities.auth?.logout) {
       connection.stop();
@@ -344,11 +349,15 @@ export class ACPAgentRuntime implements AgentRuntime {
 
   /**
    * Whether an agent that opened a session says that nobody is signed in. Only one that advertises a status is asked,
-   * and no answer or an unknown one says nothing.
+   * and no answer in time or an unknown one says nothing.
    */
   private async saysSignedOut(connection: ACPConnection): Promise<boolean> {
     if (!connection.capabilities.auth?.status) return false;
-    const [status] = await connection.authStatus();
+    const stop = new AbortController();
+    const limit = setTimeout(() => stop.abort(), STATUS_TIMEOUT_MS);
+    const answered = await this.unlessStopped(stop.signal, connection.authStatus());
+    clearTimeout(limit);
+    const status = answered?.[0];
     return this.translation.signInFrom(status, false).state === 'signedOut';
   }
 
@@ -362,20 +371,12 @@ export class ACPAgentRuntime implements AgentRuntime {
     });
   }
 
-  /** How a check or a terminal sign-in starts the harness's agent. */
+  /** How a check or a sign-in starts the harness's agent. */
   private checkLaunch(harness: Harness): LaunchCommand {
     const launch = this.launches.resolve(harness);
-    return this.runsOpenCode(harness)
+    return harness.launch.kind === 'command'
       ? { ...launch, env: { ...launch.env, ...OPENCODE_CHECK_ENV } }
       : launch;
-  }
-
-  /** Whether the harness's command, or an argument of a runner such as npx, names OpenCode or its package. */
-  private runsOpenCode({ launch }: Harness): boolean {
-    return (
-      launch.kind === 'command' &&
-      [launch.command, ...launch.args].some((word) => OPENCODE_NAME.test(word))
-    );
   }
 
   private async connect(

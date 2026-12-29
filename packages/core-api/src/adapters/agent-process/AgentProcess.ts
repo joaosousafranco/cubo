@@ -18,8 +18,12 @@ export type ProcessExit = {
 
 const STDERR_TAIL = 4000;
 
-/** How long a process asked to stop has to exit before it is killed, and how long the killing is then waited for. */
-export const AGENT_EXIT_WAIT_MS = 5_000;
+/**
+ * How long a process asked to stop has to exit before it is killed, and how long the killing is then waited for. Twice
+ * this has to stay under the desktop app's STOP_TIMEOUT_MS (packages/desktop, DesktopShell), after which it kills the
+ * office: a shutdown waits for the agents it ends, and still has its last writes to make.
+ */
+export const AGENT_EXIT_WAIT_MS = 2_000;
 
 type AgentChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
