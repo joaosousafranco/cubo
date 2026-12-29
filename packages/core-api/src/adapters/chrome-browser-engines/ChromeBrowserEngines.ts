@@ -140,6 +140,8 @@ class ChromePage implements BrowserPage {
   private holding:
     | { readonly hold: ChromeFrameHold; readonly says: string; said(text: string): void }
     | undefined;
+  /** The holds of the page under way. */
+  private readonly holds = new Set<ChromeFrameHold>();
   /** The last look for the office's world; the next one waits for it. */
   private looking: Promise<unknown> = Promise.resolve();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
@@ -378,15 +380,18 @@ class ChromePage implements BrowserPage {
   ): Promise<Result<PageHold, BrowserFailure>> {
     const hold = new ChromeFrameHold(this.fields, this.frameHost(), scripts);
     this.holding = { hold, says: scripts.says, said };
+    this.holds.add(hold);
     this.frameWorlds.clear();
     const [held, failure] = await this.inTurn(() => hold.arm());
     if (failure) {
+      this.holds.delete(hold);
       this.holding = undefined;
       return Fail(failure);
     }
     return Ok({
       release: async () => {
         await this.inTurn(() => held.release());
+        this.holds.delete(hold);
         if (this.holding?.hold === hold) this.holding = undefined;
       },
     });
@@ -410,6 +415,7 @@ class ChromePage implements BrowserPage {
       send: (method, params, sessionId) => this.send(method, params, sessionId),
       sessions: () => [this.sessionId, ...this.frameSessions()],
       worldOf: (frameId) => this.frameWorlds.get(frameId),
+      othersHold: () => this.holds.size > 1,
     };
   }
 
@@ -759,6 +765,10 @@ class ChromeEngine implements BrowserEngine {
     return Ok(page);
   }
 
+  private isFrame(attached: Fields): boolean {
+    return this.fields.text(this.fields.record(attached, 'targetInfo'), 'type') === 'iframe';
+  }
+
   /** Keeps which session each attached target came from, to tell whose frames are whose. */
   private kept(params: Fields, parent: string | undefined): void {
     const info = this.fields.record(params, 'targetInfo');
@@ -861,7 +871,7 @@ class ChromeEngine implements BrowserEngine {
       if (method === 'Target.attachedToTarget') this.kept(params, sessionId);
       // A browser that is only followed is not ours to guard: its frames attach for a hold alone.
       if (this.followed) {
-        if (method === 'Target.attachedToTarget') {
+        if (method === 'Target.attachedToTarget' && this.isFrame(params)) {
           const frame = this.fields.text(params, 'sessionId');
           this.pageOver(frame)?.joined(frame);
         }

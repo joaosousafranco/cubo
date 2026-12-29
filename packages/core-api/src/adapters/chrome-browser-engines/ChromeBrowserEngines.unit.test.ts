@@ -2031,5 +2031,59 @@ describe('ChromeBrowserEngines', () => {
         expect.objectContaining({ sessionId: 'frame-1' }),
       );
     });
+
+    it.each<[string, boolean]>([
+      ['one hold', false],
+      ['another hold still under way', true],
+    ])('in a followed browser, holds nothing of a worker, with %s', async (_case, another) => {
+      // Arrange
+      const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        if (call.method === 'Target.getTargets')
+          return { targetInfos: [{ targetId: 'theirs', type: 'page' }] };
+        if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
+        if (call.method === 'Target.setAutoAttach' && call.params.autoAttach === true)
+          attached(socket, 'worker-1', 'worker', 'session-1');
+        if (call.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'theirs' } } };
+        if (call.method === 'Runtime.enable')
+          socket.emit(
+            'Runtime.executionContextCreated',
+            {
+              context: {
+                id: 1,
+                uniqueId: 'unique-theirs',
+                name: 'cubo',
+                auxData: { type: 'isolated', frameId: 'theirs' },
+              },
+            },
+            'session-1',
+          );
+        return {};
+      });
+      let followed: BrowserPage | undefined;
+      const engines = enginesWith({ connect: async () => Ok(socket) });
+      await engines.connect('ws://127.0.0.1:9/x', {
+        ...listener(),
+        opened: (page) => {
+          followed = page;
+        },
+      });
+      const [first] = await followed!.hold(SCRIPTS, () => undefined);
+      if (another) await followed!.hold(SCRIPTS, () => undefined);
+
+      // Act
+      await first!.release();
+
+      // Assert
+      expect([
+        socket.sent.filter(
+          (call) =>
+            call.method === 'Page.addScriptToEvaluateOnNewDocument' &&
+            call.sessionId === 'worker-1',
+        ),
+        socket.sent.filter(
+          (call) => call.method === 'Target.setAutoAttach' && call.params?.autoAttach === false,
+        ).length,
+      ]).toEqual([[], another ? 0 : 1]);
+    });
   });
 });

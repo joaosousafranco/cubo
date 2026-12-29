@@ -14,6 +14,9 @@ export const ARM_LIMIT_MS = 2000;
 /** The objects made to look at a frame's element, let go of together. */
 const OBJECTS = 'cubo-hold';
 
+/** What is said of a frame that is there and not held. */
+const UNHELD = new BrowserFailure('A frame of the page could not be held.');
+
 /** What a hold needs of its page. */
 export type FrameHost = {
   /** The page's target, which its main frame shares the id of. */
@@ -25,9 +28,13 @@ export type FrameHost = {
   sessions(): readonly string[];
   /** The unique id of the office's world in a frame, as Chrome last told of it. */
   worldOf(frameId: string): string | undefined;
+  /** Whether another hold of the page is under way, and needs what this one turned on. */
+  othersHold(): boolean;
 };
 
 type Frame = { readonly id: string; readonly parentId: string; readonly sessionId: string };
+
+type Send = FrameHost['send'];
 
 /**
  * Runs `FrameScripts` in every frame of a page, of other sites too, and in each document made until released. A frame
@@ -63,7 +70,10 @@ export class ChromeFrameHold {
       { source: this.scripts.other, worldName: OFFICE_WORLD },
       sessionId,
     );
-    this.registered.set(sessionId, this.fields.text(added ?? {}, 'identifier'));
+    const identifier = this.fields.text(added ?? {}, 'identifier');
+    this.registered.set(sessionId, identifier);
+    // Answered once released: taken back here, for the release has gone by.
+    if (this.over) await this.unregister(sessionId, identifier);
   }
 
   private async release(): Promise<void> {
@@ -77,18 +87,22 @@ export class ChromeFrameHold {
     const within = new Set<string>();
     const refused = new Map<string, BrowserFailure>();
     let listed: Frame[] = [];
+    const threw = new Set<string>();
     // Listed again after: a frame made meanwhile has the script for new documents, not yet what the main frame does.
-    for (let pass = 0; pass < 2; pass += 1) listed = await this.sweep(held, within, refused);
+    for (let pass = 0; pass < 2; pass += 1) listed = await this.sweep(held, within, refused, threw);
     if (!held.has(this.host.pageId))
       return Fail(
         refused.get(this.host.pageId) ?? new BrowserFailure('The page changed while it was held.'),
       );
-    // One that is gone when listed once more needs no hold; one that is still there and took none fails it.
-    if (listed.some((frame) => !held.has(frame.id))) {
-      if ((await this.frames()).some((frame) => !held.has(frame.id)))
-        return Fail(new BrowserFailure('A frame of the page could not be held.'));
+    // One that is gone at the next look needs no hold; one that is still there and takes none then fails it, as does
+    // one first listed then whose script threw.
+    const missed = new Set(listed.filter(({ id }) => !held.has(id)).map(({ id }) => id));
+    if (missed.size > 0) {
+      const now = await this.sweep(held, within, refused, threw);
+      if (now.some(({ id }) => !held.has(id) && (missed.has(id) || threw.has(id))))
+        return Fail(UNHELD);
     }
-    await this.closed();
+    await this.closed(this.arming);
     return Ok(undefined);
   }
 
@@ -97,6 +111,7 @@ export class ChromeFrameHold {
     held: Set<string>,
     within: Set<string>,
     refused: Map<string, BrowserFailure>,
+    threw: Set<string>,
   ): Promise<Frame[]> {
     await Promise.all(this.host.sessions().map((sessionId) => this.opened(sessionId)));
     const listed = await this.frames();
@@ -106,7 +121,8 @@ export class ChromeFrameHold {
     }
     await Promise.all(
       scripted.map(async ([frame, script]) => {
-        const [, failure] = await this.run(frame, script);
+        const [, failure] = await this.run(frame, script, this.arming);
+        if (failure === UNHELD) threw.add(frame.id);
         if (failure) refused.set(frame.id, failure);
         else held.add(frame.id);
       }),
@@ -116,43 +132,72 @@ export class ChromeFrameHold {
 
   private async released(): Promise<Result<void, BrowserFailure>> {
     await Promise.all(
-      [...this.registered].map(([sessionId, identifier]) =>
-        this.host.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }, sessionId),
-      ),
+      [...this.registered].map(([sessionId, identifier]) => this.unregister(sessionId, identifier)),
     );
-    await Promise.all(this.host.sessions().map((sessionId) => this.listening(sessionId)));
+    await Promise.all(
+      this.host.sessions().map((sessionId) => this.listening(sessionId, this.releasing)),
+    );
     const frames = await this.frames();
-    await Promise.all(frames.map((frame) => this.run(frame, this.scripts.release)));
-    await this.closed();
+    await Promise.all(frames.map((frame) => this.run(frame, this.scripts.release, this.releasing)));
+    await this.closed(this.releasing);
+    await this.detached();
     return Ok(undefined);
   }
+
+  private async unregister(sessionId: string, identifier: string): Promise<void> {
+    await this.host.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }, sessionId);
+  }
+
+  /** A followed browser is attached to the frames of other sites no longer than a hold needs. */
+  private async detached(): Promise<void> {
+    if (!this.host.followed || this.host.othersHold()) return;
+    // The frames' own sessions first: the page's ends them.
+    for (const sessionId of [...this.host.sessions()].reverse()) {
+      await this.host.send(
+        'Target.setAutoAttach',
+        { autoAttach: false, waitForDebuggerOnStart: false, flatten: true },
+        sessionId,
+      );
+    }
+  }
+
+  /** What holding asks of Chrome: nothing more once the hold is given up. */
+  private readonly arming: Send = async (method, params, sessionId) =>
+    this.over
+      ? Fail(new BrowserFailure('The hold was given up.'))
+      : this.host.send(method, params, sessionId);
+
+  private readonly releasing: Send = (method, params, sessionId) =>
+    this.host.send(method, params, sessionId);
 
   /** Registers for new documents before the frames there are now, once for each session. */
   private async opened(sessionId: string): Promise<void> {
     if (this.host.followed) {
-      await this.host.send(
+      await this.arming(
         'Target.setAutoAttach',
         { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
         sessionId,
       );
     }
     if (!this.registered.has(sessionId)) await this.join(sessionId);
-    await this.listening(sessionId);
+    await this.listening(sessionId, this.arming);
   }
 
   /** Chrome tells of the office's worlds, and gives them what says things to the office, only while Runtime is on. */
-  private async listening(sessionId: string): Promise<void> {
-    await this.host.send('Runtime.enable', {}, sessionId);
-    await this.host.send(
+  private async listening(sessionId: string, send: Send): Promise<void> {
+    // Turning Runtime on has Chrome send the page logs it kept: they are let go of first.
+    await send('Runtime.discardConsoleEntries', {}, sessionId);
+    await send('Runtime.enable', {}, sessionId);
+    await send(
       'Runtime.addBinding',
       { name: this.scripts.says, executionContextName: OFFICE_WORLD },
       sessionId,
     );
   }
 
-  private async closed(): Promise<void> {
+  private async closed(send: Send): Promise<void> {
     await Promise.all(
-      this.host.sessions().map((sessionId) => this.host.send('Runtime.disable', {}, sessionId)),
+      this.host.sessions().map((sessionId) => send('Runtime.disable', {}, sessionId)),
     );
   }
 
@@ -193,7 +238,7 @@ export class ChromeFrameHold {
   private async owns(frame: Frame, owner: string): Promise<boolean> {
     const top = this.host.sessions()[0]!;
     const send = async (method: string, params: Fields) =>
-      (await this.host.send(method, params, top))[0] ?? {};
+      (await this.arming(method, params, top))[0] ?? {};
     const element = await send('DOM.getFrameOwner', { frameId: frame.id });
     const world = await send('Page.createIsolatedWorld', {
       frameId: this.host.pageId,
@@ -213,9 +258,13 @@ export class ChromeFrameHold {
     return this.fields.record(answer, 'result').value === true;
   }
 
-  private async run(frame: Frame, script: string): Promise<Result<void, BrowserFailure>> {
+  private async run(
+    frame: Frame,
+    script: string,
+    send: Send,
+  ): Promise<Result<void, BrowserFailure>> {
     // Makes the world where there is none yet, as in a frame whose document runs no script.
-    const [, unmade] = await this.host.send(
+    const [, unmade] = await send(
       'Page.createIsolatedWorld',
       { frameId: frame.id, worldName: OFFICE_WORLD },
       frame.sessionId,
@@ -223,12 +272,14 @@ export class ChromeFrameHold {
     if (unmade) return Fail(unmade);
     const uniqueContextId = this.host.worldOf(frame.id);
     if (!uniqueContextId) return Fail(new BrowserFailure('The page changed while it was held.'));
-    const [, failure] = await this.host.send(
+    const [answer, failure] = await send(
       'Runtime.evaluate',
       { expression: script, uniqueContextId },
       frame.sessionId,
     );
-    return failure ? Fail(failure) : Ok(undefined);
+    if (failure) return Fail(failure);
+    // Chrome answers a script that threw as it answers one that ran.
+    return 'exceptionDetails' in answer ? Fail(UNHELD) : Ok(undefined);
   }
 
   private async inTime(

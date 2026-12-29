@@ -20,6 +20,10 @@ type Sent = { readonly method: string; readonly params: Fields; readonly session
 class FakeHost implements FrameHost {
   readonly pageId = 'page';
   followed = false;
+  shared = false;
+  othersHold() {
+    return this.shared;
+  }
   readonly sent: Sent[] = [];
   trees: Record<string, Frame[]> = { main: [{ id: 'page' }] };
   reply: (call: Sent) => Result<Fields, BrowserFailure> | 'never' | undefined = () => undefined;
@@ -401,5 +405,174 @@ describe('ChromeFrameHold', () => {
       waitForDebuggerOnStart: false,
       flatten: true,
     });
+  });
+
+  const threw = Ok({ exceptionDetails: { text: 'Uncaught' } });
+  const NOT_HELD = new BrowserFailure('A frame of the page could not be held.');
+  const withChild = (id: string): Record<string, Frame[]> => ({
+    main: [{ id: 'page', children: [{ id, parentId: 'page' }] }],
+  });
+
+  it.each([
+    ['a frame', 'child', NOT_HELD],
+    ['the main frame', 'page', NOT_HELD],
+  ])('does not count %s as held when its script threw', async (_case, id, expected) => {
+    // Arrange
+    const host = new FakeHost();
+    host.trees = withChild('child');
+    host.reply = ({ method, params }) =>
+      method === 'Runtime.evaluate' &&
+      params.uniqueContextId === `world-${id}` &&
+      params.expression !== 'RELEASE'
+        ? threw
+        : undefined;
+
+    // Act
+    const [held, failure] = await holding(host).arm();
+
+    // Assert
+    expect([held, failure]).toEqual([undefined, expected]);
+  });
+
+  it('passes over a frame that replaced one which took no script', async () => {
+    // Arrange: each listing shows a new advert, none of which is there long enough to take the script.
+    const host = new FakeHost();
+    let adverts = 0;
+    host.reply = ({ method, params }) => {
+      if (method === 'Page.getFrameTree') host.trees = withChild(`advert-${++adverts}`);
+      if (method === 'Page.createIsolatedWorld' && String(params.frameId).startsWith('advert'))
+        return Fail(new BrowserFailure('No frame'));
+      return undefined;
+    };
+
+    // Act
+    const [held] = await holding(host).arm();
+
+    // Assert
+    expect(held).toBeDefined();
+  });
+
+  it('tries once more a frame that was navigating both times', async () => {
+    // Arrange
+    const host = new FakeHost();
+    host.trees = withChild('busy');
+    let refused = 0;
+    host.reply = ({ method, params }) =>
+      method === 'Page.createIsolatedWorld' && params.frameId === 'busy' && refused++ < 2
+        ? Fail(new BrowserFailure('navigating'))
+        : undefined;
+
+    // Act
+    const [held] = await holding(host).arm();
+
+    // Assert
+    expect([held === undefined, host.ran().at(-1)]).toEqual([false, 'main world-busy OTHER']);
+  });
+
+  it('fails when a frame first listed at the last look threw', async () => {
+    // Arrange
+    const host = new FakeHost();
+    host.trees = withChild('first');
+    let looks = 0;
+    host.reply = ({ method, params }) => {
+      if (method === 'Page.getFrameTree' && ++looks === 3)
+        host.trees = {
+          main: [
+            {
+              id: 'page',
+              children: [
+                { id: 'first', parentId: 'page' },
+                { id: 'new', parentId: 'page' },
+              ],
+            },
+          ],
+        };
+      if (method === 'Page.createIsolatedWorld' && params.frameId === 'first' && looks < 3)
+        return Fail(new BrowserFailure('navigating'));
+      if (method === 'Runtime.evaluate' && params.uniqueContextId === 'world-new') return threw;
+      return undefined;
+    };
+
+    // Act
+    const [, failure] = await holding(host).arm();
+
+    // Assert
+    expect(failure).toEqual(NOT_HELD);
+  });
+
+  it.each<[string, string]>([
+    ['the listing of the frames', 'Page.getFrameTree'],
+    ['the making of a world', 'Page.createIsolatedWorld'],
+    ['the registering for new documents', 'Page.addScriptToEvaluateOnNewDocument'],
+    ['a frame’s element', 'DOM.getFrameOwner'],
+  ])('holds nothing more once given up, whenever %s answers', async (_case, slow) => {
+    // Arrange
+    vi.useFakeTimers();
+    const host = new FakeHost();
+    host.trees = withChild('child');
+    let answer = () => {};
+    const late = new Promise<Result<Fields, BrowserFailure>>((resolve) => {
+      answer = () => resolve(Ok({ identifier: 'late', executionContextId: 1 }));
+    });
+    let waiting = false;
+    host.send = async function (method: string, params: Fields, sessionId: string) {
+      if (method === slow && !waiting) {
+        waiting = true;
+        this.sent.push({ method, params, sessionId });
+        return late;
+      }
+      return FakeHost.prototype.send.call(this, method, params, sessionId);
+    };
+    const arming = holding(host, { ...SCRIPTS, within: { owner: 'OWNS', script: 'WITHIN' } }).arm();
+    await vi.advanceTimersByTimeAsync(ARM_LIMIT_MS);
+    await arming;
+    const sent = host.sent.length;
+
+    // Act
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Assert: what was under way may finish its look, and nothing is run or turned on or off.
+    expect(
+      host.sent
+        .slice(sent)
+        .filter(({ method }) =>
+          /^(Runtime\.|Page\.addScript|Page\.createIsolatedWorld|Target\.)/.test(method),
+        ),
+    ).toEqual([]);
+  });
+
+  it.each<[string, boolean, boolean, number]>([
+    ['a followed browser', true, false, 1],
+    ['a followed browser another hold is using', true, true, 0],
+    ['a browser the office started', false, false, 0],
+  ])('stops attaching to frames on release in %s', async (_case, followed, shared, times) => {
+    // Arrange
+    const host = new FakeHost();
+    Object.assign(host, { followed, shared });
+    const [held] = await holding(host).arm();
+
+    // Act
+    await held!.release();
+
+    // Assert
+    expect(
+      host.of('Target.setAutoAttach').filter(({ params }) => params.autoAttach === false),
+    ).toHaveLength(times);
+  });
+
+  it('discards the page logs kept so far before it has Chrome tell of them', async () => {
+    // Arrange
+    const host = new FakeHost();
+
+    // Act
+    await holding(host).arm();
+
+    // Assert
+    const methods = host.sent.map(({ method }) => method);
+    expect(methods.indexOf('Runtime.discardConsoleEntries')).toBeGreaterThan(-1);
+    expect(methods.indexOf('Runtime.discardConsoleEntries')).toBeLessThan(
+      methods.indexOf('Runtime.enable'),
+    );
   });
 });
