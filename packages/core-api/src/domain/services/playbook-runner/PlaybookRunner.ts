@@ -1,4 +1,4 @@
-import { ALL_CHECKS, type TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
+import { ALL_CHECKS, type RefusedCheck, type TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -33,8 +33,17 @@ import { type MessageFailure, TasksService } from '../tasks-service/TasksService
 
 export type PlaybookFailure = TaskNotFoundFailure | InvalidTaskTransitionFailure | MessageFailure;
 
-/** What a step's gate said: passed or not with what the checks printed, or that it could not be checked at all. */
-type GateResult = { readonly passed: boolean; readonly output: string; readonly stuck?: boolean };
+/**
+ * What a step's gate said: passed or not with what the checks printed, or that it could not be checked at all. With a
+ * check refused, `output` is for the agent, `shown` the same without the words written for it, and `refused` why.
+ */
+type GateResult = {
+  readonly passed: boolean;
+  readonly output: string;
+  readonly stuck?: boolean;
+  readonly shown?: string;
+  readonly refusedChecks?: readonly RefusedCheck[];
+};
 
 /**
  * Runs the playbooks tasks follow. A task stays one task with one folder: when a turn ends, the office checks the step's
@@ -81,11 +90,18 @@ export class PlaybookRunner {
     if (current.turns !== task.turns || current.status !== 'idle') return;
     const playbook = current.playbook!;
     if (gate?.stuck) {
-      this.block(current, this.playbookRules.playbookStuck(playbook, gate.output));
+      this.block(
+        current,
+        this.playbookRules.playbookStuck(playbook, gate.shown ?? gate.output, gate.refusedChecks),
+      );
       return;
     }
     if (gate && !gate.passed) {
-      const failed = this.playbookRules.gateFailed(playbook, gate.output);
+      const failed = this.playbookRules.gateFailed(
+        playbook,
+        gate.shown ?? gate.output,
+        gate.refusedChecks,
+      );
       if (!failed.sendBack) {
         this.block(current, failed.playbook);
         return;
@@ -129,7 +145,7 @@ export class PlaybookRunner {
     this.journal.save({ ...task, playbook: again });
     return this.messages.send(
       taskId,
-      this.playbookRules.sentBackAgainMessage(again, playbook.blockedBy!),
+      this.playbookRules.sentBackAgainMessage(again, playbook.blockedBy!, playbook.refusedChecks),
     );
   }
 
@@ -180,6 +196,9 @@ export class PlaybookRunner {
         ...(task.staffId ? { staffId: task.staffId } : {}),
         playbook: playbook.title,
         step: playbook.steps[playbook.step]!.title,
+        ...(event === 'blocked' && playbook.refusedChecks
+          ? { refusedChecks: playbook.refusedChecks.map((each) => each.check) }
+          : {}),
       },
     });
   }
@@ -202,17 +221,32 @@ export class PlaybookRunner {
     const cwd = this.taskLifecycle.ownFolder(task) ?? floor?.path;
     if (!cwd) return { passed: false, stuck: true, output: 'The floor of this task was removed.' };
     const lines: string[] = [];
-    let passed = true;
+    const shown: string[] = [];
+    const refusedChecks: RefusedCheck[] = [];
+    let failedRun = false;
     for (const rule of named) {
-      const [, failure] = await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS);
-      passed &&= !failure;
-      lines.push(
-        failure
-          ? `✗ ${rule.title}\n${this.reviewRules.outputTail(failure.message)}`
-          : `✓ ${rule.title}`,
+      // A check the office refuses does not start, and has not passed.
+      const refused = this.rules.lineRefusal(task, rule.text);
+      const failed = refused
+        ? undefined
+        : (await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS))[1]?.message;
+      failedRun ||= failed !== undefined;
+      if (refused) refusedChecks.push({ check: rule.title, why: refused.refusal });
+      const why = refused?.explanation ?? failed;
+      if (why === undefined) {
+        lines.push(`✓ ${rule.title}`);
+        shown.push(`✓ ${rule.title}`);
+        continue;
+      }
+      lines.push(`✗ ${rule.title}\n${this.reviewRules.outputTail(why)}`);
+      shown.push(
+        refused ? `✗ ${rule.title}` : `✗ ${rule.title}\n${this.reviewRules.outputTail(why)}`,
       );
     }
-    return { passed, output: lines.join('\n') || 'The floor has no checks.' };
+    const output = lines.join('\n') || 'The floor has no checks.';
+    if (refusedChecks.length === 0) return { passed: !failedRun, output };
+    // Refused with nothing that ran failing: sending the work back could not help, so it comes to you.
+    return { passed: false, output, shown: shown.join('\n'), refusedChecks, stuck: !failedRun };
   }
 
   private atYou(

@@ -220,6 +220,135 @@ describe('PlaybookRunner', () => {
       });
     });
 
+    async function refusedGate(extra: { readonly title: string; readonly text: string }[] = []) {
+      const built = await office([
+        idleWith(playbookOf([step('Build', by('software-engineer'), 'checks')]), {
+          worktree: WORKTREE,
+        }),
+      ]);
+      await built.rules.add({ kind: 'check', title: 'Release', text: 'npm run publish' });
+      for (const check of extra) await built.rules.add({ kind: 'check', ...check });
+      await built.rules.add({
+        kind: 'limit',
+        limitOn: 'command',
+        title: 'No publishing',
+        text: 'run publish',
+      });
+      replied(built, 'Built it.');
+      return built;
+    }
+    const EXPLANATION =
+      'The office refused this, not the user: the limit “No publishing” stops it.';
+
+    it('comes to you when a limit refuses its only check: nothing started, sent back or spent', async () => {
+      // Arrange
+      const built = await refusedGate();
+      const before = await said(built);
+
+      // Act
+      await built.playbooks.turnEnded(built.journal.get('task-1')!);
+
+      // Assert: what the person reads names the check, with none of the words written for an agent.
+      const playbook = built.journal.get('task-1')!.playbook!;
+      expect({
+        state: playbook.state,
+        sentBack: playbook.sentBack,
+        blockedBy: playbook.blockedBy,
+        refused: playbook.refusedChecks,
+        said: await said(built),
+        started: built.checks.calls,
+      }).toEqual({
+        state: 'blocked',
+        sentBack: 0,
+        blockedBy: '✗ Release',
+        refused: [{ check: 'Release', why: { kind: 'limit', limit: 'No publishing' } }],
+        said: before,
+        started: [],
+      });
+    });
+
+    it('sends the work back when a check that did run failed beside a refused one', async () => {
+      // Arrange
+      const built = await refusedGate([{ title: 'Tests', text: 'npm test' }]);
+      built.checks.prints(undefined);
+
+      // Act
+      await built.playbooks.turnEnded(built.journal.get('task-1')!);
+
+      // Assert
+      const playbook = built.journal.get('task-1')!.playbook!;
+      expect({ sentBack: playbook.sentBack, said: (await said(built)).at(-1) }).toEqual({
+        sentBack: 1,
+        said: expect.stringContaining(`✗ Release\n${EXPLANATION}`),
+      });
+    });
+
+    it('tells the agent why when you send a refused step back, and forgets the refusal', async () => {
+      // Arrange
+      const built = await refusedGate();
+      await built.playbooks.turnEnded(built.journal.get('task-1')!);
+
+      // Act
+      await built.playbooks.sendBack('task-1');
+
+      // Assert
+      expect({
+        said: (await said(built)).at(-1),
+        refused: built.journal.get('task-1')!.playbook!.refusedChecks,
+      }).toEqual({
+        said: expect.stringContaining(`✗ Release\n“Release”: ${EXPLANATION}`),
+        refused: undefined,
+      });
+    });
+
+    it('names every refused check once the send-backs run out, in the state and the notice', async () => {
+      // Arrange
+      const built = await refusedGate([
+        { title: 'Ship', text: 'yarn run publish' },
+        { title: 'Tests', text: 'npm test' },
+      ]);
+      const playbook = built.journal.get('task-1')!.playbook!;
+      built.journal.save({
+        ...built.journal.get('task-1')!,
+        playbook: { ...playbook, sentBack: playbook.maxSendBacks },
+      });
+      built.checks.prints(undefined);
+
+      // Act
+      await built.playbooks.turnEnded(built.journal.get('task-1')!);
+
+      // Assert
+      const stuck = built.journal.get('task-1')!.playbook!;
+      expect({
+        state: stuck.state,
+        refused: stuck.refusedChecks?.map((each) => each.check),
+        noticed: built.notices
+          .list()
+          .flatMap((notice) => (notice.kind === 'playbook' ? [notice.refusedChecks] : [])),
+      }).toEqual({
+        state: 'blocked',
+        refused: ['Release', 'Ship'],
+        noticed: [['Release', 'Ship']],
+      });
+    });
+
+    it('forgets the refusal when you move the step on anyway', async () => {
+      // Arrange
+      const built = await refusedGate();
+      await built.playbooks.turnEnded(built.journal.get('task-1')!);
+
+      // Act
+      await built.playbooks.moveOn('task-1');
+
+      // Assert
+      const playbook = built.journal.get('task-1')!.playbook!;
+      expect([playbook.state, playbook.refusedChecks, playbook.blockedBy]).toEqual([
+        'done',
+        undefined,
+        undefined,
+      ]);
+    });
+
     it('runs only the check a gate names, whatever its case, in the floor’s folder', async () => {
       // Arrange
       const built = await office([

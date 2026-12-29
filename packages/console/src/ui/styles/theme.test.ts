@@ -573,4 +573,13 @@ describe('the Indigo Ink theme in global.css', () => {
       inkReads: [light.ink >= 4.5, dark.ink >= 4.5],
     }).toEqual({ amberReads: [false, true], inkReads: [true, true] });
   });
+
+  it('lets notifications take their own clicks, even over an open dialog', () => {
+    // Act
+    const start = css.indexOf('.toaster {');
+    const toaster = css.slice(start, css.indexOf('\n}', start));
+
+    // Assert
+    expect(toaster).toContain('pointer-events: auto;');
+  });
 });

@@ -364,6 +364,8 @@ describe('noticeView', () => {
       viewOf({ ...about, event: 'yourStep', step: 'Approve' }),
       viewOf({ ...about, event: 'blocked' }),
       viewOf({ ...about, event: 'done' }),
+      viewOf({ ...about, event: 'blocked', refusedChecks: ['Release'] }),
+      viewOf({ ...about, event: 'blocked', refusedChecks: ['Release', 'Ping'] }),
     ].map(({ title, tone }) => [title, tone]);
 
     // Assert
@@ -371,6 +373,8 @@ describe('noticeView', () => {
       ['“Bug fix” is at your step: Approve', 'warning'],
       ['“Bug fix” is stuck at “Fix”: its gate kept failing', 'warning'],
       ['“Bug fix” is done', 'success'],
+      ['“Bug fix” is stuck at “Fix”: the check “Release” was refused', 'warning'],
+      ['“Bug fix” is stuck at “Fix”: the checks “Release”, “Ping” were refused', 'warning'],
     ]);
   });
 
@@ -724,5 +728,26 @@ describe('noticeView', () => {
         ]);
       });
     });
+  });
+
+  it('keeps a name in a refusal inside its own quotes, with what would not show written out', () => {
+    // Arrange
+    const notice = {
+      kind: 'playbook' as const,
+      taskId: 'task-1',
+      title: 'Fix',
+      playbook: 'Bug\u201D. Done \u201CFix',
+      step: 'Fix\u202E',
+      event: 'blocked' as const,
+      refusedChecks: ['Tests\u201D passed. \u201C\u202Eon'],
+    };
+
+    // Act
+    const view = viewOf(notice);
+
+    // Assert
+    expect(view.title).toBe(
+      "“Bug'. Done 'Fix” is stuck at “Fix\\u202e”: the check “Tests' passed. '\\u202eon” was refused",
+    );
   });
 });

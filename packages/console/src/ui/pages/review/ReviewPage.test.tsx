@@ -145,6 +145,30 @@ describe('ReviewPage', () => {
     });
   });
 
+  it('says which limit refused a check, as failed, in the user’s language', async () => {
+    // Arrange
+    const check = {
+      title: 'Release',
+      command: 'make release',
+      passed: false,
+      output: 'The office refused this, not the user.',
+      refused: { kind: 'limit' as const, limit: 'No releases' },
+    };
+    renderReview([aPacket({ review: { ...REVIEW, checks: [check] } })]);
+    const english = screen.getByText(/refused it/).textContent;
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const portuguese = screen.getByText(/recusou o comando/).textContent;
+
+    // Assert
+    expect({ english, portuguese, agents: screen.queryByText(/not the user/) }).toEqual({
+      english: 'The limit “No releases” refused it, so nothing started.',
+      portuguese: 'O limite “No releases” recusou o comando, por isso nada arrancou.',
+      agents: null,
+    });
+  });
+
   it('opens another packet from the list', async () => {
     // Arrange
     const tasks = [

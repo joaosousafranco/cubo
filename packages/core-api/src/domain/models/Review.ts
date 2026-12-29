@@ -1,3 +1,4 @@
+import type { CommandRefusal } from '@cubo/contract/kernel/CommandRefusal';
 import type { FolderAccessQuestion } from '@cubo/contract/kernel/FolderAccess';
 import type { DeliveryReport, TaskOutcome } from '@cubo/contract/kernel/Review';
 import { Injectable } from '@nestjs/common';
@@ -15,6 +16,8 @@ export type CheckRun = {
   readonly command: string;
   readonly passed: boolean;
   readonly output: string;
+  /** Why the office did not run it, when it refused. */
+  readonly refused?: CommandRefusal;
 };
 
 /** A finished turn as a packet: the lead's summary and the checks the office ran. The changes are read when shown. */

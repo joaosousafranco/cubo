@@ -1,3 +1,4 @@
+import { MAX_APP_RUNS } from '@cubo/contract/kernel/Apps';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, anAgentType, aStaffMember } from '../../../../test/builders';
@@ -146,6 +147,211 @@ describe('AppsService and the limits', () => {
         step: `The command did not succeed:\n${REFUSED}`,
         calls: 1,
       });
+    });
+  });
+});
+
+describe('AppsService and a run the app’s page asks for', () => {
+  const REFUSED =
+    'The office refused this, not the user: the limit “No publishing” stops it. Do not try to get around it.';
+  const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
+  const noPublishing = {
+    kind: 'limit',
+    limitOn: 'command',
+    title: 'No publishing',
+    text: 'run publish',
+  } as const;
+
+  async function limited() {
+    const made = await installed();
+    await made.rules.add(noPublishing);
+    const lift = () => {
+      for (const rule of made.rules.list().filter((each) => each.title === 'No publishing'))
+        made.rules.remove(rule.id);
+    };
+    const ask = () => made.apps.run(made.appId, 'publish', 'page', 'floor-1');
+    return { ...made, ask, lift };
+  }
+
+  describe('happy path', () => {
+    it('runs a command no limit denies, even with people’s tools and automations off', async () => {
+      // Arrange
+      const grants = { ...ALL, tools: false, automations: false };
+      const { apps, appCommands, appId } = await installed(grants);
+      appCommands.prints('notes');
+
+      // Act
+      const [run] = await apps.run(appId, 'refresh', 'page');
+
+      // Assert
+      expect(run).toEqual({
+        command: 'refresh',
+        at: TEST_NOW,
+        by: 'page',
+        ok: true,
+        output: 'notes',
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('starts nothing when a limit denies the line, and says which limit refused it', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask } = await limited();
+
+      // Act
+      const [run] = await ask();
+
+      // Assert
+      expect({ run, calls: appCommands.calls, running: apps.runningOf(appId) }).toEqual({
+        run: {
+          command: 'publish',
+          at: TEST_NOW,
+          by: 'page',
+          ok: false,
+          output: REFUSED,
+          refused: { kind: 'limit', limit: 'No publishing' },
+        },
+        calls: [],
+        running: [],
+      });
+    });
+
+    it('says the office’s own address refused it', async () => {
+      // Arrange
+      const made = office();
+      made.addresses.listening([4517], ['127.0.0.1']);
+      const line = 'node ping.js http://127.0.0.1:4517/api/snapshot';
+      made.appFolders.write(FOLDER, 'APP.md', APP_MD.replace('npm run publish', line));
+      const [app] = await made.apps.install('floor-1', FOLDER, ALL);
+
+      // Act
+      const [run] = await made.apps.run(app!.id, 'publish', 'page');
+
+      // Assert
+      expect([run?.refused, made.appCommands.calls]).toEqual([{ kind: 'officeAddress' }, []]);
+    });
+
+    it('drops a repeat while the same refusal is still kept, however long ago: nothing recorded or announced', async () => {
+      // Arrange
+      const { apps, clock, events, ask } = await limited();
+      const [first] = await ask();
+      const announced = events.events.length;
+      clock.set(later(24 * 60 * 60_000));
+
+      // Act
+      const [repeat] = await ask();
+
+      // Assert
+      expect({
+        repeat,
+        recorded: apps.list()[0]?.runs.length,
+        announced: events.events.length - announced,
+      }).toEqual({ repeat: first, recorded: 1, announced: 0 });
+    });
+
+    it('records it once when the page asks twice at once', async () => {
+      // Arrange
+      const { apps, ask } = await limited();
+
+      // Act
+      await Promise.all([ask(), ask()]);
+
+      // Assert
+      expect(apps.list()[0]?.runs.length).toBe(1);
+    });
+
+    it('records it again once the runs since pushed it out of those kept', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask } = await limited();
+      await ask();
+      for (let run = 0; run < MAX_APP_RUNS; run += 1) {
+        appCommands.prints('mine');
+        await apps.run(appId, 'refresh', 'you', 'floor-1');
+      }
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(apps.list()[0]?.runs.at(-1)?.command).toBe('publish');
+    });
+
+    it('records it again when the command’s line changed', async () => {
+      // Arrange
+      const { apps, appFolders, appId, ask } = await limited();
+      await ask();
+      appFolders.write(
+        FOLDER,
+        'APP.md',
+        APP_MD.replace('npm run publish', 'npm run publish --tag'),
+      );
+      await apps.reinstall(appId);
+      await apps.grant(appId, ALL);
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(apps.list()[0]?.runs.length).toBe(2);
+    });
+
+    it('records it again for another floor the page is used on', async () => {
+      // Arrange
+      const { apps, appId, ask } = await limited();
+      await apps.setGlobal(appId, true);
+      await ask();
+
+      // Act
+      await apps.run(appId, 'publish', 'page', 'floor-2');
+
+      // Assert
+      expect(apps.list()[0]?.runs.length).toBe(2);
+    });
+
+    it.each(['tool', 'automation'] as const)(
+      'never drops a refused %s run, nor takes it for the page’s',
+      async (by) => {
+        // Arrange
+        const { apps, appId, ask } = await limited();
+
+        // Act
+        await apps.run(appId, 'publish', by, 'floor-1');
+        await apps.run(appId, 'publish', by, 'floor-1');
+        await ask();
+
+        // Assert
+        expect(apps.list()[0]?.runs.map((run) => run.by)).toEqual([by, by, 'page']);
+      },
+    );
+
+    it('records it again when another limit is the one that refuses now', async () => {
+      // Arrange
+      const { rules, ask, lift } = await limited();
+      await ask();
+      lift();
+      await rules.add({ ...noPublishing, title: 'Nothing out' });
+
+      // Act
+      const [again] = await ask();
+
+      // Assert
+      expect(again?.refused).toEqual({ kind: 'limit', limit: 'Nothing out' });
+    });
+
+    it('never drops the person’s own run, and runs at once when the limit is gone', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask, lift } = await limited();
+      await ask();
+      appCommands.prints('mine', 'published');
+      const [mine] = await apps.run(appId, 'publish', 'you', 'floor-1');
+      lift();
+
+      // Act
+      const [asked] = await ask();
+
+      // Assert
+      expect([mine?.output, asked?.output]).toEqual(['mine', 'published']);
     });
   });
 });

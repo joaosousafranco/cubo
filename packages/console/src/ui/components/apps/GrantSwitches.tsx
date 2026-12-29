@@ -1,5 +1,6 @@
 import type { AppPreview } from '@cubo/contract/contract/OfficeSnapshot';
 import type { AppGrants } from '@cubo/contract/kernel/Apps';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -53,6 +54,7 @@ export function GrantSwitches({
   onChange: (grants: AppGrants) => void;
 }) {
   const selectors = useInjection(OfficeSelectors);
+  const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const lead = selectors.agentTypeById(snapshot, app.lead);
@@ -65,10 +67,10 @@ export function GrantSwitches({
       {app.commands.map((command) => (
         <Grant
           key={command.name}
-          label={t('apps.grant.command', { title: command.title })}
+          label={t('apps.grant.command', { title: texts.quotable(command.title) })}
           hint={[
             t(command.state ? 'apps.grant.commandStateHint' : 'apps.grant.commandHint', {
-              run: command.run,
+              run: texts.writtenOut(command.run),
             }),
             ...(command.lead ? [t('apps.grant.commandLeadHint')] : []),
           ].join(' ')}

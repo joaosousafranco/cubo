@@ -485,7 +485,10 @@ export class ReviewDesk {
     return Ok(undefined);
   }
 
-  /** The floor's check rules that reach the task, each run in the task's folder. */
+  /**
+   * The floor's check rules that reach the task, each run in the task's folder. One the office refuses, by a limit or for
+   * naming its own address, does not start and has not passed.
+   */
   private async runChecks(task: Task): Promise<readonly CheckRun[]> {
     const rules = this.rules.forPlace(task).filter((rule) => rule.kind === 'check');
     const [floor] = await this.floors.get(task.floorId);
@@ -493,6 +496,17 @@ export class ReviewDesk {
     const runs: CheckRun[] = [];
     if (!cwd) return runs;
     for (const rule of rules) {
+      const refused = this.rules.lineRefusal(task, rule.text);
+      if (refused) {
+        runs.push({
+          title: rule.title,
+          command: rule.text,
+          passed: false,
+          output: refused.explanation,
+          refused: refused.refusal,
+        });
+        continue;
+      }
       const [output, failure] = await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS);
       runs.push({
         title: rule.title,

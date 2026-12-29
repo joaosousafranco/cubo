@@ -15,6 +15,7 @@ import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import { ToolVersionTexts } from '@cubo/contract/kernel/ToolsForScripts';
 import { Transcript } from '@cubo/contract/kernel/Transcript';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { AccessRefusalCheck } from '../src/domain/models/AccessRefusalCheck';
 import { AgentManifest } from '../src/domain/models/AgentManifest';
 import { AgentTypeRules } from '../src/domain/models/AgentTypeRules';
@@ -138,7 +139,7 @@ export class TestModels {
   readonly typeIdentityReading = new TypeIdentityReading(this.oracleText);
   readonly agentTypeRules = new AgentTypeRules(this.typeIdentityReading, this.officeTools);
   readonly appInput = new AppInput();
-  readonly appRules = new AppRules(this.skillFiles, this.appInput);
+  readonly appRules = new AppRules(this.skillFiles, this.appInput, new WrittenOutTexts());
   readonly browser = new Browser();
   readonly fingerprint = new Fingerprint();
   readonly builtInAgentTypes = new BuiltInAgentTypes(this.fingerprint);

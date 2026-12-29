@@ -1,0 +1,451 @@
+import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
+import { Ok } from '@jsfsi-core/ts-crossplatform';
+import { act, screen, within } from '@testing-library/react';
+
+import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
+import { anApp, aSnapshot, aStateMark, NOW } from '../../../../test/fixtures';
+import { renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
+import { useSnapshot } from '../../app/OfficeHooks';
+import { AppScreen } from './AppScreen';
+import { UpdatedNote } from './UpdatedNote';
+import { useOpenApp } from './useOpenApp';
+
+/** A line as long as a command may be. */
+const LINE = `npm run notes -- ${'--since=last-release '.repeat(20)}--publish`;
+const RAN = { command: 'refresh', at: NOW, by: 'page' as const, ok: true, output: 'notes' };
+
+/** The screen of the app as the office has it now, held as it was opened. */
+function Screen({ initial }: { initial: AppView }) {
+  const live = useSnapshot().apps.find((each) => each.id === initial.id) ?? initial;
+  const open = useOpenApp(live);
+  return (
+    <>
+      <UpdatedNote open={open} />
+      <AppScreen open={open} floorId="floor-1" place="dialog" onStarted={() => undefined} />
+    </>
+  );
+}
+
+function screenOf(app: AppView, client = new FakeOfficeClient()) {
+  client.commandResults['apps.page'] = Ok('<p>board</p>');
+  const rendered = renderWithOffice(<Screen initial={app} />, {
+    client,
+    snapshot: aSnapshot({ apps: [app] }),
+  });
+  return { ...rendered, client };
+}
+
+const BOTH = anApp({
+  grants: { ...anApp().grants, commands: ['refresh', 'publish'] },
+  commands: [
+    { name: 'refresh', title: 'Refresh', run: LINE, state: true, lead: true },
+    { name: 'publish', title: 'Publish', run: 'npm run publish', state: false },
+  ],
+});
+
+/** Every element that takes room, in order: what is laid over the rest moves nothing, so it is left out. */
+const inFlow = (root: Element) =>
+  Array.from(root.querySelectorAll('*')).filter((element) => !element.closest('.absolute'));
+
+const row = (title: string) => screen.getByRole('listitem', { name: title });
+
+describe('AppScreen', () => {
+  describe('Render', () => {
+    it('shows each command line in full, wrapped, under a title and a Run button of one width', async () => {
+      // Act
+      screenOf(BOTH);
+      await settle();
+
+      // Assert
+      const line = within(row('Refresh')).getByText(LINE);
+      expect({
+        line: line.className,
+        button: within(row('Refresh')).getByRole('button', { name: 'Run' }).className,
+      }).toEqual({
+        line: expect.stringMatching(/^(?!.*truncate).*break-all.*whitespace-pre-wrap/),
+        button: expect.stringContaining('w-28'),
+      });
+    });
+
+    it('writes out what would not show in the name and the line of an app kept with it', async () => {
+      // Act
+      screenOf(
+        anApp({
+          commands: [
+            { name: 'refresh', title: 'Publish \u202Eenod', run: 'make \u202E# x', state: false },
+          ],
+        }),
+      );
+      await settle();
+
+      // Assert
+      const kept = screen.getByRole('listitem', { name: 'Publish \\u202eenod' });
+      expect([
+        kept.querySelector('span')?.textContent,
+        kept.querySelector('code')?.textContent,
+      ]).toEqual(['Publish \\u202eenod', 'make \\u202e# x']);
+    });
+
+    it('keeps room for a lead’s note before the command ever ran, and none for a command without a lead', async () => {
+      // Act
+      screenOf(BOTH);
+      await settle();
+
+      // Assert
+      const room = (title: string) => row(title).querySelector('[data-note]')?.className;
+      expect([room('Refresh'), room('Publish')]).toEqual([
+        expect.stringContaining('h-8'),
+        undefined,
+      ]);
+    });
+
+    it('keeps a run’s note and output at one height, however long they are', async () => {
+      // Act
+      screenOf(
+        anApp({
+          commands: BOTH.commands,
+          runs: [{ ...RAN, note: { kind: 'started', taskId: 'task-9' } }],
+        }),
+      );
+      await settle();
+
+      // Assert
+      expect({
+        note: screen.getByText('Started its lead: task task-9.').className,
+        output: screen.getByText('notes').className,
+      }).toEqual({
+        note: expect.stringContaining('h-8 overflow-y-auto'),
+        output: expect.stringContaining('h-40 overflow-auto'),
+      });
+    });
+
+    it('gives the state of an app without a page one height, with or without a state yet', async () => {
+      // Arrange
+      const app = anApp({ grants: { ...anApp().grants, page: false } });
+      const client = new FakeOfficeClient();
+      client.appStates['app-1@floor-1'] = 'v2';
+
+      // Act
+      screenOf(app);
+      await settle();
+      const none = screen.getByText('No state yet.').className;
+      screenOf({ ...app, stateMark: aStateMark('v2') }, client);
+      const some = (await screen.findByText('v2')).className;
+
+      // Assert
+      expect([none, some]).toEqual([
+        expect.stringContaining('h-40'),
+        expect.stringContaining('h-40'),
+      ]);
+    });
+
+    it('takes the page’s room while the page loads, so what follows does not move when it arrives', async () => {
+      // Act
+      screenOf(anApp());
+      const loading = screen.getByText('Opening the page…').style.height;
+      await settle();
+
+      // Assert
+      expect(loading).toBe(screen.getByTitle('Release notes’s page').style.height);
+    });
+  });
+
+  describe('Behavior', () => {
+    it('lets the person close the refusal, which uncovers the page and starts nothing', async () => {
+      // Arrange
+      const { client, user, container } = screenOf(BOTH);
+      const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+      client.commandResults['apps.run'] = Ok({
+        ...RAN,
+        ok: false,
+        refused: { kind: 'limit', limit: 'No releases' },
+      });
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cubo:run', command: 'refresh' },
+            source: frame.contentWindow,
+          }),
+        );
+      });
+      const before = inFlow(container);
+      const sent = client.commands.length;
+
+      // Act
+      await user.click(
+        within(screen.getByRole('alert')).getByRole('button', { name: 'Dismiss note' }),
+      );
+
+      // Assert
+      expect({
+        note: screen.queryByRole('alert'),
+        started: client.commands.length - sent,
+        unmoved: inFlow(container).every((each, at) => each === before[at]),
+      }).toEqual({ note: null, started: 0, unmoved: true });
+    });
+
+    it('lays the page’s refusal over its frame: the commands keep their place as it arrives, changes and clears', async () => {
+      // Arrange
+      const { client, container } = screenOf(BOTH);
+      const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+      const sent = vi
+        .spyOn(frame.contentWindow!, 'postMessage')
+        .mockImplementation(() => undefined);
+      const ask = (command: string) =>
+        act(async () => {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              data: { type: 'cubo:run', command },
+              source: frame.contentWindow,
+            }),
+          );
+        });
+      const refused = (limit: string) =>
+        Ok({ ...RAN, ok: false, output: '', refused: { kind: 'limit', limit } });
+      const before = inFlow(container);
+      const unmoved = () => {
+        const now = inFlow(container);
+        return now.length === before.length && now.every((each, at) => each === before[at]);
+      };
+
+      // Act
+      client.commandResults['apps.run'] = refused('No releases');
+      await ask('refresh');
+      const arrived = [unmoved(), screen.getByRole('alert').textContent];
+      const states = sent.mock.calls.length;
+      await ask('refresh');
+      const answered = sent.mock.calls.length - states;
+      client.commandResults['apps.run'] = refused('No publishing');
+      await ask('publish');
+      const changed = [unmoved(), screen.getByRole('alert').textContent];
+      client.commandResults['apps.run'] = Ok(RAN);
+      await ask('publish');
+      const cleared = [unmoved(), screen.queryByRole('alert')];
+
+      // Assert: each refused ask also sends the page its state, so it never waits for an answer.
+      expect({ arrived, changed, cleared, answered }).toEqual({
+        arrived: [true, expect.stringContaining('No releases')],
+        changed: [true, expect.stringContaining('No publishing')],
+        cleared: [true, null],
+        answered: 1,
+      });
+    });
+  });
+
+  describe('Separate places', () => {
+    const SCROLLS = /(^|\s|:)overflow(-[xy])?-(auto|scroll|hidden)(\s|$)/;
+
+    it('keeps the page’s frame and the Run buttons out of any one box that can scroll', async () => {
+      // Arrange
+      const { container } = screenOf(BOTH);
+      const frame = await screen.findByTitle('Release notes’s page');
+
+      // Act
+      const shared = screen
+        .getAllByRole('button', { name: 'Run' })
+        .flatMap((button) =>
+          Array.from(container.querySelectorAll('*')).filter(
+            (box) => box.contains(frame) && box.contains(button),
+          ),
+        );
+
+      // Assert: something holds both, and none of it can be scrolled.
+      expect({
+        held: shared.length > 0,
+        scrolling: shared.filter((box) => SCROLLS.test(box.className)),
+        controls: container.querySelector('[data-app-controls]')?.contains(frame),
+      }).toEqual({ held: true, scrolling: [], controls: false });
+    });
+
+    it('wraps a line with no break in the state and in a result, so nothing widens the screen', async () => {
+      // Arrange
+      const app = anApp({ grants: { ...anApp().grants, page: false }, runs: [RAN] });
+      const client = new FakeOfficeClient();
+      client.appStates['app-1@floor-1'] = 'x'.repeat(5000);
+
+      // Act
+      screenOf({ ...app, stateMark: aStateMark('x') }, client);
+      const state = await screen.findByText('x'.repeat(5000));
+
+      // Assert
+      expect([state.className, screen.getByText('notes').className]).toEqual([
+        expect.stringContaining('wrap-anywhere'),
+        expect.stringContaining('wrap-anywhere'),
+      ]);
+    });
+  });
+
+  describe('A new version of the app', () => {
+    const NEW = anApp({
+      ...BOTH,
+      grants: { ...BOTH.grants, commands: ['refresh'] },
+      commands: [
+        { name: 'publish', title: 'Publish', run: 'npm publish --force', state: false },
+        { name: 'refresh', title: 'Refresh', run: LINE, state: true, lead: true },
+      ],
+    });
+    const rows = () =>
+      screen
+        .getAllByRole('listitem')
+        .map((each) => [
+          each.getAttribute('aria-label'),
+          within(each).queryByRole('button', { name: 'Run' })?.hasAttribute('disabled'),
+        ]);
+    const updated = (client: FakeOfficeClient, app: AppView) =>
+      act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps: [app] }) }));
+
+    it('keeps the rows as they were, starts no changed one, and says the app was updated', async () => {
+      // Arrange
+      const { client } = screenOf(BOTH);
+      await settle();
+      const before = rows();
+
+      // Act
+      await updated(client, NEW);
+
+      // Assert
+      expect({
+        before,
+        after: rows(),
+        said: screen.getByRole('status').textContent,
+      }).toEqual({
+        before: [
+          ['Refresh', false],
+          ['Publish', false],
+        ],
+        after: [
+          ['Refresh', false],
+          ['Publish', true],
+        ],
+        said: 'This app was updated.Load new version',
+      });
+    });
+
+    it('shows the new version when the person asks', async () => {
+      // Arrange
+      const { client, user } = screenOf(BOTH);
+      await settle();
+      await updated(client, NEW);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Load new version' }));
+
+      // Assert
+      expect({
+        rows: rows(),
+        line: screen.queryByText('npm publish --force') !== null,
+        said: screen.queryByRole('status'),
+      }).toEqual({
+        rows: [
+          ['Publish', undefined],
+          ['Refresh', false],
+        ],
+        line: true,
+        said: null,
+      });
+    });
+
+    it('keeps the page it opened with until asked, when only the page changed', async () => {
+      // Arrange
+      const { client, user } = screenOf(BOTH);
+      const frame = () => screen.getByTitle('Release notes’s page').getAttribute('srcdoc');
+      await screen.findByTitle('Release notes’s page');
+      client.commandResults['apps.page'] = Ok('<p>new board</p>');
+
+      // Act
+      await updated(client, { ...BOTH, updatedAt: '2026-12-11T11:00:00.000Z' });
+      const kept = frame();
+      await user.click(screen.getByRole('button', { name: 'Load new version' }));
+
+      // Assert
+      expect([kept?.includes('new board'), frame()?.includes('new board')]).toEqual([false, true]);
+    });
+  });
+
+  describe('An opened result', () => {
+    const runs = (client: FakeOfficeClient, list: AppView['runs']) =>
+      act(async () =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({ apps: [{ ...BOTH, runs: list }] }),
+        }),
+      );
+
+    it('stays until the person closes it, though newer runs pushed it out', async () => {
+      // Arrange
+      const { client, user } = screenOf({ ...BOTH, runs: [RAN] });
+      await settle();
+      const summary = () => row('Refresh').querySelector('summary');
+      await user.click(summary()!);
+      await settle();
+
+      // Act
+      await runs(client, []);
+      const pushedOut = within(row('Refresh')).queryByText('notes') !== null;
+      await user.click(summary()!);
+      await settle();
+
+      // Assert
+      expect({ pushedOut, closed: summary() }).toEqual({ pushedOut: true, closed: null });
+    });
+
+    it('shows the command’s newer result in its place', async () => {
+      // Arrange
+      const { client, user } = screenOf({ ...BOTH, runs: [RAN] });
+      await settle();
+      await user.click(row('Refresh').querySelector('summary')!);
+      await settle();
+
+      // Act
+      await runs(client, [{ ...RAN, at: '2026-12-11T12:00:00.000Z', output: 'newer' }]);
+      await runs(client, []);
+
+      // Assert
+      expect(within(row('Refresh')).queryByText('newer')).not.toBeNull();
+    });
+  });
+
+  describe('Keyboard', () => {
+    it('gives the focus to the page when the note is dismissed, by a button large enough to press', async () => {
+      // Arrange
+      const { client, user } = screenOf(BOTH);
+      const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+      client.commandResults['apps.run'] = Ok({
+        ...RAN,
+        ok: false,
+        refused: { kind: 'limit', limit: 'No releases' },
+      });
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cubo:run', command: 'refresh' },
+            source: frame.contentWindow,
+          }),
+        );
+      });
+      const dismiss = screen.getByRole('button', { name: 'Dismiss note' });
+      const size = dismiss.className;
+
+      // Act
+      await user.click(dismiss);
+
+      // Assert
+      expect({ focused: document.activeElement, size }).toEqual({
+        focused: frame,
+        size: expect.stringContaining('size-6'),
+      });
+    });
+
+    it('lets a keyboard reach a lead’s note, to scroll it, and passes over an empty one', async () => {
+      // Act
+      screenOf({ ...BOTH, runs: [{ ...RAN, note: { kind: 'started', taskId: 'task-9' } }] });
+      screenOf(BOTH);
+      await settle();
+
+      // Assert
+      const notes = Array.from(document.querySelectorAll('[data-note]'));
+      expect(notes.map((note) => note.getAttribute('tabindex'))).toEqual(['0', null]);
+    });
+  });
+});

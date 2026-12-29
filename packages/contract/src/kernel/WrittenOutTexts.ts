@@ -41,6 +41,17 @@ export class WrittenOutTexts {
     return text.replace(this.unseen, (mark, kept?: string) => kept ?? this.escapeOf(mark));
   }
 
+  /**
+   * A name as Cubo writes it inside its own quotation marks: on one line, and with none of those marks, so it cannot
+   * close the quotes and go on as Cubo's words.
+   */
+  quotable(name: string): string {
+    return this.writtenOut(name)
+      .replace(/\t/g, ' ')
+      .replace(/[\n\r]/g, (mark) => this.escapeOf(mark))
+      .replace(/[\u201C\u201D]/g, "'");
+  }
+
   private escapeOf(mark: string): string {
     const code = mark.codePointAt(0)!;
     const hex = code.toString(16);
