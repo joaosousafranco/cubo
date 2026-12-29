@@ -3297,7 +3297,7 @@ describe('WebTools, what a click lands on', () => {
       // Assert
       expect([reply, presses(page)]).toEqual([
         ZOOMED(
-          'The click was not completed. What the page does on a press alone may already have happened.',
+          'So the click was not completed. What the page does on a press alone may already have happened.',
         ),
         AWAY,
       ]);

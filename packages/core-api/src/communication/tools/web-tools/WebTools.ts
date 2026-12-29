@@ -952,14 +952,7 @@ export class WebTools extends ToolFamily {
                 'on a press alone may already have happened there. Take a new web_snapshot.',
             ),
           );
-        if (shifted) {
-          const unfinished = clickCount > 1 ? 'The second click' : 'The click';
-          return Fail(
-            this.zoomed(
-              `${unfinished} was not completed. What the page does on a press alone may already have happened.`,
-            ),
-          );
-        }
+        if (shifted) return Fail(this.zoomed(`So ${what} ${NOT_COMPLETED}`));
         return Fail(
           new ToolRefusal(
             now !== undefined && target.link !== undefined && now.link !== target.link
