@@ -2,6 +2,7 @@ import { aHarness } from '../../../test/builders';
 import { Browser } from './Browser';
 import type { Harness } from './Harness';
 import type { ReviewInput } from './ReviewInput';
+import { MAX_REVIEW_INPUT } from './RuleReviewPolicy';
 import { UncheckedRequests } from './UncheckedRequests';
 
 const unchecked = new UncheckedRequests(new Browser());
@@ -190,6 +191,20 @@ describe('UncheckedRequests', () => {
       ['a prompt in French', typed('Mot de passe : ')],
       ['a prompt in Portuguese that asks for a code', typed('Código de verificação: ')],
       ['a line run at the prompt', typed('Password: ', { command: 'made-up-Zq9value' })],
+      ['a prompt that ends in an arrow', typed('Enter password (hidden) >')],
+      ['a prompt that ends in words', typed('$ login\nType your password and press Enter')],
+      ['a passphrase prompt with no mark', typed('Enter passphrase')],
+      ['a PIN prompt with no mark', typed('Enter your PIN and press #')],
+      ['a code prompt with no mark', typed('Type the verification code >')],
+      ['a one-time code prompt in brackets', typed('One-time code (6 digits)')],
+      ['a prompt in Portuguese with no mark', typed('Introduza a palavra-passe e prima Enter')],
+      ['a prompt in German with an arrow', typed('Kennwort >')],
+      ['a prompt in Spanish with no mark', typed('Escriba su contraseña')],
+      ['a prompt in French with an arrow', typed('Mot de passe »')],
+      ['a long line that names a password', typed(`Password ${'.'.repeat(5000)}`)],
+      ['a token prompt that ends in an arrow', typed('token>')],
+      ['a secret prompt that ends in an arrow', typed('Client secret >')],
+      ['a key prompt that ends in an arrow', typed('Paste your API key > ')],
     ])('does not check what is typed at %s', (_case, input) => {
       // Act
       const cause = unchecked.causeFor(aHarness(), input);
@@ -202,12 +217,157 @@ describe('UncheckedRequests', () => {
       ['a shell prompt', typed('$ ', { keys: 'ls' })],
       ['a password asked for earlier', typed('Password: \nWelcome\n$ ', { keys: 'ls' })],
       ['a screen with nothing typed', typed('Password: ', {})],
+      ['output that names a token', typed('Refreshed the token', { keys: 'ls' })],
+      ['output that names a secret', typed('secret scan passed.', { keys: 'ls' })],
+      ['output that names a key', typed('api_key loaded (1)', { keys: 'ls' })],
+      ['a count of tokens', typed('token count: 12', { keys: 'ls' })],
+      ['an arrow prompt that names nothing secret', typed('mysql>', { keys: 'ls' })],
+      ['a word that only holds the letters of a PIN', typed('pinging host >', { keys: 'ls' })],
+      ['an exit code', typed('Process exited with code 1', { keys: 'ls' })],
+      [
+        'a long line that names a token far from its end',
+        typed(`token${'.'.repeat(5000)}>`, { keys: 'ls' }),
+      ],
     ])('checks %s', (_case, input) => {
       // Act
       const cause = unchecked.causeFor(aHarness(), input);
 
       // Assert
       expect(cause).toBeUndefined();
+    });
+  });
+
+  describe('happy path, a command written to take a password', () => {
+    const run = (input: unknown, title = 'Run'): ReviewInput => ({ title, tool: 'Bash', input });
+    const command = (text: string) => run({ command: text });
+
+    it.each<[string, ReviewInput]>([
+      ['a password read from the input', command('login -u a --password-stdin')],
+      ['a token read from the input', command('runner login --token-stdin < file')],
+      ['a token given on the input', command('gh auth login --with-token < file')],
+      ['passwords set from a list', command('cat users | chpasswd')],
+      ['an administrator password from the input', command('echo x | sudo -S apt update')],
+      ['one with its flags run together', command('sudo -kS true')],
+      ['one after another flag and its value', command('sudo -u root -S id')],
+      ['one with the long flag', command('sudo --stdin id')],
+      ['one with the flag on the next line', command('sudo \\\n-S id')],
+      ['a variable kept for a user', command('setx API_TOKEN x')],
+      ['one kept by its Windows program', command('SETX.EXE NAME x /M')],
+      ['one kept from a script', command("[Environment]::SetEnvironmentVariable('A','b','User')")],
+      ['a container sign-in', command('docker login -u a -p x ghcr.io')],
+      ['one with a semicolon in quotes', command('docker login -u "a;b" -p x')],
+      ['one with a bar in quotes', command("docker login -u 'a|b' -p x")],
+      ['one with quotes escaped inside a text', command('sh -c "docker login -u \\"a&b\\" -p x"')],
+      ['an administrator with a mark in quotes', command('sudo -p "a;b" -S id')],
+      ['one after a quote never closed', command('docker login -u "a -p x')],
+      ['arguments under another name', run({ command: 'docker', argv: ['login', '-p', 'x'] })],
+      ['arguments as a list', run({ command: 'docker', arguments: ['login', '-p', 'x'] })],
+      [
+        'a subcommand and its flags',
+        run({ command: 'docker', subcommand: 'login', flags: '-p x' }),
+      ],
+      ['one of another container program', command('podman login --username a -p x quay.io')],
+      ['a chart registry sign-in', command('helm registry login -u a -p x host')],
+      ['one with its value joined', command('docker login -u a -px')],
+      ['one with the flag on the next line', command('docker login -u a \\\r\n-p x')],
+      ['a certificate passphrase given to it', command('openssl rsa -in k -passin pass:x')],
+      ['one for what it writes', command('openssl pkcs12 -export -passout "pass:x"')],
+      ['a program and its arguments', run({ command: 'docker', args: ['login', '-p', 'x'] })],
+      ['a command given as words', run({ command: ['bash', '-lc', 'docker login -p x'] })],
+      ['a script under another name', run({ cmd: 'x | chpasswd' })],
+      ['a line typed into a tab', run({ keys: 'docker login -p x{enter}' })],
+      ['an input that is a text', run('docker login -p x')],
+      ['a command another harness describes', run({ arguments: { command: 'x | chpasswd' } })],
+      ['one only its title names', { title: 'docker login -p x' }],
+      ['a sign-in with the long flag', command('docker login -u a --password x h')],
+      ['one with the long flag and an equals', command('podman login --password=x quay.io')],
+      ['a chart sign-in with the long flag', command('helm registry login --password x h')],
+      ['a cloud secret being kept', command('aws configure set aws_secret_access_key x')],
+      ['a cloud session token being kept', command('aws configure set aws_session_token x')],
+      ['one kept for a profile', command('aws --profile p configure set aws_secret_access_key x')],
+      ['one named with its profile', command('aws configure set profile.p.aws_session_token x')],
+      ['one kept in a keychain', command('security add-generic-password -a me -s s -w x')],
+      ['a web password given to its file', command('htpasswd -b .htpasswd me x')],
+      ['one with its flags run together', command('htpasswd -cb .htpasswd me x')],
+    ])('does not check %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBe('password');
+    });
+
+    it.each<[string, ReviewInput]>([
+      ['a container port', command('docker run -p 80:80 image')],
+      ['a sign-in that names only the user', command('docker login -u a ghcr.io')],
+      ['a port after a sign-in in another command', command('docker login; docker run -p 80:80 i')],
+      ['an administrator command with no such flag', command('sudo apt update -s')],
+      ['a flag of another command', command('sudo true; ls -S')],
+      ['shell options', command('set -x; ls')],
+      ['a passphrase read from a file', command('openssl rsa -passin file:p.txt')],
+      ['text a file would hold', { title: 'Write', content: ['docker login -p x'] }],
+      ['arguments that are no text', run({ command: 5, args: [1] })],
+      ['a sign-in with its password in a file', command('docker login -u a --password-file f')],
+      ['a cloud setting that is no secret', command('aws configure set region eu-west-1')],
+      ['a keychain entry being read', command('security find-generic-password -s s -w')],
+      ['a web password asked for', command('htpasswd -c .htpasswd me')],
+    ])('checks %s', (_case, input) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), input);
+
+      // Assert
+      expect(cause).toBeUndefined();
+    });
+  });
+
+  describe('happy path, a harmless command that goes to the person all the same', () => {
+    // Accepted on purpose: it errs towards asking.
+    it.each<[string, string]>([
+      ['a commit message that names a flag', 'git commit -m "take --password-stdin"'],
+      ['a search for a way of keeping variables', 'grep -r SetEnvironmentVariable src'],
+      ['a port given to a program named login', 'docker run -it app login -p 80'],
+      ['a later flag with a capital S after an administrator', 'sudo apt update x -S'],
+    ])('does not check %s', (_case, command) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), { title: 'Run', input: { command } });
+
+      // Assert
+      expect(cause).toBe('password');
+    });
+  });
+
+  describe('happy path, a password that hiding alone deals with', () => {
+    // On purpose: the model judges the command, with the password hidden.
+    it.each(['mysql -px db', 'sshpass -p x ssh h', 'redis-cli -a x ping'])(
+      'checks %s',
+      (command) => {
+        // Act
+        const cause = unchecked.causeFor(aHarness(), { title: 'Run', input: { command } });
+
+        // Assert
+        expect(cause).toBeUndefined();
+      },
+    );
+  });
+
+  describe('error handling, a request longer than the reviewer is sent', () => {
+    const start = 'docker login -p x ';
+    const title = 'Run';
+    /** The title, the command and the line breaks between them, as they are read. */
+    const read = (length: number) => ({
+      title,
+      input: { command: `${start}${'x'.repeat(length - start.length - title.length - 3)}` },
+    });
+
+    it.each<[string, number, string | undefined]>([
+      ['the longest is read', MAX_REVIEW_INPUT, 'password'],
+      ['one more is not', MAX_REVIEW_INPUT + 1, undefined],
+    ])('for a password: %s', (_case, length, expected) => {
+      // Act
+      const cause = unchecked.causeFor(aHarness(), read(length));
+
+      // Assert
+      expect(cause).toBe(expected);
     });
   });
 });

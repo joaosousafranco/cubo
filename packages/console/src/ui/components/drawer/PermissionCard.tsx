@@ -5,16 +5,21 @@ import { MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
+import { RuleReviewNote } from '../rules/RuleReviewNote';
+import { UncheckedBlocks } from '../rules/UncheckedBlocks';
+import { useAllowConfirmation } from '../rules/useAllowConfirmation';
 import { IntendedChange } from '../spec/IntendedChange';
 import { answerLabel } from './answerLabel';
 import { cutText, titleLines } from './cutText';
 import { FolderAccessCard } from './FolderAccessCard';
 import { PageAddresses } from './PageAddresses';
 import { singlePress } from './singlePress';
+import { whyNoAllow } from './whyNoAllow';
 
 /** The question a task's agent is waiting on, with its own answers as buttons. */
 export function PermissionCard({
@@ -68,6 +73,13 @@ function PlanSpecChange({ taskId }: { taskId: string }) {
   );
 }
 
+/** The answers as the agent gave them; where care is called for, none that allows comes first. */
+function answersInOrder(options: PermissionRequestView['options'], careful: boolean) {
+  if (!careful) return options;
+  const allows = (kind: string) => Number(kind.startsWith('allow'));
+  return [...options].sort((a, b) => allows(a.kind) - allows(b.kind));
+}
+
 /** A permission or a question an agent waits on, whoever answers it, with what goes with it (`aside`) above its answers. */
 export function RequestCard({
   request,
@@ -85,11 +97,33 @@ export function RequestCard({
   const { t } = useTranslation();
   const texts = useInjection(WrittenOutTexts);
   const note = useId();
+  const rules = useInjection(SentenceRules);
+  const inForce = useOfficeView((snapshot) => rules.inForce(snapshot));
+  const unchecked = useOfficeView((snapshot) => rules.uncheckedBlocks(snapshot, [request]));
+  // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
+  const careful = unchecked.length > 0;
+  // Where it cannot be read in full and rules went unchecked, the office takes no Allow for it.
+  const denyOnly = whyNoAllow(request);
+  const answers = denyOnly
+    ? request.options.filter((option) => !option.kind.startsWith('allow'))
+    : request.options;
+  const { confirmFirst, confirmation } = useAllowConfirmation(request.id);
+  const answered = (option: PermissionRequestView['options'][number], button: HTMLElement) => {
+    if (careful && option.kind.startsWith('allow')) confirmFirst(() => onAnswer(option.id), button);
+    else onAnswer(option.id);
+  };
+  const review = inForce && request.review && (
+    <div className="rounded-md border-l-4 border-warning bg-background p-2 text-sm">
+      <p className="text-xs font-semibold text-muted-foreground">{t('ruleReview.name')}</p>
+      <RuleReviewNote review={request.review} rule={request.review.rule} onCard />
+    </div>
+  );
   if (request.access) {
     return (
       <FolderAccessCard
         request={request}
         access={request.access}
+        review={review}
         personName={personName}
         onAnswer={onAnswer}
       />
@@ -102,7 +136,7 @@ export function RequestCard({
   // A question's choices weigh the same; a permission's allow stands out.
   const variant = (kind: string) =>
     kind.startsWith('allow')
-      ? request.question
+      ? request.question || careful
         ? 'outline'
         : 'default'
       : request.question
@@ -129,9 +163,20 @@ export function RequestCard({
       </p>
       {request.partlyUnread && <p className="text-xs font-medium">{t('attention.partlyUnread')}</p>}
       {request.otherTitle && <p className="text-xs font-medium">{t('attention.otherTitle')}</p>}
+      {request.detailCutAt !== undefined && (
+        <p className="text-xs font-medium">
+          {t('drawer.middleLeftOut', { count: request.detailCut })}
+        </p>
+      )}
+      {review}
       {request.detail && (
-        <pre className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
-          {cutText(t, request.detail, request.detailCut)}
+        <pre
+          className={cn(
+            'overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap break-words',
+            !careful && 'max-h-48',
+          )}
+        >
+          {cutText(t, request.detail, request.detailCut, request.detailCutAt)}
         </pre>
       )}
       <PageAddresses
@@ -141,8 +186,14 @@ export function RequestCard({
         unread={request.pageUnread}
       />
       {aside}
+      {careful && (
+        <div className="rounded-md border border-warning bg-background p-2 text-sm font-medium">
+          <UncheckedBlocks heading={t('ruleReview.uncheckedCard')} rules={unchecked} />
+        </div>
+      )}
+      {denyOnly && <p className="text-sm font-medium">{t(denyOnly)}</p>}
       <div className="flex flex-wrap gap-2">
-        {request.options.map((option, index) => {
+        {answersInOrder(answers, careful).map((option, index) => {
           const answer = answerLabel(t, texts, request.question, option);
           const called = answer.called === undefined ? undefined : `${note}-${index}`;
           const describedBy = [called, option.recommended && note].filter(Boolean).join(' ');
@@ -152,7 +203,7 @@ export function RequestCard({
               size="sm"
               variant={variant(option.kind)}
               aria-describedby={describedBy || undefined}
-              {...singlePress(() => onAnswer(option.id))}
+              {...singlePress((button) => answered(option, button))}
               className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
             >
               {/* One run of text, so a long label wraps inside the card with the star beside its first word. */}
@@ -175,6 +226,7 @@ export function RequestCard({
           );
         })}
       </div>
+      {confirmation}
       {request.options.some((option) => option.recommended) && (
         <p id={note} className="text-xs text-muted-foreground">
           <span aria-hidden="true">★</span> {t('drawer.recommends', { name: personName })}

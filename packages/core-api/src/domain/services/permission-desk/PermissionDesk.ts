@@ -41,6 +41,7 @@ import type { StorageFailure } from '../../models/StorageFailure';
 import type {
   AskedCommand,
   CommandWords,
+  CutText,
   NamedFiles,
   PermissionOption,
   PermissionOptionKind,
@@ -96,6 +97,12 @@ export type DeskDecision = PermissionDecision & { readonly unasked?: string };
 /** The longest title a card, the journal and what was done as you show whole, and the longest text the last keeps. */
 export const CARD_TITLE_MAX = 300;
 export const ACTED_DETAIL_MAX = 4000;
+/** The most of a text shown whole that a card holds: half from its start and half from its end. */
+export const WHOLE_DETAIL_MAX = 200_000;
+export const CUT_UNANSWERABLE =
+  'It is too long to show in full, and the agent offered no way to deny it.';
+export const UNREAD_UNANSWERABLE =
+  'It was not read in full, and the agent offered no way to deny it.';
 /** A variable name no program needs: with "=" it sets another variable, and control characters hide what it is. */
 const UNFIT_NAME = /[=\p{Cc}]/u;
 
@@ -108,6 +115,8 @@ type Waiting = {
   readonly resolve: (decision: PermissionDecision) => void;
   /** What allowing it lets the harness start in a terminal without asking again. */
   readonly starts?: AskedCommand;
+  /** The command it asks to run, put first on a card whose text is too long to show whole. */
+  readonly command?: string;
   /** Set on the card of a terminal: what it starts is listed once it has started, not when it is allowed. */
   readonly ofTerminal?: true;
   /** What “Always” would keep of it; left out where it is not offered. */
@@ -243,6 +252,7 @@ export class PermissionDesk {
     request: Omit<PermissionRequest, 'requestedAt' | 'titleCut'> &
       CommandWords &
       Reported &
+      CutText &
       NamedFiles & { readonly starts?: AskedCommand },
     fullText: ReviewInput | 'none',
     lookAgain?: () => ReviewInput,
@@ -264,6 +274,8 @@ export class PermissionDesk {
       caretless,
       commandParts,
       starts,
+      // For a card that must show all of it.
+      wholeDetail,
       // What the reports filled in is for deciding here: the card shows the request as filled in.
       asAsked,
       reportedKind,
@@ -388,16 +400,30 @@ export class PermissionDesk {
       return dial.decision;
     }
     const passing = {
+      ...(command ? { command } : {}),
       // Allowing a card that could not be read whole passes no command to start without being asked.
       ...(full.toolKind === 'execute' && starts && !full.partlyUnread ? { starts } : {}),
       // No “Always” where the check asks: it would not spare the next card.
       ...(exact && !asks ? { exact } : {}),
     };
-    const card = {
-      ...full,
-      ...(otherTitle && !asks ? { otherTitle } : {}),
-      ...this.reviewOnCard(verdict),
-    };
+    const card = this.readWhole(
+      {
+        ...full,
+        ...(otherTitle && !asks ? { otherTitle } : {}),
+        ...this.reviewOnCard(verdict),
+      },
+      command,
+      wholeDetail,
+    );
+    // Such a card offers only to deny: with no refusal on offer, there is nothing the person could answer.
+    if (
+      card.options.length > 0 &&
+      this.onCard({ request: card, ...passing }).options.length === 0
+    ) {
+      const why = card.partlyUnread ? UNREAD_UNANSWERABLE : CUT_UNANSWERABLE;
+      this.noteRefused(taskId, full.title, why, undefined, card);
+      return CANCELLED;
+    }
     return (
       this.wait(ruled.task, card, dial.kind, passing) ?? {
         ...this.refusalOf(full),
@@ -459,10 +485,13 @@ export class PermissionDesk {
     },
   ): Promise<RuleReviewVerdict> {
     const [harness] = await this.harnesses.get(task.harnessId);
-    const cause = this.uncheckedRequests.causeFor(harness, reviewInput);
-    if (cause) return this.reviewer.unjudged(task, cause);
     let looked = reviewInput;
+    // What an earlier look asked, for a later one that gives up to say.
+    let asked: PermissionReview | undefined;
     for (let again = 0; ; again += 1) {
+      // Asked of every look: what is there now may be something no model is to be sent.
+      const cause = this.uncheckedRequests.causeFor(harness, looked);
+      if (cause) return this.reviewer.unjudged(task, cause, asked);
       const verdict = await this.reviewer.check(
         task,
         request,
@@ -474,7 +503,9 @@ export class PermissionDesk {
       if (!lookAgain || verdict.kind !== 'none' || signal.aborted) return verdict;
       const now = lookAgain();
       if (isDeepStrictEqual(now, looked)) return verdict;
-      if (again === MAX_REVIEW_LOOKS_AGAIN) return this.reviewer.unjudged(task, 'changed');
+      if (again === MAX_REVIEW_LOOKS_AGAIN)
+        return this.reviewer.unjudged(task, 'changed', verdict.review);
+      asked = verdict.review;
       looked = now;
     }
   }
@@ -591,6 +622,23 @@ export class PermissionDesk {
     return { review: { ...verdict.review, ...(rule ? { rule: rule.text } : {}) } };
   }
 
+  /**
+   * A card for a request that rules which block were not fully checked against holds all of it, cut only past
+   * `WHOLE_DETAIL_MAX`: the person is the only check left.
+   */
+  private readWhole(
+    card: PermissionRequest,
+    command: string | undefined,
+    wholeDetail: string | undefined,
+  ): PermissionRequest {
+    if (!card.review?.unchecked) return card;
+    const { detailCut: _cut, detail: shown, ...rest } = card;
+    const text = wholeDetail ?? shown;
+    const unsaid = command && !text?.includes(command) ? command : undefined;
+    const detail = [unsaid, text].filter(Boolean).join('\n\n');
+    return { ...rest, ...(detail ? { detail } : {}) };
+  }
+
   /** The check as the journal keeps it, the rule's sentence beside it. */
   private reviewOnEntry({ review }: PermissionRequest): {
     review?: PermissionReview;
@@ -599,6 +647,12 @@ export class PermissionDesk {
     if (!review) return {};
     const { rule, ...said } = review;
     return { review: said, ...(rule === undefined ? {} : { rule }) };
+  }
+
+  /** The check of a request refused for another reason than the rule it named. */
+  private reviewBesideRefusal(card: PermissionRequest) {
+    const { review, rule } = this.reviewOnEntry(card);
+    return { review, ...(rule === undefined ? {} : { reviewRule: rule }) };
   }
 
   /** Why no answer to a request could be told from another, or none could be given at all. */
@@ -1014,8 +1068,8 @@ export class PermissionDesk {
       kind: 'permission',
       ...this.entryTitle(title, titleMax),
       outcome: 'auto-denied',
-      // The entry’s rule is why it was refused, so the check’s own stays out.
-      ...(card ? { review: this.reviewOnEntry(card).review } : {}),
+      // The entry’s rule is why it was refused: the one the check named goes beside it.
+      ...(card ? this.reviewBesideRefusal(card) : {}),
       rule,
     });
   }
@@ -1043,7 +1097,7 @@ export class PermissionDesk {
     task: Task,
     asked: PermissionRequest,
     kind: ActionKind | 'plan',
-    extra: Pick<Waiting, 'starts' | 'ofTerminal' | 'exact'> = {},
+    extra: Pick<Waiting, 'starts' | 'command' | 'ofTerminal' | 'exact'> = {},
   ): Promise<PermissionDecision> | undefined {
     const inLine = this.queued.get(task.id) ?? [];
     if (inLine.length >= MAX_QUEUED_CARDS) {
@@ -1095,9 +1149,14 @@ export class PermissionDesk {
   /**
    * A request as its card shows it: the characters that cannot be read written out, and a long title cut, with how much
    * was left out for the card to say, and the whole of it in the card's text. A question is read whole. What the desk
-   * keeps is the request as asked.
+   * keeps is the request as asked. Where rules that block were not fully checked, a card that leaves out the middle of
+   * its text, or whose request was not read in full, offers no answer that allows.
    */
-  private onCard({ request, ofTerminal }: Waiting): PermissionRequest {
+  private onCard({
+    request,
+    ofTerminal,
+    command,
+  }: Pick<Waiting, 'request' | 'ofTerminal' | 'command'>): PermissionRequest {
     const { title, detail, question } = request;
     const { shown, more } = question ? { shown: title, more: 0 } : this.cut(title, CARD_TITLE_MAX);
     // A terminal's card already holds the whole command in its text.
@@ -1105,11 +1164,44 @@ export class PermissionDesk {
       more && !ofTerminal
         ? [title, detail].filter((part) => part !== undefined).join('\n\n')
         : detail;
+    const onCard =
+      text === undefined
+        ? undefined
+        : this.textOnCard(request, this.written.writtenOut(text), command);
+    // The text is cut only where such rules went unchecked.
+    const unallowable =
+      onCard?.detailCutAt !== undefined || (request.partlyUnread && request.review?.unchecked);
     return {
       ...request,
       title: this.written.writtenOut(shown),
       ...(more ? { titleCut: more } : {}),
-      ...(text === undefined ? {} : { detail: this.written.writtenOut(text) }),
+      ...onCard,
+      ...(unallowable
+        ? { options: request.options.filter((option) => !option.kind.startsWith('allow')) }
+        : {}),
+    };
+  }
+
+  /**
+   * A card's text. One shown whole, for rules that were not checked, still has a limit: past it the middle is left out,
+   * so that nothing hides at the end, and the command goes first, so that it is not what is left out.
+   */
+  private textOnCard(
+    { review }: PermissionRequest,
+    text: string,
+    command: string | undefined,
+  ): Pick<PermissionRequest, 'detail' | 'detailCut' | 'detailCutAt'> {
+    if (!review?.unchecked || text.length <= WHOLE_DETAIL_MAX) return { detail: text };
+    const first = command === undefined ? '' : this.written.writtenOut(command);
+    const whole = text.startsWith(first) ? text : `${first}\n\n${text}`;
+    const half = WHOLE_DETAIL_MAX / 2;
+    // Never half of a character on either side of the cut.
+    const start = whole.slice(0, half).replace(/[\uD800-\uDBFF]$/, '');
+    const end = whole.slice(-half).replace(/^[\uDC00-\uDFFF]/, '');
+    return {
+      detail: `${start}${end}`,
+      detailCut: whole.length - start.length - end.length,
+      detailCutAt: start.length,
     };
   }
 
@@ -1259,7 +1351,8 @@ export class PermissionDesk {
     if (pending?.request.id !== cardId) {
       return Fail(new NoPendingPermissionFailure(taskId));
     }
-    const option = pending.request.options.find((o) => o.id === optionId);
+    // Only what the card offers settles it, however the answer was sent.
+    const option = this.onCard(pending).options.find((o) => o.id === optionId);
     if (!option) {
       return Fail(new UnknownPermissionOptionFailure(optionId));
     }

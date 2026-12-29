@@ -19,6 +19,8 @@ export type DocsTopic = {
   readonly id: string;
   readonly steps: number;
   readonly tips: number;
+  /** About rules written as sentences: left out, search included, while the office does not check them. */
+  readonly sentenceRules?: true;
 };
 
 export type DocsSection = {
@@ -102,6 +104,8 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     topics: [
       { id: 'playbooks', steps: 3, tips: 1 },
       { id: 'rules', steps: 3, tips: 3 },
+      { id: 'ownWords', steps: 5, tips: 3, sentenceRules: true },
+      { id: 'reviewer', steps: 6, tips: 3, sentenceRules: true },
       { id: 'scripts', steps: 3, tips: 3 },
       { id: 'installTools', steps: 7, tips: 4 },
       { id: 'connections', steps: 2, tips: 2 },

@@ -3,10 +3,12 @@ import { aNotice, aRule, aSnapshot, aTask, aToolProposal } from '../../../test/f
 import { Attention } from './Attention';
 import { OfficeSelectors } from './OfficeSelectors';
 import { Review } from './Review';
+import { SentenceRules } from './SentenceRules';
 
 const attention = new Attention(
   new OfficeSelectors(new TaskStates()),
   new Review(new TaskStates()),
+  new SentenceRules(new OfficeSelectors(new TaskStates())),
 );
 
 const request = (title: string, requestedAt: string, detail?: string) => ({
@@ -20,6 +22,39 @@ const request = (title: string, requestedAt: string, detail?: string) => ({
 });
 
 describe('Attention', () => {
+  it('writes a row from the first request that rules were not fully checked for, whenever it came', () => {
+    // Arrange
+    const asking = (id: string, detail: string, detailCut?: number, unchecked?: string[]) =>
+      aTask({
+        id,
+        status: 'waiting',
+        pendingPermission: {
+          ...request('Push', `2026-12-12T10:00:0${id}.000Z`),
+          digest: 'same',
+          detail,
+          ...(detailCut ? { detailCut } : {}),
+          ...(unchecked
+            ? { review: { verdict: 'failed' as const, cause: 'error' as const, ms: 0, unchecked } }
+            : {}),
+        },
+      });
+
+    // Act
+    const [row] = attention.decisions(
+      aSnapshot({
+        tasks: [
+          asking('1', 'git pu…', 20),
+          asking('2', 'git push origin main', undefined, ['Block pushing']),
+          asking('3', 'git push origin…', 5, ['Block pushing']),
+        ],
+      }),
+    );
+
+    // Assert
+    expect(row).toMatchObject({ detail: 'git push origin main' });
+    expect(row).not.toHaveProperty('detailCut');
+  });
+
   it('groups identical requests into one row and orders everything the newest first, as the rail does', () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -263,6 +298,23 @@ describe('Attention', () => {
     ]);
     expect(attention.bellOf(decisions)).toEqual({ decisions: 2, tone: 'warning' });
     expect(attention.floorDecisions(snapshot, 'floor-1')).toEqual([]);
+  });
+
+  it.each([
+    [undefined, []],
+    [true, ['rule:s1']],
+  ] as const)('lists a proposed sentence rule only where such rules are in force', (on, keys) => {
+    // Arrange
+    const snapshot = aSnapshot({
+      ...(on ? { sentenceRules: on } : {}),
+      rules: [aRule({ id: 's1', kind: 'sentence', suggested: true })],
+    });
+
+    // Act
+    const found = attention.decisions(snapshot);
+
+    // Assert
+    expect(found.map((decision) => decision.key)).toEqual(keys);
   });
 
   it('rings the bell for requests and proposed rules, counting a request’s notice once', () => {

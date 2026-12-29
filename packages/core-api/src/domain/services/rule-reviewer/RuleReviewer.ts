@@ -78,7 +78,7 @@ type Checked = { readonly verdict: RuleReviewVerdict; readonly stale: boolean };
  * Checks a task's permission request against the rules written as sentences. It asks a model which of them the action
  * falls under and takes the strictest; a check that cannot be made says so and is never taken for "no rule applies".
  * "No rule applies" and "ask" hold only for the rules as they stand: when they change while the model is asked, it is
- * asked again. A block stands.
+ * asked again. A block stands while its rule is in force.
  * The model reads the request's full text, never a part of it: a request without it, or with a longer one, is not asked
  * about, and "no rule applies" is not taken for one that had something hidden. A task and its sub-tasks share one budget
  * of checks, and a few of them are asked at once: the rest wait their turn, and identical ones share one asking.
@@ -112,8 +112,8 @@ export class RuleReviewer {
   }
 
   /** The verdict on a request that is not judged, for a reason the caller found: the person looks. */
-  unjudged(task: Task, cause: ReviewFailureCause): RuleReviewVerdict {
-    return this.namingUnchecked(task, this.failed(cause, 0));
+  unjudged(task: Task, cause: ReviewFailureCause, last?: PermissionReview): RuleReviewVerdict {
+    return this.namingUnchecked(task, this.gaveUp(cause, last));
   }
 
   /**
@@ -158,18 +158,34 @@ export class RuleReviewer {
 
   private async judged(asked: Asked): Promise<RuleReviewVerdict> {
     const first = await this.underCurrentRules(asked);
-    if (!first.stale || !this.holdsOnlyForItsRules(first.verdict)) return first.verdict;
+    if (!first.stale || !this.holdsOnlyForItsRules(asked.task, first.verdict)) return first.verdict;
     const second = await this.underCurrentRules(asked);
-    return second.stale ? this.failed('error', 0) : second.verdict;
+    if (!second.stale || this.stillBlocks(asked.task, second.verdict)) return second.verdict;
+    // Read as any verdict that may carry a check: an asking that leaves rules behind it always has one.
+    const last: { readonly kind: string; readonly review?: PermissionReview } = second.verdict;
+    return this.gaveUp('error', last.review);
   }
 
-  /** A block stands whatever the rules become; "no rule applies", hidden or not, and "ask" do not. */
-  private holdsOnlyForItsRules(verdict: RuleReviewVerdict): boolean {
+  /**
+   * A block stands while the rule that caused it is in force, whatever else changes; "no rule applies", hidden or not,
+   * and "ask" hold only for the rules they were given under.
+   */
+  private holdsOnlyForItsRules(task: Task, verdict: RuleReviewVerdict): boolean {
+    if (verdict.kind === 'block') return !this.stillBlocks(task, verdict);
     if (verdict.kind === 'failed') {
       const { cause } = verdict.review;
       return cause === 'hidden' || cause === 'invisible' || cause === 'unclear';
     }
     return verdict.kind === 'none' || verdict.kind === 'ask';
+  }
+
+  /** A block by a rule that still applies to the task, reads the same and still blocks. */
+  private stillBlocks(task: Task, verdict: RuleReviewVerdict): boolean {
+    if (verdict.kind !== 'block') return false;
+    const { id, text } = verdict.rule;
+    return this.rulesService
+      .sentenceRulesFor(task)
+      .some((rule) => rule.id === id && rule.text === text && rule.outcome === 'block');
   }
 
   /** A failed check says which of the rules that block the request was not held against. */
@@ -235,14 +251,14 @@ export class RuleReviewer {
   }
 
   /**
-   * The checks of the run a root task is in. Only a later run starts the count again: a schedule stopped, or set again,
-   * is no new run.
+   * The checks of the run a root task is in. Only another run starts the count again: a schedule stopped, or set again,
+   * is at no run until its first one starts.
    */
   private usedBy(root: string): Used {
     const run = this.journal.get(root)?.repeat?.runs;
     const spent = this.used.get(root);
     if (run === undefined) return { run: spent?.run, count: spent?.count ?? 0 };
-    const later = spent?.run !== undefined && run > spent.run;
+    const later = run > 0 && run !== spent?.run;
     return { run, count: later ? 0 : (spent?.count ?? 0) };
   }
 
@@ -450,6 +466,22 @@ export class RuleReviewer {
 
   private failed(cause: ReviewFailureCause, ms: number): RuleReviewVerdict {
     return { kind: 'failed', review: { verdict: 'failed', cause, ms } };
+  }
+
+  /** A check left without a verdict after asking: it still says what was asked, and how long that took. */
+  private gaveUp(cause: ReviewFailureCause, last?: PermissionReview): RuleReviewVerdict {
+    const { harnessId, model, ms = 0, cached } = last ?? {};
+    return {
+      kind: 'failed',
+      review: {
+        verdict: 'failed',
+        cause,
+        ms,
+        ...(harnessId === undefined ? {} : { harnessId }),
+        ...(model === undefined ? {} : { model }),
+        ...(cached ? { cached } : {}),
+      },
+    };
   }
 
   private causeOf(failure: OracleAskFailure): ReviewFailureCause {

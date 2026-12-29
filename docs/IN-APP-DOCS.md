@@ -41,6 +41,8 @@ explains how Cubo works, in English and Portuguese (pt-PT), with short videos.
 1. Add the copy under `docs.sections.<section>.topics.<topic>` in `DocsEn.ts` and `DocsPt.ts`: `q` (the question), `a` (the
    answer), `s1…` (steps), `t1…` (tips).
 2. Add or update `{ id, steps, tips }` for it in `DOCS_SECTIONS` in `DocsCatalogue.ts`.
+   A question about rules written as sentences takes `sentenceRules: true`: the page and its search leave it out while
+   the office does not check them (`snapshot.sentenceRules`).
 3. `DocsCatalogue.test.ts` fails until both languages have every step and tip the catalogue counts, none more, and every `{key}` names
    a real text.
 

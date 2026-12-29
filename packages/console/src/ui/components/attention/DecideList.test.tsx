@@ -17,6 +17,7 @@ import { Attention } from '../../../domain/models/Attention';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import i18n from '../../i18n/i18n';
 import { DecideList } from './DecideList';
 
@@ -25,6 +26,7 @@ const EARLIER = '2026-12-11T09:55:00.000Z';
 const ATTENTION = new Attention(
   new OfficeSelectors(new TaskStates()),
   new Review(new TaskStates()),
+  new SentenceRules(new OfficeSelectors(new TaskStates())),
 );
 
 function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
@@ -88,6 +90,22 @@ function render(overrides: Partial<OfficeSnapshot>) {
 }
 
 describe('DecideList', () => {
+  it.each([
+    [undefined, 'Ask me'],
+    ['block', 'Block'],
+  ] as const)('shows a proposed rule in your own words with what it would do', (outcome, label) => {
+    // Act
+    render({
+      sentenceRules: true,
+      rules: [aRule({ kind: 'sentence', text: 'Ask before **that**\nhappens', outcome })],
+    });
+
+    // Assert
+    expect(screen.getByText(`${label}:`).parentElement).toHaveTextContent(
+      `${label}: “Ask before **that** ⏎ happens”`,
+    );
+  });
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(NOW));
@@ -1462,6 +1480,244 @@ describe('DecideList', () => {
       fromIcon: false,
       focused: true,
     });
+  });
+});
+
+describe('DecideList · block rules not fully checked', () => {
+  const RULE = 'Block spending money';
+  const notChecked = (id: string) =>
+    asking(id, 'staff-1', {
+      pendingPermission: aRequest({
+        id: `card-${id}`,
+        always: undefined,
+        review: { verdict: 'failed', cause: 'too-long', ms: 0, unchecked: [RULE] },
+      }),
+    });
+  const HEADING =
+    'These Block rules were not fully checked for this request, and could have refused it:';
+
+  it('says so above the answers, shows the whole command and leads with Deny', () => {
+    // Act
+    render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+
+    // Assert
+    const list = screen.getByRole('list', { name: HEADING });
+    const allow = screen.getByRole('button', { name: 'Allow' });
+    const deny = screen.getByRole('button', { name: 'Deny' });
+    expect(list).toHaveTextContent(RULE);
+    expect(screen.getByText('npm test')).not.toHaveClass('max-h-32');
+    expect(allow).not.toHaveClass('bg-primary');
+    expect(deny.compareDocumentPosition(allow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(list.compareDocumentPosition(deny)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('does not highlight Allow on the rows answered one by one', async () => {
+    // Arrange
+    const { user } = render({
+      sentenceRules: true,
+      tasks: [notChecked('task-1'), notChecked('task-2')],
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { pressed: false }));
+
+    // Assert
+    expect(
+      screen
+        .getAllByRole('button', { name: 'Allow' })
+        .filter((each) => each.classList.contains('bg-primary')),
+    ).toEqual([]);
+  });
+
+  const answered = (client: { commands: readonly { input: unknown }[] }) =>
+    client.commands.map((command) => command.input);
+
+  it('asks a second time before it allows, and sends nothing until then', async () => {
+    // Arrange
+    const { user, client } = render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Allow' }));
+    const before = answered(client);
+    await user.click(screen.getByRole('button', { name: 'Allow anyway' }));
+
+    // Assert
+    expect({ before, after: answered(client) }).toEqual({
+      before: [],
+      after: [{ taskId: 'task-1', cardId: 'card-task-1', optionId: 'yes' }],
+    });
+  });
+
+  it('sends nothing on Cancel, and goes back to Allow', async () => {
+    // Arrange
+    const { user, client } = render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+    await user.click(screen.getByRole('button', { name: 'Allow' }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Assert
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toHaveFocus();
+    expect(answered(client)).toEqual([]);
+  });
+
+  it('asks a second time on a row answered one by one', async () => {
+    // Arrange
+    const { user, client } = render({
+      sentenceRules: true,
+      tasks: [notChecked('task-1'), notChecked('task-2')],
+    });
+    await user.click(screen.getByRole('button', { pressed: false }));
+
+    // Act
+    const row = screen
+      .getAllByRole('listitem')
+      .find((each) => /task-2/.test(each.textContent!) && !/task-1/.test(each.textContent!))!;
+    await user.click(within(row).getByRole('button', { name: 'Allow' }));
+    const before = answered(client);
+    await user.click(screen.getByRole('button', { name: 'Allow anyway' }));
+
+    // Assert
+    expect({ before, after: answered(client) }).toEqual({
+      before: [],
+      after: [{ taskId: 'task-2', cardId: 'card-task-2', optionId: 'yes' }],
+    });
+  });
+
+  const WHY = 'This request is too long to show in full, so it cannot be allowed.';
+  const cut = (id: string) => {
+    const task = notChecked(id);
+    const request = { ...task.pendingPermission!, detailCut: 9, detailCutAt: 5 };
+    return { ...task, pendingPermission: request };
+  };
+  /** The same request, checked: the card holds it as the harness's own cut, and it can be allowed. */
+  const checked = (id: string) =>
+    asking(id, 'staff-1', {
+      pendingPermission: aRequest({ id: `card-${id}`, always: undefined }),
+    });
+  const buttons = () => screen.queryAllByRole('button').map((each) => each.textContent);
+
+  it('offers only Deny for a cut command, says why, and lets no key allow it', () => {
+    // Arrange
+    const { client } = render({ sentenceRules: true, tasks: [cut('task-1')] });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    fireEvent.keyDown(row, { key: 'a' });
+
+    // Assert
+    expect(buttons()).toEqual(['Deny']);
+    expect(screen.getByText(WHY)).toBeInTheDocument();
+    expect(answered(client)).toEqual([]);
+  });
+
+  it('allows the others of a group that holds a cut command, and leaves that one waiting', async () => {
+    // Arrange
+    const tasks = [cut('task-1'), checked('task-2')];
+    const { user, client } = render({ sentenceRules: true, tasks });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Allow the others' }));
+    await user.click(screen.getByRole('button', { name: 'Allow anyway' }));
+
+    // Assert
+    expect(screen.queryByRole('button', { name: 'Allow all' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('1 of these requests is too long to show in full, so it cannot be allowed.'),
+    ).toBeInTheDocument();
+    expect(answered(client)).toEqual([
+      { taskId: 'task-2', cardId: 'card-task-2', optionId: 'yes' },
+    ]);
+  });
+
+  it('offers no Allow on the row of a cut command answered one by one', async () => {
+    // Arrange
+    const { user } = render({ sentenceRules: true, tasks: [cut('task-1'), checked('task-2')] });
+
+    // Act
+    await user.click(screen.getByRole('button', { pressed: false }));
+
+    // Assert
+    const row = screen
+      .getAllByRole('listitem')
+      .find((each) => /task-1/.test(each.textContent!) && !/task-2/.test(each.textContent!))!;
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .map((each) => each.textContent),
+    ).toEqual(['Deny']);
+  });
+
+  it('says how many cut commands a group holds, and offers Deny all alone', () => {
+    // Act
+    render({ sentenceRules: true, tasks: [cut('task-1'), cut('task-2')] });
+
+    // Assert
+    expect(buttons()).toEqual(['Deny all', 'One by one']);
+    expect(screen.getByText(WHY)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'en',
+      [cut('task-1'), checked('task-2')],
+      '1 of these requests is too long to show in full, so it cannot be allowed.',
+    ],
+    [
+      'en',
+      [cut('task-1'), cut('task-2'), checked('task-3')],
+      '2 of these requests are too long to show in full, so they cannot be allowed.',
+    ],
+    [
+      'pt-PT',
+      [cut('task-1'), checked('task-2')],
+      '1 destes pedidos é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
+    ],
+    [
+      'pt-PT',
+      [cut('task-1'), cut('task-2'), checked('task-3')],
+      '2 destes pedidos são demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados.',
+    ],
+  ])('says in %s how many of a group cannot be allowed', async (language, tasks, says) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    render({ sentenceRules: true, tasks });
+
+    // Assert
+    expect(screen.getByText(says)).toBeInTheDocument();
+  });
+
+  it('offers only Deny for a request not read in full, says why, and lets no key allow it', () => {
+    // Arrange
+    const task = notChecked('task-1');
+    const request = { ...task.pendingPermission!, partlyUnread: true as const };
+    const { client } = render({
+      sentenceRules: true,
+      tasks: [{ ...task, pendingPermission: request }],
+    });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    fireEvent.keyDown(row, { key: 'a' });
+
+    // Assert
+    expect(buttons()).toEqual(['Deny']);
+    expect(
+      screen.getByText('This request was not read in full, so it cannot be allowed.'),
+    ).toBeInTheDocument();
+    expect(answered(client)).toEqual([]);
+  });
+
+  it('says nothing of it while the switch is off', () => {
+    // Act
+    render({ tasks: [notChecked('task-1')] });
+
+    // Assert
+    expect(screen.queryByRole('list', { name: HEADING })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toHaveClass('bg-primary');
   });
 });
 

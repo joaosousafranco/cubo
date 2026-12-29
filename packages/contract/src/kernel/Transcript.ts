@@ -82,6 +82,8 @@ export type TranscriptEntry =
       readonly question?: boolean;
       /** The limit the office refused it under. */
       readonly rule?: string;
+      /** The sentence of the rule the check named, where `rule` says something else. */
+      readonly reviewRule?: string;
       /** Who answered the question for the user: the floor director's name. */
       readonly answeredBy?: string;
       /** The rule reviewer's check of the request, when it had one. */

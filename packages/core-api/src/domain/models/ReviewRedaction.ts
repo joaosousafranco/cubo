@@ -18,10 +18,15 @@ const ADDRESS_NAME = new RegExp(`${SECRET}|^(?:key|sig|sid|code|pass)$`, 'i');
 /** Where a program's variables are given. */
 const VARIABLES_KEY = /^(?:env|envs|env_?vars|env_?variables|environment|environment_?variables)$/i;
 
-/** A value as a shell writes it: quoted parts, substitutions and bare characters, run together. */
-const WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\x60[^\x60]{0,2000}\x60|\$\((?:[^()]|\([^()]{0,500}\)){0,2000}\)|[^\s;&|<>"'\x60)])+`;
-/** `NAME=value` where a word can start. */
-const ASSIGNMENT = new RegExp(String.raw`(?<=^|[\s;&|({\x60"'])([A-Za-z_]\w*)=(${WORD})`, 'g');
+/**
+ * A value as a shell writes it: quoted parts, substitutions and bare characters, run together. A quote never closed takes
+ * the rest, so it is hidden with its value and read once.
+ */
+const WORD = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"?|'[^']*'?|\x60[^\x60]{0,2000}\x60|\$\((?:[^()]|\([^()]{0,500}\)){0,2000}\)|[^\s;&|<>"'\x60)])+`;
+/** `NAME=` where a word can start. */
+const ASSIGNMENT = /(?<=^|[\s;&|({\x60"'])([A-Za-z_]\w*)=/g;
+/** The value, read from where it starts. */
+const VALUE = new RegExp(WORD, 'y');
 /** What stands before an assignment to a program's variable: a command starts, or takes variables. */
 const BEFORE_ASSIGNMENT =
   /(?:^|[\n;&|({`]|["']|(?:^|\s)(?:env|export|set|declare|-e|--env|--build-arg))[ \t]*$/;
@@ -30,13 +35,18 @@ const CAPITALS = /^[A-Z_][A-Z0-9_]+$/;
 /** Nothing, or another variable's name: no value of its own. */
 const REFERENCE = /^(?:""|''|"?\$\{?\w+\}?"?)$/;
 
+/** A flag named like a secret's and, after `=` or blanks, its value, in any text. */
 const FLAG = new RegExp(
   String.raw`((?:^|[\s"'\x60])--?[\w-]{0,64}?${SECRET}[\w-]{0,64}(?:=|[ \t]+))(?!-)("[^"]*"|'[^']*'|[^\s"'\x60;&|]+)`,
   'gi',
 );
+/** An argument that is nothing but such a flag, so that the next one in the list is its value. */
 const SECRET_FLAG = new RegExp(`^--?[\\w-]{0,64}?${SECRET}[\\w-]{0,64}$`, 'i');
+/** `-u name:password` in a text: what comes before the password, and the password. */
 const USER_FLAG = /((?:^|\s)(?:-u|--user)(?:=|[ \t]+)["']?[^\s"':]+:)([^\s"']+)/g;
+/** The same value as an argument of its own, after `-u` or `--user`. */
 const USER_AND_PASSWORD = /^([^\s:]+:)(\S+)$/;
+/** A user and group by number, which `-u` also takes: no password. */
 const NUMBERS = /^\d+:\d+$/;
 /** A value that only says itself: nothing in it runs, or gives another variable a value. */
 const PLAIN = /^(["']?)[\w.,:@/+-]*\1$/;
@@ -45,12 +55,28 @@ const SHOWN_VALUE = /^(["']?)[\w.-]{0,40}\1$/;
 const TYPE = String.raw`(?:string|number|boolean|bigint|symbol|unknown|any|never|object|null|undefined)(?:\[\])?`;
 /** A member of the object the code is in: `this.token`. */
 const OWN_MEMBER = String.raw`this(?:\??\.[A-Za-z_]\w{0,64}){1,8}`;
+/** Nothing after it on its line that could be part of a value. */
+const ENDS = String.raw`(?=[ \t]{0,16}(?:[;,)}\]\r\n]|$))`;
 /** Code that only names a secret: a type, or a member of its own object, with nothing after it that could be a value. */
-const NAMES_ONLY = String.raw`[ \t]{0,16}(?:${TYPE}(?:[ \t]{0,4}\|[ \t]{0,4}${TYPE}){0,8}|${OWN_MEMBER})(?=[ \t]{0,16}(?:[;,)}\]\r\n]|$))`;
+const NAMES_ONLY = String.raw`[ \t]{0,16}(?:${TYPE}(?:[ \t]{0,4}\|[ \t]{0,4}${TYPE}){0,8}|${OWN_MEMBER})${ENDS}`;
 const MEMBER_ALONE = new RegExp(`^${OWN_MEMBER}[,)}\\]]{0,4}$`);
+const PLAIN_NAME = String.raw`[A-Za-z_$][\w$]{0,64}`;
+/** A call given nothing, or only names: no text or number. */
+const CALL = String.raw`(?:await[ \t]{1,8})?(?:new[ \t]{1,8})?${PLAIN_NAME}(?:\??\.${PLAIN_NAME}){0,8}\((?:[ \t]{0,8}${PLAIN_NAME}(?:[ \t]{0,8},[ \t]{0,8}${PLAIN_NAME}){0,8})?[ \t]{0,8}\)`;
+/** Code that says where a value comes from, or that there is none, read from where the value starts. */
+const NO_VALUE_IN_CODE = new RegExp(
+  String.raw`(?:${CALL}|(?:process|import\.meta)\.env\.${PLAIN_NAME}|null|None|undefined)${ENDS}`,
+  'y',
+);
+/** All that may follow such code in what would be hidden: what closes around it. */
+const CLOSING = /^[,)}\]]{0,4}$/;
+/** An `=` with blanks on both sides, as code writes one and a shell does not. */
+const SPACED_EQUALS = /[ \t]=[ \t]+$/;
 /** A release of a package, as a manifest names one beside it. */
 const VERSION = /^"(?:[\^~]|[<>]=?)?\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?"$/;
-const PASSWORD_NAME = /pass(?:word|wd|phrase|code)|pwd/i;
+const PASSWORD_NAME = /pass(?:word|wd|phrase|code|(?![a-z]))|pwd/i;
+/** Whole words that only end like a password’s name: the packages so named have versions like any other. */
+const ONLY_ENDS_IN_PASS = /(?<![a-z])(?:bypass|compass)(?![a-z])/gi;
 
 /** A header, or a line of a screen or a file: `Name: value`. */
 const LABELLED = new RegExp(
@@ -60,7 +86,7 @@ const LABELLED = new RegExp(
 /** With spaces around it, an `=` that only compares, or makes an arrow, is left alone. */
 const EQUALS = String.raw`(?:=[ \t]{0,16}|[ \t]{1,16}=(?![=>~])[ \t]{0,16})`;
 const ASSIGNED = new RegExp(
-  String.raw`((?:^|[?&#;\s"'\x60{,])[\w.-]{0,64}?${SECRET}[\w.-]{0,64}${EQUALS})("[^"]*"|'[^']*'|[^\s&#"'\x60;|]+)`,
+  String.raw`((?:^|[?&#;=\s"'\x60{,])[\w.-]{0,64}?${SECRET}[\w.-]{0,64}${EQUALS})("[^"]*"|'[^']*'|[^\s&#"'\x60;|]+)`,
   'gi',
 );
 /** A name and its value in JSON written inside a text, however often its quotes are escaped. */
@@ -73,7 +99,7 @@ const SHELL_VARIABLE =
   /(\$(?:env:(\w+)|\{env:([^}\n]{1,200})\})[ \t]*\+?=(?!=)[ \t]*)("(?:`[\s\S]|""|[^"`]){0,4096}"|'(?:''|[^']){0,4096}'|[^\s;|&"']+)/gi;
 
 /** What parts two words of a command: blanks, or a line carried on. */
-const BLANK = String.raw`(?:[ \t]|\\\r?\n)`;
+export const BLANK = String.raw`(?:[ \t]|\\\r?\n)`;
 /** A text in quotes written escaped, inside another: it may hold what would end a command. */
 const IN_ESCAPED_QUOTES = String.raw`\\{1,16}"[^"\\\n]{0,1000}\\{1,16}"|\\{1,16}'[^'\\\n]{0,1000}\\{1,16}'`;
 /** One argument as it is typed. */
@@ -86,12 +112,13 @@ const SAME_COMMAND = String.raw`(?:\\(?:\r?\n|[^\r\n])|"(?:\\[\s\S]|[^"\\\n]){0,
 const ANY_OF_THE_COMMAND = String.raw`(?:\\\r?\n|[^\n;|&]){0,200}?`;
 /** The same for quotes written escaped, inside another text. Its two kinds start differently, so it never backtracks far. */
 const ESCAPED_QUOTES = String.raw`(?:\\{1,16}"[^"\\\n]{0,200}\\{1,16}"|\\\r?\n|[^\n;|&"\\]){0,200}?`;
+/** The three readings of what stands between a program and its flag. */
+export const COMMAND_GAPS: readonly string[] = [SAME_COMMAND, ESCAPED_QUOTES, ANY_OF_THE_COMMAND];
 /** Clients that take a password on their command line. */
-const PASSWORD_ARGUMENTS: readonly RegExp[] = [SAME_COMMAND, ESCAPED_QUOTES, ANY_OF_THE_COMMAND]
-  .flatMap((between) => [
-    String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b${between}[ \t]-p)`,
-    String.raw`(\bredis-cli\b${between}[ \t]-a${BLANK}{1,8})`,
-  ])
+const PASSWORD_ARGUMENTS: readonly RegExp[] = COMMAND_GAPS.flatMap((between) => [
+  String.raw`(\b(?:mysql|mysqldump|mysqladmin|mariadb(?:-dump)?)\b${between}${BLANK}-p)`,
+  String.raw`(\bredis-cli\b${between}${BLANK}-a${BLANK}{1,8})`,
+])
   .concat(String.raw`(\bsshpass${BLANK}{1,8}-p${BLANK}{0,8})`)
   .map((before) => new RegExp(`${before}${ARGUMENT}`, 'g'));
 /** What is written out for a command that reads a secret from what is piped to it. */
@@ -202,18 +229,30 @@ export class ReviewRedaction {
     return written;
   }
 
-  /** The value of every variable written before a command, or anywhere under a name in capitals. */
+  /**
+   * The value of every variable written before a command, or anywhere under a name in capitals. A value is read only for
+   * those, so one left alone takes nothing that follows it out of sight, such as an assignment after an apostrophe.
+   */
   private assignments(text: string, found: Found): string {
+    let result = '';
+    let copied = 0;
     let end = -1;
-    return text.replace(ASSIGNMENT, (all, name: string, value: string, at: number) => {
+    for (const { 0: head, 1: name = '', index: at } of text.matchAll(ASSIGNMENT)) {
+      if (at < end) continue;
       const before = text.slice(Math.max(0, at - 16), at);
       const follows = end >= 0 && at - end <= 16 && text.slice(end, at).trim() === '';
-      if (!CAPITALS.test(name) && !follows && !BEFORE_ASSIGNMENT.test(before)) return all;
-      end = at + all.length;
-      if (REFERENCE.test(value) || value === HIDDEN || this.shownAsIs(name, value)) return all;
+      if (!CAPITALS.test(name) && !follows && !BEFORE_ASSIGNMENT.test(before)) continue;
+      const start = at + head.length;
+      VALUE.lastIndex = start;
+      const value = VALUE.exec(text)?.[0];
+      if (value === undefined) continue;
+      end = start + value.length;
+      if (REFERENCE.test(value) || value === HIDDEN || this.shownAsIs(name, value)) continue;
       found.hidden ||= !this.harmless(name, value);
-      return `${name}=${HIDDEN}`;
-    });
+      result += `${text.slice(copied, start)}${HIDDEN}`;
+      copied = end;
+    }
+    return result + text.slice(copied);
   }
 
   /** The value given to each variable of PowerShell, whatever its name. */
@@ -249,11 +288,28 @@ export class ReviewRedaction {
         NUMBERS.test(`${before.split(/[\s=]+/).at(-1)}${value}`) ? all : hide(all, before, value),
       )
       .replace(LABELLED, (all, before: string, value: string) =>
-        VERSION.test(value) && before.includes('"') && !PASSWORD_NAME.test(before)
+        VERSION.test(value) &&
+        before.includes('"') &&
+        !PASSWORD_NAME.test(before.replace(ONLY_ENDS_IN_PASS, ''))
           ? all
           : hide(all, before, value),
       )
-      .replace(ASSIGNED, hide);
+      .replace(ASSIGNED, (all, before: string, value: string, at: number, whole: string) =>
+        this.writtenAsCode(before, value, whole.slice(at + before.length))
+          ? all
+          : hide(all, before, value),
+      );
+  }
+
+  /**
+   * Whether what is assigned holds no value of its own: the code read from it takes all that would be hidden, so nothing
+   * after a comma goes unread. Never for a name like a password’s, whatever it looks like.
+   */
+  private writtenAsCode(before: string, value: string, rest: string): boolean {
+    if (!SPACED_EQUALS.test(before) || PASSWORD_NAME.test(before)) return false;
+    NO_VALUE_IN_CODE.lastIndex = 0;
+    const code = NO_VALUE_IN_CODE.exec(rest)?.[0];
+    return code !== undefined && CLOSING.test(value.slice(code.length));
   }
 
   /** The sign-in of an address and the values of its secret parameters, as a browser would read it. */
@@ -286,7 +342,10 @@ export class ReviewRedaction {
         taken = true;
       }
     }
-    const query = this.withoutSecrets(address.searchParams);
+    // Changed apart from the address, which would be written again at every change.
+    const parameters = new URLSearchParams(address.search);
+    const query = this.withoutSecrets(parameters);
+    if (query) address.search = parameters.toString();
     const fragment = new URLSearchParams(address.hash.slice(1));
     const inFragment = this.withoutSecrets(fragment);
     if (inFragment) address.hash = fragment.toString();

@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { TrackRecord } from '../../../domain/models/TrackRecord';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
@@ -461,7 +462,9 @@ export function NewTaskDialog({
 export function SettingsDialog() {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const { settings, harnesses } = useSnapshot();
+  const snapshot = useSnapshot();
+  const { settings, harnesses } = snapshot;
+  const ruleChecks = useInjection(SentenceRules).inForce(snapshot);
   const [defaultRunMode, setDefaultRunMode] = useState(settings.defaultRunMode);
   const [officeHarnessId, setOfficeHarnessId] = useState(settings.officeHarnessId);
   const [teamwork, setTeamwork] = useState<TeamworkMode>(settings.teamwork);
@@ -522,7 +525,10 @@ export function SettingsDialog() {
       <Field
         label={t('settings.officeHarness')}
         htmlFor="settings-office-harness"
-        hint={t('settings.officeHarnessHint')}
+        hint={[
+          t('settings.officeHarnessHint'),
+          ...(ruleChecks ? [t('settings.officeHarnessRulesHint')] : []),
+        ].join(' ')}
       >
         <NativeSelect
           id="settings-office-harness"
