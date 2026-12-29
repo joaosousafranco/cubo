@@ -911,11 +911,18 @@ export class WebTools extends ToolFamily {
       ]);
       if (unpressed) return Fail(unpressed);
       const now = await this.underPress(open, at, target);
+      // Zoomed and moved since the last look, the button would be let go elsewhere than it was pressed.
+      const shifted = now?.shifted === true;
       const reaches =
-        now !== undefined && !now.strayed && !now.blocked && this.sameRoute(target, now);
+        now !== undefined &&
+        !shifted &&
+        !now.strayed &&
+        !now.blocked &&
+        this.sameRoute(target, now);
       const under = now !== undefined && this.covered(now);
       const cameOver =
         !reaches &&
+        !shifted &&
         now?.landed === true &&
         !now.blocked &&
         this.sameRoute(this.uncovered(target, under), this.uncovered(now, under));
@@ -929,6 +936,14 @@ export class WebTools extends ToolFamily {
       if (failure) return Fail(failure);
       if (!reaches && !cameOver) {
         const what = clickCount > 1 ? 'the second click' : 'the click';
+        if (shifted) {
+          const unfinished = clickCount > 1 ? 'The second click' : 'The click';
+          return Fail(
+            this.zoomed(
+              `${unfinished} was not completed. What the page does on a press alone may already have happened.`,
+            ),
+          );
+        }
         if (now?.strayed)
           return Fail(
             new ToolRefusal(

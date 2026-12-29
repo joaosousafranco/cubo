@@ -3175,6 +3175,29 @@ describe('WebTools, what a click lands on', () => {
     expect([reply, presses(page).length]).toEqual([ZOOMED(done), made]);
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ['as usual', { landed: true }],
+    ['with something over it', OVERLAID],
+  ])(
+    'releases away when the page is zoomed and moved as the button is down, %s',
+    async (_case, held) => {
+      // Arrange
+      const { call, userTab } = setup();
+      const { page } = await userTab({ point: whileDown({ ...PAY, ...held, shifted: true }) });
+
+      // Act
+      const reply = await call('web_click', { ref: 3 });
+
+      // Assert
+      expect([reply, presses(page)]).toEqual([
+        ZOOMED(
+          'The click was not completed. What the page does on a press alone may already have happened.',
+        ),
+        AWAY,
+      ]);
+    },
+  );
+
   it('releases away, and says it did not click, when the press landed on something else', async () => {
     // Arrange
     const { call, userTab } = setup();
