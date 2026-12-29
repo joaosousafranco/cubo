@@ -111,7 +111,9 @@ describe('AppsDock', () => {
     const { user } = renderApps({ app: 'app-2' }, undefined, client);
 
     // Act
-    await user.click(screen.getByRole('button', { name: 'Run' }));
+    // From the keyboard, which runs at once: the button has only just appeared.
+    screen.getByRole('button', { name: 'Run' }).focus();
+    await user.keyboard('{Enter}');
     await user.type(
       screen.getByRole('textbox', { name: 'What should the Software Engineer do?' }),
       'Tidy it',

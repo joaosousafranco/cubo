@@ -258,6 +258,7 @@ export const docsEn = {
           s1: 'Press Ctrl+K (⌘K on a Mac), or choose {palette.search}.',
           s2: 'Type to search, or type a sentence and start it as a task.',
           t1: 'Ask it “What happened in the last 4 hours?” for one catch-up summary.',
+          t2: 'An app’s command shows its command line. Enter or a click shows the line in full and asks once more before it runs; a second Enter counts after half a second. Until the end of a long line has been shown, the palette says there is more below and does not run it; Page Down scrolls to the end.',
         },
         repeating: {
           q: 'How do I make a task repeat?',
@@ -438,7 +439,7 @@ export const docsEn = {
           s3: 'Pin it to put it on the floor’s wall.',
           t1: 'An app’s page runs sandboxed, with no network.',
           t2: 'Your command limits apply to every run of an app’s command except the ones you start with {apps.run} or the command palette: an agent’s, an automation’s, and one the app’s page asks for, even while you are using it. Nothing starts, and you are told which limit stopped it. The same goes for a command that names the office’s own address.',
-          t3: 'If an app gets a new version while it is open, its commands stay as they were, so no other command takes a button’s place. A changed one cannot be run until you choose {apps.loadUpdate} or open the app again. If it is removed while open, you are told and nothing takes its place. A new app’s title, a new command’s name and line, and a new rule’s title, may not hold control characters, line breaks or text-direction characters.',
+          t3: 'If an app gets a new version while it is open, its commands stay as they were, so no other command takes a button’s place. A click on {apps.run} counts only once the button has kept its place, with nothing newly taken from over it and nothing over it pressed, for half a second; it is dimmed and dashed meanwhile, and a click left out says so to screen readers. The keyboard is not held back, but a held Enter runs a command once at most. A changed command cannot be run until you choose {apps.loadUpdate} or open the app again. If it is removed while open, you are told and nothing takes its place. A new app’s title, a new command’s name and line, and a new rule’s title, may not hold control characters, line breaks or text-direction characters.',
         },
       },
     },

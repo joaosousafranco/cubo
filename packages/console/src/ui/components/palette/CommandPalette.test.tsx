@@ -13,6 +13,7 @@ import {
 } from '../../../../test/renderWithOffice';
 import type { Theme } from '../../app/useTheme';
 import i18n from '../../i18n/i18n';
+import { STILL_DELAY_MS } from '../apps/useStillness';
 import { CommandPalette } from './CommandPalette';
 
 const A_RULE: RuleView = {
@@ -140,6 +141,12 @@ const activeOption = () =>
   options().find((option) => option.getAttribute('aria-selected') === 'true');
 const press = (key: string, init: KeyboardEventInit = {}) =>
   fireEvent.keyDown(searchBox(), { key, ...init });
+
+/** Enter once a question has been up long enough to be answered. */
+function answer() {
+  act(() => vi.advanceTimersByTime(STILL_DELAY_MS));
+  press('Enter');
+}
 
 async function openAndType(text: string, options: RenderOptions = {}) {
   const rendered = renderPalette(options);
@@ -1121,7 +1128,10 @@ describe('CommandPalette', () => {
       const found = options().map((option) => option.textContent);
 
       // Act
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       press('Enter');
+      answer();
+      vi.useRealTimers();
       fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
       await user.type(await screen.findByRole('combobox'), 'Open app');
       const apps = options().map((option) => option.textContent);
@@ -1156,6 +1166,251 @@ describe('CommandPalette', () => {
 
       // Assert
       expect(i18n.language).toBe('pt-PT');
+    });
+  });
+
+  describe('an app’s command', () => {
+    const LINE = `npm run notes -- ${'--since=last-release '.repeat(20)}--publish`;
+    const RUN_SENT = {
+      name: 'apps.run',
+      input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+    };
+    const releaseApp = (run: string) =>
+      anApp({ commands: [{ name: 'refresh', title: 'Refresh', run, state: false }] });
+    const withApp = (run: string) => ({ ...SNAPSHOT, apps: [releaseApp(run)] });
+    const openOnCommand = async (run = LINE) => {
+      const opened = await openAndType('Run Release', { snapshot: withApp(run) });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      return opened;
+    };
+    const chosen = () => activeOption() as HTMLElement;
+
+    it('shows its command line in the list, with what would not show written out', async () => {
+      // Act
+      await openOnCommand('make \u202E# x');
+
+      // Assert
+      expect(within(chosen()).getByText('make \\u202e# x')).toBeInTheDocument();
+    });
+
+    it('runs nothing on the first Enter and shows the whole line, then runs on the second', async () => {
+      // Arrange
+      const { client } = await openOnCommand();
+
+      // Act
+      press('Enter');
+      const asked = {
+        sent: [...client.commands],
+        option: chosen().textContent,
+        line: within(chosen()).getByText(LINE).className,
+        said: screen.getAllByRole('status')[0]?.textContent,
+      };
+      answer();
+
+      // Assert
+      expect({ asked, sent: client.commands }).toEqual({
+        asked: {
+          sent: [],
+          option: expect.stringContaining(
+            'Press Enter again to confirm: Run Release notes: Refresh',
+          ),
+          line: expect.stringMatching(/^(?!.*truncate).*break-all.*whitespace-pre-wrap/),
+          said: expect.stringContaining(LINE),
+        },
+        sent: [RUN_SENT],
+      });
+    });
+
+    it('takes no Enter as the answer until the question has been up a moment', async () => {
+      // Arrange
+      const { client } = await openOnCommand();
+      press('Enter');
+
+      // Act
+      act(() => vi.advanceTimersByTime(STILL_DELAY_MS - 1));
+      press('Enter');
+      const early = [...client.commands];
+      act(() => vi.advanceTimersByTime(1));
+      press('Enter');
+
+      // Assert
+      expect({ early, sent: client.commands }).toEqual({ early: [], sent: [RUN_SENT] });
+    });
+
+    it('asks first among its actions too', async () => {
+      // Arrange
+      const { client } = await openOnCommand();
+      press('Tab');
+
+      // Act
+      press('Enter');
+      const asked = { sent: [...client.commands], option: chosen().textContent };
+      answer();
+
+      // Assert
+      expect({ asked, sent: client.commands }).toEqual({
+        asked: { sent: [], option: expect.stringContaining(LINE) },
+        sent: [RUN_SENT],
+      });
+    });
+
+    it('asks first when clicked, and takes neither a double click nor a held key as the answer', async () => {
+      // Arrange
+      const { client } = await openOnCommand();
+
+      // Act
+      fireEvent.click(chosen(), { detail: 1 });
+      fireEvent.click(chosen(), { detail: 2 });
+      press('Enter', { repeat: true });
+      const held = [...client.commands];
+      fireEvent.click(chosen(), { detail: 1 });
+
+      // Assert
+      expect({ held, sent: client.commands }).toEqual({ held: [], sent: [RUN_SENT] });
+    });
+
+    it('asks again when the line changed since it was shown', async () => {
+      // Arrange
+      const { client } = await openOnCommand('make notes');
+      press('Enter');
+
+      // Act
+      act(() => {
+        client.emit({ type: 'snapshot', snapshot: withApp('make publish') });
+      });
+      press('Enter');
+      const sent = [...client.commands];
+
+      // Assert
+      expect({ sent, line: within(chosen()).getByText('make publish').isConnected }).toEqual({
+        sent: [],
+        line: true,
+      });
+    });
+
+    it('scrolls a line taller than the list with Page Down and Page Up', async () => {
+      // Arrange
+      await openOnCommand();
+      const list = screen.getByRole('listbox');
+      Object.defineProperty(list, 'clientHeight', { value: 100 });
+      press('PageDown');
+      const before = list.scrollTop;
+      press('Enter');
+
+      // Act
+      press('PageDown');
+      press('PageDown');
+      press('PageUp');
+
+      // Assert
+      expect([before, list.scrollTop]).toEqual([0, 80]);
+    });
+
+    it('keeps the focus in the search field when clicked, so Enter answers', async () => {
+      // Arrange
+      const { client, user } = await openOnCommand();
+
+      // Act
+      await user.click(chosen());
+      const kept = document.activeElement === searchBox();
+      answer();
+
+      // Assert
+      expect({ kept, sent: client.commands }).toEqual({
+        kept: true,
+        sent: [RUN_SENT],
+      });
+    });
+
+    /** A list 100 high, over a command line whose end is where `end` puts it. */
+    function tallLine() {
+      let bottom = 300;
+      const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: Element,
+      ) {
+        if (this.matches('[data-asked-line]')) return new DOMRect(0, 0, 10, bottom);
+        return new DOMRect(0, 0, 10, this.matches('[role="listbox"]') ? 100 : 0);
+      });
+      onTestFinished(() => spy.mockRestore());
+      return (next: number) => {
+        bottom = next;
+      };
+    }
+    const MORE = 'More below: scroll, or press Page Down';
+    /** The words as the footer shows them, and as the live region of their own says them. */
+    const hint = () => screen.queryByText(MORE, { ignore: '[role="status"]' });
+    const status = (region: number) => () => screen.getAllByRole('status')[region]?.textContent;
+    const question = status(0);
+    const more = status(1);
+
+    it('says there is more below, and takes no answer until the end of the line was shown', async () => {
+      // Arrange
+      const end = tallLine();
+      const { client } = await openOnCommand();
+
+      // Act
+      press('Enter');
+      answer();
+      fireEvent.click(chosen(), { detail: 1 });
+      const unread = {
+        sent: [...client.commands],
+        hint: hint() !== null,
+        said: more(),
+        // The question's own words stay as they are, so it is not read again.
+        question: question(),
+      };
+      end(100);
+      fireEvent.scroll(screen.getByRole('listbox'));
+      const read = {
+        hint: hint(),
+        said: more(),
+      };
+      // Scrolled back up, it has still been shown.
+      end(300);
+      fireEvent.scroll(screen.getByRole('listbox'));
+      answer();
+
+      // Assert
+      expect({ unread, read, sent: client.commands }).toEqual({
+        unread: {
+          sent: [],
+          hint: true,
+          said: MORE,
+          question: `Press Enter again to confirm: Run Release notes: Refresh. ${LINE}`,
+        },
+        read: { hint: null, said: '' },
+        sent: [RUN_SENT],
+      });
+    });
+
+    it('takes the answer once Page Down has shown the end', async () => {
+      // Arrange
+      const end = tallLine();
+      const { client } = await openOnCommand();
+      press('Enter');
+
+      // Act
+      end(90);
+      press('PageDown');
+      const left = hint();
+      answer();
+
+      // Assert
+      expect({ left, sent: client.commands }).toEqual({ left: null, sent: [RUN_SENT] });
+    });
+
+    it('names the command in what it says, apart from its line, among its actions too', async () => {
+      // Arrange
+      await openOnCommand('make notes');
+      press('Tab');
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect(screen.getAllByRole('status')[0]?.textContent).toBe(
+        'Press Enter again to confirm: Run Release notes: Refresh. make notes',
+      );
     });
   });
 
