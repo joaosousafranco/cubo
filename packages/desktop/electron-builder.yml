@@ -21,7 +21,8 @@ asar: false
 npmRebuild: false
 publish: null
 
-# Each architecture is packaged on a machine of its own: the bundled agent's CLI is installed for the machine's CPU.
+# Each architecture is packaged by a job of its own, with the dependencies of its CPU: the bundled agent's CLI is
+# installed for one. Both Mac jobs run on Intel machines (release.yml).
 # So the Mac target lists no architectures: the command line picks one (--arm64 or --x64), and a list here would win.
 mac:
   target:

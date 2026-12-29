@@ -65,7 +65,13 @@ GitHub Release.
 The package managers (Homebrew, winget, Scoop) all point at the GitHub Release files, so GitHub Releases come first and
 the rest are small follow-ups. Each one needs versioned releases, which this change sets up.
 
-When GitHub has no macOS arm64 runner, the packaging job is cancelled and the release is left unpublished;
+Both Mac packages are built on GitHub's Intel machines (`macos-15-intel`), because a free account often gets no Apple
+silicon one. The arm64 job builds with the machine's own dependencies, then installs arm64's
+(`npm ci --os=darwin --cpu=arm64 --ignore-scripts`) before packaging, and `scripts/lib/check-mac-app.mjs` blocks the
+release unless every native file is arm64, the parts the office needs are there and the signature verifies. The x64 app
+gets the same check as a warning. The app is never started on Apple silicon by the workflow.
+
+When GitHub has no runner for a packaging job, the job is cancelled and the release is left unpublished;
 `.github/workflows/release-retry.yml` reruns the failed jobs (at most twice) only for that signature, never for a real failure.
 
 ## Consequences

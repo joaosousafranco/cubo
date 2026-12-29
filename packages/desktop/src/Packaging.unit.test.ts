@@ -37,6 +37,30 @@ function jobs(workflow: string): Record<string, string> {
   return found;
 }
 
+/** The `package` job's matrix rows: each row's keys and values. */
+function matrixRows(workflow: string): Record<string, string>[] {
+  const [, include = ''] = /include:\n([\s\S]*?)\n {4}runs-on:/.exec(workflow) ?? [];
+  return include
+    .replace(/^\s*#.*\n/gm, '')
+    .split(/^ +- /m)
+    .slice(1)
+    .map((row) =>
+      Object.fromEntries(
+        [...row.matchAll(/^\s*(\w+): (.+)$/gm)].map(([, key, value]) => [key, value]),
+      ),
+    );
+}
+
+/** The `package` job's steps in order, each with the lines that describe it, comments left out. */
+function packagingSteps(workflow: string): string[] {
+  const { package: packaging = '' } = jobs(workflow);
+  const [, steps = ''] = packaging.split(/^ {4}steps:\n/m);
+  return steps
+    .replace(/^\s*#.*\n/gm, '')
+    .split(/^ {6}- /m)
+    .slice(1);
+}
+
 /** The file names electron-builder gives each target, from its `artifactName` templates and the listed architectures. */
 function packagedNames(config: string): string[] {
   const names: string[] = [];
@@ -67,24 +91,110 @@ describe('Desktop packages', () => {
     expect(names).toEqual([...PACKAGES].sort());
   });
 
-  it('are built for each Mac architecture on a machine of its own, and signed ad hoc', () => {
+  it('are built for both Mac architectures on the Intel machine, and signed ad hoc', () => {
     // Arrange
     const config = read('electron-builder.yml');
     const workflow = read('.github/workflows/release.yml');
 
     // Act
     const facts = {
-      // An architecture list in the config would win over the command line, and each machine would build both.
+      // An architecture list in the config would win over the command line, and each job would build both.
       archesFromCommandLine: !/target: dmg\n\s+arch:/.test(config),
-      macFlags: [...workflow.matchAll(/flags: (--mac --\w+)/g)].map(([, flags]) => flags),
+      macRows: matrixRows(workflow)
+        .filter((row) => row.flags?.startsWith('--mac'))
+        .map(({ os, flags, cpu, app }) => ({ os, flags, cpu, app })),
       adHoc: /^mac:\n(?: {2}.*\n)*? {2}identity: (['"])-\1$/m.test(config),
     };
 
     // Assert
     expect(facts).toEqual({
       archesFromCommandLine: true,
-      macFlags: ['--mac --arm64', '--mac --x64'],
+      macRows: [
+        {
+          os: 'macos-15-intel',
+          flags: '--mac --arm64',
+          cpu: 'arm64',
+          app: 'release/mac-arm64/Cubo.app',
+        },
+        { os: 'macos-15-intel', flags: '--mac --x64', cpu: 'x64', app: 'release/mac/Cubo.app' },
+      ],
       adHoc: true,
+    });
+  });
+
+  it('are uploaded under a name of their own by each job, which the publishing jobs download', () => {
+    // Arrange
+    const workflow = read('.github/workflows/release.yml');
+
+    // Act
+    const facts = {
+      artifacts: matrixRows(workflow).map((row) => row.artifact),
+      uploadedByName: workflow.includes(`name: packages-\${{ matrix.artifact }}\n`),
+      downloaded: [...workflow.matchAll(/pattern: (\S+)/g)].map(([, pattern]) => pattern),
+    };
+
+    // Assert
+    expect(facts).toEqual({
+      artifacts: ['macos-arm64', 'macos-x64', 'windows-x64', 'linux-x64'],
+      uploadedByName: true,
+      downloaded: ['packages-*', 'packages-macos-*'],
+    });
+  });
+
+  it('get the arm64 dependencies after the build and before the arm64 packaging, running no install script', () => {
+    // Arrange
+    const workflow = read('.github/workflows/release.yml');
+
+    // Act
+    const steps = packagingSteps(workflow);
+    const at = (name: string) => steps.findIndex((step) => step.startsWith(`name: ${name}\n`));
+    const crossInstall = steps[at('Install the arm64 dependencies')] ?? '';
+    const facts = {
+      order: [
+        at('Install'),
+        at('Set the version'),
+        at('Build'),
+        at('Install the arm64 dependencies'),
+        at('Package'),
+      ],
+      condition: /^ {8}if: (.+)$/m.exec(crossInstall)?.[1],
+      commands: crossInstall
+        .split('\n')
+        .filter((line) => line.startsWith(' '.repeat(10)))
+        .map((line) => line.trim()),
+    };
+
+    // Assert
+    expect(facts.order).toEqual([...facts.order].sort((a, b) => a - b));
+    expect(facts.order).not.toContain(-1);
+    expect(facts.condition).toBe("matrix.name == 'macOS arm64'");
+    expect(facts.commands).toEqual([
+      'npm ci --legacy-peer-deps --os=darwin --cpu=arm64 --ignore-scripts',
+      'node packages/core-api/scripts/postinstall.mjs',
+    ]);
+  });
+
+  it('have the packaged Mac app checked, which stops an arm64 release and only warns on x64', () => {
+    // Arrange
+    const workflow = read('.github/workflows/release.yml');
+
+    // Act
+    const steps = packagingSteps(workflow);
+    const at = (name: string) => steps.findIndex((step) => step.startsWith(`name: ${name}\n`));
+    const check = steps[at('Check the Mac app')] ?? '';
+    const facts = {
+      afterPackage: at('Check the Mac app') === at('Package') + 1,
+      condition: /^ {8}if: (.+)$/m.exec(check)?.[1],
+      continueOnError: /^ {8}continue-on-error: (.+)$/m.exec(check)?.[1],
+      command: /^ {8}run: (.+)$/m.exec(check)?.[1],
+    };
+
+    // Assert
+    expect(facts).toEqual({
+      afterPackage: true,
+      condition: "runner.os == 'macOS'",
+      continueOnError: `\${{ matrix.cpu == 'x64' }}`,
+      command: `node scripts/lib/check-mac-app.mjs "packages/desktop/\${{ matrix.app }}" \${{ matrix.cpu }}`,
     });
   });
 
