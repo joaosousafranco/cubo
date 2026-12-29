@@ -12,6 +12,7 @@ import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/Tes
 import { CdpFields } from '../../../adapters/cdp-fields/CdpFields';
 import { CdpSockets } from '../../../adapters/cdp-sockets/CdpSockets';
 import { ChromeBrowserEngines } from '../../../adapters/chrome-browser-engines/ChromeBrowserEngines';
+import { ARM_LIMIT_MS } from '../../../adapters/chrome-browser-engines/ChromeFrameHold';
 import { ChromeLocations } from '../../../adapters/chrome-locations/ChromeLocations';
 import { ChromeProcess } from '../../../adapters/chrome-process/ChromeProcess';
 import { ProfileHolders } from '../../../adapters/chrome-process/ProfileHolders';
@@ -96,7 +97,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
       return inspect(id, expression);
     });
     vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
-      if (sent.kind === 'text') await first();
+      if (sent.kind === 'text' || sent.kind === 'key') await first();
       return input(id, sent);
     });
   };
@@ -135,7 +136,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
       let tab: string | undefined;
       socket.send = (text) => {
         const { method, sessionId } = JSON.parse(text) as { method: string; sessionId?: string };
-        // The session of the file's one tab: the first page the engine turns on.
+        // The session of the file's one tab: the first one the engine reads a page on.
         if (method === 'Runtime.enable' && !tab) {
           tab = sessionId;
           zoom = (scale) =>
@@ -190,6 +191,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         listeningOffice(),
         models.browser,
         new ActionJudge(),
+        new KeyGuard(),
       )
         .tools()
         .map((tool): [string, OfficeTool] => [tool.name, tool]),
@@ -2003,5 +2005,457 @@ root.querySelector('slot').assign(h.firstChild);</script>`,
 
     // Assert
     expect(picture).toMatchObject({ image: expect.stringMatching(/^iVBOR/) });
+  });
+
+  describe('a key reaches only what was approved', () => {
+    let site: Server;
+    let port: number;
+    /** Told of the request a frame waits on, which is answered when the test says so. */
+    let hung: (answer: () => void) => void = () => undefined;
+    /** What the next request for each path is answered. */
+    const served = new Map<string, string>();
+    /** Two names of one local server are two sites, so a frame of the other one has a process of its own. */
+    const here = (path: string) => `http://127.0.0.1:${port}${path}`;
+    const there = (path: string) => `http://localhost:${port}${path}`;
+
+    /** A frame’s page: text that lands in it, and a key that gets to it, is told to the page around it. */
+    const FRAME = `<input id="i" aria-label="Inside" oninput="parent.postMessage('got', '*')"><script>
+addEventListener('keydown', () => parent.postMessage('got', '*'), true);
+onmessage = ({ data }) => {
+  if (data === 'focus') { focus(); i.focus(); parent.postMessage('ready', '*'); }
+  if (data === 'ping') parent.postMessage('ready', '*');
+  if (data === 'hang') {
+    parent.postMessage('ready', '*');
+    setTimeout(() => {
+      const request = new XMLHttpRequest();
+      request.open('GET', '/hang', false);
+      request.send();
+    });
+  }
+  if (data === 'spin') {
+    let turns = 0;
+    (function spin() {
+      document.open();
+      document.write('<input oninput="parent.postMessage(&quot;got&quot;, &quot;*&quot;)">');
+      document.close();
+      focus();
+      document.querySelector('input').focus();
+      if (++turns === 5) parent.postMessage('ready', '*');
+      setTimeout(spin);
+    })();
+  }
+};
+</script>`;
+
+    /** Has the frame do something, and waits until it says it has. */
+    const ask = (what: string) => `new Promise((done) => {
+  addEventListener('message', ({ data }) => data === 'ready' && done());
+  document.querySelector('iframe').contentWindow.postMessage('${what}', '*');
+})`;
+
+    /** Records every key and click that reaches anything on the page. */
+    const RECORD = `<p id="out"></p><script>
+const seen = (what) => (out.textContent += what + ' ');
+for (const kind of ['keydown', 'beforeinput', 'click'])
+  addEventListener(kind, (event) => seen(kind + ':' + event.target.id), true);
+onmessage = ({ data }) => data === 'got' && seen('frame:' + data);
+</script>`;
+
+    const open = async (html: string) => {
+      served.set('/page', `<title>Keys</title>${html}`);
+      await call('web_go', { url: here('/page') });
+      await call('web_snapshot');
+      asked = [];
+      whileAsked = undefined;
+      refusing = undefined;
+    };
+    /** What reached the page, after anything its frames had already posted. */
+    const out = async () =>
+      (
+        await change(
+          'new Promise((done) => setTimeout(() => done(document.getElementById("out").textContent)))',
+        )()
+      )[0];
+    /** Keys that reach the page with nothing held, as the person's own do. */
+    const typeFreely = async () => {
+      await change(`out.textContent = ''; document.getElementById('free').focus()`)();
+      const id = browsers.list('floor-1')[0]!.id;
+      await browsers.input(id, {
+        kind: 'key',
+        type: 'keyDown',
+        key: 'a',
+        code: 'KeyA',
+        keyCode: 65,
+        modifiers: 0,
+        text: 'a',
+      });
+      return (await change('document.getElementById("free").value')())[0];
+    };
+
+    beforeAll(async () => {
+      served.set('/frame', FRAME);
+      served.set('/sent', '<title>Sent</title><p>Order sent</p>');
+      site = createServer((request, response) => {
+        const answer = () =>
+          response
+            .writeHead(200, { 'content-type': 'text/html' })
+            .end(served.get((request.url ?? '').split('?')[0]!) ?? '');
+        if (request.url === '/hang') return hung(answer);
+        return answer();
+      });
+      await new Promise<void>((resolve) => site.listen(0, resolve));
+      port = (site.address() as { port: number }).port;
+    });
+
+    afterAll(async () => {
+      site.closeAllConnections();
+      await new Promise((resolve) => site.close(resolve));
+    });
+
+    it.each<[string, string]>([
+      ['another button', `document.getElementById('b').focus()`],
+      ['nothing', `document.activeElement.blur()`],
+      [
+        'a field made just then',
+        `const f = document.body.appendChild(document.createElement('input')); f.id = 'new'; f.focus()`,
+      ],
+    ])('presses nothing when the focus moved to %s', async (_case, move) => {
+      // Arrange
+      await open(
+        `<button id="a">Pay</button><button id="b">Delete</button><input id="free">${RECORD}`,
+      );
+      await change(`document.getElementById('a').focus()`)();
+      justBefore(move);
+
+      // Act
+      const pressed = await call('web_press', { key: 'Enter' });
+      const reached = await out();
+
+      // Assert
+      expect([pressed, reached, await typeFreely()]).toEqual([
+        expect.stringMatching(
+          /^ERROR Enter was not pressed: the focus was no longer on what was approved, so Cubo held the key back\. Focus is now on .*\. Take a new web_snapshot\.$/,
+        ),
+        '',
+        'a',
+      ]);
+    });
+
+    it.each<[string, (path: string) => string]>([
+      ['the same site', here],
+      ['another site', there],
+    ])('presses nothing into a frame of %s the focus moved to', async (_case, at) => {
+      // Arrange
+      await open(`<button id="a">Pay</button><iframe src="${at('/frame')}"></iframe>${RECORD}`);
+      await change(`document.getElementById('a').focus()`)();
+      justBefore(ask('focus'));
+
+      // Act
+      const pressed = await call('web_press', { key: 'Enter' });
+      await change(ask('ping'))();
+
+      // Assert
+      expect([pressed, await out()]).toEqual([
+        expect.stringMatching(/^ERROR Enter was not pressed.*Focus is now on a frame/),
+        '',
+      ]);
+    });
+
+    it.each<[string, string]>([
+      [
+        'an empty frame it fills',
+        `const f = document.body.appendChild(document.createElement('iframe'));
+f.contentDocument.body.innerHTML = '<input>';
+f.contentDocument.querySelector('input').focus();
+f.contentWindow.addEventListener('keydown', () => seen('frame:got'), true)`,
+      ],
+      [
+        'a frame made of its own words',
+        `new Promise((done) => {
+  const f = document.createElement('iframe');
+  f.srcdoc = '<input><script>addEventListener("keydown", () => parent.postMessage("got", "*"), true)</script>';
+  f.onload = () => { f.focus(); f.contentDocument.querySelector('input').focus(); done(); };
+  document.body.append(f);
+})`,
+      ],
+      [
+        'a frame of another site',
+        `new Promise((done) => {
+  const f = document.createElement('iframe');
+  f.src = '${'OTHER'}';
+  addEventListener('message', ({ data }) => data === 'ready' && done());
+  f.onload = () => f.contentWindow.postMessage('focus', '*');
+  document.body.append(f);
+})`,
+      ],
+    ])('presses nothing into %s as the key is on its way', async (_case, make) => {
+      // Arrange
+      await open(`<button id="a">Pay</button>${RECORD}`);
+      await change(`document.getElementById('a').focus()`)();
+      justBefore(make.replace('OTHER', there('/frame')));
+
+      // Act
+      const pressed = await call('web_press', { key: 'Enter' });
+
+      // Assert
+      expect([JSON.stringify(pressed), await out()]).toEqual([
+        expect.stringMatching(/(Enter was not pressed|Sent Enter, but)/),
+        '',
+      ]);
+    });
+
+    it('presses nothing into a frame that reopens its document over and over', async () => {
+      // Arrange
+      const tries: unknown[] = [];
+
+      // Act: a new page each time, for reopening a document takes the frame’s listeners with it.
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await open(`<button id="a">Pay</button><iframe src="${here('/frame')}"></iframe>${RECORD}`);
+        await change(`document.getElementById('a').focus()`)();
+        vi.restoreAllMocks();
+        justBefore(ask('spin'));
+        tries.push(JSON.stringify(await call('web_press', { key: 'a' })), await out());
+      }
+
+      // Assert
+      expect(tries).toEqual(
+        Array(5)
+          .fill([expect.stringMatching(/(a was not pressed|Sent a, but)/), ''])
+          .flat(),
+      );
+    });
+
+    it('presses nothing while a frame does not answer, and the tab takes keys after', async () => {
+      // Arrange: the frame stops answering while the person is asked.
+      await open(
+        `<button id="a">Pay</button><input id="free"><iframe src="${there('/frame')}"></iframe>${RECORD}`,
+      );
+      await change(`document.getElementById('a').focus()`)();
+      let answer = () => {};
+      let asking = () => {};
+      const fromNowOn = new Promise<void>((resolve) => (asking = resolve));
+      whileAsked = async () => {
+        const reached = new Promise<void>((resolve) => {
+          hung = (held) => {
+            answer = held;
+            resolve();
+          };
+        });
+        await change(ask('hang'))();
+        await reached;
+      };
+      const hold = browsers.hold.bind(browsers);
+      vi.spyOn(browsers, 'hold').mockImplementation((...asked) => {
+        // From here the time the frames are given passes when the test says so.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        asking();
+        return hold(...asked);
+      });
+
+      // Act
+      let pressed: unknown;
+      const pressing = call('web_press', { key: 'Enter' }).then((reply) => (pressed = reply));
+      await fromNowOn;
+      while (pressed === undefined) await vi.advanceTimersByTimeAsync(ARM_LIMIT_MS);
+      await pressing;
+      vi.useRealTimers();
+      answer();
+
+      // Assert
+      expect([pressed, await out(), await typeFreely()]).toEqual([
+        expect.stringMatching(/^ERROR Nothing was sent to the page: .*did not answer in time/),
+        '',
+        'a',
+      ]);
+    });
+
+    it('gives an approved dialog the key, and nothing inside it', async () => {
+      // Arrange
+      await open(
+        `<div id="d" role="dialog" tabindex="0" aria-label="Sure?"><button id="del">Delete</button></div>${RECORD}`,
+      );
+      await change('d.focus()')();
+      const given = await call('web_press', { key: 'Enter' });
+      const reachedDialog = await out();
+      await change(`out.textContent = ''`)();
+      justBefore('del.focus()');
+
+      // Act
+      const moved = await call('web_press', { key: 'Enter' });
+
+      // Assert
+      expect([given, reachedDialog, moved, await out()]).toEqual([
+        { isError: false, text: expect.stringMatching(/^Pressed Enter\./) },
+        'keydown:d ',
+        expect.stringMatching(/^ERROR Enter was not pressed/),
+        '',
+      ]);
+    });
+
+    it('gives an approved page its key, and nothing on it that took the focus', async () => {
+      // Arrange
+      await open(`<button id="a">Delete</button>${RECORD}`);
+      const given = await call('web_press', { key: 'j' });
+      const reachedPage = await out();
+      await change(`out.textContent = ''`)();
+      justBefore(`document.getElementById('a').focus()`);
+
+      // Act
+      const moved = await call('web_press', { key: 'Enter' });
+
+      // Assert
+      expect([given, reachedPage, moved, await out()]).toEqual([
+        { isError: false, text: expect.stringMatching(/^Pressed j\./) },
+        'keydown: ',
+        expect.stringMatching(/^ERROR Enter was not pressed/),
+        '',
+      ]);
+    });
+
+    it.each<[string, string]>([
+      ['same', ''],
+      ['other', 'OTHER'],
+    ])('gives an approved frame of the %s site the key', async (name) => {
+      // Arrange
+      const src = name === 'other' ? there('/frame') : here('/frame');
+      await open(`<iframe src="${src}"></iframe>${RECORD}`);
+      await change(ask('focus'))();
+
+      // Act
+      const pressed = await call('web_press', { key: 'b' });
+
+      await change(ask('ping'))();
+
+      // Assert
+      expect([pressed, await out()]).toEqual([
+        { isError: false, text: expect.stringMatching(/^Pressed b\./) },
+        expect.stringContaining('frame:got'),
+      ]);
+    });
+
+    it('sends a form with Enter, on a button and in a field, as it did', async () => {
+      // Arrange
+      const FORM_PAGE = `<form action="/sent"><input id="q" name="q" aria-label="Order"><button id="go">Send</button></form>`;
+      const sent: unknown[] = [];
+
+      // Act
+      for (const id of ['q', 'go']) {
+        await open(FORM_PAGE);
+        await change(`document.getElementById('${id}').focus()`)();
+        sent.push(await call('web_press', { key: 'Enter' }));
+        await call('web_wait_for', { text: 'Order sent', seconds: 3 });
+        sent.push((await change('document.title')())[0]);
+      }
+
+      // Assert
+      expect(sent).toEqual([
+        { isError: false, text: expect.stringMatching(/^Pressed Enter\./) },
+        'Sent',
+        { isError: false, text: expect.stringMatching(/^Pressed Enter\./) },
+        'Sent',
+      ]);
+    });
+
+    it('keeps the keys that move, mark, tick and erase working', async () => {
+      // Arrange
+      await open(`<input id="f" value="abc"><input type="checkbox" id="c"><button id="p">Go</button>
+<select id="s"><option>one</option><option>two</option></select>${RECORD}`);
+      await change('f.focus(); f.setSelectionRange(3, 3)')();
+      const replies: unknown[] = [];
+
+      // Act
+      for (const key of ['Backspace', 'ArrowLeft', 'z', 'Tab', 'Space', 'Tab', 'Space'])
+        replies.push(await call('web_press', { key }));
+      const [held] = await change('[f.value, c.checked, out.textContent.includes("click:p")]')();
+
+      // Assert
+      expect([held, replies.every((reply) => JSON.stringify(reply).includes('Pressed '))]).toEqual([
+        ['azb', true, true],
+        true,
+      ]);
+    });
+
+    it('holds a key back from the page’s own listeners, those that stop all others too', async () => {
+      // Arrange: the page listens at the window, first of its own, and stops what it hears.
+      await open(`<script>window.heard = 0;
+addEventListener('keydown', (event) => { heard += 1; event.stopImmediatePropagation(); }, true);</script>
+<button id="a">Pay</button><button id="b">Delete</button>${RECORD}`);
+      await change(`document.getElementById('a').focus()`)();
+      justBefore(`document.getElementById('b').focus()`);
+
+      // Act
+      const pressed = await call('web_press', { key: 'Enter' });
+
+      // Assert
+      expect([pressed, await out(), (await change('heard')())[0]]).toEqual([
+        expect.stringMatching(/^ERROR Enter was not pressed/),
+        '',
+        0,
+      ]);
+    });
+
+    it('says what followed was dropped when the page’s key handler moves the focus', async () => {
+      // Arrange
+      await open(`<input id="a" aria-label="One"><input id="b" aria-label="Two">
+<script>a.onkeydown = () => b.focus();</script>${RECORD}`);
+      await change('a.focus()')();
+
+      // Act
+      const pressed = await call('web_press', { key: 'x' });
+      const [held] = await change('[a.value, b.value]')();
+
+      // Assert
+      expect([pressed, held]).toEqual([
+        {
+          isError: false,
+          text: expect.stringMatching(
+            /^Pressed x: what was approved received it, then the focus moved/,
+          ),
+        },
+        ['', ''],
+      ]);
+    });
+
+    it('presses both of two keys asked for at once, one hold after the other', async () => {
+      // Arrange
+      await open(`<input id="a" aria-label="One">${RECORD}`);
+      await change('a.focus()')();
+
+      // Act
+      const both = await Promise.all([
+        call('web_press', { key: 'x' }),
+        call('web_press', { key: 'y' }),
+      ]);
+      const [held] = await change('a.value')();
+
+      // Assert
+      expect([
+        both.map((reply) => JSON.stringify(reply).includes('Pressed ')),
+        [...`${held}`].sort(),
+      ]).toEqual([
+        [true, true],
+        ['x', 'y'],
+      ]);
+    });
+
+    it.each<[string, boolean]>([
+      ['types', false],
+      ['types and presses Enter', true],
+    ])('%s nothing into an editor or beside it once the focus left it', async (_case, submit) => {
+      // Arrange
+      await open(`<div id="e" contenteditable aria-label="Note">old</div><input id="f">${RECORD}`);
+      const ref = await refOf('Note');
+      justBefore('f.focus()');
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'secret', submit });
+      const [held] = await change('[e.textContent, f.value]')();
+
+      // Assert
+      expect([typed, held]).toEqual([
+        expect.stringMatching(/^ERROR Nothing was typed into .*so Cubo held the text back/),
+        ['old', ''],
+      ]);
+    });
   });
 });

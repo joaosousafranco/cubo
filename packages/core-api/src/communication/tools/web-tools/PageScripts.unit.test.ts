@@ -6,7 +6,12 @@ import { type PageCommand, PageScripts } from './PageScripts';
 
 const scripts = new PageScripts();
 const onPage = (command: PageCommand) => scripts.onPage(command, ADDRESS_LOGIN.source);
-const focused = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
+const atFocus = () => onPage({ do: 'focused', limit: MAX_REVIEW_INPUT });
+/** What a card is told of the focus: all but what only the guard of a key is told. */
+const focused = () => {
+  const { identity: _identity, page: _page, frame: _frame, ...told } = Object(atFocus());
+  return told;
+};
 
 /** The fingerprint a read made to act on an element gives, as the tool holds it between the card and the act. */
 function fingerprintOf(ref: number): string {
@@ -2716,6 +2721,29 @@ describe('onPage, choosing where the text and the value of options differ', () =
     expect(answer).toMatchObject({ chosen: ['b'], missing: [] });
     expect([...document.querySelector('select')!.selectedOptions].map((o) => o.value)).toEqual([
       'b',
+    ]);
+  });
+});
+
+describe('PageScripts, which element a key is for', () => {
+  it('names the focused element as a read of it does, and says what is a frame or the page', () => {
+    // Arrange
+    show('<button>Pay</button><iframe></iframe>');
+    const nothing = atFocus();
+    onPage({ do: 'snapshot', limit: 1000 });
+    document.querySelector('button')!.focus();
+    const button = atFocus();
+    const read = onPage({ do: 'point', ref: 1, act: true });
+    document.querySelector('iframe')!.focus();
+
+    // Act
+    const frame = atFocus();
+
+    // Assert
+    expect([nothing, button, frame]).toEqual([
+      expect.objectContaining({ page: true }),
+      expect.objectContaining({ identity: Object(read).identity }),
+      expect.objectContaining({ frame: true, identity: expect.any(String) }),
     ]);
   });
 });

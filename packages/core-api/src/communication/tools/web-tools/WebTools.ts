@@ -36,6 +36,8 @@ import { type ToolDefinition, ToolFamily } from '../tool-family/ToolFamily';
 import { ActionJudge, type Point, type Read, type Seen } from './ActionJudge';
 import { DialogRefusal } from './DialogRefusal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { KeyGuard, type KeySeen, type KeyTarget } from './KeyGuard';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type PageCommand, PageScripts } from './PageScripts';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WebKeys } from './WebKeys';
@@ -52,6 +54,8 @@ const NOT_COMPLETED =
   'was not completed. What the page does on a press alone may already have happened.';
 /** What is said of a field that, after typing, does not hold what was approved. */
 const DIFFERS = 'the field holds something different from the text';
+/** Who a key was held for, in words that fit an element, a frame and the page itself. */
+const APPROVED = 'what was approved';
 /** The most of a dialog's words that are passed on. */
 const DIALOG_WORDS = 500;
 /** A click's reads: a form's address is said only when what is clicked sends it. */
@@ -132,6 +136,12 @@ const focusedShape = z.object({
   url: z.string().optional(),
   label: z.string(),
   unread: unreadShape,
+  /** The same element answers the same, and no other does. */
+  identity: z.string().optional(),
+  /** Nothing has the focus. */
+  page: z.boolean().optional(),
+  /** A frame has it, and what has it inside is not read. */
+  frame: z.boolean().optional(),
   ...seenShape,
 });
 /** How a script that compares and acts in one go ended. */
@@ -218,6 +228,7 @@ export class WebTools extends ToolFamily {
     private readonly office: OfficeAddresses,
     private readonly browser: Browser,
     private readonly judge: ActionJudge,
+    private readonly guard: KeyGuard,
   ) {
     super();
   }
@@ -494,8 +505,21 @@ export class WebTools extends ToolFamily {
           let sight: Sight | undefined;
           if (how === 'focused') {
             const typed: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
-            const [, failure] = await this.inputs(open, typed);
+            const [seen, failure] = await this.guarded(
+              open,
+              { identity: field.identity ?? '' },
+              typed,
+            );
             if (failure) return Fail(this.unentered(failure, submit));
+            // Held back, it went nowhere; not seen either way, the element is looked at.
+            if (seen.heldBack && !seen.received) {
+              return Fail(
+                new ToolRefusal(
+                  `Nothing was typed into ${field.label}: the focus was no longer on it, so Cubo held the text back.` +
+                    `${await this.focusedNow(open)}${submit ? ' Enter was not pressed.' : ''}`,
+                ),
+              );
+            }
             sight = await this.lookedFor(open, at, field, text, !append);
           }
           const unseen = sight && sight.seen !== 'held' ? UNSEEN[sight.seen] : undefined;
@@ -512,7 +536,7 @@ export class WebTools extends ToolFamily {
             return Ok(
               `${done} ${field.label}, but ${unseen}, so Enter was not pressed. Take a web_snapshot.`,
             );
-          const [partly, unsent] = await this.entered(
+          const [enter, unsent] = await this.entered(
             open,
             at,
             // Where Enter goes is what the card showed; what the field holds is what it held just after.
@@ -522,13 +546,29 @@ export class WebTools extends ToolFamily {
             unseen ? 'Sent the text' : 'Typed',
           );
           if (unsent) return Fail(unsent);
-          const [, failed] = await this.inputs(open, this.keys.enter);
-          return failed
-            ? Fail(failed)
-            : Ok(
-                `${done} ${field.label} and pressed Enter.${partly ? ` Note that ${partly}.` : ''} ` +
-                  (await this.settled(open)),
-              );
+          const [seen, failed] = await this.guarded(
+            open,
+            { identity: enter.identity },
+            this.keys.enter,
+          );
+          if (failed) return Fail(failed);
+          if (!seen.received) {
+            const where = await this.focusedNow(open);
+            return seen.heldBack
+              ? Fail(
+                  new ToolRefusal(
+                    `${unseen ? 'Sent the text' : 'Typed'}, but Enter was not pressed: the focus was no longer on ` +
+                      `${field.label}, so Cubo held it back.${where}`,
+                  ),
+                )
+              : Ok(
+                  `${done} ${field.label}, but it was not seen to receive Enter.${where} Take a web_snapshot.`,
+                );
+          }
+          return Ok(
+            `${done} ${field.label} and pressed Enter.${enter.doubt ? ` Note that ${enter.doubt}.` : ''} ` +
+              (await this.settled(open)),
+          );
         },
       }),
       this.define({
@@ -567,15 +607,16 @@ export class WebTools extends ToolFamily {
           if (gone) return Fail(gone);
           const [, denied] = await card(keyTarget, '');
           if (denied) return Fail(denied);
-          const [, moved] = await this.judge.landed(
+          const [approved, moved] = await this.judge.landed(
             keyTarget,
             () => this.keyTarget(open),
-            (on, now) => this.judge.sameRead(on.focused ?? {}, now.focused ?? {}),
+            (on, now) =>
+              on.focused?.identity === now.focused?.identity &&
+              this.judge.sameRead(on.focused ?? {}, now.focused ?? {}),
             (on) => card(on, CHANGED),
           );
           if (moved) return Fail(moved);
-          const [, failure] = await this.inputs(open, strokes);
-          return failure ? Fail(failure) : Ok(`Pressed ${key}. ${await this.settled(open)}`);
+          return this.pressed(open, key, this.targetOf(approved.focused), strokes);
         },
       }),
       this.define({
@@ -1110,24 +1151,22 @@ export class WebTools extends ToolFamily {
     card: (on: Point, title: string) => Promise<Result<void, ToolRefusal>>,
     doubt: string | undefined,
     done: 'Typed' | 'Sent the text',
-  ): Promise<Result<string | undefined, ToolRefusal>> {
+  ): Promise<Result<{ doubt: string | undefined; identity: string }, ToolRefusal>> {
     let said = doubt;
     const notPressed = (why: ToolRefusal) =>
-      Fail(
-        new ToolRefusal(
-          `${done}, but Enter was not pressed. ${said ? `Also, ${said}. ` : ''}${why.message}`,
-        ),
+      new ToolRefusal(
+        `${done}, but Enter was not pressed. ${said ? `Also, ${said}. ` : ''}${why.message}`,
       );
     const title = () => `Press Enter in browser tab ${open.number}${said ? `: ${said}` : ''}`;
     let approved = field;
     if (doubt) {
       const [now, gone] = await this.stillHolding(open, at);
-      if (gone) return notPressed(gone);
+      if (gone) return Fail(notPressed(gone));
       const [, denied] = await card(now, title());
-      if (denied) return notPressed(denied);
+      if (denied) return Fail(notPressed(denied));
       approved = now;
     }
-    const [, held] = await this.judge.landed(
+    const [last, held] = await this.judge.landed(
       approved,
       () => this.stillHolding(open, at),
       (on, now) =>
@@ -1138,7 +1177,7 @@ export class WebTools extends ToolFamily {
         return card(on, `${title()}${CHANGED}`);
       },
     );
-    return held ? notPressed(held) : Ok(said);
+    return held ? Fail(notPressed(held)) : Ok({ doubt: said, identity: last.identity ?? '' });
   }
 
   private unfocused(label: string): ToolRefusal {
@@ -1189,6 +1228,81 @@ export class WebTools extends ToolFamily {
     if (unfocused) return Fail(unfocused);
     if (!focus.found || !focus.editable) return Fail(this.notAField(label));
     return this.holding(open, at);
+  }
+
+  /** What a key read is approved for: nothing, so all is held back, when the page did not say what has the focus. */
+  private targetOf(focused: Focused | undefined): KeyTarget {
+    if (focused?.page) return { page: true };
+    const identity = focused?.identity ?? '';
+    return focused?.frame ? { frame: identity } : { identity };
+  }
+
+  /**
+   * Sends keys or text with every frame of the page holding them back from all but the target, and says what was seen
+   * of them there.
+   */
+  private async guarded(
+    open: BrowserTab,
+    target: KeyTarget,
+    sent: readonly BrowserInput[],
+  ): Promise<Result<KeySeen, ToolRefusal>> {
+    const hold = this.guard.hold(target);
+    const [held, failure] = await this.browsers.hold(
+      open.id,
+      () => hold.scripts(),
+      (said) => hold.heard(said),
+    );
+    if (failure) {
+      return Fail(
+        isFailure(PageNotAnsweringFailure)(failure)
+          ? new ToolRefusal(
+              'Nothing was sent to the page: it, or one of its frames, did not answer in time. Try again, or close ' +
+                'the tab.',
+            )
+          : this.refused(failure),
+      );
+    }
+    // A page slow to take the hold leaves it too little time: nothing is sent that it might not hold.
+    const [, unsent] = hold.lasting() ? await this.inputs(open, sent) : Fail(this.pageSilent());
+    await held.release();
+    return unsent ? Fail(unsent) : Ok(hold.seen());
+  }
+
+  /** Presses the key on what was approved, and says it was pressed only when that was seen to receive it. */
+  private async pressed(
+    open: BrowserTab,
+    key: string,
+    target: KeyTarget,
+    strokes: readonly BrowserInput[],
+  ): Promise<Result<string, ToolRefusal>> {
+    const [seen, failure] = await this.guarded(open, target, strokes);
+    if (failure) return Fail(failure);
+    if (!seen.received) {
+      const where = await this.focusedNow(open);
+      return seen.heldBack
+        ? Fail(
+            new ToolRefusal(
+              `${key} was not pressed: the focus was no longer on ${APPROVED}, so Cubo held the key back.${where} ` +
+                'Take a new web_snapshot.',
+            ),
+          )
+        : Ok(
+            `Sent ${key}, but ${APPROVED} was not seen to receive it.${where} Take a web_snapshot.`,
+          );
+    }
+    const settled = await this.settled(open);
+    return Ok(
+      seen.heldBack
+        ? `Pressed ${key}: ${APPROVED} received it, then the focus moved, so what the key would have typed or done ` +
+            `next was dropped. ${settled}`
+        : `Pressed ${key}. ${settled}`,
+    );
+  }
+
+  /** Where the focus is, as a sentence after another; nothing when the page does not say. */
+  private async focusedNow(open: BrowserTab): Promise<string> {
+    const [now] = await this.keyTarget(open);
+    return now?.focused ? ` Focus is now on ${now.focused.label}.` : '';
   }
 
   /** The element a key would go to now; none when the page does not say, a failure when there is no page to ask. */

@@ -970,7 +970,7 @@ export class PageScripts {
       case 'focused': {
         const element = deepFocus();
         if (!element || element === root || element === document.documentElement)
-          return { url: page.url, label: 'the page itself: nothing has focus' };
+          return { url: page.url, label: 'the page itself: nothing has focus', page: true };
         // A focused editor's label holds all its text; one cut at the limit was not read whole.
         const labelled = (label: string) => ({
           label: clip(label, command.limit),
@@ -983,6 +983,8 @@ export class PageScripts {
           const source = element.getAttribute('src');
           return {
             url: page.url,
+            identity: known(element),
+            frame: true,
             ...labelled(
               unsigned(`a frame: ${quoted(name)} ${source === null ? '' : addressOf(source)}`),
             ),
@@ -993,6 +995,7 @@ export class PageScripts {
         const { fields, unread } = seen(element);
         const read = {
           url: page.url,
+          identity: known(element),
           ...labelled(described(element, role, mark(element))),
           ...fields,
         };
