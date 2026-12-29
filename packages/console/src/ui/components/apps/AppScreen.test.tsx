@@ -469,6 +469,58 @@ describe('AppScreen', () => {
       expect({ sent: runs(client), said: said() }).toEqual({ sent: [], said: NOT_RUN });
     });
 
+    it('refuses a second click on a spot whose first press was held before it let go', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+      const over = notice();
+      // A layer between the points looked at, so only the pressed spot changes hands.
+      document.elementFromPoint = () => button();
+
+      // Act: the layer goes as the press lets go, long after it went down.
+      fireEvent.pointerDown(over.layer, PRESSED);
+      wait(STILL_DELAY_MS);
+      fireEvent.click(over.layer, { ...PRESSED, detail: 1 });
+      over.layer.remove();
+      act(() => click());
+
+      // Assert
+      expect({ sent: runs(client), said: said() }).toEqual({ sent: [], said: NOT_RUN });
+    });
+
+    it('runs at once on a press and click of its own after its wait', async () => {
+      // Arrange
+      const { client } = await placed();
+      wait(STILL_DELAY_MS);
+
+      // Act
+      fireEvent.pointerDown(button(), PRESSED);
+      fireEvent.click(button(), { ...PRESSED, detail: 1 });
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
+    it('does not wait again for a click the keyboard sent elsewhere, placed at the corner', async () => {
+      // Arrange
+      const { client } = await placed();
+      // Partly out of the window, where the position such a click reports falls inside it.
+      vi.mocked(button().getBoundingClientRect).mockReturnValue(new DOMRect(-10, -10, 112, 32));
+      act(() => {
+        fireEvent.scroll(window);
+      });
+      wait(STILL_DELAY_MS);
+
+      // Act
+      act(() => {
+        fireEvent.click(document.body, { clientX: 0, clientY: 0, detail: 0 });
+      });
+      click();
+
+      // Assert
+      expect(runs(client)).toEqual([SENT]);
+    });
+
     it.each([
       ['on the button itself', () => button(), PRESSED],
       ['left of the button', () => document.body, { clientX: 9, clientY: 116 }],

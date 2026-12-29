@@ -44,8 +44,8 @@ function pressedOver(element: HTMLElement, { target, clientX, clientY }: MouseEv
  * stopped covering it (a notice or a dialog closing), or was pressed where it lay over it. Appearing counts as moving.
  *
  * While it is in view, the browser says when to look (scroll, resize, layout, changes to the page, a press, motion
- * ending), so nothing runs while nothing happens. A press is looked at before what it pressed can go away. `isStill`
- * looks again, for a change not yet told.
+ * ending), so nothing runs while nothing happens. A press is looked at before what it pressed can go away, both as it
+ * goes down and as it lets go. `isStill` looks again, for a change not yet told.
  */
 export function useStillness() {
   const [element, ref] = useState<HTMLElement | null>(null);
@@ -88,6 +88,10 @@ export function useStillness() {
     const press = (event: MouseEvent) => {
       if (pressedOver(element, event)) waitAgain();
     };
+    // A layer goes as the press lets go, so the wait counts from then. A click the keyboard sent pressed no spot.
+    const release = (event: MouseEvent) => {
+      if (event.detail > 0) press(event);
+    };
     let stop: (() => void) | undefined;
     const watch = () => {
       if (stop) return;
@@ -96,12 +100,14 @@ export function useStillness() {
       changes.observe(document.body, { subtree: true, childList: true, attributes: true });
       for (const type of LAYER_EVENTS) document.addEventListener(type, see, true);
       document.addEventListener('pointerdown', press, true);
+      document.addEventListener('click', release, true);
       stop = () => {
         stop = undefined;
         stopMoves();
         changes.disconnect();
         for (const type of LAYER_EVENTS) document.removeEventListener(type, see, true);
         document.removeEventListener('pointerdown', press, true);
+        document.removeEventListener('click', release, true);
         clearTimeout(timer.current);
         place.current = undefined;
         covered.current = [];
