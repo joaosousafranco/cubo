@@ -110,6 +110,8 @@ const pointShape = z.union([
     identity: z.string().optional(),
     /** Given with the fingerprint: the same while the element holds the same. */
     content: z.string().optional(),
+    /** After the browser typed: the element holds what it was asked to put there. */
+    holds: z.boolean().optional(),
     ...seenShape,
   }),
 ]);
@@ -140,6 +142,8 @@ const actedShape = z.discriminatedUnion('outcome', [
     content: z.string().optional(),
   }),
   z.object({ outcome: z.literal('nothing'), number: z.boolean().optional() }),
+  /** A date-like field cannot take the text; it holds what it did. */
+  z.object({ outcome: z.literal('format'), format: z.string() }),
   z.object({ outcome: z.literal('changed'), now: pointShape }),
   z.object({ outcome: z.literal('unfocused') }),
   z.object({ outcome: z.literal('uneditable') }),
@@ -165,6 +169,7 @@ type Point = Read & {
   readonly fillable?: boolean | undefined;
   readonly identity?: string | undefined;
   readonly content?: string | undefined;
+  readonly holds?: boolean | undefined;
 };
 
 /**
@@ -175,6 +180,19 @@ type Typing = {
   readonly read: Point;
   readonly how: 'approved' | 'typed' | 'focused' | 'changed';
   readonly differs?: boolean;
+};
+
+/** What was seen of an element after the browser typed in it, and how it read then. */
+type Sight = {
+  readonly seen: 'held' | 'unchanged' | 'other' | 'unread';
+  readonly read: Point;
+};
+
+/** What is said of a text the browser typed and that was not seen where it went. */
+const UNSEEN = {
+  unchanged: 'nothing in it was seen to change',
+  other: 'what it holds now is not that text',
+  unread: 'could not read it afterwards',
 };
 
 /** A drop-down as last read, and what was chosen in it. */
@@ -477,26 +495,43 @@ export class WebTools extends ToolFamily {
           if (unready) return Fail(unready);
           const { read: field, how, differs } = typing;
           // What a script cannot fill takes the text from the browser, wherever its focus is by then.
-          let holding = field;
+          // A script reads back what it typed; what the browser typed is looked for afterwards.
+          let sight: Sight | undefined;
           if (how === 'focused') {
             const typed: BrowserInput[] = text ? [{ kind: 'text', text }] : this.keys.backspace;
             const [, failure] = await this.inputs(open, typed);
             if (failure) return Fail(failure);
-            // What the field holds now is what Enter would send.
-            const [after] = submit ? await this.pointed(open, at, { act: true }) : [];
-            holding = { ...field, content: after?.content };
+            sight = await this.lookedFor(open, at, field, text, !append);
           }
-          if (!submit)
+          const unseen = sight && sight.seen !== 'held' ? UNSEEN[sight.seen] : undefined;
+          const done = unseen ? 'Sent the text to' : 'Typed into';
+          if (!submit) {
+            if (unseen)
+              return Ok(`${done} ${field.label}, but ${unseen}. Take a web_snapshot.`);
             return Ok(
-              differs ? `Typed into ${field.label}, but ${DIFFERS}.` : `Typed into ${field.label}.`,
+              differs ? `${done} ${field.label}, but ${DIFFERS}.` : `${done} ${field.label}.`,
             );
-          const [, unsent] = await this.entered(open, at, holding, card, differs);
+          }
+          if (sight?.seen === 'unread')
+            return Ok(
+              `${done} ${field.label}, but ${unseen}, so Enter was not pressed. Take a web_snapshot.`,
+            );
+          const partly = differs || unseen !== undefined;
+          const [, unsent] = await this.entered(
+            open,
+            at,
+            // Where Enter goes is what the card showed; what the field holds is what it held just after.
+            sight ? { ...field, content: sight.read.content } : field,
+            card,
+            partly,
+            unseen ? 'Sent the text' : 'Typed',
+          );
           if (unsent) return Fail(unsent);
           const [, failed] = await this.inputs(open, this.keys.enter);
           return failed
             ? Fail(failed)
             : Ok(
-                `Typed into ${field.label} and pressed Enter.${differs ? ` Note that ${DIFFERS}.` : ''} ` +
+                `${done} ${field.label} and pressed Enter.${partly ? ` Note that ${DIFFERS}.` : ''} ` +
                   (await this.settled(open)),
               );
         },
@@ -983,13 +1018,20 @@ export class WebTools extends ToolFamily {
       return Ok({ read: typed, how: 'typed', differs: true });
     }
     if (answer.outcome === 'nothing') return Fail(this.nothingTyped(read.label, answer.number));
+    if (answer.outcome === 'format') {
+      return Fail(
+        new ToolRefusal(
+          `Nothing was typed into ${read.label}: it takes ${answer.format}. What it held is unchanged.`,
+        ),
+      );
+    }
     if (answer.outcome === 'unfocused') return Fail(this.unfocused(read.label));
     if (answer.outcome === 'uneditable') return Fail(this.notAField(read.label));
     const [now, unusable] = this.usable(answer.now, at);
     return unusable ? Fail(unusable) : Ok({ read: now, how: 'changed' });
   }
 
-  /** Focuses what no script can fill, an editor or a date field among them, and reads it again. */
+  /** Focuses what no script can fill, an editor among them, and reads it again. */
   private async focusedFor(
     open: BrowserTab,
     at: number,
@@ -999,6 +1041,22 @@ export class WebTools extends ToolFamily {
     const [field, failure] = await this.focusedField(open, at, read.label, clear);
     if (failure) return Fail(failure);
     return Ok({ read: field, how: this.sameRead(read, field) ? 'focused' : 'changed' });
+  }
+
+  /** Reads an element the browser typed in, to say what was seen of the text there. */
+  private async lookedFor(
+    open: BrowserTab,
+    at: number,
+    before: Point,
+    text: string,
+    clear: boolean,
+  ): Promise<Sight> {
+    const [after] = await this.pointed(open, at, { act: true, typed: { text, clear } });
+    if (!after) return { seen: 'unread', read: before };
+    const changed = after.content !== before.content;
+    // Text added that was there already is seen only as a change.
+    if (after.holds && (clear || !text || changed)) return { seen: 'held', read: after };
+    return { seen: changed ? 'other' : 'unchanged', read: after };
   }
 
   /** Chooses with one script, which compares and chooses with nothing in between. */
@@ -1048,11 +1106,12 @@ export class WebTools extends ToolFamily {
     field: Point,
     card: (on: Point, title: string) => Promise<Result<void, ToolRefusal>>,
     differs: boolean | undefined,
+    done: 'Typed' | 'Sent the text',
   ): Promise<Result<void, ToolRefusal>> {
     const notPressed = (why: ToolRefusal) =>
       Fail(
         new ToolRefusal(
-          `Typed, but Enter was not pressed. ${differs ? `Also, ${DIFFERS}. ` : ''}${why.message}`,
+          `${done}, but Enter was not pressed. ${differs ? `Also, ${DIFFERS}. ` : ''}${why.message}`,
         ),
       );
     const title = `Press Enter in browser tab ${open.number}${differs ? `: ${DIFFERS}` : ''}`;
@@ -1235,6 +1294,7 @@ export class WebTools extends ToolFamily {
       readonly click?: true;
       readonly act?: true;
       readonly at?: { readonly x: number; readonly y: number };
+      readonly typed?: { readonly text: string; readonly clear: boolean };
     } = {},
   ): Promise<Result<Point, ToolRefusal>> {
     const [point, refusal] = await this.ask(open, { do: 'point', ref: at, ...how }, pointShape);

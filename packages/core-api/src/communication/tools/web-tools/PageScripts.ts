@@ -16,11 +16,13 @@ export type PageCommand =
       readonly at?: { readonly x: number; readonly y: number };
       /** Before typing or choosing: also gives the element's fingerprint, and whether a script can fill it. */
       readonly act?: true;
+      /** After the browser typed: what it was asked to put there, to say whether the element holds it. */
+      readonly typed?: { readonly text: string; readonly clear: boolean };
     }
   /** Forgets where the last press landed, so the next one is recorded. */
   | { readonly do: 'arm' }
   | { readonly do: 'focus'; readonly ref: number; readonly clear: boolean }
-  /** Focuses a plain field and puts the text in it, when it still is what `fingerprint` was taken from. */
+  /** Focuses a plain or date-like field and puts the text in it, when it still is what `fingerprint` was taken from. */
   | {
       readonly do: 'fill';
       readonly ref: number;
@@ -104,6 +106,21 @@ export class PageScripts {
     const FRAMES = ['iframe', 'frame', 'fencedframe', 'object', 'embed'];
     /** The kinds of input whose text the browser's editing command can put in; dates, ranges and colours it cannot. */
     const FILLED = ['text', 'password', 'email', 'number', 'search', 'tel', 'url'];
+    /** The kinds of input whose value is set whole, each with what it takes. */
+    const SET: Readonly<Record<string, (field: HTMLInputElement) => string>> = {
+      date: () => 'YYYY-MM-DD, as 2026-12-31',
+      time: () => 'HH:MM in 24 hours, as 14:30',
+      month: () => 'YYYY-MM, as 2026-03',
+      week: () => 'YYYY-Www, as 2026-W05',
+      'datetime-local': () => 'YYYY-MM-DDTHH:MM, as 2026-12-31T14:30',
+      color: () => '#rrggbb, as #ff8800',
+      // Numbers of the page's, never its words.
+      range: (field) => {
+        const bound = (written: string, otherwise: number) =>
+          written && Number.isFinite(Number(written)) ? Number(written) : otherwise;
+        return `a number from ${bound(field.min, 0)} to ${bound(field.max, 100)} in steps of ${bound(field.step, 1)}`;
+      },
+    };
     /** List markers that are only a sign. */
     const MARKS = ['', 'none', 'disc', 'circle', 'square', 'disclosure-open', 'disclosure-closed'];
     const root = document.body ?? document.documentElement;
@@ -554,7 +571,49 @@ export class PageScripts {
 
     const fillable = (element: Element | null): element is HTMLInputElement | HTMLTextAreaElement =>
       element instanceof HTMLTextAreaElement ||
-      (element instanceof HTMLInputElement && FILLED.includes(element.type));
+      (element instanceof HTMLInputElement &&
+        (FILLED.includes(element.type) || element.type in SET));
+
+    /**
+     * Sets a date-like field, and reads back what it took: a text it cannot take leaves it as it was, with nothing
+     * said to the page.
+     */
+    const setWhole = (field: HTMLInputElement, wanted: string) => {
+      const format = SET[field.type]!;
+      const before = field.value;
+      field.value = wanted;
+      // What the browser writes its own way: a colour's small letters, a date and time's T.
+      const written =
+        field.type === 'color'
+          ? wanted.toLowerCase()
+          : field.type === 'datetime-local'
+            ? wanted.replace(' ', 'T')
+            : wanted;
+      if (field.value !== written) {
+        field.value = before;
+        return { outcome: 'format', format: format(field) };
+      }
+      if (written !== before) {
+        field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const content = contentOf(field);
+      return field.value === written
+        ? { outcome: 'done', content }
+        : { outcome: 'done', held: false, content };
+    };
+
+    /** An element's text with no spaces or unseen marks: an editor shows lines as elements, not as characters. */
+    const bare = (text: string) => text.replace(/[\s\u200B\uFEFF]+/g, '');
+    /** Whether an element holds what the browser was asked to type: exactly it, or somewhere in it when it was added. */
+    const typedIn = (element: Element, { text, clear }: { text: string; clear: boolean }) => {
+      const held = bare(
+        element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+          ? element.value
+          : `${element.textContent}`,
+      );
+      return clear ? held === bare(text) : held.includes(bare(text));
+    };
 
     /**
      * Puts the selection back in a focused field, wherever the page has left the document's: over all it holds, or with
@@ -651,6 +710,7 @@ export class PageScripts {
         readonly click?: true;
         readonly act?: true;
         readonly at?: { readonly x: number; readonly y: number };
+        readonly typed?: { readonly text: string; readonly clear: boolean };
       },
     ) => {
       const element = byRef(ref);
@@ -703,6 +763,7 @@ export class PageScripts {
             }
           : {}),
         ...(how.act && fillable(element) ? { fillable: true } : {}),
+        ...(how.typed ? { holds: typedIn(element, how.typed) } : {}),
         ...(blocked ? { blocked: true } : {}),
         ...(landed ? { landed: true } : {}),
         ...(focused && chainOf(focused).includes(element) ? { focused: true } : {}),
@@ -791,6 +852,8 @@ export class PageScripts {
         // The browser's editing command types where the focus is: the page's focus handler may have passed it on.
         if (deepFocus() !== field) return { outcome: 'unfocused' };
         if (now.fingerprint !== command.fingerprint) return { outcome: 'changed', now };
+        if (field instanceof HTMLInputElement && field.type in SET)
+          return setWhole(field, `${command.clear ? '' : field.value}${command.text}`);
         const wanted = `${command.clear ? '' : field.value}${command.text}`;
         const numeric = field.type === 'number';
         const exact = numeric || field.type === 'password';

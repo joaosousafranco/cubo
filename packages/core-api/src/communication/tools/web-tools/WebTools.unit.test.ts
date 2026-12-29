@@ -85,7 +85,9 @@ function answering(page: FakeBrowserPage, answers: Answers) {
         : ['ready', 'arm'].includes(command.do)
           ? true
           : undefined;
-    return typeof answer === 'function' ? answer(command) : answer;
+    const said = typeof answer === 'function' ? answer(command) : answer;
+    // A page takes what the browser types in it, unless a test says it did not.
+    return command.typed && typeof said === 'object' ? { holds: true, ...said } : said;
   };
 }
 
@@ -1516,8 +1518,8 @@ describe('WebTools', () => {
 describe('WebTools, what the rule reviewer is given', () => {
   const FIELD = { ...BUTTON, label: '- textbox "Search" [ref=3]', focused: true };
   const answers = {
-    point: FIELD,
-    focus: { found: true, editable: true },
+    point: { ...FIELD, fillable: true },
+    fill: { outcome: 'done' },
     select: { outcome: 'done', chosen: ['eu'], missing: [] },
     focused: { label: FIELD.label },
   };
@@ -1977,7 +1979,7 @@ describe('WebTools, what an action lands on', () => {
   ])('says the text was typed and Enter was not pressed when %s', async (_case, after, why) => {
     // Arrange
     const { call, userTab } = setup({ approve: (title) => !title.endsWith(CHANGED) });
-    const { page } = await userTab({ point: looks(FORM, FORM, after), focus: FOCUS });
+    const { page } = await userTab({ point: looks(FORM, FORM, typed, after), focus: FOCUS });
 
     // Act
     const reply = await call('web_type', { ref: 3, text: 'shoes', submit: true });
@@ -2440,6 +2442,120 @@ describe('WebTools, what an action lands on', () => {
 
     // Assert
     expect([asked.length, keys(page)]).toEqual([2, ['text']]);
+  });
+
+  const EDITOR = { ...PAY, label: '- textbox "Note" [ref=3]', focused: true, identity: 'one' };
+  const READ = { ...EDITOR, content: 'old', holds: false };
+
+  it('says nothing was typed in a date field that cannot take the text, and names what it takes', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    const { page } = await userTab({
+      point: PLAIN,
+      fill: { outcome: 'format', format: 'YYYY-MM-DD, as 2026-12-31' },
+    });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'today', submit: true });
+
+    // Assert
+    expect([reply, page.inputs]).toEqual([
+      refused(
+        'Nothing was typed into - textbox "Search" [ref=3]: it takes YYYY-MM-DD, as 2026-12-31. What it held is unchanged.',
+      ),
+      [],
+    ]);
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      'holds the text',
+      { ...EDITOR, content: 'new', holds: true },
+      'Typed into - textbox "Note" [ref=3].',
+    ],
+    [
+      'did not change',
+      READ,
+      'Sent the text to - textbox "Note" [ref=3], but nothing in it was seen to change. Take a web_snapshot.',
+    ],
+    [
+      'holds something else',
+      { ...EDITOR, content: 'new', holds: false },
+      'Sent the text to - textbox "Note" [ref=3], but what it holds now is not that text. Take a web_snapshot.',
+    ],
+    [
+      'can no longer be read',
+      { found: false },
+      'Sent the text to - textbox "Note" [ref=3], but could not read it afterwards. Take a web_snapshot.',
+    ],
+  ])('says what was seen after typing when the editor %s', async (_case, after, said) => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: looks(READ, READ, after), focus: FOCUS });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'new' });
+
+    // Assert
+    expect(reply).toEqual(ok(said));
+  });
+
+  it('does not say it typed what an editor already held, when adding to it changed nothing', async () => {
+    // Arrange
+    const { call, userTab } = setup();
+    await userTab({ point: { ...READ, holds: true }, focus: FOCUS });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'old', append: true });
+
+    // Assert
+    expect(reply.text).toContain('nothing in it was seen to change');
+  });
+
+  it('asks again before Enter when the text is not seen in the editor', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: READ, focus: FOCUS });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'new', submit: true });
+
+    // Assert
+    expect([asked.map(({ title }) => title), keys(page), reply.text]).toEqual([
+      ['Type in browser tab 1', PARTLY],
+      ['text', 'keyDown Enter', 'keyUp Enter'],
+      expect.stringContaining(
+        `Sent the text to - textbox "Note" [ref=3] and pressed Enter. Note that ${SHORT}`,
+      ),
+    ]);
+  });
+
+  it('does not say it typed when Enter is refused on text not seen in the editor', async () => {
+    // Arrange
+    const { call, userTab } = setup({ approve: (title) => title !== PARTLY });
+    await userTab({ point: READ, focus: FOCUS });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'new', submit: true });
+
+    // Assert
+    expect(reply.text).toMatch(/^Sent the text, but Enter was not pressed\. Also, /);
+  });
+
+  it('presses no Enter on an editor that can no longer be read', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: looks(READ, READ, { found: false }), focus: FOCUS });
+
+    // Act
+    const reply = await call('web_type', { ref: 3, text: 'new', submit: true });
+
+    // Assert
+    expect([reply.text, asked.length, keys(page)]).toEqual([
+      'Sent the text to - textbox "Note" [ref=3], but could not read it afterwards, so Enter was not pressed. Take a web_snapshot.',
+      1,
+      ['text'],
+    ]);
   });
 
   const DRAFT = { url: URL_NOW, label: '- textbox "Draft" [ref=2]' };

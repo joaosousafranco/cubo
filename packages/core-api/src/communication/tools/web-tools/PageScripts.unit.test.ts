@@ -534,10 +534,10 @@ describe('onPage', () => {
         true,
         true,
         true,
-        false,
-        false,
-        false,
-        false,
+        true,
+        true,
+        true,
+        true,
         false,
         false,
         false,
@@ -745,6 +745,115 @@ describe('onPage', () => {
       expect([content(same), content(again)]).toEqual([content(typed), content(typed)]);
       expect(content(changed)).not.toBe(content(typed));
       expect(content(typed)).not.toContain('hunter');
+    });
+
+    it.each<[string, string, string, string]>([
+      ['date', '', '2026-12-31', '2026-12-31'],
+      ['time', '', '14:30', '14:30'],
+      ['month', '', '2026-03', '2026-03'],
+      ['week', '', '2026-W05', '2026-W05'],
+      ['datetime-local', '', '2026-12-31 14:30', '2026-12-31T14:30'],
+      ['color', '', '#FF8800', '#ff8800'],
+      ['range', 'min="10" max="20"', '14', '14'],
+    ])('sets a %s field, with the input and change a page expects', (type, more, text, value) => {
+      // Arrange
+      marked(`<input type="${type}" ${more}>`);
+      const field = document.querySelector('input')!;
+      const heard: string[] = [];
+      for (const kind of ['input', 'change'])
+        field.addEventListener(kind, (event) => heard.push(event.type));
+
+      // Act
+      const answer = fill(1, text);
+
+      // Assert
+      expect([answer, field.value, heard, commands]).toEqual([
+        { outcome: 'done', content: expect.any(String) },
+        value,
+        ['input', 'change'],
+        [],
+      ]);
+    });
+
+    it.each<[string, string, string, string]>([
+      ['date', 'value="2026-01-01"', '31/12/2026', 'YYYY-MM-DD, as 2026-12-31'],
+      ['time', 'value="09:00"', '2 pm', 'HH:MM in 24 hours, as 14:30'],
+      ['month', 'value="2026-01"', 'March', 'YYYY-MM, as 2026-03'],
+      ['week', 'value="2026-W01"', '5', 'YYYY-Www, as 2026-W05'],
+      ['datetime-local', 'value="2026-01-01T09:00"', 'now', 'YYYY-MM-DDTHH:MM, as 2026-12-31T14:30'],
+      ['color', 'value="#000000"', 'red', '#rrggbb, as #ff8800'],
+      ['range', 'value="12" min="10" max="20" step="2"', '50', 'a number from 10 to 20 in steps of 2'],
+      ['range', 'value="12" max="<b>"', 'many', 'a number from 0 to 100 in steps of 1'],
+    ])(
+      'keeps what a %s field holds, unheard, when it cannot take the text',
+      (type, attributes, text, format) => {
+        // Arrange
+        marked(`<input type="${type}" ${attributes}>`);
+        const field = document.querySelector('input')!;
+        const before = field.value;
+        const heard: string[] = [];
+        for (const kind of ['input', 'change'])
+          field.addEventListener(kind, (event) => heard.push(event.type));
+
+        // Act
+        const answer = fill(1, text);
+
+        // Assert
+        expect([answer, field.value, heard]).toEqual([
+          { outcome: 'format', format },
+          before,
+          [],
+        ]);
+      },
+    );
+
+    it.each<[string, boolean, string, object]>([
+      ['the date it holds already', true, '2026-01-01', { outcome: 'done' }],
+      ['a date added after the one it holds', false, '2026-12-31', { outcome: 'format' }],
+    ])('says nothing to the page for %s', (_case, clear, text, expected) => {
+      // Arrange
+      marked('<input type="date" value="2026-01-01">');
+      const field = document.querySelector('input')!;
+      const heard: string[] = [];
+      field.addEventListener('input', (event) => heard.push(event.type));
+
+      // Act
+      const answer = fill(1, text, clear);
+
+      // Assert
+      expect([answer, field.value, heard]).toMatchObject([expected, '2026-01-01', []]);
+    });
+
+    it('says a date field the page sets back holds something else', () => {
+      // Arrange
+      marked('<input type="date" value="2026-01-01">');
+      const field = document.querySelector('input')!;
+      field.addEventListener('input', () => {
+        field.value = '2026-01-01';
+      });
+
+      // Act
+      const answer = fill(1, '2026-12-31');
+
+      // Assert
+      expect(answer).toEqual({ outcome: 'done', held: false, content: expect.any(String) });
+    });
+
+    it.each<[string, string, boolean, boolean]>([
+      ['<div contenteditable>two<div>lines</div></div>', 'two\nlines', true, true],
+      ['<div contenteditable>old two lines</div>', 'two lines', true, false],
+      ['<div contenteditable>old two lines</div>', 'two lines', false, true],
+      ['<div contenteditable>old</div>', 'two lines', false, false],
+      ['<textarea>old</textarea>', 'old', true, true],
+    ])('says whether %s holds the text "%s" typed by the browser, %s', (html, text, clear, holds) => {
+      // Arrange
+      marked(html);
+
+      // Act
+      const answer = onPage({ do: 'point', ref: 1, act: true, typed: { text, clear } });
+
+      // Assert
+      expect(answer).toMatchObject({ holds });
     });
 
     it('tells that a number field took none of the text', () => {

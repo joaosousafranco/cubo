@@ -554,7 +554,7 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
       await new Promise((resolve) => server.close(resolve));
     });
 
-    it('types into, adds to and clears a field React controls, and leaves a date field as before', async () => {
+    it('types into, adds to and clears a field React controls, and sets a date field', async () => {
       // Arrange
       await call('web_go', { url: `${address}/?fields#fields` });
       await call('web_wait_for', { text: 'name=<old>' });
@@ -581,7 +581,7 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
         [false, 'name=<Ada> day=<>'],
         [false, 'name=<Ada Lovelace> day=<>'],
         [false, 'name=<> day=<>'],
-        [false, 'name=<> day=<>'],
+        [false, 'name=<> day=<2026-03-05>'],
       ]);
     });
 
@@ -703,17 +703,62 @@ onmousedown="ripple.hidden = false" onclick="menu.hidden = false">Open</button>
     expect(read).toEqual(Array(3).fill({ isError: false, text: '- button "Here" [ref=1]' }));
   });
 
-  it('leaves a date field to the browser’s own typing, which puts no date in it', async () => {
+  it.each<[string, string, string, string, string]>([
+    ['date', '', '2026-12-31', '31/12/2026', 'YYYY-MM-DD'],
+    ['time', '', '14:30', '2 pm', 'HH:MM'],
+    ['month', '', '2026-03', 'March', 'YYYY-MM'],
+    ['week', '', '2026-W05', 'week 5', 'YYYY-Www'],
+    ['datetime-local', '', '2026-12-31T14:30', 'tomorrow', 'YYYY-MM-DDTHH:MM'],
+    ['color', '', '#ff8800', 'red', '#rrggbb'],
+    ['range', 'min="10" max="20" step="2"', '14', '50', 'a number from 10 to 20 in steps of 2'],
+  ])(
+    'sets a %s field, and keeps what it holds when it cannot take the text',
+    async (type, more, good, bad, format) => {
+      // Arrange
+      await show(`<input id="f" type="${type}" ${more} aria-label="Field"><p id="out"></p><script>
+for (const kind of ['input', 'change'])
+  f.addEventListener(kind, () => (out.textContent += kind + ' '));
+</script>`);
+      const ref = await refOf('Field');
+
+      // Act
+      const set = await call('web_type', { ref, text: good });
+      const refused = await call('web_type', { ref, text: bad });
+      const [held] = await change('[f.value, out.textContent]')();
+
+      // Assert
+      expect([set, refused, held]).toEqual([
+        { isError: false, text: expect.stringMatching(/^Typed into .*\]( value="[^"]*")?\.$/) },
+        expect.stringMatching(
+          new RegExp(`^ERROR Nothing was typed into .*: it takes ${format}.* is unchanged\\.$`),
+        ),
+        [good, 'input change '],
+      ]);
+    },
+  );
+
+  it.each<[string, string, RegExp]>([
+    ['takes the text', '', /^Typed into - textbox "Note" \[ref=\d+\]\.$/],
+    [
+      'takes none of it',
+      `note.addEventListener('beforeinput', (event) => event.preventDefault())`,
+      /^Sent the text to .*, but nothing in it was seen to change\. Take a web_snapshot\.$/,
+    ],
+    [
+      'writes something else',
+      `note.addEventListener('input', () => (note.textContent = 'other'))`,
+      /^Sent the text to .*, but what it holds now is not that text\. Take a web_snapshot\.$/,
+    ],
+  ])('says what was seen of an editor that %s', async (_case, script, said) => {
     // Arrange
-    await show(`<input id="d" type="date" aria-label="Day">`);
-    const ref = await refOf('Day');
+    await show(`<div id="note" contenteditable aria-label="Note">old</div><script>${script}</script>`);
+    const ref = await refOf('Note');
 
     // Act
-    const typed = await call('web_type', { ref, text: '2026-03-05' });
-    const [held] = await change('d.value')();
+    const typed = await call('web_type', { ref, text: 'two\nlines' });
 
     // Assert
-    expect([typed, held]).toMatchObject([{ isError: false }, '']);
+    expect(typed).toEqual({ isError: false, text: expect.stringMatching(said) });
   });
 
   it('fills every kind of plain field, within its maxlength, with the input and change a page expects', async () => {
