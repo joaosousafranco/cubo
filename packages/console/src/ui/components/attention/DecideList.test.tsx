@@ -644,7 +644,7 @@ describe('DecideList', () => {
 
     // Assert
     expect(screen.getByRole('button', { name: 'Always on this floor' }).title).toBe(
-      'Allows this very request from now on: the same title, text, kind, tool input and files. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
+      'Allows this very request from now on: the same title, text, kind, tool input and files. A command’s description and time limit may differ. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
     );
   });
 

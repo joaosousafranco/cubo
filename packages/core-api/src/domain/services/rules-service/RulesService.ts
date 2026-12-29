@@ -14,6 +14,7 @@ import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { OfficeAddresses } from '../../models/OfficeAddresses';
 import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
 import { OfficeRuleLimitFailure } from '../../models/OfficeRuleLimitFailure';
+import type { ReviewInput } from '../../models/ReviewInput';
 import {
   BUILT_IN_RULES,
   MAX_RULES,
@@ -201,7 +202,9 @@ export class RulesService implements LimitKeeper {
    */
   async broken(
     task: Task,
-    request: PermissionRequest & CommandWords & Pick<NamedFiles, 'destinations'>,
+    request: PermissionRequest &
+      CommandWords &
+      Pick<NamedFiles, 'destinations'> & { readonly reviewInput?: ReviewInput },
     parent?: Task,
   ): Promise<Rule | undefined> {
     const rules = this.forPlace(task);

@@ -319,7 +319,7 @@ export class PermissionDesk {
       return this.refusalOf(full);
     }
     const words = { command, commandContext, commandLabel, otherShell, caretless };
-    const limit = await this.limitOn(task, { ...kinded, destinations }, words);
+    const limit = await this.limitOn(task, { ...kinded, destinations, reviewInput }, words);
     if (limit) return { ...this.refusalOf(full), limit };
     const [agentType] = await this.agentTypes.get(task.agentTypeId);
     const refusal = agentType ? this.permissionPolicy.abilityRefusal(agentType, kinded) : undefined;
@@ -1042,7 +1042,8 @@ export class PermissionDesk {
   /** The title of the limit a request breaks, if any, noted in the task as refused. */
   private async limitOn(
     task: Task,
-    request: PermissionRequest & Pick<NamedFiles, 'destinations'>,
+    request: PermissionRequest &
+      Pick<NamedFiles, 'destinations'> & { readonly reviewInput?: ReviewInput },
     words: CommandWords,
     titleMax?: number,
   ): Promise<string | undefined> {

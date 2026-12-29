@@ -449,7 +449,7 @@ export const pt: Dictionary = {
       worktreeInPlace:
         'O Cubo não pode criar a pasta própria desta tarefa ao lado da do piso: esta tarefa trabalha diretamente na pasta do piso, ao lado das outras.',
       workshopWriteRefused:
-        'O Cubo recusou uma alteração que o agente pediu: num workshop, ele só pode escrever um ficheiro que o Cubo veja que está na pasta do próprio workshop.',
+        'O Cubo recusou uma alteração que o agente pediu: num workshop, ele só pode escrever o ficheiro do rascunho, e nunca mover um ficheiro.',
       workshopWriteRefusedSize:
         'O Cubo recusou uma alteração que o agente pediu: era demasiado grande para o Cubo a ler por inteiro.',
       accessCancelled:
@@ -3216,12 +3216,12 @@ export const pt: Dictionary = {
       '{{count}} destes pedidos são demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados.',
     allow: 'Autorizar',
     partlyUnread:
-      'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
+      'Parte deste pedido não foi lida: era demasiado longa, tinha demasiados níveis ou tinha demasiados valores. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
     otherTitle:
       'Uma das suas regras tem este título, mas o agente fez o pedido com outro, por isso a regra não abrange este pedido.',
     always: 'Sempre neste piso',
     alwaysHint:
-      'Autoriza este mesmo pedido daqui em diante: o mesmo título, texto, tipo, dados da ferramenta e ficheiros. Para abranger pedidos pelo título, escreva uma regra em Regras. O escritório continua a verificar os seus limites em cada pedido.',
+      'Autoriza este mesmo pedido daqui em diante: o mesmo título, texto, tipo, dados da ferramenta e ficheiros. A descrição e o tempo limite de um comando podem variar. Para abranger pedidos pelo título, escreva uma regra em Regras. O escritório continua a verificar os seus limites em cada pedido.',
     chooseOnCard: 'Há mais do que uma forma de autorizar isto: abra a tarefa e escolha.',
     denyAll: 'Recusar todos',
     deny: 'Recusar',
