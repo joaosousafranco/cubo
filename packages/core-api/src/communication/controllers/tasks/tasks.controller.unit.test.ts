@@ -127,9 +127,9 @@ describe('TasksController', () => {
       ],
       [
         'tasks.answer',
-        { taskId: 'task-1', optionId: 'yes', note: 'Sure' },
+        { taskId: 'task-1', cardId: 'card-1', optionId: 'yes', note: 'Sure' },
         () => tasks.answer,
-        ['task-1', 'yes', 'Sure'],
+        ['task-1', 'card-1', 'yes', 'Sure'],
       ],
       ['tasks.stop', { taskId: 'task-1' }, () => tasks.stop, ['task-1']],
       [

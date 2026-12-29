@@ -86,7 +86,14 @@ export class AppTools extends ToolFamily {
           const app = this.usable(floorId).find((each) => each.name === name);
           if (!app)
             return Fail(new ToolRefusal(`There is no app ${name} on your floor you may use.`));
-          const [run, failure] = await this.apps.run(app.id, command, 'tool', floorId, input);
+          const [run, failure] = await this.apps.run(
+            app.id,
+            command,
+            'tool',
+            floorId,
+            input,
+            this.journal.get(taskId)?.agentTypeId,
+          );
           if (failure) {
             return Fail(
               new ToolRefusal(

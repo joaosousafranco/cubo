@@ -102,7 +102,7 @@ const installer = (
 const POLICY = 'apt-cache policy jq';
 const PKACTION = 'pkaction --action-id org.freedesktop.policykit.exec --verbose';
 const APT_ARGS =
-  'install --yes --no-install-recommends --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold jq=1.7.1-3build1';
+  'install --yes --no-install-recommends --no-remove --no-upgrade -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold jq=1.7.1-3build1';
 const INSTALL = `pkexec --disable-internal-agent /usr/bin/apt-get ${APT_ARGS}`;
 /** dpkg's status and version in one question; `\\n` is dpkg-query's own, so each architecture has its line. */
 // biome-ignore lint/suspicious/noTemplateCurlyInString: dpkg-query's own field syntax
@@ -328,6 +328,27 @@ describe('DebianInstaller install', () => {
     // Assert
     expect(done).toBe(true);
     expect(runner.runs.at(-1)?.program).toBe('apt-get');
+  });
+
+  it('leaves an older version that is installed as it is: the simulation, told the same, unpacks nothing', async () => {
+    // Arrange
+    const { installer: subject, runner } = installer({
+      ...OFFICIAL_ANSWERS(),
+      [POLICY]: { stdout: policy({ installed: true }) },
+      [SIMULATE]: simulation([], '0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.'),
+      [INSTALL]: {},
+      [STATUS]: { stdout: 'installed 1.6-2\n' },
+    });
+
+    // Act
+    const [done] = await subject.install(approved());
+    const [version] = await subject.installedVersion(approved().plan);
+
+    // Assert
+    expect([done, version]).toEqual([true, '1.6-2']);
+    expect(runner.runs.map((run) => [run.program, ...run.args].join(' '))).toContain(SIMULATE);
+    expect(runner.changes.map((run) => run.args)).toEqual([INSTALL.split(' ').slice(1)]);
+    expect(SIMULATE).toContain('--no-upgrade');
   });
 
   const BOTH = 'apt-cache policy libjq1 jq';
@@ -563,6 +584,13 @@ describe('DebianInstaller install', () => {
     [
       'an argument list from before `--no-remove`',
       { argv: ['install', '--yes', '--no-install-recommends', 'jq=1.7.1-3build1'] },
+    ],
+    [
+      'the command from before `--no-upgrade`, which the card showed then',
+      {
+        argv: APT_ARGS.replace('--no-upgrade ', '').split(' '),
+        display: `apt-get ${APT_ARGS.replace('--no-upgrade ', '')}`,
+      },
     ],
     ['another program', { program: 'sh' }],
     ['another command shown', { display: 'apt-get install jq' }],

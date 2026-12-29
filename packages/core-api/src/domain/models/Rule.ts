@@ -19,6 +19,13 @@ export type Rule = {
   readonly limitOn?: LimitTarget;
   /** What a sentence rule does; no other rule has one. */
   readonly outcome?: SentenceOutcome;
+  /** On an exact rule: the digest of the request it covers. */
+  readonly digest?: string;
+  /**
+   * On an allow rule you typed: it covers any request with its title. Only your own action on the Rules page sets it; an
+   * allow rule without it, as every one from an earlier version is, allows nothing until you confirm it again.
+   */
+  readonly byTitle?: true;
   /** Left out: every floor. */
   readonly floorId?: string;
   /** Left out: every agent type. */

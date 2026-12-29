@@ -1,4 +1,5 @@
 import type { UsageReportView } from '@cubo/contract/contract/Usage';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +17,7 @@ import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
 import { useSnapshot } from '../../app/OfficeHooks';
+import { cutText, oneLine } from '../drawer/cutText';
 import { Badge } from '../primitives/badge';
 import {
   Dialog,
@@ -98,6 +100,7 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
   const catchUpReport = useInjection(CatchUpReport);
   const tokenUsage = useInjection(TokenUsage);
   const { t, i18n } = useTranslation();
+  const texts = useInjection(WrittenOutTexts);
   const snapshot = useSnapshot();
   const store = useInjection(OfficeStore);
   const preferences = useInjection(PreferencesService);
@@ -156,7 +159,10 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
       case 'permission':
         return {
           key: decision.key,
-          text: t('catchUp.permission', { title: decision.title, count: decision.asks.length }),
+          text: t('catchUp.permission', {
+            title: oneLine(cutText(t, decision.title, decision.titleCut)),
+            count: decision.asks.length,
+          }),
           to: taskRoom(decision.asks[0]!.task),
         };
       case 'question':
@@ -175,7 +181,7 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
         const ruleFloor = decision.rule.floorId ?? firstFloor;
         return {
           key: decision.key,
-          text: t('catchUp.rule', { title: decision.rule.title }),
+          text: t('catchUp.rule', { title: oneLine(texts.writtenOut(decision.rule.title)) }),
           ...(ruleFloor ? { to: '/library?tab=rules' } : {}),
         };
       }
@@ -183,7 +189,9 @@ export function CatchUpDialog({ range: initial }: { range: CatchUpRange }) {
         const asked = snapshot.tasks.find((task) => decision.proposal.taskIds.includes(task.id));
         return {
           key: decision.key,
-          text: t('catchUp.tool', { tool: decision.proposal.tool }),
+          text: t(decision.proposal.state === 'failed' ? 'attention.toolFailed' : 'catchUp.tool', {
+            tool: decision.proposal.tool,
+          }),
           ...(asked ? { to: taskRoom(asked) } : {}),
         };
       }

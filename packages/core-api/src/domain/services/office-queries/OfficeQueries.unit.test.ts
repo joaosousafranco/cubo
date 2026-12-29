@@ -74,6 +74,7 @@ function queriesFor(
     mock<ConsoleBuild>({ id: () => buildId }),
     office.eventSources,
     office.eventProposals,
+    models.workshopRules,
   );
 }
 
@@ -284,6 +285,53 @@ describe('OfficeQueries', () => {
         },
       ],
     });
+  });
+
+  it.each([
+    ['an allow rule', 'rule', '---\nkind: allow\nlimit-on: command\n---\nnpm test', true],
+    ['its kind quoted', 'rule', '---\nkind: "allow"\nlimit-on: command\n---\nnpm test', true],
+    ['its kind folded', 'rule', '---\nkind: >\n  allow\nlimit-on: command\n---\nnpm test', true],
+    ['its key capitalised', 'rule', '---\nKind: allow\nlimit-on: command\n---\nnpm test', true],
+    ['a limit', 'rule', '---\nkind: limit\nlimit-on: command\n---\nnpm test', false],
+    ['nothing written yet', 'rule', undefined, false],
+    ['a skill', 'skill', '---\nkind: allow\nlimit-on: command\n---\nnpm test', false],
+  ] as const)(
+    'says whether saving a workshop’s draft would cover a title: %s',
+    async (_, kind, draft, covers) => {
+      // Arrange
+      const office = testOffice();
+      vi.spyOn(office.workshops, 'list').mockReturnValue([
+        {
+          id: 'workshop-1',
+          kind,
+          title: 'A rule',
+          folder: '/workshops/workshop-1',
+          startedAt: TEST_NOW,
+          working: false,
+          ...(draft ? { draft } : {}),
+        },
+      ]);
+
+      // Act
+      const [snapshot] = await queriesFor(office).snapshot();
+
+      // Assert
+      expect(snapshot?.workshops?.[0]?.coversByTitle ?? false).toBe(covers);
+    },
+  );
+
+  it('keeps what an “Always” rule holds of its request out of the snapshot', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.rules.add({ kind: 'exact', title: 'Allow: ls', text: 'Allow: ls', digest: 'd-1' });
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    const kept = snapshot!.rules.filter((rule) => rule.kind === 'exact');
+    expect(kept).toEqual([expect.objectContaining({ title: 'Allow: ls' })]);
+    expect(JSON.stringify(kept)).not.toContain('d-1');
   });
 
   it('shows the context of workshops and floor chats', async () => {
@@ -784,9 +832,81 @@ describe('OfficeQueries', () => {
 
     // Assert
     expect(snapshot?.toolProposals).toEqual([
-      models.toolProposalViews.view({ ...stored, plan: sealed }),
+      models.toolProposalViews.view({ ...stored, plan: sealed }, false, 'system'),
     ]);
     expect(JSON.stringify(snapshot?.toolProposals)).not.toContain('argv');
+  });
+
+  it('tells the console which failed proposal a newer one replaced', async () => {
+    // Arrange
+    const failed: ToolProposal = {
+      id: 'old',
+      floorId: 'floor-1',
+      tool: 'jq',
+      ids: {},
+      why: 'To read JSON.',
+      taskIds: ['task-1'],
+      state: 'failed',
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: TEST_NOW,
+    };
+    const newer: ToolProposal = {
+      ...failed,
+      id: 'new',
+      state: 'skipped',
+      createdAt: '2025-01-02T00:00:00.000Z',
+    };
+    const office = testOffice({ toolProposals: [failed, newer] });
+    await office.toolProposals.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.toolProposals.map(({ id, replaced }) => [id, replaced])).toEqual([
+      ['old', true],
+      ['new', undefined],
+    ]);
+  });
+
+  it('tells the console that approving is offered, where installing is enabled', async () => {
+    // Arrange
+    const [plan] = models.installPlans.build({ method: 'brew', packageId: 'jq', version: '1.7.1' });
+    const [sealed] = models.proposedPlans.seal(
+      {
+        plan: plan!,
+        source: 'homebrew/core',
+        publisherVerified: false,
+        scope: 'user',
+        elevation: 'none',
+        command: plan!.display,
+        known: true,
+        managerSays: {},
+      },
+      [],
+      { floorId: 'floor-1', tool: 'jq', ids: {} },
+    );
+    const stored: ToolProposal = {
+      id: 'tool-proposal-1',
+      floorId: 'floor-1',
+      tool: 'jq',
+      ids: {},
+      why: 'To read JSON.',
+      taskIds: ['task-1'],
+      state: 'pending',
+      plan: sealed!,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+    const office = testOffice({ toolProposals: [stored] });
+    office.toolFinder.platform = 'darwin';
+    await office.toolProposals.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.toolProposals[0]?.approveOffered).toBe(true);
   });
 
   it('shows the kept scripts with their path and the proposals without their text', async () => {
@@ -918,4 +1038,17 @@ describe('OfficeQueries', () => {
       expect(error).toEqual(failure);
     },
   );
+
+  it('says rules written as sentences are in force only when the office checks them', async () => {
+    // Arrange
+    const office = testOffice();
+    const before = await queriesFor(office).snapshot();
+    vi.spyOn(office.rules, 'checksSentences').mockReturnValue(true);
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect([before[0]?.sentenceRules, snapshot?.sentenceRules]).toEqual([undefined, true]);
+  });
 });

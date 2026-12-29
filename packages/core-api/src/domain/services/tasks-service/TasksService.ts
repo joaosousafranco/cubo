@@ -660,8 +660,9 @@ export class TasksService {
   }
 
   /**
-   * A message for the task's person: it goes now when they are free, and waits in the queue while they work, or while the
-   * office is at its limit of people working and they are not among them.
+   * A message for the task's person: it goes now when they are free, and waits in the queue while they work, while a turn
+   * or a start of the task is still under way, or while the office is at its limit of people working and they are not among
+   * them.
    */
   async send(
     taskId: string,
@@ -676,15 +677,20 @@ export class TasksService {
       return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'send'));
     const [, kept] = await this.keep(task, attachments);
     if (kept) return Fail(kept);
+    // Read again: keeping the files gave way to others, such as a message sent at the same instant.
+    const current = this.journal.get(taskId)!;
+    if (current.status === 'closed')
+      return Fail(new InvalidTaskTransitionFailure(taskId, current.status, 'send'));
     const free =
-      (task.status === 'idle' || this.taskLifecycle.canRestart(task)) &&
-      this.runner.hasRoomFor(task);
-    if (free && task.status === 'idle' && this.runner.hasSession(taskId)) {
+      !this.runner.isBusy(taskId) &&
+      (current.status === 'idle' || this.taskLifecycle.canRestart(current)) &&
+      this.runner.hasRoomFor(current);
+    if (free && current.status === 'idle' && this.runner.hasSession(taskId)) {
       void this.runner.send(taskId, message);
     } else if (free) {
       void this.runner.start(taskId, { kind: 'message', text: message });
     } else {
-      this.journal.save(this.taskLifecycle.queueMessage(task, message, this.clock.now())[0]!);
+      this.journal.save(this.taskLifecycle.queueMessage(current, message, this.clock.now())[0]!);
     }
     return Ok(undefined);
   }
@@ -706,11 +712,13 @@ export class TasksService {
   /** Answers what a task's person asked; a note with the answer reaches them as their next message. */
   answer(
     taskId: string,
+    cardId: string,
     optionId: string,
     note?: string,
   ): Result<void, NoPendingPermissionFailure | UnknownPermissionOptionFailure> {
-    const asked = this.journal.get(taskId)?.pendingPermission?.title;
-    const [, failure] = this.permissions.answer(taskId, optionId);
+    const card = this.journal.get(taskId)?.pendingPermission;
+    const asked = card?.titleCut ? `${card.title}…` : card?.title;
+    const [, failure] = this.permissions.answer(taskId, cardId, optionId);
     if (failure) return Fail(failure);
     const words = note?.trim();
     if (words) void this.send(taskId, `[A note with my answer to “${asked}”] ${words}`);
@@ -741,8 +749,11 @@ export class TasksService {
     if (notFound) return Fail(notFound);
     const message = text.trim();
     if (!message) return Fail(new InvalidTaskFailure('A message needs some text.'));
+    // A card shown before the turn belongs to the start: there is no turn to cut short.
     const working =
-      (task.status === 'working' || task.status === 'waiting') && this.runner.hasSession(taskId);
+      (task.status === 'working' || task.status === 'waiting') &&
+      !task.pendingPermission?.beforeSession &&
+      this.runner.hasSession(taskId);
     if (!working) return this.send(taskId, message, attachments);
     const [, kept] = await this.keep(task, attachments);
     if (kept) return Fail(kept);

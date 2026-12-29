@@ -5,7 +5,7 @@ import { FakeScratchSpace } from '../../../test/FakeScratchSpace';
 import { FixedSettings } from '../../../test/FixedSettings';
 import { InMemoryRepository } from '../../../test/InMemoryRepository';
 import { TestModels } from '../../../test/TestModels';
-import { FakeFolders, FixedClock } from '../../../test/TestSystem';
+import { FakeFolders, FixedClock, TEST_NOW } from '../../../test/TestSystem';
 import { ACPAgentRuntime } from '../../adapters/acp-agent-runtime/ACPAgentRuntime';
 import { LaunchResolver } from '../../adapters/acp-agent-runtime/LaunchResolver';
 import { ACPConnector } from '../../adapters/acp-connector/ACPConnector';
@@ -57,6 +57,16 @@ function wired(
       ? { kind: 'bundled', entry: 'claude-agent-acp' }
       : { kind: 'command', command: process.execPath, args: [FIXTURE] },
     modeMap: { manual: 'ask' },
+    probe: {
+      agentName: 'Agent',
+      models: [],
+      modes: [],
+      authMethods: [],
+      supportsResume: true,
+      needsSignIn: false,
+      commands: [{ name: 'compact' }],
+      probedAt: TEST_NOW,
+    },
   });
   return new OfficeOracle(
     new CompactingRuntime(
@@ -86,6 +96,8 @@ describe('a rule check as the office wires it', () => {
       ['is refused a terminal', 'fake: term test'],
       ['has a form declined', 'fake: elicit two'],
       ['announces a subagent', 'fake: subagent'],
+      ['is refused a file read', 'fake: fs read'],
+      ['is refused a file write', 'fake: fs write'],
     ])('fails when the agent %s before its turn ends', async (_case, instruction) => {
       // Arrange
       const oracle = wired();
@@ -102,6 +114,24 @@ describe('a rule check as the office wires it', () => {
       expect(failure).toEqual(
         new OracleFailure('the model tried to use a tool or change its mode'),
       );
+    });
+  });
+
+  describe('happy path', () => {
+    it('never compacts its session, however full the context gets', async () => {
+      // Arrange
+      const oracle = wired();
+
+      // Act
+      const [answer] = await oracle.askMeasured({
+        kind: 'rule-review',
+        instruction: 'fake: full-context',
+        askingMode: true,
+      });
+      await oracle.shutdown();
+
+      // Assert
+      expect(answer?.text).toBe('Full.');
     });
   });
 });

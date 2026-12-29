@@ -15,6 +15,7 @@ import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import { ToolVersionTexts } from '@cubo/contract/kernel/ToolsForScripts';
 import { Transcript } from '@cubo/contract/kernel/Transcript';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import type { Provider } from '@nestjs/common';
 
 import { AccessRefusalCheck } from '../../domain/models/AccessRefusalCheck';
@@ -25,6 +26,7 @@ import { Browser } from '../../domain/models/Browser';
 import { BuiltInAgentTypes } from '../../domain/models/BuiltInAgentTypes';
 import { BuiltInHarnesses } from '../../domain/models/BuiltInHarnesses';
 import { CommandLine } from '../../domain/models/CommandLine';
+import { CommandReadings } from '../../domain/models/CommandReadings';
 import { ConnectorRules } from '../../domain/models/ConnectorRules';
 import { DeckExport } from '../../domain/models/DeckExport';
 import { DepartmentFit } from '../../domain/models/DepartmentFit';
@@ -71,7 +73,9 @@ import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
 import { RegistryPage } from '../../domain/models/RegistryPage';
 import { Repeat } from '../../domain/models/Repeat';
 import { RepositorySkills } from '../../domain/models/RepositorySkills';
+import { RequestKinds } from '../../domain/models/RequestKinds';
 import { Review } from '../../domain/models/Review';
+import { ReviewRedaction } from '../../domain/models/ReviewRedaction';
 import { Rewind } from '../../domain/models/Rewind';
 import { RuleMatching } from '../../domain/models/RuleMatching';
 import { RuleReviewing } from '../../domain/models/RuleReviewing';
@@ -132,6 +136,7 @@ export const modelsProviders: Provider[] = [
   ModelTiers,
   OfficeClock,
   PlainTexts,
+  WrittenOutTexts,
   OfficeTools,
   PageDocument,
   Tokens,
@@ -198,6 +203,7 @@ export const modelsProviders: Provider[] = [
   OutsideText,
   PayloadSecrets,
   PermissionPolicy,
+  RequestKinds,
   PlaybookRules,
   RegistryPage,
   Repeat,
@@ -206,7 +212,9 @@ export const modelsProviders: Provider[] = [
   Rewind,
   RuleMatching,
   CommandLine,
+  CommandReadings,
   RuleReviewing,
+  ReviewRedaction,
   SettingsRules,
   SkillAdvice,
   SkillFiles,

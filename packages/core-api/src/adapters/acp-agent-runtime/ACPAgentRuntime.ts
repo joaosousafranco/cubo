@@ -24,6 +24,7 @@ import { ACPConnector } from '../acp-connector/ACPConnector';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ACPErrors } from '../acp-errors/ACPErrors';
 import type { ACPRequestFailure } from '../acp-request-failure/ACPRequestFailure';
+import { ACPToolCalls } from '../acp-tool-calls/ACPToolCalls';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ACPToolServers } from '../acp-tool-servers/ACPToolServers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -111,24 +112,34 @@ export class ACPAgentRuntime implements AgentRuntime {
           : this.connectionFailure(harness, failure),
       );
     }
+    const toolCalls = new ACPToolCalls();
     connection.attach(opened.sessionId, {
       onUpdate: (update) => {
+        toolCalls.note(update);
         // A subagent's work comes under its own session id: the announcement is what ties it to this one.
         if (update.sessionUpdate === 'subagent_update') listener.onReach();
         for (const activity of this.translation.activitiesFromUpdate(update))
           listener.onActivity(activity);
       },
-      onPermission: async (params) =>
-        this.translation.permissionResponseFrom(
-          await listener.onPermission(this.translation.permissionRequestFrom(params)),
-        ),
+      onPermission: async (params) => {
+        const completed = toolCalls.completed(params.toolCall);
+        const { toolCall, tooLong } = completed;
+        const input = this.translation.reviewInputFrom({ ...params, toolCall });
+        return this.translation.permissionResponseFrom(
+          await listener.onPermission(
+            this.translation.permissionRequestFrom(params, completed),
+            tooLong ? { ...input, tooLong } : input,
+          ),
+          params.options,
+        );
+      },
       onElicitation: async (params) => {
         const question = this.translation.elicitedQuestionFrom(params);
         if (question) return question.answer(await listener.onPermission(question.request));
         listener.onReach();
         return { action: 'decline' };
       },
-      onRefusedTerminal: () => listener.onReach(),
+      onRefused: () => listener.onReach(),
       ...(request.terminals ? { terminals: request.terminals } : {}),
     });
     release();
@@ -149,6 +160,7 @@ export class ACPAgentRuntime implements AgentRuntime {
       () => this.releaseIfIdle(connection),
       this.errors,
       this.translation,
+      () => toolCalls.clear(),
     );
     return Ok(session);
   }

@@ -25,11 +25,13 @@ const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 /**
  * The managers' own switches to never ask a question and never update themselves first, and Homebrew's to leave alone
  * what the install does not need: after an install it would otherwise clean old versions and remove unused packages.
+ * An approved tool that is there already, in an older version, also stays as it is.
  */
 const NON_INTERACTIVE: ProgramVariables = {
   HOMEBREW_NO_AUTO_UPDATE: '1',
   HOMEBREW_NO_INSTALL_CLEANUP: '1',
   HOMEBREW_NO_AUTOREMOVE: '1',
+  HOMEBREW_NO_INSTALL_UPGRADE: '1',
   DEBIAN_FRONTEND: 'noninteractive',
 };
 

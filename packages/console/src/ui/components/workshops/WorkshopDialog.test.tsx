@@ -146,6 +146,25 @@ describe('WorkshopDialog', () => {
     });
   });
 
+  it.each([
+    ['a draft the office reads as an allow rule', { coversByTitle: true as const }, true],
+    ['any other draft', {}, false],
+  ])('says what saving %s covers', async (_, read, warned) => {
+    // Act
+    renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'rule', workshopId: 'w-1' }} />,
+      { snapshot: aSnapshot({ workshops: [aWorkshop({ kind: 'rule', draft: 'x', ...read })] }) },
+    );
+    await screen.findByRole('dialog', { name: 'lint' });
+
+    // Assert
+    expect(
+      screen.queryByText(
+        'This covers any request with exactly this title, upper and lower case and spacing included, whatever it would run or change. Agents choose their own titles. It never starts a terminal command.',
+      ) !== null,
+    ).toBe(warned);
+  });
+
   it('saves the draft and closes, or stays open when the library refuses it', async () => {
     // Arrange
     const client = new FakeOfficeClient();
@@ -426,7 +445,12 @@ describe('WorkshopDialog', () => {
 
     // Assert
     expect({ sent: client.commands, writing: screen.queryByText('Writing…') }).toEqual({
-      sent: [{ name: 'workshops.answer', input: { workshopId: 'w-1', optionId: 'choice:0' } }],
+      sent: [
+        {
+          name: 'workshops.answer',
+          input: { workshopId: 'w-1', cardId: 'q', optionId: 'choice:0' },
+        },
+      ],
       writing: null,
     });
   });

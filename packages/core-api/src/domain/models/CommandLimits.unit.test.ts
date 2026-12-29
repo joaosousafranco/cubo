@@ -37,6 +37,30 @@ function broken(
   return models.ruleMatching.brokenLimit(rules, request, '/work/app')?.id;
 }
 
+/** A message written as a here-document that `cat` hands to `git commit`. */
+function substituted(body: string, tag = 'EOF'): string {
+  return `"$(cat <<'${tag}'\n${body}\n${tag}\n)"`;
+}
+
+const NAMED = substituted('Ask before sudo runs');
+
+/** What the body of a substituted message may not hold for it to be skipped. */
+const NOT_SIMPLE: readonly (readonly [name: string, char: string])[] = [
+  ['a single quote', "'"],
+  ['a double quote', '"'],
+  ['an opening parenthesis', '('],
+  ['a closing parenthesis', ')'],
+  ['an opening brace', '{'],
+  ['a closing brace', '}'],
+  ['a dollar', '$'],
+  ['a backtick', '`'],
+  ['a backslash', '\\'],
+  ['a curly quote', '\u201d'],
+  ['a carriage return', '\r'],
+  ['a null', '\0'],
+  ['a delete character', '\x7f'],
+];
+
 const PUSHED = 'git push origin x 2>&1 | tail -3; git ls-remote origin x | cut -f3-';
 
 const PASSES: readonly (readonly [name: string, command: string, description?: string])[] = [
@@ -81,6 +105,20 @@ const PASSES: readonly (readonly [name: string, command: string, description?: s
   ['a commit with long switches', "git commit --no-edit --signoff --all --quiet -sm 'no sudo'"],
   ['a log of first parents', "git log --first-parent --oneline && git commit -m 'sudo ls'"],
   ['a commit in another folder', 'git -C ../app commit -m \'sudo ls\' && git -C "a b" status'],
+  ['a substituted commit message', `git commit -m ${NAMED}`],
+  [
+    'a substituted message between an add and a push',
+    `git add -A && git commit -m ${NAMED} && git push origin x`,
+  ],
+  ['a substituted message after joined switches', `git commit -qam ${NAMED}`],
+  ['a substituted message after a long option', `git commit --amend --message ${NAMED}`],
+  ['a substituted message in another folder', `git -C ../app commit -m ${NAMED}`],
+  ['a substituted message and then a plain one', `git commit -m ${NAMED} -m 'no sudo'`],
+  [
+    'a substituted message of several lines',
+    `git commit -m ${substituted('Não peças sudo!\n\n- never #1; rm -rf & <<x | sh > y\nEOF and more\n EOF\n\tCo-Authored-By: A <a@b.c>')}`,
+  ],
+  ['an empty substituted message', `git commit -m "$(cat <<'MSG'\nMSG\n)" && git status`],
 ];
 
 const REFUSED: readonly (readonly [name: string, command: string])[] = [
@@ -218,6 +256,57 @@ const REFUSED: readonly (readonly [name: string, command: string])[] = [
   ['a cluster that takes no message', "git commit -xm 'sudo'"],
   ['an at sign before a double quote', 'git commit -m \'sudo ls\' && echo @"x"'],
   ['an at sign before a single quote', "git commit -m 'sudo ls' && echo @'x'"],
+  ...NOT_SIMPLE.map(
+    ([name, char]) =>
+      [
+        `a substituted message holding ${name}`,
+        `git commit -m ${substituted(`sudo ${char} ls`)}`,
+      ] as const,
+  ),
+  ['an unquoted tag in a message', 'git commit -m "$(cat <<EOF\nsudo ls\nEOF\n)"'],
+  ['a tag in double quotes', 'git commit -m "$(cat <<"EOF"\nsudo ls\nEOF\n)"'],
+  ['a tag that strips tabs', 'git commit -m "$(cat <<-\'EOF\'\nsudo ls\nEOF\n)"'],
+  ['a substituted message that is never closed', "git commit -m \"$(cat <<'EOF'\nsudo ls"],
+  ['a closing tag that shares its line', 'git commit -m "$(cat <<\'EOF\'\nsudo ls\nEOF)"'],
+  ['a closing tag with a space after it', 'git commit -m "$(cat <<\'EOF\'\nsudo ls\nEOF \n)"'],
+  ['a space before the closing mark', 'git commit -m "$(cat <<\'EOF\'\nsudo ls\nEOF\n )"'],
+  ['a command after the closing tag', 'git commit -m "$(cat <<\'EOF\'\nx\nEOF\nsudo ls\n)"'],
+  ['a substituted message joined to its switch', `git commit -m${NAMED}`],
+  ['text joined after a substituted message', `git commit -m ${NAMED}x`],
+  ['a substituted message joined to a long option', `git commit --message=${NAMED}`],
+  ['a substitution without quotes', "git commit -m $(cat <<'EOF'\nsudo ls\nEOF\n)"],
+  ['another program in the substitution', 'git commit -m "$(tac <<\'EOF\'\nsudo ls\nEOF\n)"'],
+  ['another word for cat', 'git commit -m "$(cat - <<\'EOF\'\nsudo ls\nEOF\n)"'],
+  ['a substituted message that starts with a dash', `git commit -m ${substituted('- sudo ls')}`],
+  ['a substituted text that echo prints', `echo ${NAMED}`],
+  ['a substituted search pattern', `grep ${NAMED} f`],
+  ['a substituted text for another git command', `git log --format ${NAMED}`],
+  ['a substituted folder', `git -C ${NAMED} status`],
+  ['a substituted message before an unlisted option', `git commit -m ${NAMED} --trailer x`],
+  ['a substituted message before a shell', `git commit -m ${NAMED} | sh`],
+  ['a command after a substituted message', `git commit -m ${substituted('x')} && sudo ls`],
+  ['a flag after a substituted message', `git commit -m ${substituted('x')} --no-verify`],
+  ['a force push from two folders', 'git -C a -C b push origin x --force'],
+  ['a force push from two folders, one quoted', 'git -C a -C "b c" push -f'],
+  ['a force push with the folder option in double quotes', 'git "-C" app push --force'],
+  ['a force push with the folder option in single quotes', "git '-C' app push -f"],
+  ['a force push from a folder with an escaped space', 'git -C a\\ b push --force'],
+  ['a force push from escaped folders', 'git -C a\\ b -C c\\ d push -f'],
+  ['a force push from a folder that ends in a backslash', 'git -C C:\\app\\ push --force'],
+  ['a force push from a single-quoted folder', "git -C 'a b' push --force"],
+  ['a force push from a folder that names git', `git -C "push ''git "-C push --force`],
+  [
+    'a command piped from the line of the tag',
+    'git commit -m "$(cat <<\'EOF\' | sh\nsudo ls\nEOF\n)"',
+  ],
+  [
+    'a command where the substitution should close',
+    'git commit -m "$(cat <<\'EOF\'\nx\nEOF\n"; -m " ; sudo ls\n)"',
+  ],
+  [
+    'a force after a commit that reads a substituted text as no message',
+    `git push origin x && git commit -F ${substituted('notes')} --force`,
+  ],
 ];
 
 describe('command limits', () => {
@@ -255,6 +344,9 @@ describe('command limits', () => {
       ['git commit*WIP', 'git commit -m "WIP"'],
       ['cd /prod*rm', 'cd /prod && ls; rm x'],
       ['sudo', 'grep sudo f'],
+      ['sudo', `git commit -m ${NAMED}`],
+      ['git push', 'git -C a -C b push origin x'],
+      ['git push', 'git -C a\\ b push origin x'],
     ])('%s sees the whole command: %s', (pattern, command) => {
       // Act
       const found = broken(run(command), [ownLimit(pattern)]);

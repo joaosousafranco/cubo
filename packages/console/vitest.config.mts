@@ -10,7 +10,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // file that mocks a module itself, or resets the modules, needs a fresh module graph for its mocks
 // to apply and must not hand them to the files after it, so it keeps its own.
 const OWN_MODULES = /\bvi\s*\.\s*(mock|doMock|unmock|doUnmock|hoisted|resetModules)\b/;
-const INCLUDE = ['src/**/*.test.{ts,tsx}'];
+const INCLUDE = ['src/**/*.test.{ts,tsx}', 'vite/**/*.test.ts'];
 
 const filesWithOwnModules = globSync(INCLUDE, { cwd: import.meta.dirname }).filter((file) =>
   OWN_MODULES.test(readFileSync(join(import.meta.dirname, file), 'utf8')),
@@ -50,7 +50,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
-      include: ['src/**/*.{ts,tsx}'],
+      include: ['src/**/*.{ts,tsx}', 'vite/**/*.ts'],
       exclude: [
         '**/*.test.{ts,tsx}',
         'src/main.tsx',

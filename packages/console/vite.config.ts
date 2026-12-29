@@ -4,10 +4,12 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
+import { PureLibrarySchemas } from './vite/PureLibrarySchemas';
+
 const SERVER_PORT = Number(process.env.CUBO_PORT ?? 4517);
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), new PureLibrarySchemas()],
   resolve: {
     alias: [
       {

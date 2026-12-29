@@ -117,7 +117,11 @@ export class OfficeWorkshopLibrary {
       case 'rule': {
         const [draft, invalid] = this.workshopRules.parseRuleDraft(text);
         if (invalid) return Fail(invalid);
-        return this.settled(await this.rules.add({ ...draft, ...(floorId ? { floorId } : {}) }));
+        // Saving is your own action on the Rules page: an allow rule you save is one you wrote.
+        const written = draft.kind === 'allow' ? { byTitle: true as const } : {};
+        return this.settled(
+          await this.rules.add({ ...draft, ...written, ...(floorId ? { floorId } : {}) }),
+        );
       }
       case 'connection':
         return this.saveConnection(text, targetId, secrets);

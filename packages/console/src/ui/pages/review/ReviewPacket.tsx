@@ -25,6 +25,7 @@ import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCloseTask } from '../../app/useCloseTask';
 import { CacheRate } from '../../components/drawer/TaskRoomParts';
+import { TaskToolProposals } from '../../components/drawer/TaskToolProposals';
 import { Markdown } from '../../components/Markdown';
 import { NoChecksNote } from '../../components/NoChecksNote';
 import { Avatar } from '../../components/people/Avatar';
@@ -32,6 +33,7 @@ import { Button } from '../../components/primitives/button';
 import { Textarea } from '../../components/primitives/textarea';
 import { KeptScriptCard } from '../rules/KeptScriptCard';
 import { NotebookEntryCard } from '../rules/NotebookTab';
+import { useRefusalText } from '../rules/refusalText';
 import { allPicked, CopyConflicts, type Picks } from './CopyConflicts';
 import { PacketChanges } from './PacketChanges';
 import { allSpecPicked, PacketSpec, type SpecPicks } from './PacketSpec';
@@ -51,6 +53,7 @@ function Checks({
   floorId: string;
 }) {
   const { t } = useTranslation();
+  const refusalText = useRefusalText();
   if (checks.length === 0) return <NoChecksNote floorId={floorId} force />;
   return (
     <ul aria-label={t('review.checks')} className="flex flex-col gap-1.5">
@@ -67,7 +70,7 @@ function Checks({
               <code className="truncate text-xs text-muted-foreground">{check.command}</code>
             </summary>
             <pre className="mt-2 max-h-48 overflow-auto rounded bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
-              {check.output || t('review.noOutput')}
+              {check.refused ? refusalText(check.refused) : check.output || t('review.noOutput')}
             </pre>
           </details>
         </li>
@@ -278,6 +281,8 @@ export function ReviewPacket({ task }: { task: TaskView }) {
           </ul>
         </section>
       )}
+
+      <TaskToolProposals task={task} />
 
       {agentTypeProposals.length > 0 && (
         <section aria-labelledby="packet-agent-types" className="flex flex-col gap-2">

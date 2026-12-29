@@ -1,3 +1,4 @@
+import { MISLEADING_IN_NAMES } from '@cubo/contract/kernel/PlainTexts';
 import type { LimitTarget, RuleKind, SentenceOutcome } from '@cubo/contract/kernel/Rules';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -6,7 +7,14 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesRepository } from '../../../repositories/rules-repository/RulesRepository';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { FloorRuleLimitFailure } from '../../models/FloorRuleLimitFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
+import { OfficeRuleLimitFailure } from '../../models/OfficeRuleLimitFailure';
+import type { ReviewInput } from '../../models/ReviewInput';
 import {
   BUILT_IN_RULES,
   MAX_RULES,
@@ -19,10 +27,19 @@ import {
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleMatching } from '../../models/RuleMatching';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
+import { SentenceMarksFailure } from '../../models/SentenceMarksFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
-import type { CommandWords, PermissionRequest, Task } from '../../models/Task';
+import type {
+  CommandWords,
+  NamedFiles,
+  PermissionRequest,
+  Reported,
+  Task,
+} from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HostPlatform } from '../../ports/HostPlatform';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -39,6 +56,10 @@ export type NewRule = {
   readonly agentTypeId?: string;
   readonly proposedBy?: RuleProposer;
   readonly suggested?: boolean;
+  /** You typed this allow rule yourself, on the Rules page: it covers any request with its title. */
+  readonly byTitle?: true;
+  /** What an exact rule covers: the digest of the request its card held. */
+  readonly digest?: string;
 };
 
 /** A change to a rule: `null` widens its scope back to every floor or every agent type. */
@@ -70,8 +91,8 @@ export class RulesService implements LimitKeeper {
   private readonly records = new Map<string, Rule>();
   private changes = 0;
   /**
-   * No permission request is checked against sentence rules yet, so none is saved: nobody may believe one works. The
-   * change that makes the permission desk check them removes this and `unchecked`.
+   * The switch for rules written as sentences. Off, none is saved, no request is checked against one a rules file holds,
+   * and the console shows nothing of them but how to remove it. Turning them on removes this and `unchecked`.
    */
   protected readonly sentenceRulesEnforced: boolean = false;
 
@@ -83,6 +104,8 @@ export class RulesService implements LimitKeeper {
     private readonly clock: Clock,
     private readonly ruleMatching: RuleMatching,
     private readonly taskLifecycle: TaskLifecycle,
+    private readonly platform: HostPlatform,
+    private readonly office: OfficeAddresses,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -157,8 +180,14 @@ export class RulesService implements LimitKeeper {
     return this.list().filter((rule) => this.ruleMatching.appliesTo(rule, place));
   }
 
+  /** Whether rules written as sentences are in force: the console shows them only then. */
+  checksSentences(): boolean {
+    return this.sentenceRulesEnforced;
+  }
+
   /** The sentence rules a task's requests are checked against. */
   sentenceRulesFor(place: RulePlace): readonly Rule[] {
+    if (!this.sentenceRulesEnforced) return [];
     return this.forPlace(place).filter((rule) => rule.kind === 'sentence');
   }
 
@@ -167,21 +196,81 @@ export class RulesService implements LimitKeeper {
     return this.changes;
   }
 
-  /** The limit a task's request breaks, matched against paths in the task's own folder. */
-  async broken(task: Task, request: PermissionRequest & CommandWords): Promise<Rule | undefined> {
+  /**
+   * The limit a task's request breaks, matched against paths in the folder it works in (a sub-task's is its parent's),
+   * and against paths outside it as the floor's folder names them.
+   */
+  async broken(
+    task: Task,
+    request: PermissionRequest &
+      CommandWords &
+      Pick<NamedFiles, 'destinations'> & { readonly reviewInput?: ReviewInput },
+    parent?: Task,
+  ): Promise<Rule | undefined> {
     const rules = this.forPlace(task);
     if (!rules.some((rule) => rule.kind === 'limit')) return undefined;
     const [floor] = await this.floors.get(task.floorId);
     return this.ruleMatching.brokenLimit(
       rules,
       request,
-      this.taskLifecycle.ownFolder(task) ?? floor?.path ?? '',
+      this.taskLifecycle.folderOf(task, parent) ?? floor?.path ?? '',
+      { host: this.platform, otherRoot: floor?.path },
     );
   }
 
-  /** The rule that lets a task's request go ahead without asking: you allowed the same request for good. */
-  async allowed(task: Task, request: PermissionRequest): Promise<Rule | undefined> {
-    return this.ruleMatching.allowedBy(this.forPlace(task), request);
+  /**
+   * Why a line the office would run itself for an agent or an automation may not start, if it may not: it names the
+   * office's own address, as a command a harness starts may not, or a limit stops it.
+   */
+  lineRefusal(
+    place: RulePlace,
+    line: string,
+  ): OfficeAddressRefusedFailure | LimitRefusedFailure | undefined {
+    // On Windows `cmd` takes `^` off the line, so the address is read without it too.
+    const read = this.platform.isWindows() ? [line, line.replaceAll('^', '')] : [line];
+    if (this.office.named(read.join('\n'))) return new OfficeAddressRefusedFailure();
+    const limit = this.brokenByLine(place, line);
+    return limit ? new LimitRefusedFailure(limit.title) : undefined;
+  }
+
+  /**
+   * The limit that stops a line the office would run itself in the system shell, if any: an app's command or a repeat's
+   * check. It is read as a permission request naming that command is. On Windows `cmd` runs it, which takes `^` off it.
+   */
+  brokenByLine(place: RulePlace, line: string): Rule | undefined {
+    const windows = this.platform.isWindows();
+    return this.ruleMatching.brokenLimit(
+      this.forPlace(place),
+      {
+        toolKind: 'execute',
+        title: line,
+        command: line,
+        ...(windows ? { otherShell: true, commandContext: [line.replaceAll('^', '')] } : {}),
+      },
+      '',
+    );
+  }
+
+  /**
+   * The command limit that stops a value handed to a program in its environment, if any. A value is no shell line, so
+   * every limit reads it whole.
+   */
+  brokenByValue(place: RulePlace, value: string): Rule | undefined {
+    const commandContext = this.platform.isWindows() ? [value.replaceAll('^', '')] : [];
+    return this.ruleMatching.brokenLimit(
+      this.forPlace(place),
+      { toolKind: 'execute', title: value, command: value, otherShell: true, commandContext },
+      '',
+    );
+  }
+
+  /** The rule that lets a task's request go ahead without asking: one for its title, or for its very digest. */
+  async allowed(
+    task: Task,
+    request: PermissionRequest & Reported,
+    digest?: string,
+  ): Promise<Rule | undefined> {
+    return this.ruleMatching.allowedBy(this.forPlace(task), request, digest);
   }
 
   async add(
@@ -189,6 +278,11 @@ export class RulesService implements LimitKeeper {
   ): Promise<Result<Rule, InvalidRuleFailure | FloorNotFoundFailure | StorageFailure>> {
     const unchecked = this.unchecked(input.kind);
     if (unchecked) return Fail(unchecked);
+    if (input.kind === 'exact' && !input.digest) {
+      return Fail(
+        new InvalidRuleFailure('Only “Always” on a card makes a rule for one exact request.'),
+      );
+    }
     if (input.floorId !== undefined) {
       const [floor, floorFailure] = await this.floors.get(input.floorId);
       if (floorFailure) return Fail(floorFailure);
@@ -196,10 +290,12 @@ export class RulesService implements LimitKeeper {
     }
     const [text, invalid] = this.ruleMatching.ruleText(input);
     if (invalid) return Fail(invalid);
+    const misleading =
+      this.misleadingSentence(input.kind, text.text) ??
+      this.misleadingTitle(input.kind, text.title);
+    if (misleading) return Fail(misleading);
     if (this.list().filter((rule) => !rule.builtIn).length >= MAX_RULES) {
-      return Fail(
-        new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
-      );
+      return Fail(new OfficeRuleLimitFailure(MAX_RULES));
     }
     const crowded = input.kind === 'sentence' ? this.crowded(input.floorId) : undefined;
     if (crowded) return Fail(crowded);
@@ -213,11 +309,34 @@ export class RulesService implements LimitKeeper {
       ...(input.agentTypeId !== undefined ? { agentTypeId: input.agentTypeId } : {}),
       ...(input.proposedBy ? { proposedBy: input.proposedBy } : {}),
       ...(input.suggested ? { suggested: true } : {}),
+      ...(input.kind === 'exact' ? { digest: input.digest } : {}),
+      // Only your own rule carries the mark: a proposed one is not yours until you write it.
+      ...(input.kind === 'allow' && input.byTitle && !input.proposedBy && !input.suggested
+        ? { byTitle: true }
+        : {}),
       builtIn: false,
       createdAt: this.clock.now(),
     };
     this.keep(rule);
     return Ok(rule);
+  }
+
+  /**
+   * Why a title someone wrote cannot be taken, if it could pass for something else. A rule made from a card carries the
+   * request's own title, which the console writes out as it does on the card.
+   */
+  private misleadingTitle(kind: RuleKind, title: string): InvalidRuleFailure | undefined {
+    if (kind === 'allow' || kind === 'exact' || !MISLEADING_IN_NAMES.test(title)) return undefined;
+    return new InvalidRuleFailure(
+      'A rule’s title may not hold control characters, line breaks or text-direction characters.',
+    );
+  }
+
+  /** A sentence may run over several lines; anything else that hides or turns text is refused, wherever it is. */
+  private misleadingSentence(kind: RuleKind, sentence: string): SentenceMarksFailure | undefined {
+    if (kind !== 'sentence' || !MISLEADING_IN_NAMES.test(sentence.replace(/[\t\n\r]+/g, ' ')))
+      return undefined;
+    return new SentenceMarksFailure();
   }
 
   /** Changes a rule; a built-in one's text is fixed, so only its switch changes. */
@@ -234,6 +353,9 @@ export class RulesService implements LimitKeeper {
     if (!rule) return Fail(new RuleNotFoundFailure(ruleId));
     const unchecked = this.unchecked(rule.kind);
     if (unchecked) return Fail(unchecked);
+    if (rule.kind === 'exact' && changes.text !== undefined && changes.text !== rule.text) {
+      return Fail(new InvalidRuleFailure('A rule for one exact request cannot be rewritten.'));
+    }
     const limitOn = changes.limitOn ?? rule.limitOn;
     const outcome = changes.outcome ?? rule.outcome;
     // A title the office took from the sentence follows the sentence.
@@ -247,6 +369,11 @@ export class RulesService implements LimitKeeper {
       ...(outcome ? { outcome } : {}),
     });
     if (invalid) return Fail(invalid);
+    // Only a new title is asked: a rule that already has such a one can still be switched and changed.
+    const misleading =
+      (text.text === rule.text ? undefined : this.misleadingSentence(rule.kind, text.text)) ??
+      (text.title === rule.title ? undefined : this.misleadingTitle(rule.kind, text.title));
+    if (misleading) return Fail(misleading);
     const { floorId: _floorId, agentTypeId: _agentTypeId, off: _off, ...rest } = rule;
     const floorId = changes.floorId === null ? undefined : (changes.floorId ?? rule.floorId);
     const agentTypeId =
@@ -315,9 +442,7 @@ export class RulesService implements LimitKeeper {
     const there =
       floorId === undefined ? Math.max(0, ...perFloor.values()) : (perFloor.get(floorId) ?? 0);
     if (everywhere + there < MAX_SENTENCE_RULES_PER_FLOOR) return undefined;
-    return new InvalidRuleFailure(
-      `A floor has at most ${MAX_SENTENCE_RULES_PER_FLOOR} rules in your own words.`,
-    );
+    return new FloorRuleLimitFailure(MAX_SENTENCE_RULES_PER_FLOOR);
   }
 
   private keep(rule: Rule): void {

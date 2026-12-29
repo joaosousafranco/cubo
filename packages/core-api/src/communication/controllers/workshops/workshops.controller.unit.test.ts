@@ -65,9 +65,9 @@ describe('WorkshopsController', () => {
       ['workshops.stop', { workshopId: 'w-1' }, () => workshops.stop, ['w-1']],
       [
         'workshops.answer',
-        { workshopId: 'w-1', optionId: 'yes' },
+        { workshopId: 'w-1', cardId: 'card-1', optionId: 'yes' },
         () => workshops.answer,
-        ['w-1', 'yes'],
+        ['w-1', 'card-1', 'yes'],
       ],
       ['workshops.save', { workshopId: 'w-1' }, () => workshops.save, ['w-1', undefined]],
       [

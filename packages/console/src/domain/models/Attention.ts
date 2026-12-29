@@ -7,10 +7,14 @@ import type {
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { EventTriggerProposalView } from '@cubo/contract/kernel/EventSources';
 import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
-import type { ToolProposalView } from '@cubo/contract/kernel/ToolsForScripts';
+import type {
+  ToolProposalView,
+  ToolProposalViewState,
+} from '@cubo/contract/kernel/ToolsForScripts';
 
 import type { OfficeSelectors } from './OfficeSelectors';
 import type { Review } from './Review';
+import type { SentenceRules } from './SentenceRules';
 
 /** One person's request inside a group of identical ones. */
 export type Ask = { readonly task: TaskView; readonly request: PermissionRequestView };
@@ -19,9 +23,18 @@ export type Ask = { readonly task: TaskView; readonly request: PermissionRequest
 export type Decision =
   | {
       readonly kind: 'permission';
+      readonly titleCut?: number;
       readonly key: string;
       readonly title: string;
       readonly detail?: string;
+      readonly detailCut?: number;
+      readonly detailCutAt?: number;
+      readonly partlyUnread?: true;
+      readonly linkAddress?: string;
+      readonly formAddress?: string;
+      readonly pageAddress?: string;
+      readonly pageUnread?: true;
+      readonly otherTitle?: true;
       readonly asks: readonly Ask[];
       readonly since: string;
     }
@@ -72,6 +85,13 @@ const HEALTH_KINDS: readonly Notice['kind'][] = [
 /** Notices that need a decision: the toast shows only these. */
 const DECISION_KINDS: readonly Notice['kind'][] = ['needsYou', 'taskFailed'];
 
+/** The states of a tool proposal that wait for you: undecided, or approved and failed, until you answer it again. */
+const WAITING_TOOL_STATES: readonly ToolProposalViewState[] = [
+  'pending',
+  'cannot-install',
+  'failed',
+];
+
 const STANDING =
   /\b(always|never|from now on|every time|each time|whenever|in future|going forward|don'?t ever|do not ever)\b|\b(sempre|nunca|daqui para a frente|de agora em diante|sempre que|da próxima vez)\b/i;
 
@@ -86,11 +106,20 @@ export class Attention {
   constructor(
     private readonly selectors: OfficeSelectors,
     private readonly review: Review,
+    private readonly sentences: SentenceRules,
   ) {}
 
-  /** The same request, whoever makes it: its words and its detail, whatever the spacing. */
-  askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
-    return `permission:${this.words(request.title).toLowerCase()}\n${this.words(request.detail ?? '')}`;
+  /**
+   * The same request, whoever makes it: the office's digest of all it holds of it, as two cards may read alike and not
+   * be. One the office gave no digest has a row of its own.
+   */
+  askKey({ id, digest }: Pick<PermissionRequestView, 'id' | 'digest'>): string {
+    return `permission:${digest ?? id}`;
+  }
+
+  /** Whether a tool proposal waits for you: a failed install does not once a newer proposal replaced it. */
+  waitingTool({ state, replaced }: Pick<ToolProposalView, 'state' | 'replaced'>): boolean {
+    return !replaced && WAITING_TOOL_STATES.includes(state);
   }
 
   /**
@@ -99,7 +128,10 @@ export class Attention {
    * propose. Closed tasks never block anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
   decisions(
-    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals'>,
+    snapshot: Pick<
+      OfficeSnapshot,
+      'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals' | 'sentenceRules'
+    >,
   ): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
     const groups = new Map<string, Ask[]>();
@@ -111,8 +143,27 @@ export class Attention {
     }
     const permissions: Decision[] = [...groups].map(([key, asks]) => {
       const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
-      const { title, detail } = asks[0]!.request;
-      return { kind: 'permission', key, title, ...(detail ? { detail } : {}), asks, since };
+      // A request rules were not fully checked for holds all of its text: the row is allowed with it, so it shows it.
+      const { request } = asks.find((ask) => ask.request.review?.unchecked) ?? asks[0]!;
+      const { title, titleCut, detail, detailCut, detailCutAt, partlyUnread, otherTitle } = request;
+      const { linkAddress, formAddress, pageAddress, pageUnread } = request;
+      return {
+        kind: 'permission',
+        key,
+        title,
+        ...(titleCut ? { titleCut } : {}),
+        ...(detail ? { detail } : {}),
+        ...(detailCut ? { detailCut } : {}),
+        ...(detailCutAt === undefined ? {} : { detailCutAt }),
+        ...(partlyUnread ? { partlyUnread } : {}),
+        ...(linkAddress ? { linkAddress } : {}),
+        ...(formAddress ? { formAddress } : {}),
+        ...(pageAddress ? { pageAddress } : {}),
+        ...(pageUnread ? { pageUnread } : {}),
+        ...(otherTitle ? { otherTitle } : {}),
+        asks,
+        since,
+      };
     });
     const questions: Decision[] = open.flatMap((task) => {
       const display = this.selectors.displayStateOf(snapshot, task);
@@ -124,7 +175,8 @@ export class Attention {
       .filter((task) => this.selectors.displayStateOf(snapshot, task).state === 'failed')
       .map((task) => ({ kind: 'failed', key: `failed:${task.id}`, task, since: task.updatedAt }));
     const rules: Decision[] = snapshot.rules
-      .filter((rule) => rule.suggested)
+      // One the office would refuse waits for nothing: a sentence rule while such rules are not in force.
+      .filter((rule) => this.sentences.waits(snapshot, rule))
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
     const proposals: Decision[] = snapshot.eventTriggerProposals.flatMap((proposal) => {
       const task = open.find((each) => each.id === proposal.taskId);
@@ -140,12 +192,12 @@ export class Attention {
       ];
     });
     const tools: Decision[] = snapshot.toolProposals
-      .filter((proposal) => ['pending', 'cannot-install'].includes(proposal.state))
+      .filter((proposal) => this.waitingTool(proposal))
       .map((proposal) => ({
         kind: 'tool',
         key: `tool:${proposal.id}`,
         proposal,
-        since: proposal.createdAt,
+        since: proposal.install?.approvedAt ?? proposal.createdAt,
       }));
     return this.newestFirst([
       ...permissions,
@@ -174,7 +226,10 @@ export class Attention {
    * tasks. Proposed rules and tools wait in the bell alone.
    */
   floorDecisions(
-    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals'>,
+    snapshot: Pick<
+      OfficeSnapshot,
+      'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals' | 'sentenceRules'
+    >,
     floorId: string,
   ): readonly Decision[] {
     return this.newestFirst(
@@ -256,9 +311,5 @@ export class Attention {
   /** The one order the bell and the rail list decisions in: the newest first. */
   private newestFirst(decisions: readonly Decision[]): readonly Decision[] {
     return [...decisions].sort((a, b) => b.since.localeCompare(a.since));
-  }
-
-  private words(text: string): string {
-    return text.trim().replace(/\s+/g, ' ');
   }
 }

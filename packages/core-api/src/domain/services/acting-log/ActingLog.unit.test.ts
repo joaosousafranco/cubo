@@ -114,6 +114,38 @@ describe('ActingLog', () => {
     });
   });
 
+  it('keeps how much of a title and a text was cut, on the act and on what it tells you', () => {
+    // Arrange
+    const { log, events } = setup();
+    const action = { task: aTask(), kind: 'commit' as const, level: 'tell' as const };
+
+    // Act
+    log.goneAhead({ ...action, title: 'git push', titleCut: 3, detail: 'why', detailCut: 4 });
+
+    // Assert
+    expect({ act: log.list()[0], notice: events.ofType('notice')[0]?.notice }).toEqual({
+      act: expect.objectContaining({ titleCut: 3, detailCut: 4 }),
+      notice: expect.objectContaining({ actionCut: 3 }),
+    });
+  });
+
+  it('keeps on the act that part of the request was not read', () => {
+    // Arrange
+    const { log } = setup();
+
+    // Act
+    log.goneAhead({
+      task: aTask(),
+      kind: 'commit',
+      level: 'ask',
+      title: 'git push',
+      partlyUnread: true,
+    });
+
+    // Assert
+    expect(log.list()[0]?.partlyUnread).toBe(true);
+  });
+
   it('tells about other actions without logging them, and keeps quiet about an approved plan', () => {
     // Arrange
     const { log, events } = setup();

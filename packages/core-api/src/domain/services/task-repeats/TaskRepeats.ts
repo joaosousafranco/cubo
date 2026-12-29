@@ -4,7 +4,13 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { CHECK_FAILED, CHECK_PASSED, Repeat, type RepeatInput } from '../../models/Repeat';
+import {
+  CHECK_FAILED,
+  CHECK_PASSED,
+  CHECK_REFUSED,
+  Repeat,
+  type RepeatInput,
+} from '../../models/Repeat';
 import { RepeatSkippedFailure } from '../../models/RepeatSkippedFailure';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -308,25 +314,49 @@ export class TaskRepeats {
 
   /**
    * What the office's own look before a round finds, by what starts the round: the files' stamps, whether the floor's
-   * check passes, or what the repeat's check printed. Nothing when there is nothing to look at, or the check could not run.
+   * check passes, or what the repeat's check printed, or why it may not start. Nothing when there is nothing to look at,
+   * or the check could not run.
    */
   private async look(task: Task, cwd: string): Promise<string | undefined> {
     const trigger = task.repeat?.trigger;
     if (trigger?.kind === 'files') return this.stamps.stamps(cwd, trigger.paths);
     if (trigger?.kind === 'app') {
-      const [printed] = await this.apps.step(trigger.appId, trigger.command, task.floorId);
+      const [printed] = await this.apps.step(
+        trigger.appId,
+        trigger.command,
+        task.floorId,
+        undefined,
+        task.agentTypeId,
+      );
       return printed;
     }
     if (trigger?.kind === 'failingCheck') {
-      const rule = this.checkRule(trigger.ruleId);
+      // A rule switched off, or another floor's or agent type's, is not this task's check.
+      const rule = this.rules
+        .forPlace(task)
+        .find((each) => each.id === trigger.ruleId && each.kind === 'check');
       if (!rule) return undefined;
+      const refused = this.refusedCheck(task, rule.text);
+      if (refused) return refused;
       const [, failed] = await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS);
       return failed ? `${CHECK_FAILED}${failed.message}` : CHECK_PASSED;
     }
     const command = task.repeat?.check;
     if (!command) return undefined;
+    const refused = this.refusedCheck(task, command);
+    if (refused) return refused;
     const [printed] = await this.checks.run(command, cwd, CHECK_TIMEOUT_MS);
-    return printed;
+    // A leading NUL marks a refusal (`CHECK_REFUSED`), which what a check prints may not pass for.
+    return printed?.replace(/^\0+/, '');
+  }
+
+  /**
+   * Why a check's command may not start now, if it may not: it names the office's own address, or a limit stops it,
+   * read at every run as the limits are now. What a refusal says is kept as what the check printed, so the task is told once and the checks slow down.
+   */
+  private refusedCheck(task: Task, command: string): string | undefined {
+    const refusal = this.rules.lineRefusal(task, command);
+    return refusal ? `${CHECK_REFUSED}${refusal.explanation}` : undefined;
   }
 
   /** A failing-check trigger whose check is no longer among the floor's rules. */

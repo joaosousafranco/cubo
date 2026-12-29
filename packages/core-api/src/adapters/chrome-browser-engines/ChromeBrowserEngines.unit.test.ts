@@ -8,9 +8,12 @@ import { listeningOffice } from '../../../test/ListeningOffice';
 import type { BrowserFrame } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
+import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
+import { PageNotAnsweringFailure } from '../../domain/models/PageNotAnsweringFailure';
+import { PageSilentFailure } from '../../domain/models/PageSilentFailure';
 import type { BrowserPageEvents } from '../../domain/ports/BrowserEngines';
 import type { MachineAddresses } from '../../domain/ports/MachineAddresses';
-import type { CdpSocket } from '../cdp-connection/CdpConnection';
+import { CALL_LIMIT_MS, type CdpSocket } from '../cdp-connection/CdpConnection';
 import { CdpFields } from '../cdp-fields/CdpFields';
 import { CdpSockets } from '../cdp-sockets/CdpSockets';
 import { ChromeLocations } from '../chrome-locations/ChromeLocations';
@@ -18,7 +21,7 @@ import { type ChromeLaunch, ChromeProcess } from '../chrome-process/ChromeProces
 import { ProfileHolders } from '../chrome-process/ProfileHolders';
 import { NodeProcesses } from '../node-processes/NodeProcesses';
 import { QuietRemover } from '../quiet-remover/QuietRemover';
-import { ChromeBrowserEngines } from './ChromeBrowserEngines';
+import { ChromeBrowserEngines, FOLLOWED_PAGE_MS } from './ChromeBrowserEngines';
 
 type Collaborators = {
   readonly chromePath?: () => string | undefined;
@@ -50,14 +53,15 @@ function enginesWith({
   return new ChromeBrowserEngines(locations, chrome, sockets, remover, new CdpFields(), office);
 }
 
-type Replies = Record<string, Record<string, unknown> | { error: string }>;
+type Scripted = Record<string, unknown> | { error: string };
+type Replies = Record<string, Scripted | ((params: Record<string, unknown>) => Scripted)>;
 
 function fakeChrome(replies: Replies = {}) {
   let targets = 0;
   let sessions = 0;
   const socket = new FakeCdpSocket((call) => {
     const scripted = replies[call.method];
-    if (scripted) return scripted;
+    if (scripted) return typeof scripted === 'function' ? scripted(call.params) : scripted;
     if (call.method === 'Target.getTargets') {
       return {
         targetInfos: [
@@ -150,6 +154,65 @@ describe('ChromeBrowserEngines', () => {
       ['Target.createTarget', 'Target.attachToTarget', 'Page.enable'],
       [{ params: {}, sessionId: 'session-1' }],
     ]);
+  });
+
+  it('keeps the focus in a page once asked to, turning it on one time only', async () => {
+    // Arrange
+    const { socket, page } = await aPage();
+
+    // Act
+    const results = [await page.holdFocus(), await page.holdFocus()];
+
+    // Assert
+    expect([results, onSession(socket, 'Emulation.setFocusEmulationEnabled')]).toEqual([
+      [Ok(undefined), Ok(undefined)],
+      [{ params: { enabled: true }, sessionId: 'session-1' }],
+    ]);
+  });
+
+  it('says why a page could not be given the focus, and tries again when asked', async () => {
+    // Arrange
+    const { socket, page } = await aPage(
+      fakeChrome({ 'Emulation.setFocusEmulationEnabled': { error: 'No room' } }),
+    );
+
+    // Act
+    const results = [await page.holdFocus(), await page.holdFocus()];
+
+    // Assert
+    expect(results).toEqual(Array(2).fill(Fail(new BrowserFailure('No room'))));
+    expect(onSession(socket, 'Emulation.setFocusEmulationEnabled')).toHaveLength(2);
+  });
+
+  const dialog = (socket: FakeCdpSocket, type: string, message: string) =>
+    socket.emit('Page.javascriptDialogOpening', { type, message }, 'session-1');
+
+  it('dismisses each dialog a page opens, and tells of the latest of them once', async () => {
+    // Arrange
+    const { socket, page } = await aPage();
+
+    // Act
+    for (const type of ['alert', 'confirm', 'prompt', 'beforeunload', 'other', 'confirm'])
+      dialog(socket, type, `says ${type}`);
+    socket.emit('Page.javascriptDialogClosed', {}, 'session-1');
+    dialog(socket, 'alert', 'elsewhere');
+    socket.emit('Page.javascriptDialogOpening', { type: 'alert' }, 'session-9');
+    socket.emit('Page.javascriptDialogClosed', {}, 'session-9');
+    const told = page.takeDialogs();
+
+    // Assert
+    expect(told.map(({ kind, message, dismissed }) => `${kind} ${message} ${dismissed}`)).toEqual([
+      'prompt says prompt true',
+      'beforeunload says beforeunload true',
+      'alert says other true',
+      'confirm says confirm true',
+      'alert elsewhere true',
+    ]);
+    expect(page.takeDialogs()).toEqual([]);
+    expect(onSession(socket, 'Page.handleJavaScriptDialog')[0]).toEqual({
+      params: { accept: false },
+      sessionId: 'session-1',
+    });
   });
 
   it.each(['Target.createTarget', 'Target.attachToTarget'])(
@@ -404,6 +467,363 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(value).toEqual(result);
+    });
+
+    /** A browser that makes the office's world, numbered 7, and says so as Chrome does, before it answers. */
+    const withWorld = (
+      replies: Replies = {},
+      context: Record<string, unknown> = {},
+      also: (socket: FakeCdpSocket) => void = () => undefined,
+    ) => {
+      const made = { id: 7, uniqueId: 'office.1', name: 'cubo', ...context };
+      const socket: FakeCdpSocket = fakeChrome({
+        'Runtime.evaluate': { result: { value: 'read' } },
+        ...replies,
+      });
+      const send = socket.send.bind(socket);
+      socket.send = (text) => {
+        const call = JSON.parse(text);
+        if (call.method === 'Page.createIsolatedWorld') {
+          socket.emit(
+            'Runtime.executionContextCreated',
+            { context: { auxData: { type: 'isolated', frameId: 'target-1' }, ...made } },
+            call.sessionId,
+          );
+          also(socket);
+        }
+        send(text);
+      };
+      return socket;
+    };
+
+    it('runs the office’s own script in a world of its own, by the id no other world is ever given', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect([value, onSession(socket, 'Page.createIsolatedWorld')]).toEqual([
+        ['read', undefined],
+        [{ params: { frameId: 'target-1', worldName: 'cubo' }, sessionId: 'session-1' }],
+      ]);
+      expect(onSession(socket, 'Runtime.evaluate')).toEqual([
+        {
+          params: {
+            expression: 'document.title',
+            returnByValue: true,
+            awaitPromise: true,
+            uniqueContextId: 'office.1',
+          },
+          sessionId: 'session-1',
+        },
+      ]);
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['the page’s own', { name: '', auxData: { type: 'default', frameId: 'target-1' } }],
+      ['another frame’s', { auxData: { type: 'isolated', frameId: 'child' } }],
+      ['of another name', { name: 'other' }],
+      ['not isolated', { auxData: { type: 'default', frameId: 'target-1' } }],
+    ])('runs nothing in a world that is %s', async (_case, context) => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } }, context);
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect([value, onSession(socket, 'Runtime.evaluate')]).toEqual([
+        [undefined, new BrowserFailure('The page changed while it was read.')],
+        [],
+      ]);
+    });
+
+    const LOOK = [
+      'Runtime.discardConsoleEntries',
+      'Runtime.enable',
+      'Page.createIsolatedWorld',
+      'Runtime.disable',
+    ];
+
+    it('hears of worlds only while it looks for its own, with none of the page’s logs', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+      const before = socket.sent.length;
+
+      // Act
+      await page.inspect('document.title');
+
+      // Assert
+      expect(socket.methods().slice(before)).toEqual([...LOOK, 'Runtime.evaluate']);
+    });
+
+    it('looks for its world once at a time, so one read never stops another hearing of it', async () => {
+      // Arrange
+      const socket = withWorld({ 'Page.createIsolatedWorld': { executionContextId: 7 } });
+      const { page } = await aPage(socket);
+      const before = socket.sent.length;
+
+      // Act
+      const values = await Promise.all([page.inspect('1'), page.inspect('2')]);
+
+      // Assert
+      const looks = socket
+        .methods()
+        .slice(before)
+        .filter((method) => method !== 'Runtime.evaluate');
+      expect([values, looks]).toEqual([
+        [
+          ['read', undefined],
+          ['read', undefined],
+        ],
+        [...LOOK, ...LOOK],
+      ]);
+    });
+
+    it('gives a page that does not answer its time once, not for each call of a look', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const socket = new FakeCdpSocket((call) => {
+        if (call.method.startsWith('Runtime.')) return undefined;
+        if (call.method === 'Target.createTarget') return { targetId: 'target-1' };
+        return call.method === 'Target.attachToTarget' ? { sessionId: 'session-1' } : {};
+      });
+      const { page } = await aPage(socket);
+      const looking = page.inspect('1');
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CALL_LIMIT_MS);
+
+      // Assert
+      expect(await looking).toEqual(Fail(new PageNotAnsweringFailure()));
+      vi.useRealTimers();
+    });
+
+    it('stops hearing of worlds when it cannot start to', async () => {
+      // Arrange
+      const socket = withWorld({ 'Runtime.enable': { error: 'Detached' } });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect([value, socket.methods().at(-1)]).toEqual([
+        [undefined, new BrowserFailure('Detached')],
+        'Runtime.disable',
+      ]);
+    });
+
+    it('forgets its worlds once the page is left', async () => {
+      // Arrange
+      const socket = withWorld(
+        { 'Page.createIsolatedWorld': { executionContextId: 7 } },
+        {},
+        (chrome) => chrome.emit('Runtime.executionContextsCleared', {}, 'session-1'),
+      );
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect(value).toEqual([undefined, new BrowserFailure('The page changed while it was read.')]);
+    });
+
+    it.each<[string, Replies, string]>([
+      ['no world can be made', { 'Page.createIsolatedWorld': { error: 'No frame' } }, 'No frame'],
+      ['the script fails in it', { 'Runtime.evaluate': { error: 'Context gone' } }, 'Context gone'],
+    ])('says why it could not read the page: %s', async (_case, replies, message) => {
+      // Arrange
+      const socket = withWorld({
+        'Page.createIsolatedWorld': { executionContextId: 7 },
+        ...replies,
+      });
+      const { page } = await aPage(socket);
+
+      // Act
+      const value = await page.inspect('document.title');
+
+      // Assert
+      expect(value).toEqual([undefined, new BrowserFailure(message)]);
+    });
+
+    /** What a fake page holds at a point: what each node is, and the slot that shows each, by the node's number. */
+    type Holds = {
+      readonly kinds?: Readonly<Record<string, string>>;
+      readonly slots?: Readonly<Record<string, number>>;
+    };
+
+    /** A browser whose point holds node 7, with node 8 drawn inside it. */
+    const lookingAt = ({ kinds = {}, slots = {} }: Holds = {}, replies: Replies = {}) =>
+      withWorld({
+        'Page.createIsolatedWorld': { executionContextId: 7 },
+        'DOM.getNodeForLocation': (params) => ({
+          backendNodeId: params.includeUserAgentShadowDOM ? 8 : 7,
+          frameId: 'target-1',
+        }),
+        'DOM.resolveNode': (params) => ({ object: { objectId: `${params.backendNodeId}` } }),
+        'Runtime.callFunctionOn': (params) =>
+          params.returnByValue
+            ? { result: { value: kinds[`${params.objectId}`] ?? 'seen' } }
+            : { result: { objectId: `chain-${params.objectId}` } },
+        'Runtime.getProperties': (params) => ({
+          result: [
+            { name: '0', value: { objectId: `${params.objectId}`.slice('chain-'.length) } },
+            { name: 'length', value: { value: 1 } },
+          ],
+        }),
+        'DOM.describeNode': (params) => {
+          const slot = slots[`${params.objectId}`];
+          return { node: slot ? { assignedSlot: { backendNodeId: slot } } : {} };
+        },
+        ...replies,
+      });
+
+    it.each<[string, Holds, Replies, unknown]>([
+      ['a node the office’s world reads whole', {}, {}, Ok('seen')],
+      ['a node a closed root keeps', { kinds: { 7: 'closed' } }, {}, Ok('closed')],
+      ['a frame', { kinds: { 7: 'frame' } }, {}, Ok('frame')],
+      [
+        'a node of another frame’s page',
+        {},
+        { 'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'inner' } },
+        Ok('frame'),
+      ],
+      ['a node that cannot be looked at', {}, { 'DOM.resolveNode': { error: 'No' } }, Ok('closed')],
+      [
+        'a node that answers nothing',
+        {},
+        { 'Runtime.callFunctionOn': { error: 'Gone' } },
+        Ok('closed'),
+      ],
+      [
+        'a node shown through a slot a closed root keeps',
+        { slots: { 7: 9 }, kinds: { 9: 'closed' } },
+        {},
+        Ok('closed'),
+      ],
+      ['a node shown through an open root’s slot', { slots: { 7: 9 } }, {}, Ok('seen')],
+      [
+        'a node with a closed root of its own',
+        {},
+        { 'DOM.describeNode': { node: { shadowRoots: [{ shadowRootType: 'closed' }] } } },
+        Ok('closed'),
+      ],
+      [
+        'a node with an open root or one of Chrome’s own',
+        {},
+        {
+          'DOM.describeNode': {
+            node: { shadowRoots: [{ shadowRootType: 'open' }, { shadowRootType: 'user-agent' }] },
+          },
+        },
+        Ok('seen'),
+      ],
+      [
+        'a node shown through an open slot that a closed one shows',
+        { slots: { 7: 9, 9: 11 }, kinds: { 11: 'closed' } },
+        {},
+        Ok('closed'),
+      ],
+      [
+        'a node with nothing to look through',
+        {},
+        { 'Runtime.getProperties': { error: 'Gone' } },
+        Ok('closed'),
+      ],
+      [
+        'a node whose holders cannot be asked for',
+        {},
+        {
+          'Runtime.callFunctionOn': (params) =>
+            params.returnByValue ? { result: { value: 'seen' } } : { error: 'Gone' },
+          // As Chrome answers when asked for the properties of no object.
+          'Runtime.getProperties': { error: 'No object' },
+        },
+        Ok('closed'),
+      ],
+      [
+        'a drawing whose inside cannot be found',
+        { kinds: { 7: 'use', 0: '' } },
+        {
+          'DOM.getNodeForLocation': (params) =>
+            params.includeUserAgentShadowDOM
+              ? { error: 'Gone' }
+              : { backendNodeId: 7, frameId: 'target-1' },
+          'DOM.resolveNode': (params) =>
+            params.backendNodeId ? { object: { objectId: '7' } } : { error: 'No node' },
+        },
+        Ok('closed'),
+      ],
+      [
+        'a node that cannot be described',
+        {},
+        { 'DOM.describeNode': { error: 'Gone' } },
+        Ok('closed'),
+      ],
+      ['a drawing that draws a link', { kinds: { 7: 'use', 8: 'link' } }, {}, Ok('closed')],
+      ['a drawing that draws none', { kinds: { 7: 'use', 8: 'none' } }, {}, Ok('seen')],
+      ['a drawing that cannot be looked into', { kinds: { 7: 'use', 8: '' } }, {}, Ok('closed')],
+      [
+        'no node',
+        {},
+        { 'DOM.getNodeForLocation': { error: 'No node found at given location' } },
+        Ok('nothing'),
+      ],
+      [
+        'a page that cannot be asked',
+        {},
+        { 'DOM.getNodeForLocation': { error: 'Target closed' } },
+        Fail(new BrowserFailure('Target closed')),
+      ],
+    ])('says, of the point in the page, %s', async (_case, holds, replies, expected) => {
+      // Arrange
+      const { page } = await aPage(lookingAt(holds, replies));
+
+      // Act
+      const beneath = await page.beneath(200, 20);
+
+      // Assert
+      expect(beneath).toEqual(expected);
+    });
+
+    it('says why it could not look: no world can be made to look from', async () => {
+      // Arrange
+      const { page } = await aPage(
+        lookingAt({}, { 'Page.createIsolatedWorld': { error: 'No world' } }),
+      );
+
+      // Act
+      const beneath = await page.beneath(200, 20);
+
+      // Assert
+      expect(beneath).toEqual(Fail(new BrowserFailure('No world')));
+    });
+
+    it('asks for the node at the point, in whole pixels, and lets go of all it took', async () => {
+      // Arrange
+      const socket = lookingAt();
+      const { page } = await aPage(socket);
+
+      // Act
+      await page.beneath(50.4, 119.6);
+
+      // Assert
+      expect([
+        onSession(socket, 'DOM.getNodeForLocation')[0]?.params,
+        onSession(socket, 'DOM.resolveNode')[0]?.params,
+        onSession(socket, 'Runtime.releaseObjectGroup')[0]?.params,
+      ]).toEqual([
+        { x: 50, y: 120, includeUserAgentShadowDOM: false, ignorePointerEventsNone: false },
+        { backendNodeId: 7, executionContextId: 7, objectGroup: 'cubo-beneath-1' },
+        { objectGroup: 'cubo-beneath-1' },
+      ]);
     });
 
     it.each([
@@ -1034,6 +1454,115 @@ describe('ChromeBrowserEngines', () => {
       });
     });
 
+    it('leaves where the focus is in the pages of a browser it only follows', async () => {
+      // Arrange
+      const { engine, socket } = await following();
+      const [page] = await engine!.newPage('http://x/');
+
+      // Act
+      const held = await page?.holdFocus();
+
+      // Assert
+      expect([held, socket.methods()]).toEqual([
+        Ok(undefined),
+        expect.not.arrayContaining(['Emulation.setFocusEmulationEnabled']),
+      ]);
+    });
+
+    it('answers no dialog in a browser it only follows, and fails what waits behind one', async () => {
+      // Arrange: the page's script is never answered, as when a dialog holds it.
+      const socket = new FakeCdpSocket((call) => {
+        if (call.method === 'Runtime.evaluate') return undefined;
+        if (call.method === 'Target.createTarget') return { targetId: 'mine' };
+        return call.method === 'Target.attachToTarget' ? { sessionId: 'session-1' } : {};
+      });
+      const { engine } = await following(socket);
+      const [page] = await engine!.newPage('http://x/');
+      const waiting = page!.evaluate('confirm("Delete?")');
+
+      // Act
+      socket.emit(
+        'Page.javascriptDialogOpening',
+        { type: 'confirm', message: 'Delete?' },
+        'session-1',
+      );
+      const results = [await waiting, await page!.reload(), await page!.inspect('1')];
+      const open = [page!.takeDialogs(), page!.takeDialogs()];
+      socket.emit('Page.javascriptDialogClosed', {}, 'session-1');
+      const after = [page!.takeDialogs(), await page!.reload()];
+
+      // Assert
+      const held = Fail(new PageHeldByDialogFailure());
+      const sent = Fail(new PageHeldByDialogFailure('call'));
+      const shown = [{ kind: 'confirm', message: 'Delete?', dismissed: false }];
+      expect([results, open, after]).toEqual([
+        [sent, held, held],
+        [shown, shown],
+        [[], Ok(undefined)],
+      ]);
+      expect(socket.methods()).not.toContain('Page.handleJavaScriptDialog');
+      expect(socket.methods().filter((method) => method === 'Runtime.disable')).toHaveLength(1);
+    });
+
+    /** A followed page whose calls of one method are never answered, until the test answers them. */
+    async function silent(method: string) {
+      const socket = new FakeCdpSocket((call) => {
+        if (call.method === method) return undefined;
+        if (call.method === 'Target.createTarget') return { targetId: 'mine' };
+        return call.method === 'Target.attachToTarget' ? { sessionId: 'session-1' } : {};
+      });
+      const { engine } = await following(socket);
+      return { engine: engine!, socket };
+    }
+
+    it('says an input was sent when a dialog opens before it is answered', async () => {
+      // Arrange
+      const { engine, socket } = await silent('Input.dispatchMouseEvent');
+      const [page] = await engine.newPage('http://x/');
+      const clicking = page!.input({
+        kind: 'mouse',
+        type: 'mouseReleased',
+        x: 1,
+        y: 1,
+        button: 'left',
+        clickCount: 1,
+        modifiers: 0,
+      });
+
+      // Act
+      socket.emit('Page.javascriptDialogOpening', { type: 'confirm' }, 'session-1');
+
+      // Assert
+      expect(await clicking).toEqual(Fail(new PageHeldByDialogFailure('input')));
+    });
+
+    it('takes a page that does not answer as it is followed for one a dialog may hold, until it answers', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const { engine, socket } = await silent('Page.enable');
+      const opening = engine.newPage('http://x/');
+
+      // Act
+      await vi.advanceTimersByTimeAsync(FOLLOWED_PAGE_MS - 1);
+      let opened = false;
+      void opening.then(() => {
+        opened = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const early = opened;
+      await vi.advanceTimersByTimeAsync(1);
+      const [page] = await opening;
+      const held = await page!.reload();
+      const enable = socket.sent.find((call) => call.method === 'Page.enable');
+      socket.raw(JSON.stringify({ id: enable!.id, result: {} }));
+      await vi.advanceTimersByTimeAsync(0);
+      const after = await page!.reload();
+
+      // Assert
+      expect([early, held, after]).toEqual([false, Fail(new PageSilentFailure()), Ok(undefined)]);
+      vi.useRealTimers();
+    });
+
     it('leaves a browser it only follows unguarded: it is not the office’s to hold back', async () => {
       // Arrange
       const { socket } = await following();
@@ -1052,7 +1581,7 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(
-        socket.methods().filter((method) => /^(Fetch|Runtime)\.|AutoAttach/.test(method)),
+        socket.methods().filter((method) => /^Fetch\.|runIfWaiting|AutoAttach/.test(method)),
       ).toEqual([]);
     });
 

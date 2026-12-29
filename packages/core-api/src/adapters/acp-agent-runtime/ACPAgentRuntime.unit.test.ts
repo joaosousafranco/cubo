@@ -12,8 +12,9 @@ import type { Harness } from '../../domain/models/Harness';
 import { HarnessAuthenticationFailure } from '../../domain/models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailableFailure';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
+import type { ReviewInput } from '../../domain/models/ReviewInput';
 import { SkillFiles } from '../../domain/models/SkillFiles';
-import type { PermissionRequest } from '../../domain/models/Task';
+import type { AgentPermissionRequest, PermissionRequest } from '../../domain/models/Task';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
 import { TerminalNotFoundFailure } from '../../domain/models/TerminalNotFoundFailure';
 import { ToollessRefusedFailure } from '../../domain/models/ToollessRefusedFailure';
@@ -341,6 +342,134 @@ describe('ACPAgentRuntime', () => {
       expect(messages(recorder)).toEqual(['Tests pass.']);
     });
 
+    it('hands over the full text of a permission request beside it, never on it', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const requests: object[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (permission, reviewInput) => {
+            requests.push(permission);
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: permission' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Run tests' }]);
+      expect(requests).not.toContainEqual(expect.objectContaining({ input: expect.anything() }));
+    });
+
+    it('hands over both the command words and the full text of a command request', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const requests: object[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (permission, reviewInput) => {
+            requests.push(permission);
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: command-permission' }]);
+
+      // Assert
+      expect(requests).toEqual([expect.objectContaining({ command: 'git push' })]);
+      expect(reviewInputs).toEqual([{ title: 'Publish', input: { command: 'git push' } }]);
+    });
+
+    it('reads the change from the call’s earlier report when the request leaves it out', async () => {
+      // Arrange
+      const cards: string[] = [];
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (permission, reviewInput) => {
+            cards.push(permission.title);
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: bare-permission' }]);
+
+      // Assert
+      expect(cards).toEqual(['Edit files']);
+      expect(reviewInputs).toEqual([
+        {
+          title: 'Edit files',
+          content: [{ type: 'diff', path: '/work/a.ts', oldText: 'a', newText: 'b' }],
+        },
+      ]);
+    });
+
+    it('says that a change reported earlier was too long to keep', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const asked: AgentPermissionRequest[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (permission, reviewInput) => {
+            asked.push(permission);
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: long-permission' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Edit files', tooLong: true }]);
+      expect(asked).toMatchObject([{ title: 'Edit files', partlyUnread: true }]);
+    });
+
+    it('lets go of what was reported once the turn ends', async () => {
+      // Arrange
+      const reviewInputs: (ReviewInput | undefined)[] = [];
+      const { sessionRequest } = request(fakeHarness());
+      const [session] = await newRuntime().openSession({
+        ...sessionRequest,
+        listener: {
+          ...sessionRequest.listener,
+          onPermission: async (_permission, reviewInput) => {
+            reviewInputs.push(reviewInput);
+            return { outcome: 'cancelled' };
+          },
+        },
+      });
+      await session!.prompt([{ type: 'text', text: 'fake: report-change' }]);
+
+      // Act
+      await session!.prompt([{ type: 'text', text: 'fake: ask-about-change' }]);
+
+      // Assert
+      expect(reviewInputs).toEqual([{ title: 'Permission requested' }]);
+    });
+
     it('asks the office an agent’s question with options and sends the pick back as the answer', async () => {
       const { session, recorder } = await opened(
         newRuntime(),
@@ -444,7 +573,16 @@ describe('ACPAgentRuntime', () => {
           calls: [
             [
               'create',
-              { command: 'npm', args: ['run', 'build'], env: { CI: '1' }, outputByteLimit: 1000 },
+              {
+                command: 'npm',
+                args: ['run', 'build'],
+                env: { CI: '1' },
+                words: {
+                  command: 'npm',
+                  commandContext: ['npm run build', '["run","build"]'],
+                },
+                outputByteLimit: 1000,
+              },
             ],
             ['kill', 'tab-1'],
             ['wait', 'tab-1'],

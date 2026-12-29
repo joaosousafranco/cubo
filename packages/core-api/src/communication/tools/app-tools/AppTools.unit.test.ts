@@ -99,6 +99,30 @@ describe('AppTools', () => {
     ]);
   });
 
+  it('starts nothing when a limit of the floor or of the caller’s agent type denies the command', async () => {
+    // Arrange
+    const { built, run } = await setup();
+    await built.rules.add({
+      kind: 'limit',
+      limitOn: 'command',
+      title: 'No notes',
+      text: 'run notes',
+      agentTypeId: built.journal.get('task-1')!.agentTypeId,
+    });
+
+    // Act
+    const reply = await run.call({ taskId: 'task-1' }, { app: 'notes', command: 'refresh' });
+
+    // Assert
+    expect({ reply, calls: built.appCommands.calls }).toEqual({
+      reply: {
+        text: 'The office refused this, not the user: the limit “No notes” stops it. Do not try to get around it.',
+        isError: true,
+      },
+      calls: [],
+    });
+  });
+
   it('gives the command the input a person passes, and refuses one with a control character', async () => {
     // Arrange
     const { built, run } = await setup();

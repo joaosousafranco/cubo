@@ -1,5 +1,7 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
+import { PERSON_RUN_MARK } from '@cubo/contract/kernel/Apps';
 import { Autonomy } from '@cubo/contract/kernel/Autonomy';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import {
   AppWindow,
@@ -59,6 +61,8 @@ export type PaletteCommand = {
   readonly label: string;
   readonly icon: LucideIcon;
   readonly run: () => void;
+  /** The command line it starts, for an app's command: shown, and asked about once more, before it runs. */
+  readonly line?: string;
 };
 
 /** What the palette lists: an entry it found, or the task the search would start on a floor. */
@@ -79,6 +83,8 @@ export type PaletteAction = {
   readonly run: () => void;
   /** It changes something that is hard to undo, so Enter asks once more. */
   readonly confirm?: boolean;
+  /** The command line it starts, shown in full while it asks. */
+  readonly line?: string | undefined;
   /** The palette stays open after it, as for pinning. */
   readonly stay?: boolean;
 };
@@ -90,7 +96,7 @@ export type Actions = readonly [PaletteAction, ...PaletteAction[]];
 export type ItemView = {
   readonly icon: LucideIcon;
   readonly title: string;
-  readonly detail?: string;
+  readonly detail?: string | undefined;
 };
 
 const ACTIVE = new Set(['queued', 'starting', 'working', 'waiting']);
@@ -109,6 +115,7 @@ function useCommands(
   chooseTheme: (theme: Theme) => void,
 ): PaletteCommand[] {
   const floorApps = useInjection(Apps);
+  const texts = useInjection(WrittenOutTexts);
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { openDialog } = useDialogs();
@@ -129,12 +136,17 @@ function useCommands(
           .map((command) => ({
             id: `app-${app.id}-${command.name}`,
             icon: Play,
-            label: t('palette.command.runApp', { title: app.title, command: command.title }),
+            label: t('palette.command.runApp', {
+              title: texts.writtenOut(app.title),
+              command: texts.writtenOut(command.title),
+            }),
+            line: texts.writtenOut(command.run),
             run: () =>
               void runCommand('apps.run', {
                 appId: app.id,
                 command: command.name,
                 floorId: floor.id,
+                mark: PERSON_RUN_MARK,
               }),
           })),
       ])
@@ -279,6 +291,7 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
   const selectors = useInjection(OfficeSelectors);
   const floorLeads = useInjection(FloorLeads);
   const repeats = useInjection(Repeats);
+  const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const navigate = useNavigate();
@@ -300,7 +313,7 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
   const view = (item: PaletteItem): ItemView => {
     switch (item.kind) {
       case 'command':
-        return { icon: item.command.icon, title: item.text };
+        return { icon: item.command.icon, title: item.text, detail: item.command.line };
       case 'task':
         return {
           icon: ClipboardList,
@@ -346,7 +359,7 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
       case 'rule':
         return {
           icon: ScrollText,
-          title: item.text,
+          title: texts.writtenOut(item.text),
           detail: t(`palette.ruleKind.${item.rule.kind}`),
         };
       case 'file':
@@ -376,15 +389,19 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
 
   const ownActions = (item: PaletteItem): Actions => {
     switch (item.kind) {
-      case 'command':
+      case 'command': {
+        const { line } = item.command;
         return [
           {
             id: 'run',
             label: t('palette.action.run'),
             icon: item.command.icon,
             run: item.command.run,
+            confirm: line !== undefined,
+            line,
           },
         ];
+      }
       case 'task': {
         const { task } = item;
         return [

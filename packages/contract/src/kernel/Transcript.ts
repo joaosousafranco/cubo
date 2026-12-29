@@ -74,10 +74,16 @@ export type TranscriptEntry =
       readonly kind: 'permission';
       readonly id: string;
       readonly title: string;
+      /** How many more characters the whole title has than the one here. */
+      readonly titleCut?: number;
       readonly outcome: PermissionOutcome;
       readonly optionName?: string;
+      /** It was a question of the agent's: the option's name is the answer itself. */
+      readonly question?: boolean;
       /** The limit the office refused it under. */
       readonly rule?: string;
+      /** The sentence of the rule the check named, where `rule` says something else. */
+      readonly reviewRule?: string;
       /** Who answered the question for the user: the floor director's name. */
       readonly answeredBy?: string;
       /** The rule reviewer's check of the request, when it had one. */

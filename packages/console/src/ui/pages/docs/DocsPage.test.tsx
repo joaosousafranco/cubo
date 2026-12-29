@@ -1,13 +1,23 @@
 import { act, screen, within } from '@testing-library/react';
 
+import { aSnapshot } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
 import { DOCS_MEDIA_URL } from './DocsCatalogue';
 import { DocsPage } from './DocsPage';
 
-function renderDocs(route = '/docs') {
-  return renderWithOffice(<DocsPage />, { route, path: '/docs' });
+function renderDocs(route = '/docs', overrides: Parameters<typeof aSnapshot>[0] = {}) {
+  return renderWithOffice(<DocsPage />, {
+    route,
+    path: '/docs',
+    snapshot: aSnapshot(overrides),
+  });
 }
+
+const RULE_QUESTIONS = {
+  en: [/^How do I write a rule in my own words/, /^What does the rule reviewer see and decide/],
+  pt: [/^Como escrevo uma regra nas minhas palavras/, /^O que vê e decide o revisor de regras/],
+};
 
 describe('DocsPage', () => {
   describe('Render', () => {
@@ -190,6 +200,55 @@ describe('DocsPage', () => {
       expect(player.tagName).toBe('VIDEO');
       expect(player).toHaveAttribute('src', `${DOCS_MEDIA_URL}/cubo-review-en.mp4`);
       expect(player).not.toHaveAttribute('autoplay');
+    });
+
+    it.each([
+      ['en', RULE_QUESTIONS.en],
+      ['pt-PT', RULE_QUESTIONS.pt],
+    ])(
+      'answers about rules in your own words when they are in force, in %s',
+      async (language, questions) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+
+        // Act
+        renderDocs('/docs', { sentenceRules: true });
+
+        // Assert
+        for (const name of questions) expect(screen.getByRole('button', { name })).toBeVisible();
+      },
+    );
+
+    it('opens the rule reviewer question a link names', () => {
+      // Act
+      renderDocs('/docs#library-reviewer', { sentenceRules: true });
+
+      // Assert
+      expect(screen.getByRole('button', { name: RULE_QUESTIONS.en[1] })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      expect(screen.getByText(/Hard limits come first/)).toBeVisible();
+    });
+
+    it('leaves out the questions about rules in your own words while they are not in force', () => {
+      // Act
+      renderDocs('/docs#library-reviewer');
+
+      // Assert
+      for (const name of RULE_QUESTIONS.en)
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    });
+
+    it('does not find them by searching while they are not in force', async () => {
+      // Arrange
+      const { user } = renderDocs();
+
+      // Act
+      await user.type(screen.getByRole('searchbox'), 'rule reviewer');
+
+      // Assert
+      expect(screen.getByText('Nothing matches “rule reviewer”.')).toBeInTheDocument();
     });
 
     it('ignores a link to something that is not on the page', () => {

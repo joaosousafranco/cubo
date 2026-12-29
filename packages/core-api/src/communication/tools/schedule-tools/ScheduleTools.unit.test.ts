@@ -26,13 +26,19 @@ const SOURCE = {
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
-async function setup(tasks: Task[] = [aTask({ status: 'idle' })], allow = true, limit?: string) {
+async function setup(
+  tasks: Task[] = [aTask({ status: 'idle' })],
+  allow = true,
+  limit?: string,
+  unasked?: string,
+) {
   const office = testOffice({ tasks });
   await office.tasksService.recover();
   const approvals: { taskId: string; title: string; detail: string }[] = [];
   const access = mock<TaskTerminalAccess>({
     decide: async (taskId: string, title: string, detail: string) => {
       approvals.push({ taskId, title, detail });
+      if (unasked) return { allowed: false, unasked };
       return limit ? { allowed: false, limit } : { allowed: allow };
     },
   });
@@ -92,6 +98,20 @@ describe('ScheduleTools', () => {
         },
       ],
     });
+  });
+
+  it('says why nobody was asked about a check', async () => {
+    // Arrange
+    const { repeat } = await setup(undefined, false, undefined, 'Too many already wait.');
+
+    // Act
+    const reply = await repeat.call(
+      { taskId: 'task-1' },
+      { instruction: 'Review PR 42', everySeconds: 300, check: 'gh pr view 42' },
+    );
+
+    // Assert
+    expect(reply).toEqual({ text: 'Not scheduled: Too many already wait.', isError: true });
   });
 
   it('says a limit refused a check, not the user', async () => {

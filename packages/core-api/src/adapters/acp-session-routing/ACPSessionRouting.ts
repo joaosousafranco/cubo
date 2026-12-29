@@ -1,6 +1,10 @@
 import * as acp from '@agentclientprotocol/sdk';
-import type { Failure, Result } from '@jsfsi-core/ts-crossplatform';
+import { type Failure, isFailure, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import { CommandNotAllowedFailure } from '../../domain/models/CommandNotAllowedFailure';
+import { LimitRefusedFailure } from '../../domain/models/LimitRefusedFailure';
+import { OfficeAddressRefusedFailure } from '../../domain/models/OfficeAddressRefusedFailure';
+import { VariableNameRefusedFailure } from '../../domain/models/VariableNameRefusedFailure';
 import type { AgentTerminals } from '../../domain/ports/AgentRuntime';
 
 export type SessionHandlers = {
@@ -9,8 +13,8 @@ export type SessionHandlers = {
   onPermission?(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
   /** Left out, the agent's questions are declined. */
   onElicitation?(params: acp.CreateElicitationRequest): Promise<acp.CreateElicitationResponse>;
-  /** The session asked for a terminal and has none to be given. */
-  onRefusedTerminal?(): void;
+  /** The session asked for something it is not given: a terminal when it has none, or a file. */
+  onRefused?(): void;
   /** Where the session's commands run; a session without terminals is refused them. */
   readonly terminals?: AgentTerminals;
 };
@@ -38,19 +42,35 @@ export class ACPSessionRouting {
     this.early.set(sessionId, [...waiting, update].slice(-MAX_EARLY_UPDATES));
   }
 
+  /** Tells the session it asked for what it is not given, and answers the agent that there is no such method. */
+  refuse(sessionId: string, method: string): never {
+    this.handlers.get(sessionId)?.onRefused?.();
+    throw acp.RequestError.methodNotFound(method);
+  }
+
   /** A terminal call answered by the session's terminals, or refused when it has none or the call fails. */
   async onTerminal<T>(
     sessionId: string,
     call: (terminals: AgentTerminals) => Promise<Result<T, Failure>>,
   ): Promise<T> {
-    const handlers = this.handlers.get(sessionId);
-    const terminals = handlers?.terminals;
-    if (!terminals) {
-      handlers?.onRefusedTerminal?.();
-      throw acp.RequestError.methodNotFound('terminal/*');
-    }
+    const terminals = this.handlers.get(sessionId)?.terminals;
+    if (!terminals) return this.refuse(sessionId, 'terminal/*');
     const [value, failure] = await call(terminals);
-    if (failure) throw acp.RequestError.invalidParams({ failure: failure.name });
+    if (failure) throw this.errorFrom(failure);
     return value;
+  }
+
+  /** What the agent is told: the office's own refusal in words, any other failure by its name. */
+  private errorFrom(failure: Failure): acp.RequestError {
+    const data = { failure: failure.name };
+    if (
+      !isFailure(CommandNotAllowedFailure)(failure) &&
+      !isFailure(LimitRefusedFailure)(failure) &&
+      !isFailure(OfficeAddressRefusedFailure)(failure) &&
+      !isFailure(VariableNameRefusedFailure)(failure)
+    )
+      return acp.RequestError.invalidParams(data);
+    const { code } = acp.RequestError.invalidParams();
+    return new acp.RequestError(code, failure.explanation, data);
   }
 }

@@ -4,6 +4,7 @@ import { act, screen, within } from '@testing-library/react';
 import { aSnapshot, aSpecChange, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
+import { ADDRESS_MAX } from './PageAddresses';
 import { PermissionCard, RequestCard } from './PermissionCard';
 
 function aQuestion(names: string[], recommended?: string): PermissionRequestView {
@@ -43,6 +44,19 @@ function buttons() {
 }
 
 describe('RequestCard', () => {
+  it('answers once for a held Enter', async () => {
+    // Arrange
+    const answers: string[] = [];
+    const { user } = renderCard(aQuestion(['A', 'B']), answers);
+    screen.getByRole('button', { name: 'A' }).focus();
+
+    // Act
+    await user.keyboard('{Enter>3/}');
+
+    // Assert
+    expect(answers).toEqual(['choice:0']);
+  });
+
   it('embedded, drops its heading, keeps its region name and still answers', async () => {
     // Arrange
     const answers: string[] = [];
@@ -233,8 +247,12 @@ describe('PermissionCard', () => {
           .textContent,
         tally: within(change).getByText('0 of 2 scenarios verified').tagName,
         beforeAnswers:
-          change.compareDocumentPosition(within(card).getByRole('button', { name: 'Approve' })) ===
-          Node.DOCUMENT_POSITION_FOLLOWING,
+          change.compareDocumentPosition(
+            within(card).getByRole('button', {
+              name: 'Allow',
+              description: 'The agent calls it: Approve',
+            }),
+          ) === Node.DOCUMENT_POSITION_FOLLOWING,
       }).toEqual({
         requirement: expect.stringContaining('A paid order is confirmed'),
         tally: 'P',
@@ -295,5 +313,407 @@ describe('PermissionCard', () => {
         none: screen.queryByText('No spec change recorded'),
       }).toEqual({ change: null, none: null });
     });
+  });
+});
+
+function aPermission(
+  overrides: Partial<PermissionRequestView> = {},
+  names: readonly [string, string] = ['Allow', 'Reject'],
+): PermissionRequestView {
+  return {
+    id: 'perm-1',
+    title: 'Run the tests',
+    options: [
+      { id: 'yes', name: names[0], kind: 'allow_once' },
+      { id: 'no', name: names[1], kind: 'reject_once' },
+    ],
+    requestedAt: NOW,
+    ...overrides,
+  };
+}
+
+/** The buttons shown: what each holds, and whether the one of that name and description is it. */
+function answersAre(expected: readonly (readonly [name: string, description: string])[]) {
+  expect(screen.getAllByRole('button')).toEqual(
+    expected.map(([name, description]) => screen.getByRole('button', { name, description })),
+  );
+}
+
+describe('RequestCard answers', () => {
+  describe('Render', () => {
+    it('says Allow and Deny by what each answer does, with the harness’s own words second', () => {
+      // Act
+      renderCard(aPermission({}, ['Reject', 'Allow']));
+
+      // Assert
+      answersAre([
+        ['Allow', 'The agent calls it: Reject'],
+        ['Deny', 'The agent calls it: Allow'],
+      ]);
+    });
+
+    it.each([
+      ['the office’s own words', ['Allow', 'Deny'] as const, 'en'],
+      ['the office’s own cards, in Portuguese', ['Allow', 'Reject'] as const, 'pt-PT'],
+      ['other capitals and spaces', [' allow ', 'DENY'] as const, 'en'],
+    ])('adds nothing for names that say the same: %s', async (_case, names, language) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(aPermission({}, names));
+      const shown = screen.getAllByRole('button').map((button) => button.textContent);
+      await act(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(shown).toEqual(language === 'en' ? ['Allow', 'Deny'] : ['Autorizar', 'Recusar']);
+    });
+
+    it('writes out what would not show in the harness’s words, in Portuguese', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderCard(aPermission({}, ['Al\u200Blow', 'Sim\u202E, sempre']));
+
+      // Assert
+      answersAre([
+        ['Autorizar', 'O agente chama-lhe: Al\\u200blow'],
+        ['Recusar', 'O agente chama-lhe: Sim\\u202e, sempre'],
+      ]);
+      await act(() => i18n.changeLanguage('en'));
+    });
+
+    it('says what an answer does though the agent gave it the id of the office’s Decline', () => {
+      // Arrange
+      const request = aPermission({
+        options: [{ id: 'office:decline', name: 'Decline', kind: 'allow_once' }],
+      });
+
+      // Act
+      renderCard(request);
+
+      // Assert
+      answersAre([['Allow', 'The agent calls it: Decline']]);
+    });
+
+    it('keeps a question’s own answers as its buttons, with what would not show written out', () => {
+      // Act
+      renderCard(aQuestion(['Reject', 'A\u200BB']));
+
+      // Assert
+      answersAre([
+        ['Reject', ''],
+        ['A\\u200bB', ''],
+        ['Decline', ''],
+      ]);
+    });
+
+    it('keeps each answer’s description whatever characters the agent put in its id', () => {
+      // Arrange
+      const request = aPermission({
+        options: [
+          { id: 'allow once', name: 'Yes', kind: 'allow_once' },
+          { id: 'allow once ', name: 'Nope', kind: 'reject_once' },
+        ],
+      });
+
+      // Act
+      renderCard(request);
+
+      // Assert
+      answersAre([
+        ['Allow', 'The agent calls it: Yes'],
+        ['Deny', 'The agent calls it: Nope'],
+      ]);
+    });
+
+    it('adds no description for a name that is empty', () => {
+      // Act
+      renderCard(aPermission({}, ['', '   ']));
+
+      // Assert
+      answersAre([
+        ['Allow', ''],
+        ['Deny', ''],
+      ]);
+    });
+
+    it('shows every line of a title, the later ones marked in one, with nothing scrolled away', () => {
+      // Act
+      renderCard(aPermission({ title: 'one\n\n\n\n\n\n\n\ntwo\n3\n4\n5\n6\n  7' }));
+
+      // Assert
+      const title = screen.getByText(/two/);
+      expect({ text: title.textContent, classes: title.className }).toEqual({
+        text: 'one\ntwo\n3\n4\n5\n6 ⏎ 7',
+        classes: 'text-sm font-medium break-words whitespace-pre-wrap',
+      });
+    });
+  });
+});
+
+describe('RequestCard, a text the office cut', () => {
+  const cut: PermissionRequestView = {
+    id: 'p1',
+    title: 'Tracker: create_issue',
+    detail: '{"text":"abc',
+    detailCut: 7,
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    ['en', '{"text":"abc… (cut: 7 more characters)'],
+    ['pt-PT', '{"text":"abc… (cortado: mais 7 caracteres)'],
+  ])('says in %s how much of it was left off', async (language, shown) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderCard(cut);
+
+    // Assert
+    expect(document.querySelector('pre')?.textContent).toBe(shown);
+    await act(() => i18n.changeLanguage('en'));
+  });
+});
+
+describe('RequestCard, a request part of which was not read', () => {
+  const unread: PermissionRequestView = {
+    id: 'p1',
+    title: 'Edit files',
+    partlyUnread: true,
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    [
+      'en',
+      'Part of this request was not read: it was too long, nested too deeply or held too many values. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
+    ],
+    [
+      'pt-PT',
+      'Parte deste pedido não foi lida: era demasiado longa, tinha demasiados níveis ou tinha demasiados valores. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
+    ],
+  ])('says so plainly in %s', async (language, note) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderCard(unread);
+
+    // Assert
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await act(() => i18n.changeLanguage('en'));
+  });
+});
+
+describe('RequestCard, a request its own title does not stand for', () => {
+  const otherwise: PermissionRequestView = {
+    id: 'p1',
+    title: 'Publish',
+    otherTitle: true,
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    [
+      'en',
+      'One of your rules has this title, but the agent asked under another one, so the rule does not cover this request.',
+    ],
+    [
+      'pt-PT',
+      'Uma das suas regras tem este título, mas o agente fez o pedido com outro, por isso a regra não abrange este pedido.',
+    ],
+  ])('says so in %s', async (language, note) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderCard(otherwise);
+
+    // Assert
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await act(() => i18n.changeLanguage('en'));
+  });
+});
+
+describe('RequestCard, a request that would follow a link', () => {
+  const linked: PermissionRequestView = {
+    id: 'p1',
+    title: 'Click in browser tab 1',
+    detail: '- button "Help" [ref=1]',
+    linkAddress: 'https://example.com/\u202epay',
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    ['en', 'Link goes to: https://example.com/\\u202epay'],
+    ['pt-PT', 'A ligação vai para: https://example.com/\\u202epay'],
+  ])(
+    'says in %s where the link really goes, its unseen characters written out',
+    async (language, shown) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(linked);
+
+      // Assert
+      expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(shown);
+      await act(() => i18n.changeLanguage('en'));
+    },
+  );
+});
+
+describe('RequestCard, a request that would send a form', () => {
+  it.each([
+    ['en', 'Form is sent to: https://example.com/send'],
+    ['pt-PT', 'O formulário é enviado para: https://example.com/send'],
+  ])('says in %s where the form is sent', async (language, shown) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderCard({
+      id: 'p1',
+      title: 'Click in browser tab 1',
+      formAddress: 'https://example.com/send',
+      options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+      requestedAt: NOW,
+    });
+
+    // Assert
+    expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(shown);
+    await act(() => i18n.changeLanguage('en'));
+  });
+});
+
+describe('RequestCard, a request that acts on an element of a page', () => {
+  const acting: PermissionRequestView = {
+    id: 'p1',
+    title: 'Click in browser tab 1',
+    detail: '- button "Pay" [ref=1]',
+    pageAddress: 'https://example.com/shop',
+    pageUnread: true,
+    options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    requestedAt: NOW,
+  };
+
+  it.each([
+    ['en', 'Page: https://example.com/shop', 'Part of this was not read.'],
+    ['pt-PT', 'Página: https://example.com/shop', 'Uma parte disto não foi lida.'],
+  ])(
+    'says in %s which page it is on, and that part of it was not read',
+    async (language, page, unread) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderCard(acting);
+
+      // Assert
+      expect(screen.getByText(/example\.com/).closest('p')?.textContent).toBe(page);
+      expect(screen.getByText(unread)).toBeInTheDocument();
+      await act(() => i18n.changeLanguage('en'));
+    },
+  );
+
+  it('keeps the host of a very long address in sight, whatever stands before it', () => {
+    // Arrange
+    const long = `https://bank.example${'a'.repeat(ADDRESS_MAX)}@evil.example/pay`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/evil\.example/).textContent).toBe('https://evil.example/pay');
+  });
+
+  it('shows no username or password of an address, short ones included', () => {
+    // Arrange
+    const signed = {
+      pageAddress: 'https://ada:secret@example.com/shop',
+      linkAddress: 'https://ada@example.com/go?to=a@b',
+      formAddress: 'ftp://:secret@files.example/in',
+      pageUnread: undefined,
+    };
+
+    // Act
+    renderCard({ ...acting, ...signed });
+
+    // Assert
+    expect(screen.getAllByText(/:\/\//).map((line) => line.textContent)).toEqual([
+      'https://example.com/shop',
+      'https://example.com/go?to=a@b',
+      'ftp://files.example/in',
+    ]);
+  });
+
+  it.each(['ssh', 'ftp', 'postgres', 'HTTPS', 'FtP'])(
+    'shows no login of a %s page, link or form address',
+    (scheme) => {
+      // Arrange
+      const address = `${scheme}://ada:secret@example.com/x`;
+
+      // Act
+      renderCard({
+        ...acting,
+        pageAddress: address,
+        linkAddress: address,
+        formAddress: address,
+        pageUnread: undefined,
+      });
+
+      // Assert
+      expect(screen.getAllByText(/:\/\//).map((line) => line.textContent)).toEqual(
+        Array(3).fill(`${scheme}://example.com/x`),
+      );
+    },
+  );
+
+  it.each([
+    "javascript://a@b%0Aalert('x')",
+    'javascript://%0aalert(1)//@x',
+    'https://example.com/?to=x://ada:secret@host',
+  ])('shows %s whole', (code) => {
+    // Arrange
+    const acted = { ...acting, linkAddress: code, pageAddress: undefined, pageUnread: undefined };
+
+    // Act
+    renderCard(acted);
+
+    // Assert
+    expect(screen.getByText(code).textContent).toBe(code);
+  });
+
+  it('cuts a very long address that names no host where it stands', () => {
+    // Arrange
+    const long = `data:text/html,${'a'.repeat(ADDRESS_MAX)}`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/data:text/).textContent).toBe(
+      `${long.slice(0, ADDRESS_MAX)}… (cut: 15 more characters)`,
+    );
+  });
+
+  it('cuts a very long address, and says how much was left off', () => {
+    // Arrange
+    const long = `https://example.com/${'a'.repeat(ADDRESS_MAX)}`;
+
+    // Act
+    renderCard({ ...acting, pageAddress: long, pageUnread: undefined });
+
+    // Assert
+    expect(screen.getByText(/example\.com/).textContent).toBe(
+      `${long.slice(0, ADDRESS_MAX)}… (cut: 20 more characters)`,
+    );
   });
 });

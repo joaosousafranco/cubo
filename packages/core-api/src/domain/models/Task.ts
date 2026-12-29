@@ -10,6 +10,7 @@ import type { CompactionRecord } from '@cubo/contract/kernel/Compaction';
 import type { FolderAccessQuestion } from '@cubo/contract/kernel/FolderAccess';
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import type { TaskRace, TurnCheckpoint } from '@cubo/contract/kernel/Rewind';
+import type { PermissionReview } from '@cubo/contract/kernel/RuleReview';
 import type { RunMode } from '@cubo/contract/kernel/RunMode';
 import type { PromptCache } from '@cubo/contract/kernel/Tokens';
 import type { Following, TaskOutcome, TaskReview } from './Review';
@@ -40,8 +41,60 @@ export type PermissionOption = {
 };
 
 /** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
-export type AgentPermissionRequest = Omit<PermissionRequest, 'requestedAt' | 'actionKind'> &
-  CommandWords;
+export type AgentPermissionRequest = Omit<
+  PermissionRequest,
+  | 'requestedAt'
+  | 'actionKind'
+  | 'titleCut'
+  | 'always'
+  | 'digest'
+  | 'review'
+  | 'linkAddress'
+  | 'formAddress'
+  | 'pageAddress'
+  | 'pageUnread'
+> &
+  CommandWords &
+  Reported &
+  CutText &
+  NamedFiles & { readonly starts?: AskedCommand };
+
+/** The text of a request whose card holds it cut: all of it, for the desk to show where it must be read whole. */
+export type CutText = { readonly wholeDetail?: string };
+
+/** What a request says of the files it names, apart from the list of them a card keeps. */
+export type NamedFiles = {
+  /** It names files and gives no location of its own: the limits read them; they alone never open a workshop's folder. */
+  readonly unlocated?: true;
+  /** The locations it gives, as sent: what “Always” matches. */
+  readonly locations?: readonly string[];
+  /** Where a move sends a file. */
+  readonly destinations?: readonly string[];
+};
+
+/**
+ * Where a request was filled in from its call's earlier reports, what it said itself, for the dial and the limits: a
+ * harness's report never stands for the request's own words or kind unmarked.
+ */
+export type Reported = {
+  /** The title and text as asked, when the reports changed either; `title` and `detail` are the filled ones. */
+  readonly asAsked?: { readonly title: string; readonly detail?: string };
+  /** The kind the reports gave, only when the request names none; `toolKind` stays the request's own. */
+  readonly reportedKind?: ToolKind;
+};
+
+/**
+ * The command a permission request names apart from its arguments, folder and environment, to tell it again when the
+ * harness starts it in a terminal. Like the command's words, it is never stored or sent anywhere: it may hold secrets.
+ */
+export type AskedCommand = {
+  readonly command: string;
+  readonly args: readonly string[];
+  /** Left out when the request names no folder. */
+  readonly cwd?: string;
+  /** Left out when the request names no environment. */
+  readonly env?: Readonly<Record<string, string>>;
+};
 
 /**
  * What a request would run, as its harness says it. It is for matching against limits only: it is never stored, sent to
@@ -52,6 +105,16 @@ export type CommandWords = {
   readonly command?: string;
   /** Every other text the tool call holds, except its description, each matched on its own. */
   readonly commandContext?: readonly string[];
+  /**
+   * On Windows, the command's lines without `^`, as `cmd.exe` runs them: the office-address check reads them, and
+   * `commandContext` holds them for the limits.
+   */
+  readonly caretless?: readonly string[];
+  /**
+   * The command with its arguments, as the words the harness gave, still apart: the autonomy dial reads them as the line
+   * they make. Not part of what the limits read.
+   */
+  readonly commandParts?: readonly (readonly string[])[];
   /** A title that only names a search or a read: the limits you wrote match it, the built-in ones do not. */
   readonly commandLabel?: string;
   /** The command is not a POSIX shell line: another shell runs it, or it was sent as a list. */
@@ -61,6 +124,8 @@ export type CommandWords = {
 export type PermissionRequest = {
   readonly id: string;
   readonly title: string;
+  /** How many characters a card's title leaves out; set by the office as it puts the request on a card. */
+  readonly titleCut?: number;
   readonly toolKind?: ToolKind;
   /**
    * The dial's row, when the office itself knows it: a connector write acts outside the office as the user. Set only by
@@ -68,6 +133,30 @@ export type PermissionRequest = {
    */
   readonly actionKind?: 'outside';
   readonly detail?: string;
+  /**
+   * Where the link an action would follow really goes, apart from the text a page had a part in. Set only by the
+   * office's own tools.
+   */
+  readonly linkAddress?: string;
+  /** Where the form an action would send is sent, as `linkAddress` says where a link goes. */
+  readonly formAddress?: string;
+  /** The page an action is on an element of. */
+  readonly pageAddress?: string;
+  /** Part of what an action on a page would reach could not be read: a line on the card, which decides nothing. */
+  readonly pageUnread?: true;
+  /** How many characters the text leaves out, set where it is cut. */
+  readonly detailCut?: number;
+  /** Where in `detail` the left-out characters were, when they are not its end. */
+  readonly detailCutAt?: number;
+  /** Part of what it would do was too long or too deeply nested to read: it is never judged as the whole. */
+  readonly partlyUnread?: true;
+  /**
+   * The rule reviewer's check of the request, with the sentence of the rule it named. Set by the office, for the person
+   * alone: no agent and no floor director is told what is in it.
+   */
+  readonly review?: PermissionReview & { readonly rule?: string };
+  /** A typed rule has the card's title, and does not cover it: the agent asked under another one. */
+  readonly otherTitle?: true;
   /** The files it would touch, as the agent gave them. */
   readonly paths?: readonly string[];
   readonly options: readonly PermissionOption[];
@@ -80,6 +169,10 @@ export type PermissionRequest = {
   readonly beforeSession?: true;
   /** A plan to approve: allowing it approves the task's intended change to the floor's spec. */
   readonly planApproval?: true;
+  /** “Always” is offered: a rule can cover this very request and no other. Set by the office alone. */
+  readonly always?: true;
+  /** A digest of all the office holds of the request: two cards with one digest are the very same. */
+  readonly digest?: string;
 };
 
 export type TaskFailureReason = 'authentication' | 'connection' | 'turn' | 'model';
@@ -164,6 +257,8 @@ export type Task = {
   readonly operation?: string;
   /** The office is compacting its session's context. */
   readonly compacting?: true;
+  /** The rule reviewer is checking a request of the task's. */
+  readonly checkingRules?: true;
   /** The office's latest compactions of its context, the newest last. */
   readonly compactions?: readonly CompactionRecord[];
   /** Set when its person decided to repeat it: the office sends the instruction back after each turn. */

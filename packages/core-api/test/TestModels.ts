@@ -15,6 +15,7 @@ import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import { ToolVersionTexts } from '@cubo/contract/kernel/ToolsForScripts';
 import { Transcript } from '@cubo/contract/kernel/Transcript';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { AccessRefusalCheck } from '../src/domain/models/AccessRefusalCheck';
 import { AgentManifest } from '../src/domain/models/AgentManifest';
 import { AgentTypeRules } from '../src/domain/models/AgentTypeRules';
@@ -23,6 +24,7 @@ import { Browser } from '../src/domain/models/Browser';
 import { BuiltInAgentTypes } from '../src/domain/models/BuiltInAgentTypes';
 import { BuiltInHarnesses } from '../src/domain/models/BuiltInHarnesses';
 import { CommandLine } from '../src/domain/models/CommandLine';
+import { CommandReadings } from '../src/domain/models/CommandReadings';
 import { ConnectorRules } from '../src/domain/models/ConnectorRules';
 import { DeckExport } from '../src/domain/models/DeckExport';
 import { DepartmentFit } from '../src/domain/models/DepartmentFit';
@@ -32,6 +34,7 @@ import { EventFilter } from '../src/domain/models/EventFilter';
 import { EventLogs } from '../src/domain/models/EventLogs';
 import { EventPayload } from '../src/domain/models/EventPayload';
 import { EventPin } from '../src/domain/models/EventPin';
+import { ExactRequests } from '../src/domain/models/ExactRequests';
 import { Files } from '../src/domain/models/Files';
 import { Fingerprint } from '../src/domain/models/Fingerprint';
 import { FloorChatPersona } from '../src/domain/models/FloorChatPersona';
@@ -70,9 +73,12 @@ import { ProposedPlans } from '../src/domain/models/ProposedPlans';
 import { RegistryPage } from '../src/domain/models/RegistryPage';
 import { Repeat } from '../src/domain/models/Repeat';
 import { RepositorySkills } from '../src/domain/models/RepositorySkills';
+import { RequestKinds } from '../src/domain/models/RequestKinds';
 import { Review } from '../src/domain/models/Review';
+import { ReviewRedaction } from '../src/domain/models/ReviewRedaction';
 import { Rewind } from '../src/domain/models/Rewind';
 import { RuleMatching } from '../src/domain/models/RuleMatching';
+import { RuleReviewing } from '../src/domain/models/RuleReviewing';
 import { SecretSigns } from '../src/domain/models/SecretSigns';
 import { SettingsRules } from '../src/domain/models/SettingsRules';
 import { SkillAdvice } from '../src/domain/models/SkillAdvice';
@@ -134,7 +140,7 @@ export class TestModels {
   readonly typeIdentityReading = new TypeIdentityReading(this.oracleText);
   readonly agentTypeRules = new AgentTypeRules(this.typeIdentityReading, this.officeTools);
   readonly appInput = new AppInput();
-  readonly appRules = new AppRules(this.skillFiles, this.appInput);
+  readonly appRules = new AppRules(this.skillFiles, this.appInput, new WrittenOutTexts());
   readonly browser = new Browser();
   readonly fingerprint = new Fingerprint();
   readonly builtInAgentTypes = new BuiltInAgentTypes(this.fingerprint);
@@ -200,7 +206,8 @@ export class TestModels {
   readonly eventFilter = new EventFilter();
   readonly eventPayload = new EventPayload();
   readonly eventLogs = new EventLogs();
-  readonly permissionPolicy = new PermissionPolicy(this.autonomy, this.eventPin);
+  readonly requestKinds = new RequestKinds();
+  readonly permissionPolicy = new PermissionPolicy(this.autonomy, this.eventPin, this.requestKinds);
   readonly playbookRules = new PlaybookRules(this.skillFiles);
   readonly registryPage = new RegistryPage();
   readonly taskRepeatRounds = new TaskRepeatRounds();
@@ -211,7 +218,17 @@ export class TestModels {
   readonly repositorySkills = new RepositorySkills(this.agentManifest, this.skillFiles);
   readonly review = new Review();
   readonly rewind = new Rewind();
-  readonly ruleMatching = new RuleMatching(new CommandLine());
+  readonly commandReadings = new CommandReadings();
+  readonly ruleReviewing = new RuleReviewing(
+    this.payloadSecrets,
+    new ReviewRedaction(this.payloadSecrets, new WrittenOutTexts()),
+  );
+  readonly ruleMatching = new RuleMatching(
+    new CommandLine(),
+    this.commandReadings,
+    this.requestKinds,
+    this.ruleReviewing,
+  );
   readonly settingsRules = new SettingsRules();
   readonly skillAdvice = new SkillAdvice();
   readonly skillSourceRefs = new SkillSourceRefs();
@@ -231,4 +248,10 @@ export class TestModels {
   readonly wav = new Wav();
   readonly workshopRules = new WorkshopRules(this.permissionPolicy, this.skillFiles);
   readonly worktreeNames = new WorktreeNames();
+  readonly exactRequests = new ExactRequests(
+    this.ruleReviewing,
+    this.payloadSecrets,
+    new FixedProposalKey(),
+    this.requestKinds,
+  );
 }

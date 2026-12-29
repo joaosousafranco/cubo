@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-28 · decided · awesome-claude-code submission skipped by the maintainer (the list requires a human to file it); draft marked rejected, reminders stopped
+- 2026-12-28 · metrics · Daily snapshot: 7 stars, 108 unique visitors and 402 views in 14 days, 677 downloads (up 163, most likely the new releases' assets); LinkedIn still the top referrer (12 uniques); launch post 753 impressions, 305 video views, 33 engagements, 2 followers gained; Reel 45 views. No new comments on LinkedIn, Instagram or the Reddit comment
 - 2026-12-27 · metrics · Daily snapshot: 7 stars, 103 unique visitors and 390 views in 14 days, 514 downloads; LinkedIn is now the top referrer (11 uniques); launch post 726 impressions, 288 video views, 33 engagements, 2 reposts; Reel 44 views. No new comments on LinkedIn, Instagram or the Reddit comment; all 5 comments by others answered and liked. LinkedIn still counts 12 comments with 11 shown
 - 2026-12-26 · metrics · Daily snapshot: 6 stars (4 new since 25 Dec 11:00), 93 unique visitors and 370 views in 14 days, 494 downloads; launch post 632 impressions, 229 video views, 31 engagements; Reel 44 views. All comments by others answered and liked. LinkedIn counts 12 comments but 11 show on the post; likely one hidden or deleted, not confirmed
 - 2026-12-25 · fixed · LinkedIn comment reader missed replies hidden behind "Load more replies" (LinkedIn now adds a count to that label), so one comment went unanswered for a day. The reader now expands every reply and flags each comment by someone else as not liked or unanswered; a new `like` command likes them

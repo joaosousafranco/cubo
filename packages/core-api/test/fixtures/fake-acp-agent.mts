@@ -15,23 +15,33 @@
  *   fake: write-file <path> and lock      … and takes every permission off the folder, until a test gives them back
  *   fake: elicit <one|default|two|stray|request>   asks the office a form question and answers with what came back
  *   fake: term <npm script>               runs `npm run <script>` in an office terminal, kills it, answers with the result
+ *   fake: ask-run <npm script>            asks permission to run `npm run <script>`, and starts nothing
+ *   fake: ask-term <npm script>           the same, then does as `term` when allowed
  *   fake: grow-context [<steps>]          works in steps (10 by default), each a tool call that fills 10% of the context
  *   fake: crash                           the agent process exits
  *   fake: subagent                        announces a subagent's session
+ *   fake: fs <read|write>                 reads or writes a file through the office, and answers either way
+ *   fake: full-context                    reports a nearly full context, and answers unless it is cancelled
  *   fake: stray                           asks permission for a session the office does not know
  *   fake: late-update                     ends the turn, then reports usage once more a little later
  *   fake: fail                            the turn fails with "The fake agent failed"
  *   fake: slow                            the turn runs until it is cancelled
  *   fake: permission                      asks permission to run tests; answers "Tests pass." or "Skipped."
+ *   fake: command-permission              asks permission to run `git push`, with the command in its input
+ *   fake: bare-permission                 shows a change as a call starts, then asks permission by its id alone
+ *   fake: long-permission                 the same, with a change too long for the office to keep
+ *   fake: report-change                   shows a change as a call starts, and ends the turn
+ *   fake: ask-about-change                asks permission by the id of that call, in a later turn
  *   fake: refuse                          echoes, and ends the turn as a refusal
  * Any other `fake:` command fails the turn, so a typo is never mistaken for plain text.
  *
  * Besides those, by design and matched exactly: `/compact` (the whole prompt) compacts the context, as the harness's own
  * command does, and the office's own questions to its model (which type fits, a task's name, a new floor's interview…)
- * are recognised by how the office begins them. Environment variables (FAKE_ACP_*) shape the agent itself.
+ * are recognised by how the office begins them. Environment variables (FAKE_ACP_*) shape the agent itself; with
+ * FAKE_ACP_ASK_ON_MODEL=1 it asks permission as its model is set, without holding up the answer to that.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 
@@ -241,6 +251,17 @@ async function callOfficeTool(
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Once the office closes the pipe or is gone, nothing waits on a test any longer. */
+const stdinEnded = () => process.stdin.readableEnded;
+
+/**
+ * With FAKE_ACP_HOLD_FILE, an echoed turn says its reply and ends only once that file is there, for a test to act while
+ * the turn still runs.
+ */
+async function held() {
+  while (env.FAKE_ACP_HOLD_FILE && !existsSync(env.FAKE_ACP_HOLD_FILE) && !stdinEnded())
+    await sleep(10);
+}
 
 /** With FAKE_ACP_STREAM=<chunks>,<tools>,<usage>, every answered prompt streams that many updates first, mixed. */
 const [streamChunks = 0, streamTools = 0, streamUsage = 0] = (env.FAKE_ACP_STREAM ?? '')
@@ -375,6 +396,12 @@ acp
       });
     sessionCount += 1;
     const sessionId = `fake-session-${sessionCount}`;
+    // With FAKE_ACP_NEW_HOLD_FILE, the agent says in `<file>.asked` that a session was asked for, and opens it only once
+    // that file is there, for a test to act while it opens.
+    if (env.FAKE_ACP_NEW_HOLD_FILE) {
+      writeFileSync(`${env.FAKE_ACP_NEW_HOLD_FILE}.asked`, '');
+      while (!existsSync(env.FAKE_ACP_NEW_HOLD_FILE) && !stdinEnded()) await sleep(10);
+    }
     // With FAKE_ACP_NEW_DELAY_MS, the agent takes that long to open a session, as a busy one does.
     await sleep(Number(env.FAKE_ACP_NEW_DELAY_MS ?? 0));
     // Before the answer, the earliest an agent could: the client has no handler for the session yet.
@@ -464,6 +491,16 @@ acp
       };
     }
     sessionModels.set(params.sessionId, String(params.value));
+    if (env.FAKE_ACP_ASK_ON_MODEL === '1') {
+      // Not awaited; the agent may be closed before anyone answers.
+      void client
+        .request(acp.methods.client.session.requestPermission, {
+          sessionId: params.sessionId,
+          toolCall: { toolCallId: 'tool-model', title: 'Run tests', kind: 'execute' },
+          options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+        })
+        .catch(() => undefined);
+    }
     const configOptions = modelOptions(String(params.value));
     void client.notify(acp.methods.client.session.update, {
       sessionId: params.sessionId,
@@ -567,7 +604,34 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
-    const term = command?.name === 'term' ? /^(\w+)$/.exec(command.args) : null;
+    if (command?.name === 'ask-run' || command?.name === 'ask-term') {
+      const script = command.args;
+      const answer = await client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: {
+          toolCallId: `ask-${turn}`,
+          title: `npm run ${script}`,
+          kind: 'execute',
+          rawInput: { command: 'npm', args: ['run', script] },
+        },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+        ],
+      });
+      const allowed = answer.outcome.outcome === 'selected' && answer.outcome.optionId === 'allow';
+      if (!allowed || command.name === 'ask-run') {
+        await say({
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: allowed ? 'Allowed.' : 'Skipped.' },
+        });
+        return { stopReason: 'end_turn' };
+      }
+    }
+    const term =
+      command?.name === 'term' || command?.name === 'ask-term'
+        ? /^(\w+)$/.exec(command.args)
+        : null;
     if (term) {
       const reply = await (async () => {
         try {
@@ -631,6 +695,25 @@ acp
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: meta } });
       return { stopReason: 'end_turn' };
     }
+    const fs = command?.name === 'fs' ? /^(read|write)$/.exec(command.args) : null;
+    if (fs) {
+      const path = join(process.cwd(), 'notes.txt');
+      const asked =
+        fs[1] === 'read'
+          ? client.request(acp.methods.client.fs.readTextFile, { sessionId, path })
+          : client.request(acp.methods.client.fs.writeTextFile, { sessionId, path, content: 'x' });
+      await asked.catch(() => undefined);
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } });
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'full-context') {
+      cancelled.delete(sessionId);
+      await say({ sessionUpdate: 'usage_update', used: CONTEXT_WINDOW - 1, size: CONTEXT_WINDOW });
+      await sleep(20);
+      if (cancelled.delete(sessionId)) return { stopReason: 'cancelled' };
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Full.' } });
+      return { stopReason: 'end_turn' };
+    }
     if (command?.name === 'subagent') {
       await say({ sessionUpdate: 'subagent_update', sessionId: `${sessionId}-child` });
       return { stopReason: 'end_turn' };
@@ -686,6 +769,48 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
+    if (command?.name === 'command-permission') {
+      await client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: {
+          toolCallId: 'tool-3',
+          title: 'Publish',
+          kind: 'execute',
+          rawInput: { command: 'git push' },
+        },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+      });
+      return { stopReason: 'end_turn' };
+    }
+    // As a harness does that shows a change as the call starts and then asks by its id alone.
+    const shown = (newText: string) =>
+      say({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool-2',
+        title: 'Edit files',
+        kind: 'edit',
+        status: 'pending',
+        content: [{ type: 'diff', path: '/work/a.ts', oldText: 'a', newText }],
+      });
+    const askedById = () =>
+      client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: { toolCallId: 'tool-2', kind: 'edit' },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+      });
+    if (command?.name === 'bare-permission' || command?.name === 'long-permission') {
+      await shown(command.name === 'long-permission' ? 'b'.repeat(70_000) : 'b');
+      await askedById();
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'report-change') {
+      await shown('b');
+      return { stopReason: 'end_turn' };
+    }
+    if (command?.name === 'ask-about-change') {
+      await askedById();
+      return { stopReason: 'end_turn' };
+    }
     // A command it does not know, or one written wrong, fails loudly rather than being echoed as plain text.
     if (command && command.name !== 'refuse') {
       throw acp.RequestError.invalidParams(
@@ -719,6 +844,7 @@ acp
     };
     const stopReason: acp.StopReason = command?.name === 'refuse' ? 'refusal' : 'end_turn';
     const response = { stopReason, usage };
+    await held();
     return response;
   })
   .connect(acp.ndJsonStream(Writable.toWeb(process.stdout), stdin));

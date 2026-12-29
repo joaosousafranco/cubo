@@ -24,3 +24,21 @@ describe('rule commands', () => {
     expect([added.success, updated.success]).toEqual([false, false]);
   });
 });
+
+describe('commands that answer a card', () => {
+  it.each([
+    ['tasks.answer', { taskId: 'task-1' }],
+    ['workshops.answer', { workshopId: 'workshop-1' }],
+  ] as const)('%s is refused without the id of the card it answers', (name, owner) => {
+    // Arrange
+    const answer = { ...owner, optionId: 'ok' };
+
+    // Act
+    const results = [answer, { ...answer, cardId: 'card-1' }].map(
+      (input) => COMMANDS[name].safeParse(input).success,
+    );
+
+    // Assert
+    expect(results).toEqual([false, true]);
+  });
+});

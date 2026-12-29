@@ -26,6 +26,8 @@ function aRequest(requestedAt: string): PermissionRequestView {
   return {
     id: `perm-${requestedAt}`,
     title: 'Run npm test',
+    digest: 'npm test',
+    always: true,
     options: [
       { id: 'yes', name: 'Allow once', kind: 'allow_once' },
       { id: 'no', name: 'Reject', kind: 'reject_once' },
@@ -294,7 +296,7 @@ describe('FloorPage · the Needs-you rail', () => {
       await eventually(() =>
         expect(client.commands).toContainEqual({
           name: 'tasks.answer',
-          input: { taskId: 'ask', optionId: 'yes' },
+          input: { taskId: 'ask', cardId: `perm-${EARLY}`, optionId: 'yes' },
         }),
       );
       act(() =>
@@ -398,8 +400,14 @@ describe('FloorPage · the Needs-you rail', () => {
         await user.click(within(railCards()[0]!).getByRole('button', { name: allowAll }));
         await eventually(() =>
           expect(client.commands.filter((command) => command.name === 'tasks.answer')).toEqual([
-            { name: 'tasks.answer', input: { taskId: 'ask', optionId: 'yes' } },
-            { name: 'tasks.answer', input: { taskId: 'ask-2', optionId: 'yes' } },
+            {
+              name: 'tasks.answer',
+              input: { taskId: 'ask', cardId: `perm-${EARLY}`, optionId: 'yes' },
+            },
+            {
+              name: 'tasks.answer',
+              input: { taskId: 'ask-2', cardId: `perm-${LATE}`, optionId: 'yes' },
+            },
           ]),
         );
         act(() =>

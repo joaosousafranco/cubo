@@ -1,6 +1,8 @@
 import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 import { LEFT_OUT_NOTICE } from '@cubo/contract/kernel/FolderAccess';
+import type { PermissionReview } from '@cubo/contract/kernel/RuleReview';
 import type { ColleagueOrigin, TranscriptEntry } from '@cubo/contract/kernel/Transcript';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import {
   Brain,
@@ -26,10 +28,15 @@ import { useTranslation } from 'react-i18next';
 import { ColleagueMessages } from '../../../domain/models/ColleagueMessages';
 import { LineDiff } from '../../../domain/models/LineDiff';
 import { Repeats } from '../../../domain/models/Repeats';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { SentAttachments } from '../attachments/AttachmentChips';
 import { Markdown } from '../Markdown';
 import { cn } from '../primitives/utils';
+import { RuleReviewNote } from '../rules/RuleReviewNote';
+import { agentsName } from './answerLabel';
+import { cutText, oneLine } from './cutText';
 
 const TOOL_ICON: Partial<Record<ToolKind, typeof Wrench>> = {
   read: FileSearch,
@@ -60,6 +67,8 @@ const NOTICE_KEYS = {
   'office:access-in-place': 'drawer.notice.accessInPlace',
   'office:worktree-in-place': 'drawer.notice.worktreeInPlace',
   'office:access-cancelled': 'drawer.notice.accessCancelled',
+  'office:workshop-write-refused': 'drawer.notice.workshopWriteRefused',
+  'office:workshop-write-refused-size': 'drawer.notice.workshopWriteRefusedSize',
 } as const;
 
 const isNoticeCode = (text: string): text is keyof typeof NOTICE_KEYS =>
@@ -82,13 +91,14 @@ type ToolEntry = Extract<TranscriptEntry, { kind: 'tool' }>;
 
 function ToolCall({ entry }: { entry: ToolEntry }) {
   const lineDiff = useInjection(LineDiff);
+  const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
   const Icon = TOOL_ICON[entry.toolKind] ?? Wrench;
   const hasDetails = Boolean(entry.output) || entry.diffs.length > 0;
   const summary = (
     <span className="flex min-w-0 flex-1 items-center gap-2">
       <Icon className="size-4 shrink-0 text-muted-foreground" />
-      <span className="truncate font-mono text-xs">{entry.title}</span>
+      <span className="truncate font-mono text-xs">{oneLine(texts.writtenOut(entry.title))}</span>
       <span
         className={cn(
           'ml-auto shrink-0 rounded-full px-1.5 text-[11px]',
@@ -239,6 +249,73 @@ function CompactionLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'co
   );
 }
 
+/**
+ * A permission or a question once decided, in one line. What was decided is in the office's words, with the harness's
+ * name for the answer marked as its own where it says something else; a question's answer is the agent's words.
+ */
+function DecidedLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'permission' }> }) {
+  const texts = useInjection(WrittenOutTexts);
+  const { t } = useTranslation();
+  const rules = useInjection(SentenceRules);
+  const inForce = useOfficeView((snapshot) => rules.inForce(snapshot));
+  const answer = entry.outcome.endsWith('allowed') ? 'allow' : 'deny';
+  const name = entry.optionName ?? '';
+  // The floor director only answers questions, so their name marks one an older entry did not.
+  const question = entry.question || Boolean(entry.answeredBy);
+  const chosen = question ? texts.writtenOut(name) : agentsName(t, texts, answer, name);
+  const line = (
+    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+      <ShieldCheck className="size-3.5 shrink-0" />
+      <span className="truncate">
+        {oneLine(texts.writtenOut(cutText(t, entry.title, entry.titleCut)))}
+      </span>
+      <span className="ml-auto max-w-[60%] shrink-0 text-right font-medium [overflow-wrap:anywhere]">
+        {t(`drawer.permissionOutcome.${entry.outcome}`)}
+        {chosen && (
+          <>
+            {' · '}
+            {!question && `${t('drawer.calledByAgent')} `}
+            <bdi>{oneLine(chosen)}</bdi>
+          </>
+        )}
+        {entry.answeredBy ? ` · ${t('drawer.answeredBy', { name: entry.answeredBy })}` : ''}
+      </span>
+    </p>
+  );
+  if (!inForce || !entry.review) return line;
+  return (
+    <div className="flex flex-col gap-1">
+      {line}
+      <ReviewedBy review={entry.review} rule={entry.reviewRule ?? entry.rule} />
+    </div>
+  );
+}
+
+/** The rule reviewer's part in a decided request: what it came to, and on which model, in how long. */
+function ReviewedBy({ review, rule }: { review: PermissionReview; rule?: string }) {
+  const { t, i18n } = useTranslation();
+  const texts = useInjection(WrittenOutTexts);
+  const seconds = new Intl.NumberFormat(i18n.language, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const asked =
+    review.harnessId === undefined && !review.cached
+      ? [t('ruleReview.noModel')]
+      : [
+          review.model ? oneLine(texts.writtenOut(review.model)) : t('ruleReview.defaultModel'),
+          review.cached
+            ? t('ruleReview.again')
+            : t('ruleReview.seconds', { seconds: seconds.format(review.ms / 1000) }),
+        ];
+  return (
+    <div className="ml-5 border-l-2 pl-3 text-xs text-muted-foreground">
+      <RuleReviewNote review={review} rule={rule} />
+      <p>{[t('ruleReview.name'), ...asked].join(' · ')}</p>
+    </div>
+  );
+}
+
 /** Memoised: a transcript that grows draws only its new entries; an entry kept from before is the same object. */
 export const TranscriptEntryView = memo(function TranscriptEntryView({
   entry,
@@ -302,16 +379,6 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
         </p>
       );
     case 'permission':
-      return (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <ShieldCheck className="size-3.5 shrink-0" />
-          <span className="truncate">{entry.title}</span>
-          <span className="ml-auto shrink-0 font-medium">
-            {t(`drawer.permissionOutcome.${entry.outcome}`)}
-            {entry.optionName ? ` · ${entry.optionName}` : ''}
-            {entry.answeredBy ? ` · ${t('drawer.answeredBy', { name: entry.answeredBy })}` : ''}
-          </span>
-        </p>
-      );
+      return <DecidedLine entry={entry} />;
   }
 });

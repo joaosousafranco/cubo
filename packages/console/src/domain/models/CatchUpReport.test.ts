@@ -15,9 +15,14 @@ import { CatchUpReport } from './CatchUpReport';
 import { OfficeSelectors } from './OfficeSelectors';
 import { Repeats } from './Repeats';
 import { Review } from './Review';
+import { SentenceRules } from './SentenceRules';
 
 const catchUpReport = new CatchUpReport(
-  new Attention(new OfficeSelectors(new TaskStates()), new Review(new TaskStates())),
+  new Attention(
+    new OfficeSelectors(new TaskStates()),
+    new Review(new TaskStates()),
+    new SentenceRules(new OfficeSelectors(new TaskStates())),
+  ),
   new Repeats(),
   new Review(new TaskStates()),
 );
@@ -39,7 +44,13 @@ const PLAYBOOK: TaskPlaybook = {
   touches: 0,
 };
 
-const REQUEST = { id: 'p', title: 'Run npm test', options: [], requestedAt: AFTER };
+const REQUEST = {
+  id: 'p',
+  digest: JSON.stringify(['Run npm test', 0, '']),
+  title: 'Run npm test',
+  options: [],
+  requestedAt: AFTER,
+};
 const REPEAT = { instruction: 'Look', everySeconds: 600, paused: false, runs: 3 };
 
 describe('CatchUpReport', () => {
@@ -168,7 +179,7 @@ describe('CatchUpReport', () => {
       waiting: [
         ['question', 'question:question'],
         ['rule', 'rule:proposed'],
-        ['permission', 'permission:run npm test\n'],
+        ['permission', 'permission:["Run npm test",0,""]'],
         ['packet', 'packet'],
         ['playbook', 'step'],
         ['playbook', 'stuck'],
@@ -232,7 +243,7 @@ describe('CatchUpReport', () => {
       loops: caught.loops,
       problems: caught.problems.length,
     }).toEqual({
-      waiting: ['rule:everywhere', 'rule:here', 'permission:run npm test\n'],
+      waiting: ['rule:everywhere', 'rule:here', 'permission:["Run npm test",0,""]'],
       loops: [],
       problems: 1,
     });

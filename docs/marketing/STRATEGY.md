@@ -36,7 +36,7 @@ On track, Behind, Ahead.
 
 | Goal | Status | Why | Next |
 | --- | --- | --- | --- |
-| People find Cubo | On track | Launch post: 726 LinkedIn impressions and 288 video views; Reel 44 views; GitHub unique visitors (14 days) 103, up from 27, with LinkedIn now the top referrer; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
+| People find Cubo | On track | Launch post: 753 LinkedIn impressions and 305 video views; Reel 45 views; GitHub unique visitors (14 days) 108, up from 27, with LinkedIn now the top referrer; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
 | Visitors try it | Behind | 27 unique GitHub visitors in 14 days, almost unchanged since the launch: the LinkedIn link sits in the first comment and few click it | Put a stronger reason to click in each series post; v0.2.0 release with notes on 12 Jan |
 | A community forms | Started | Seven stars by 27 Dec (four of them in the 21 hours to 26 Dec 08:30, while the launch post kept growing); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
 | The maintainer's reputation grows | On track | 20 engagements and 8 comments on the launch post, 1 follower gained, 2 profile views; replies sent to every commenter | Keep replying; the series puts the maintainer's name on two posts a week |
@@ -111,7 +111,7 @@ does not speak in public (see *Decisions*).
 | 2 | Short demo videos (silent, captioned) | Ready | They do the talking: one 30 s tour for the README and 30 to 60 s clips for each post, paced so each step can be followed | Medium |
 | 3 | LinkedIn (maintainer's profile) | Live | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
 | 3b | Instagram (maintainer's account) | Live | Reels of the same 30 to 60 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
-| 4 | ACP clients directory (listed), awesome-claude-code (maintainer files from 28 Dec) | Live | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
+| 4 | ACP clients directory (listed); awesome-claude-code skipped by the maintainer (28 Dec) | Live | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
 | 5 | Repository basics: topics, description, link-card image, Discussions | Live | GitHub search, a good card on every share, a place for questions | Low |
 | 6 | Reddit r/ClaudeAI weekly "Show us what you've created" thread, from the maintainer's own account | Live | Stand-alone posts are removed by the subreddit's filter (moderators confirmed 2026-12-23); the weekly showcase thread is the allowed venue. Comment early in each new thread only when there is something new to show (a release, a new clip), never the same text twice | Low |
 | — | X and Bluesky | Dropped | The maintainer's channels are LinkedIn and Instagram | — |
@@ -137,7 +137,7 @@ speaking:
 ## Current priorities
 
 1. Keep the launch conversation going: answer every comment on the LinkedIn post and the Reel within hours (the director replies on the maintainer's behalf, standing authorization).
-2. Ecosystem listings: Cubo is in the ACP clients directory (merged 2026-12-23); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
+2. Ecosystem listings: Cubo is in the ACP clients directory (merged 2026-12-23); awesome-claude-code skipped (its rules require a human to file the form, and the maintainer chose not to on 2026-12-28).
 3. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
 4. The "One thing Cubo does" series: two short posts a week (features and use cases), from 2026-12-29; then the "How I built Cubo" article.
 5. Answer every first outside issue or discussion within a day.
@@ -188,7 +188,7 @@ LinkedIn (reach), in the bio on Instagram.
 | 2026-12-23 | Strategy deck reviewed with the maintainer; talks and Show HN dropped | Repo | Director | Done |
 | 2026-12-23 | Demo videos recorded: 36 s tour and 3 clips (docs/marketing/videos) | Video | Documentation Producer | Done |
 | 2026-12-23 | README rework merged with the demo GIF | GitHub | Director | Done |
-| 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
+| 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Skipped (maintainer, 28 Dec) |
 | 2026-12-23 | Repository basics: topics, description, Discussions on | GitHub | Director | Done |
 | 2026-12-23 | Link-card image uploaded in Settings (through the marketing Chrome window) | GitHub | Director | Done |
 | 2026-12-23 | PR adding Cubo to the ACP clients directory (moved up from 2027-01-06), #3189 | Ecosystem | Director | Done, merged |
@@ -311,3 +311,4 @@ weight shifts to the written article, newsletters and more directory listings.
   rejected drafts and the metrics history are left as they were.
 - 2026-12-26 · Stars went from 2 to 6 in a day while the launch post kept growing (632 impressions, 229 video views), with LinkedIn the second referrer after GitHub. The visitors-into-stars worry from yesterday eases; keep the series as planned.
 - 2026-12-27 · Scorecard refreshed: 7 stars, 103 unique visitors in 14 days, LinkedIn overtook GitHub as the top referrer (11 vs 10 uniques). No change to the plan; the series starts on 29 Dec.
+- 2026-12-28 · awesome-claude-code dropped: its rules require a human to file the issue form, and the maintainer chose to skip it. The listing was a bonus, not a channel; ecosystem referrals now rest on the ACP clients directory. No more reminders.

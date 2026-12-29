@@ -180,7 +180,11 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
               request={workshop.question}
               personName={t('workshops.agent')}
               onAnswer={(optionId) =>
-                void run('workshops.answer', { workshopId: workshop.id, optionId })
+                void run('workshops.answer', {
+                  workshopId: workshop.id,
+                  cardId: workshop.question!.id,
+                  optionId,
+                })
               }
             />
           )}
@@ -208,6 +212,10 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
           {workshop.base ? t('workshops.change') : t('workshops.draft')}
         </h3>
         <Draft workshop={workshop} />
+        {/* Saving it is you writing the rule, so it says what that rule covers. */}
+        {workshop.coversByTitle && (
+          <p className="text-xs text-muted-foreground">{t('rules.byTitleHint')}</p>
+        )}
         {workshop.secretFields && workshop.secretFields.length > 0 && (
           <WorkshopSecrets
             fields={workshop.secretFields}

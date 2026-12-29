@@ -1,0 +1,38 @@
+# Once a week, and by hand: asks the npm registry for known problems in package-lock.json, and fails when there is one,
+# so GitHub notifies the maintainer. It installs nothing, runs no package script, opens no issue and changes no file.
+# Never on a pull request or a push, so it cannot block a merge. When it fails: docs/UPDATING-DEPENDENCIES.md,
+# "The weekly check".
+name: Dependency audit
+
+on:
+  schedule:
+    # Mondays, 06:23 UTC: away from the start of the hour, when GitHub delays or drops scheduled runs.
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+# A group of its own: it never cancels or waits for Checks or Release.
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Known problems in the dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node from .nvmrc, with the npm it bundles.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+
+      # The run's summary lists the findings. Exit code 1: findings; 2: the audit could not run.
+      - name: Audit the lockfile
+        run: node scripts/lib/dependency-audit.mjs

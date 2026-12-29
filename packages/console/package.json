@@ -9,7 +9,7 @@
     "build": "npm run lint && tsc -p tsconfig.json --noEmit && vite build",
     "clean": "rm -rf dist coverage",
     "dev": "vite",
-    "lint": "biome check --write src test",
+    "lint": "biome check --write src test vite",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@cubo/contract": "0.1.0",
+    "@floating-ui/dom": "1.8.1",
     "@fontsource-variable/rubik": "5.3.1",
     "@fontsource/ibm-plex-mono": "5.3.2",
     "@jsfsi-core/ts-crossplatform": "2.0.11",

@@ -1,11 +1,12 @@
 import type { FloorView, RuleView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { LimitTarget, RuleKind } from '@cubo/contract/kernel/Rules';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
@@ -14,11 +15,15 @@ import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 import { Input } from '../../components/primitives/input';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
-import { NativeSelect } from '../../components/primitives/select';
 import { Switch } from '../../components/primitives/switch';
 import { Textarea } from '../../components/primitives/textarea';
+import { OUTCOME_LABELS } from '../../components/rules/outcomeLabels';
+import { Quoted } from '../../components/rules/Quoted';
 import { WorkshopsList } from '../../components/workshops/WorkshopsList';
+import { RuleScope } from './RuleScope';
+import { RuleScopeFields } from './RuleScopeFields';
 import { useRuleText } from './ruleText';
+import { SentenceRulesSection } from './SentenceRulesSection';
 
 type Draft = {
   readonly title: string;
@@ -74,7 +79,10 @@ const PLACEHOLDER = {
   sentence: 'rules.instructionPlaceholder',
 } as const;
 
-const MAX_TEXT: Readonly<Record<RuleKind, number>> = {
+/** The kinds a form writes: a rule for one exact request is made by “Always” on its card alone. */
+type WrittenKind = Exclude<RuleKind, 'exact'>;
+
+const MAX_TEXT: Readonly<Record<WrittenKind, number>> = {
   sentence: 400,
   limit: 400,
   check: 1000,
@@ -98,15 +106,14 @@ function RuleForm({
   rule,
   onDone,
 }: {
-  kind: RuleKind;
+  kind: WrittenKind;
   floor: FloorView;
   rule?: RuleView;
   onDone: () => void;
 }) {
-  const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const types = selectors.listedTypes(useSnapshot(), floor.id);
+  const texts = useInjection(WrittenOutTexts);
   const [draft, setDraft] = useState(() => draftOf(rule));
   const [saving, setSaving] = useState(false);
   const change = (changes: Partial<Draft>) => setDraft((now) => ({ ...now, ...changes }));
@@ -127,6 +134,8 @@ function RuleForm({
           title: draft.title,
           text: draft.text,
           ...limitOn,
+          // Yours, typed here: it covers any request with its title.
+          ...(kind === 'allow' ? { byTitle: true as const } : {}),
           ...(draft.everyFloor ? {} : { floorId: floor.id }),
           ...(draft.agentTypeId ? { agentTypeId: draft.agentTypeId } : {}),
         });
@@ -154,7 +163,7 @@ function RuleForm({
       onSubmit={save}
       aria-label={
         rule
-          ? t('rules.edit', { title: rule.title })
+          ? t('rules.edit', { title: texts.writtenOut(rule.title) })
           : t(SECTIONS.find((s) => s.kind === kind)!.add)
       }
       className="flex flex-col gap-3 rounded-lg border bg-card p-4"
@@ -201,34 +210,15 @@ function RuleForm({
           className="font-mono"
         />
       )}
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t('rules.floorScope')}
-          <NativeSelect
-            value={draft.everyFloor ? 'every' : 'this'}
-            onChange={(event) => change({ everyFloor: event.target.value === 'every' })}
-          >
-            <option value="this">
-              {t('rules.thisFloor')} · {floor.name}
-            </option>
-            <option value="every">{t('rules.everyFloor')}</option>
-          </NativeSelect>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t('rules.typeScope')}
-          <NativeSelect
-            value={draft.agentTypeId}
-            onChange={(event) => change({ agentTypeId: event.target.value })}
-          >
-            <option value="">{t('rules.everyType')}</option>
-            {types.map((type) => (
-              <option key={type.id} value={type.id}>
-                {type.title}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-      </div>
+      {kind === 'allow' && (
+        <p className="text-xs text-muted-foreground">{t('rules.byTitleHint')}</p>
+      )}
+      <RuleScopeFields
+        floor={floor}
+        everyFloor={draft.everyFloor}
+        agentTypeId={draft.agentTypeId}
+        onChange={change}
+      />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onDone}>
           {t('dialogs.cancel')}
@@ -241,34 +231,18 @@ function RuleForm({
   );
 }
 
-/** Where a rule applies and who made it, in a few words. */
-function RuleScope({ rule }: { rule: RuleView }) {
-  const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const type = rule.agentTypeId
-    ? snapshot.agentTypes.find((each) => each.id === rule.agentTypeId)
-    : undefined;
-  return (
-    <span className="flex flex-wrap items-center gap-1.5">
-      <Badge variant="outline">{rule.floorId ? t('rules.thisFloor') : t('rules.everyFloor')}</Badge>
-      <Badge variant="outline">{type?.title ?? rule.agentTypeId ?? t('rules.everyType')}</Badge>
-      <span className="text-xs text-muted-foreground">
-        {rule.builtIn
-          ? t('rules.builtIn')
-          : rule.proposedBy
-            ? t('rules.proposedBy', { name: rule.proposedBy.name })
-            : t('rules.byYou')}
-      </span>
-    </span>
-  );
-}
-
 function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const shown = useRuleText()(rule);
+  const texts = useInjection(WrittenOutTexts);
+  const read = useRuleText()(rule);
+  // For reading only: the rule is kept, edited and matched as it was written.
+  const shown = { title: texts.writtenOut(read.title), text: texts.writtenOut(read.text) };
+  const title = texts.writtenOut(rule.title);
   const [editing, setEditing] = useState(false);
-  if (editing) {
+  // A rule from before holds only a title: it allows nothing until you confirm it, by “Always” or by writing it again.
+  const old = rule.kind === 'allow' && !rule.builtIn && !rule.byTitle;
+  if (editing && rule.kind !== 'exact') {
     return (
       <li>
         <RuleForm kind={rule.kind} floor={floor} rule={rule} onDone={() => setEditing(false)} />
@@ -282,41 +256,63 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
         : t('rules.noCommands')
       : rule.kind === 'check'
         ? t('rules.mustPass')
-        : rule.kind === 'allow'
-          ? t('rules.goesAhead')
-          : undefined;
+        : rule.kind === 'exact'
+          ? t('rules.goesAheadExact')
+          : rule.kind === 'allow'
+            ? t(old ? 'rules.oldRequest' : 'rules.goesAhead')
+            : undefined;
   return (
     <li
       className={`flex flex-col gap-2 rounded-lg border bg-card p-4 ${rule.off ? 'opacity-60' : ''}`}
     >
       <div className="flex flex-wrap items-start gap-2">
         <h3 className="min-w-40 flex-1 font-medium">{shown.title}</h3>
-        <Switch
-          checked={!rule.off}
-          aria-label={t('rules.on', { title: shown.title })}
-          onCheckedChange={(on) => void run('rules.update', { ruleId: rule.id, off: !on })}
-        />
+        {old ? (
+          <Badge variant="outline">{t('rules.confirmAgain')}</Badge>
+        ) : (
+          <Switch
+            checked={!rule.off}
+            aria-label={t('rules.on', { title: shown.title })}
+            onCheckedChange={(on) => void run('rules.update', { ruleId: rule.id, off: !on })}
+          />
+        )}
       </div>
       {lead ? (
         <p className="text-sm">
           <span className="text-muted-foreground">{lead} </span>
-          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{shown.text}</code>
+          {/* A rule for one exact request keeps no text of it: its title, above, is all there is to show. */}
+          {rule.kind !== 'exact' && (
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap">
+              {shown.text}
+            </code>
+          )}
         </p>
       ) : (
         <p className="whitespace-pre-wrap text-sm text-muted-foreground">{shown.text}</p>
       )}
+      {old && <p className="text-sm text-muted-foreground">{t('rules.confirmAgainHow')}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <RuleScope rule={rule} />
+        {/* Two rules for one exact request may share a title: when each was made tells them apart. */}
+        {rule.kind === 'exact' && (
+          <time dateTime={rule.createdAt} className="text-xs text-muted-foreground tabular-nums">
+            {t('rules.madeOn', {
+              at: new Date(rule.createdAt).toLocaleString(i18n.language, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+            })}
+          </time>
+        )}
         {!rule.builtIn && (
           <span className="ml-auto flex gap-1">
+            {!old && rule.kind !== 'exact' && (
+              <IconButton label={t('rules.edit', { title })} onClick={() => setEditing(true)}>
+                <Pencil aria-hidden />
+              </IconButton>
+            )}
             <IconButton
-              label={t('rules.edit', { title: rule.title })}
-              onClick={() => setEditing(true)}
-            >
-              <Pencil aria-hidden />
-            </IconButton>
-            <IconButton
-              label={t('rules.remove', { title: rule.title })}
+              label={t('rules.remove', { title })}
               onClick={() => void run('rules.remove', { ruleId: rule.id })}
             >
               <Trash2 aria-hidden />
@@ -332,20 +328,31 @@ function RuleItem({ rule, floor }: { rule: RuleView; floor: FloorView }) {
 function SuggestedRule({ rule }: { rule: RuleView }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const texts = useInjection(WrittenOutTexts);
+  const title = texts.writtenOut(rule.title);
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 p-4">
       <p className="text-xs font-medium text-muted-foreground">
         {t('rules.suggested', { name: rule.proposedBy?.name ?? t('rules.colleague') })}
       </p>
-      <h3 className="font-medium">{rule.title}</h3>
-      <p className="whitespace-pre-wrap text-sm">{rule.text}</p>
+      {rule.kind === 'sentence' ? (
+        <p className="text-sm">
+          <span className="font-medium">{t(OUTCOME_LABELS[rule.outcome ?? 'ask'])}: </span>
+          <Quoted text={rule.text} />
+        </p>
+      ) : (
+        <>
+          <h3 className="font-medium">{title}</h3>
+          <p className="whitespace-pre-wrap text-sm">{texts.writtenOut(rule.text)}</p>
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <RuleScope rule={rule} />
         <span className="ml-auto flex gap-2">
           <Button
             size="sm"
             variant="outline"
-            aria-label={t('rules.dismissRule', { title: rule.title })}
+            aria-label={t('rules.dismissRule', { title })}
             onClick={() => void run('rules.remove', { ruleId: rule.id })}
           >
             <X />
@@ -353,7 +360,7 @@ function SuggestedRule({ rule }: { rule: RuleView }) {
           </Button>
           <Button
             size="sm"
-            aria-label={t('rules.acceptRule', { title: rule.title })}
+            aria-label={t('rules.acceptRule', { title })}
             onClick={() => void run('rules.accept', { ruleId: rule.id })}
           >
             <Check />
@@ -369,11 +376,12 @@ function SuggestedRule({ rule }: { rule: RuleView }) {
 export function RulesTab({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
+  const sentences = useInjection(SentenceRules);
   const [adding, setAdding] = useState<RuleKind | undefined>(undefined);
   const here = snapshot.rules.filter(
     (rule) => rule.floorId === undefined || rule.floorId === floor.id,
   );
-  const suggested = here.filter((rule) => rule.suggested);
+  const suggested = here.filter((rule) => sentences.waits(snapshot, rule));
   const { openDialog } = useDialogs();
   // A link may ask for one section (`?section=check`, from "Add checks"): the page opens scrolled to it.
   const [params] = useSearchParams();
@@ -401,8 +409,13 @@ export function RulesTab({ floor }: { floor: FloorView }) {
           ))}
         </ul>
       )}
+      <SentenceRulesSection floor={floor} />
       {SECTIONS.map((section) => {
-        const rules = here.filter((rule) => rule.kind === section.kind && !rule.suggested);
+        // What “Always” keeps sits with the allowed requests you type.
+        const rules = here.filter(
+          (rule) =>
+            (rule.kind === 'exact' ? 'allow' : rule.kind) === section.kind && !rule.suggested,
+        );
         return (
           <section
             key={section.kind}

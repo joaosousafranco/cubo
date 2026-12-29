@@ -7,12 +7,21 @@ import type { TerminalTab } from '../../../domain/models/Terminal';
 import { FloorTerminals } from '../../../domain/services/floor-terminals/FloorTerminals';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
+  type LiveAction,
   TaskTerminalAccess,
   type TerminalSeat,
 } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import { LimitRefusal } from '../office-tool/LimitRefusal';
 import { type OfficeTool, ToolRefusal } from '../office-tool/OfficeTool';
 import { ToolFamily } from '../tool-family/ToolFamily';
+
+/** The most of the end of a tab's screen the rule reviewer is given: what the shell or a command is asking is there. */
+export const SCREEN_CHARS = 4_000;
+/** Stands before a screen whose start was left out, so the end is not taken for the whole. */
+export const SCREEN_CUT = '[cut: what the tab showed before this is left out]\n';
+
+/** A tab of the caller's, and the folder it was opened in. */
+type OwnTab = TerminalTab & { readonly folder: string };
 
 const tab = z.number().int().min(1).describe('The tab number, as terminal_list shows it.');
 
@@ -65,7 +74,10 @@ export class TerminalTools extends ToolFamily {
         run: async ({ taskId }) => {
           const [seat, refusal] = await this.seated(taskId);
           if (refusal) return Fail(refusal);
-          const [, denied] = await this.allowed(taskId, 'Open a terminal tab', seat.cwd);
+          const [, denied] = await this.allowed(taskId, 'Open a terminal tab', seat.cwd, {
+            tool: 'terminal_open',
+            input: { folder: seat.cwd },
+          });
           if (denied) return Fail(denied);
           const [opened, failure] = await this.terminals.start(
             seat.floorId,
@@ -97,7 +109,12 @@ export class TerminalTools extends ToolFamily {
         run: async ({ taskId }, { tab: number, command, wait }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
-          const [, denied] = await this.allowed(taskId, `Run in terminal tab ${number}`, command);
+          const [, denied] = await this.allowed(
+            taskId,
+            `Run in terminal tab ${number}`,
+            command,
+            this.onTab('terminal_run', open, { command }),
+          );
           if (denied) return Fail(denied);
           const [output, failure] = await this.terminals.run(
             open.id,
@@ -137,7 +154,12 @@ export class TerminalTools extends ToolFamily {
         run: async ({ taskId }, { tab: number, keys }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
-          const [, denied] = await this.allowed(taskId, `Type into terminal tab ${number}`, keys);
+          const [, denied] = await this.allowed(
+            taskId,
+            `Type into terminal tab ${number}`,
+            keys,
+            this.onTab('terminal_send_keys', open, { keys }),
+          );
           if (denied) return Fail(denied);
           const [, failure] = this.terminals.sendKeys(open.id, keys);
           return failure ? Fail(this.gone()) : Ok(`Typed into tab ${number}.`);
@@ -150,7 +172,12 @@ export class TerminalTools extends ToolFamily {
         run: async ({ taskId }, { tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
           if (refusal) return Fail(refusal);
-          const [, denied] = await this.allowed(taskId, `Close terminal tab ${number}`, open.title);
+          const [, denied] = await this.allowed(
+            taskId,
+            `Close terminal tab ${number}`,
+            open.title,
+            this.onTab('terminal_close', open, {}),
+          );
           if (denied) return Fail(denied);
           const [, failure] = this.terminals.close(open.id);
           return failure ? Fail(this.gone()) : Ok(`Closed tab ${number}.`);
@@ -164,7 +191,7 @@ export class TerminalTools extends ToolFamily {
     return seat ? Ok(seat) : Fail(new ToolRefusal('This task has no floor terminal.'));
   }
 
-  private async found(taskId: string, number: number): Promise<Result<TerminalTab, ToolRefusal>> {
+  private async found(taskId: string, number: number): Promise<Result<OwnTab, ToolRefusal>> {
     const [seat, refusal] = await this.seated(taskId);
     if (refusal) return Fail(refusal);
     const open = this.terminals.numbered(seat.floorId, number);
@@ -174,22 +201,52 @@ export class TerminalTools extends ToolFamily {
     if (open.openedBy.kind === 'you')
       return Fail(new ToolRefusal("That tab is the user's; open your own with terminal_open."));
     return open.openedBy.taskId === taskId
-      ? Ok(open)
+      ? Ok({ ...open, folder: seat.cwd })
       : Fail(
           new ToolRefusal('That tab was opened by another task; open your own with terminal_open.'),
         );
+  }
+
+  /** What a tool would do in a tab, with what is known of the tab: its folder, and what it shows. */
+  private onTab(tool: string, open: OwnTab, parts: Readonly<Record<string, string>>): LiveAction {
+    // Every line is read, so that the one cut is the one marked.
+    const [shown] = this.terminals.read(open.id, Number.MAX_SAFE_INTEGER);
+    return {
+      tool,
+      input: {
+        folder: open.folder,
+        tabTitle: open.title,
+        running: open.status === 'running',
+        ...(shown ? { screen: this.endOf(shown.output) } : {}),
+        ...parts,
+      },
+      ...(shown ? {} : { unread: true }),
+      // The screen moves on while a request is checked: what was judged may no longer be what is there.
+      again: () => this.onTab(tool, this.asItIs(open), parts),
+    };
+  }
+
+  /** The tab as it is now; one that is gone runs no more. */
+  private asItIs(open: OwnTab): OwnTab {
+    const now = this.terminals.list().find((tab) => tab.id === open.id);
+    return { ...open, ...(now ?? { status: 'exited' }) };
+  }
+
+  private endOf(screen: string): string {
+    return screen.length > SCREEN_CHARS ? `${SCREEN_CUT}${screen.slice(-SCREEN_CHARS)}` : screen;
   }
 
   private async allowed(
     taskId: string,
     title: string,
     detail: string,
+    live: LiveAction,
   ): Promise<Result<void, ToolRefusal>> {
-    const { allowed, limit } = await this.access.decide(taskId, title, detail);
+    const { allowed, limit, unasked } = await this.access.decide(taskId, title, detail, live);
     if (allowed) return Ok(undefined);
     return Fail(
       limit === undefined
-        ? new ToolRefusal('The user did not allow it. Do not try again unless they ask.')
+        ? new ToolRefusal(unasked ?? 'The user did not allow it. Do not try again unless they ask.')
         : new LimitRefusal(limit),
     );
   }

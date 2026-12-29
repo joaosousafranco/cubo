@@ -86,6 +86,9 @@ class NoResizeObserver {
 }
 globalThis.ResizeObserver ??= NoResizeObserver;
 
+// Nor is anything ever over anything else: a test that covers an element says what is on top there.
+document.elementFromPoint ??= () => null;
+
 // Testing Library finds fake timers only through Jest's global: without it, a test that fakes
 // setTimeout hangs in every findBy and waitFor, which drain React's work on a zero-delay timeout.
 // With it they advance the fake clock instead of waiting on the real one.

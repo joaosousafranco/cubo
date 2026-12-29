@@ -28,13 +28,14 @@ import {
 } from './Playbook';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
-import type { PermissionRequest } from './Task';
+import type { NamedFiles, PermissionRequest } from './Task';
 import { DRAFT_FILES, type RuleDraft } from './Workshop';
 
 /** The words of a list as prose: `a, b or c`. */
 /** The kinds a workshop drafts: a rule written as a sentence is not drafted as a RULE.md. */
 const DRAFTED_KINDS = RULE_KINDS.filter(
-  (kind): kind is Exclude<RuleKind, 'sentence'> => kind !== 'sentence',
+  (kind): kind is Exclude<RuleKind, 'sentence' | 'exact'> =>
+    kind !== 'sentence' && kind !== 'exact',
 );
 type DraftedKind = (typeof DRAFTED_KINDS)[number];
 
@@ -64,7 +65,9 @@ const FORMATS: Readonly<Record<WorkshopKind, string>> = {
     'Frontmatter keys: kind (limit, check, instruction or allow), title (at most 80 characters) and, for a limit or an',
     'allow, limit-on (path or command).',
     'The text is: for an instruction, what every matching task must do; for a check, the command that must pass; for a',
-    'limit or an allow, the glob pattern of the path or command it stops or allows (`*` matches anything).',
+    'limit, the glob pattern of the path or command it stops (`*` matches anything); for an allow, the title of the',
+    'request it lets through, exactly as its card shows it, upper and lower case and spacing included (`*` matches only',
+    'itself).',
   ].join('\n'),
   playbook: [
     'A playbook is a PLAYBOOK.md: the way a task is worked, step by step. Frontmatter between two `---` lines, then',
@@ -188,21 +191,69 @@ export class WorkshopRules {
     );
   }
 
+  /** Whether a path names the workshop's draft: by its name, or by its whole path in the folder. */
+  private isDraft(path: string, folder: string, kind: WorkshopKind): boolean {
+    const draft = DRAFT_FILES[kind];
+    if (path === draft || path === `./${draft}`) return true;
+    return this.isInside(path, folder) && path.slice(folder.length + 1) === draft;
+  }
+
+  /** Whether everything a request names may be written: its draft alone, and never by a move. */
+  private namesOnlyDraft(
+    request: Pick<PermissionRequest, 'toolKind' | 'paths'> & NamedFiles,
+    folder: string,
+    kind: WorkshopKind,
+  ): boolean {
+    const named = [...(request.paths ?? []), ...(request.destinations ?? [])];
+    return request.toolKind !== 'move' && named.every((path) => this.isDraft(path, folder, kind));
+  }
+
+  /** Whether part of a request was not read and nothing that was read is a reason to refuse it. */
+  unreadOnly(
+    request: Pick<PermissionRequest, 'toolKind' | 'paths' | 'partlyUnread'> & NamedFiles,
+    folder: string,
+    kind: WorkshopKind,
+  ): boolean {
+    return request.partlyUnread === true && this.namesOnlyDraft(request, folder, kind);
+  }
+
   /**
-   * A workshop agent's answer to a request: reading and searching go ahead, and so does writing inside its own folder;
-   * anything else is refused, so it changes nothing of the office or the user's work.
+   * A workshop agent's answer to a request: reading and searching go ahead, and so does writing its draft file;
+   * anything else, or a write part of which was not read, is refused, so it changes nothing of the office or the user's
+   * work.
    */
   workshopDecision(
-    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths'>,
+    request: Pick<PermissionRequest, 'toolKind' | 'options' | 'paths' | 'partlyUnread'> &
+      NamedFiles,
     folder: string,
+    kind: WorkshopKind,
   ): PermissionDecision {
-    const writes =
-      request.toolKind === 'edit' || request.toolKind === 'delete' || request.toolKind === 'move';
-    const paths = request.paths ?? [];
-    if (!writes || paths.length === 0 || !paths.every((path) => this.isInside(path, folder))) {
+    // Nobody is there to choose between two ways of allowing once.
+    if (request.options.filter((option) => option.kind === 'allow_once').length > 1) {
+      return this.permissionPolicy.readOnlyDecision({ options: request.options });
+    }
+    const drafting = (request.paths?.length ?? 0) > 0 && this.namesOnlyDraft(request, folder, kind);
+    if (!this.writes(request) || request.partlyUnread || request.unlocated || !drafting) {
       return this.permissionPolicy.readOnlyDecision(request);
     }
     return this.permissionPolicy.readOnlyDecision({ ...request, toolKind: 'read' });
+  }
+
+  /** Whether a request to write was answered with anything but an allow, so the file it was for stays as it was. */
+  refusedWrite(
+    request: Pick<PermissionRequest, 'toolKind' | 'options'>,
+    decision: PermissionDecision,
+  ): boolean {
+    const allowed =
+      decision.outcome === 'selected' &&
+      request.options.some(
+        (option) => option.id === decision.optionId && option.kind === 'allow_once',
+      );
+    return this.writes(request) && !allowed;
+  }
+
+  private writes({ toolKind }: Pick<PermissionRequest, 'toolKind'>): boolean {
+    return toolKind === 'edit' || toolKind === 'delete' || toolKind === 'move';
   }
 
   private isRuleKind(value: string): value is DraftedKind {

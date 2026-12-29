@@ -1,16 +1,39 @@
+import { mock } from '@jsfsi-core/ts-crossplatform';
+
 import { aFloor, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { FloorRuleLimitFailure } from '../../models/FloorRuleLimitFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
-import { BUILT_IN_RULES, MAX_RULES, type Rule, SECURITY_RULES } from '../../models/Rule';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
+import { OfficeAddresses } from '../../models/OfficeAddresses';
+import { OfficeAddressRefusedFailure } from '../../models/OfficeAddressRefusedFailure';
+import { OfficeRuleLimitFailure } from '../../models/OfficeRuleLimitFailure';
+import {
+  BUILT_IN_RULES,
+  MAX_RULES,
+  MAX_SENTENCE_RULES_PER_FLOOR,
+  type Rule,
+  SECURITY_RULES,
+} from '../../models/Rule';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
+import { SentenceMarksFailure } from '../../models/SentenceMarksFailure';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { MachineAddresses } from '../../ports/MachineAddresses';
 import { RulesService } from './RulesService';
 
 const models = new TestModels();
+const REQUESTED = { id: 'p1', title: '', options: [], requestedAt: TEST_NOW };
+
+/** The office, listening where the tests' lines name it. */
+function listeningOffice(): OfficeAddresses {
+  const office = new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] }));
+  office.listening([4517], ['127.0.0.1']);
+  return office;
+}
 
 function aRule(overrides: Partial<Rule> = {}): Rule {
   return {
@@ -24,7 +47,7 @@ function aRule(overrides: Partial<Rule> = {}): Rule {
   };
 }
 
-function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()]) {
+function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()], windows = false) {
   const repository = new InMemoryRepository<Rule>(rules);
   const floorRecords = new InMemoryRepository<Floor>(floors);
   const events = new RecordingEvents();
@@ -36,6 +59,8 @@ function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()]) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => windows, isMac: () => false },
+    listeningOffice(),
   );
   return { repository, floorRecords, events, service };
 }
@@ -68,12 +93,172 @@ async function enforcing(rules: Rule[] = []) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => false, isMac: () => false },
+    listeningOffice(),
   );
   await service.load();
   return { repository, service };
 }
 
-const TOO_MANY = new InvalidRuleFailure('A floor has at most 50 rules in your own words.');
+const TOO_MANY = new FloorRuleLimitFailure(MAX_SENTENCE_RULES_PER_FLOOR);
+
+describe('RulesService.brokenByLine', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const limit = (overrides: Partial<Rule> = {}) =>
+    aRule({ kind: 'limit', limitOn: 'command', title: 'No deploys', text: 'deploy', ...overrides });
+
+  async function loaded(rules: Rule[], windows = false) {
+    const { service } = setup(rules, [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('gives the limit of the floor or the agent type that stops a shell line, built-in ones too', async () => {
+      // Arrange
+      const service = await loaded([
+        limit({ floorId: 'floor-1' }),
+        limit({ id: 'r2', title: 'No releases', text: 'release', agentTypeId: 'writer' }),
+      ]);
+
+      // Act
+      const titles = [
+        service.brokenByLine(PLACE, 'npm run deploy'),
+        service.brokenByLine(PLACE, 'rm -rf dist'),
+        service.brokenByLine({ ...PLACE, agentTypeId: 'writer' }, 'npm run release'),
+        service.brokenByLine(PLACE, 'npm run release'),
+        service.brokenByLine({ ...PLACE, floorId: 'floor-2' }, 'npm run deploy'),
+      ].map((rule) => rule?.title);
+
+      // Assert
+      expect(titles).toEqual([
+        'No deploys',
+        expect.any(String),
+        'No releases',
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('also reads a line without its carets on Windows, where cmd takes them off', async () => {
+      // Arrange
+      const onWindows = await loaded([limit()], true);
+      const elsewhere = await loaded([limit()]);
+
+      // Act
+      const titles = [onWindows, elsewhere].map(
+        (service) => service.brokenByLine(PLACE, 'npm run de^ploy')?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', undefined]);
+    });
+  });
+});
+
+describe('RulesService.brokenByValue', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const limit = () =>
+    aRule({ kind: 'limit', limitOn: 'command', title: 'No deploys', text: 'deploy' });
+
+  async function loaded(rules: Rule[], windows = false) {
+    const { service } = setup(rules, [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('gives the limit whose text a value holds, and none for another value', async () => {
+      // Arrange
+      const service = await loaded([limit()]);
+
+      // Act
+      const titles = ['npm run deploy', 'echo "deploy"', 'production'].map(
+        (value) => service.brokenByValue(PLACE, value)?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', 'No deploys', undefined]);
+    });
+
+    it('also reads a value without its carets on Windows', async () => {
+      // Arrange
+      const onWindows = await loaded([limit()], true);
+      const elsewhere = await loaded([limit()]);
+
+      // Act
+      const titles = [onWindows, elsewhere].map(
+        (service) => service.brokenByValue(PLACE, 'de^ploy')?.title,
+      );
+
+      // Assert
+      expect(titles).toEqual(['No deploys', undefined]);
+    });
+  });
+});
+
+describe('RulesService.lineRefusal', () => {
+  const PLACE = { floorId: 'floor-1', agentTypeId: 'engineer' };
+  const NO_DEPLOYS = aRule({
+    kind: 'limit',
+    limitOn: 'command',
+    title: 'No deploys',
+    text: 'deploy',
+  });
+
+  async function loaded(windows = false) {
+    const { service } = setup([NO_DEPLOYS], [aFloor()], windows);
+    await service.load();
+    return service;
+  }
+
+  describe('happy path', () => {
+    it('refuses nothing for a line that names no office address and breaks no limit', async () => {
+      // Arrange
+      const service = await loaded();
+
+      // Act
+      const refusal = service.lineRefusal(PLACE, 'curl http://127.0.0.1:3000/health');
+
+      // Assert
+      expect(refusal).toBeUndefined();
+    });
+  });
+
+  describe('error handling', () => {
+    it('refuses a line that names the office’s address, or that a limit stops', async () => {
+      // Arrange
+      const service = await loaded();
+
+      // Act
+      const refusals = [
+        service.lineRefusal(PLACE, 'curl http://127.0.0.1:4517/api/snapshot'),
+        service.lineRefusal(PLACE, 'nc localhost:4517'),
+        service.lineRefusal(PLACE, 'npm run deploy'),
+      ];
+
+      // Assert
+      expect(refusals).toEqual([
+        new OfficeAddressRefusedFailure(),
+        new OfficeAddressRefusedFailure(),
+        new LimitRefusedFailure('No deploys'),
+      ]);
+    });
+
+    it('also reads the address without its carets on Windows, where cmd takes them off', async () => {
+      // Arrange
+      const onWindows = await loaded(true);
+      const elsewhere = await loaded();
+      const line = 'curl http://127.0.0.1:45^17/';
+
+      // Act
+      const refusals = [onWindows, elsewhere].map((service) => service.lineRefusal(PLACE, line));
+
+      // Assert
+      expect(refusals).toEqual([new OfficeAddressRefusedFailure(), undefined]);
+    });
+  });
+});
 
 describe('RulesService', () => {
   describe('loading', () => {
@@ -438,12 +623,241 @@ describe('RulesService', () => {
         new FloorNotFoundFailure('nope'),
         storage,
         new InvalidRuleFailure("A rule's title has 1 to 80 characters."),
-        new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`),
+        new OfficeRuleLimitFailure(MAX_RULES),
       ]);
     });
   });
 
+  describe('a sentence holding characters that turn text around', () => {
+    const hidden = 'Ask me before anything is published, whatever it is called, \u202Eyllaer';
+
+    it('is refused as about the sentence, past where its title is cut too', async () => {
+      // Arrange
+      const { service } = await enforcing();
+
+      // Act
+      const [, failure] = await service.add({
+        kind: 'sentence',
+        title: '',
+        text: `${'x'.repeat(100)} ${hidden}`,
+        outcome: 'ask',
+      });
+
+      // Assert
+      expect(failure).toEqual(new SentenceMarksFailure());
+    });
+
+    it('is refused as a new sentence of a rule, and left alone on one that already has it', async () => {
+      // Arrange
+      const rule = { kind: 'sentence', outcome: 'ask' } as const;
+      const { service } = await enforcing([
+        aRule({ ...rule, id: 'old', title: 'Old one', text: hidden }),
+        aRule({ ...rule, id: 'plain', title: 'Plain', text: 'Ask me before publishing' }),
+      ]);
+
+      // Act
+      const [, rewritten] = service.update('plain', { text: hidden });
+      const [, switched] = service.update('old', { off: true });
+
+      // Assert
+      expect({ rewritten, switched }).toEqual({
+        rewritten: new SentenceMarksFailure(),
+        switched: undefined,
+      });
+    });
+
+    it('takes a sentence over several lines', async () => {
+      // Arrange
+      const { service } = await enforcing();
+
+      // Act
+      const [, failure] = await service.add({
+        kind: 'sentence',
+        title: '',
+        text: 'Ask me before anything\nis published',
+        outcome: 'ask',
+      });
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+  });
+
+  describe('a title that could pass for something else', () => {
+    const REFUSED = new InvalidRuleFailure(
+      'A rule’s title may not hold control characters, line breaks or text-direction characters.',
+    );
+
+    it.each(['check', 'instruction'] as const)('is refused for a new %s rule', async (kind) => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+
+      // Act
+      const [, failure] = await service.add({ kind, title: 'Tests \u202Edetsurt', text: 'true' });
+
+      // Assert
+      expect(failure).toEqual(REFUSED);
+    });
+
+    it('is refused as a new title of a rule, and left alone on one that already has it', async () => {
+      // Arrange
+      const old = aRule({ id: 'old', kind: 'check', title: 'Tests\u202E', text: 'true' });
+      const { service } = setup([old, aRule({ id: 'plain', kind: 'check', text: 'true' })]);
+      await service.load();
+
+      // Act
+      const [, renamed] = service.update('plain', { title: 'Tests\nnow' });
+      const [, switched] = service.update('old', { off: true });
+      const [, resent] = service.update('old', { title: 'Tests\u202E', text: 'false' });
+
+      // Assert
+      expect({
+        renamed,
+        switched,
+        resent,
+        kept: service.list().find((rule) => rule.id === 'old')?.title,
+      }).toEqual({ renamed: REFUSED, switched: undefined, resent: undefined, kept: 'Tests\u202E' });
+    });
+
+    it('is not asked of a rule made from a card, which carries the request’s own title', async () => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+
+      // Act
+      const [rule] = await service.add({ kind: 'allow', title: 'echo\none', text: 'echo one' });
+
+      // Assert
+      expect(rule?.title).toBe('echo\none');
+    });
+  });
+
+  describe('rules that let a request go ahead', () => {
+    const exact = { kind: 'exact' as const, title: 'Allow: npm test', text: 'npm test' };
+
+    async function loaded(rules: Rule[] = []) {
+      const built = setup(rules);
+      await built.service.load();
+      return built;
+    }
+
+    it('keeps the mark of a rule you typed, and the digest of one made with “Always”', async () => {
+      // Arrange
+      const { service } = await loaded();
+
+      // Act
+      const [typed] = await service.add({
+        kind: 'allow',
+        byTitle: true,
+        title: 'Tests',
+        text: 'npm test',
+      });
+      const [kept] = await service.add({ ...exact, digest: 'd-1' });
+
+      // Assert
+      expect([typed!.byTitle, typed!.digest, kept!.byTitle, kept!.digest]).toEqual([
+        true,
+        undefined,
+        undefined,
+        'd-1',
+      ]);
+    });
+
+    it.each([
+      ['an allow rule nobody typed', { kind: 'allow' as const }],
+      ['a limit', { kind: 'limit' as const, limitOn: 'command' as const, byTitle: true as const }],
+      ['a suggested rule', { kind: 'allow' as const, byTitle: true as const, suggested: true }],
+      [
+        'a rule proposed by a person',
+        { kind: 'allow' as const, byTitle: true as const, proposedBy: { name: 'Ada' } },
+      ],
+    ])('marks none on %s', async (_, input) => {
+      // Arrange
+      const { service } = await loaded();
+
+      // Act
+      const [rule] = await service.add({ title: 'T', text: 'npm test', ...input });
+
+      // Assert
+      expect(rule!.byTitle).toBeUndefined();
+    });
+
+    it('saves no exact rule without the digest of a request', async () => {
+      // Arrange
+      const { service } = await loaded();
+
+      // Act
+      const [, failure] = await service.add(exact);
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidRuleFailure('Only “Always” on a card makes a rule for one exact request.'),
+      );
+      expect(own(service)).toEqual([]);
+    });
+
+    it('switches an exact rule off and on, but never changes what it says it covers', async () => {
+      // Arrange
+      const { service } = await loaded([aRule({ ...exact, id: 'r1', digest: 'd-1' })]);
+
+      // Act
+      const [, switched] = service.update('r1', { off: true });
+      const [, rewritten] = service.update('r1', { text: 'npm run deploy' });
+
+      // Assert
+      expect({ switched, rewritten }).toEqual({
+        rewritten: new InvalidRuleFailure('A rule for one exact request cannot be rewritten.'),
+      });
+      expect(own(service)).toMatchObject([{ text: 'npm test', digest: 'd-1', off: true }]);
+    });
+
+    it('never marks a rule from before by changing it', async () => {
+      // Arrange
+      const { service } = await loaded([aRule({ id: 'r1', kind: 'allow', text: 'npm test' })]);
+
+      // Act
+      service.update('r1', { title: 'Tests', off: false });
+
+      // Assert
+      expect(own(service)[0]!.byTitle).toBeUndefined();
+      expect(await service.allowed(aTask(), { ...REQUESTED, title: 'npm test' })).toBeUndefined();
+    });
+
+    it('gives the rule that covers a task’s request, by digest or by title', async () => {
+      // Arrange
+      const { service } = await loaded([
+        aRule({ ...exact, id: 'r1', digest: 'd-1' }),
+        aRule({ id: 'r2', kind: 'allow', byTitle: true, text: 'npm run lint' }),
+      ]);
+
+      // Act
+      const found = [
+        await service.allowed(aTask(), { ...REQUESTED, title: 'anything' }, 'd-1'),
+        await service.allowed(aTask(), { ...REQUESTED, title: 'npm run lint' }),
+      ];
+
+      // Assert
+      expect(found.map((rule) => rule?.id)).toEqual(['r1', 'r2']);
+    });
+  });
+
   describe('rules written as sentences, before the office checks them', () => {
+    it('says it does not check them, and gives no task one, so a kept one is not in force', async () => {
+      // Arrange
+      const { service } = setup([aSentence({ id: 'on' })]);
+      await service.load();
+
+      // Act
+      const given = service.sentenceRulesFor({
+        floorId: 'floor-1',
+        agentTypeId: 'software-engineer',
+      });
+
+      // Assert
+      expect({ checks: service.checksSentences(), given }).toEqual({ checks: false, given: [] });
+    });
+
     const unchecked = new InvalidRuleFailure(
       'The office can’t check rules written in your own words yet, so it doesn’t save them.',
     );
@@ -482,6 +896,17 @@ describe('RulesService', () => {
   });
 
   describe('rules written as sentences', () => {
+    it('says it checks them', async () => {
+      // Arrange
+      const { service } = await enforcing();
+
+      // Act
+      const checks = service.checksSentences();
+
+      // Assert
+      expect(checks).toBe(true);
+    });
+
     it('keeps the outcome of a rule it adds and changes', async () => {
       // Arrange
       const { service, repository } = await enforcing();
@@ -820,6 +1245,74 @@ describe('RulesService', () => {
       requestedAt: TEST_NOW,
     });
 
+    it('holds a path limit for a task in its own copy that edits in the floor’s folder', async () => {
+      // Arrange
+      const { service } = setup([
+        aRule({ id: 'lock', kind: 'limit', limitOn: 'path', text: 'package-lock.json' }),
+      ]);
+      await service.load();
+      const task = aTask({
+        copy: { taskId: 'task-1', source: '/work/orders-api', path: '/copies/task-1' },
+      });
+
+      // Act
+      const limit = await service.broken(task, edit('/work/orders-api/package-lock.json'));
+
+      // Assert
+      expect(limit?.id).toBe('lock');
+    });
+
+    it.each([
+      ['its parent’s copy', '/copies/parent/package-lock.json'],
+      ['the floor’s folder', '/work/orders-api/package-lock.json'],
+    ])('holds a path limit for a sub-task that edits in %s', async (_case, path) => {
+      // Arrange
+      const { service } = setup([
+        aRule({ id: 'lock', kind: 'limit', limitOn: 'path', text: 'package-lock.json' }),
+      ]);
+      await service.load();
+      const parent = aTask({
+        id: 'parent',
+        copy: { taskId: 'parent', source: '/work/orders-api', path: '/copies/parent' },
+      });
+      const task = aTask({ parentTaskId: 'parent' });
+
+      // Act
+      const limit = await service.broken(task, edit(path), parent);
+
+      // Assert
+      expect(limit?.id).toBe('lock');
+    });
+
+    const parentCopy = { taskId: 'parent', source: '/work/orders-api', path: '/copies/parent' };
+    it.each([
+      [
+        'a sub-task at the top of its parent’s copy',
+        aTask({ parentTaskId: 'parent' }),
+        aTask({ id: 'parent', copy: parentCopy }),
+        '/copies/parent/secret.txt',
+      ],
+      [
+        'a parent task at the top of its own copy',
+        aTask({ id: 'parent', copy: parentCopy }),
+        undefined,
+        '/copies/parent/secret.txt',
+      ],
+      ['a floor task at the top of the folder', aTask(), undefined, 'secret.txt'],
+    ])('holds a `**/name` limit for %s', async (_case, task, parent, path) => {
+      // Arrange
+      const { service } = setup([
+        aRule({ id: 'secret', kind: 'limit', limitOn: 'path', text: '**/secret.txt' }),
+      ]);
+      await service.load();
+
+      // Act
+      const limit = await service.broken(task, edit(path), parent);
+
+      // Assert
+      expect(limit?.id).toBe('secret');
+    });
+
     it('refuses the security limits’ risky commands and files, and lets the harmless ones pass', async () => {
       // Arrange
       const { service } = setup();
@@ -1032,8 +1525,8 @@ describe('RulesService', () => {
         'builtin:secret-ssh-ecdsa',
         'builtin:secret-ssh-dsa',
         'builtin:secret-ssh',
-        'builtin:secret-ssh-here',
-        'builtin:secret-ssh-ed25519-here',
+        'builtin:secret-ssh',
+        'builtin:secret-ssh-ed25519',
         undefined,
         undefined,
         undefined,

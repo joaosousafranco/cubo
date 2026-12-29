@@ -6,9 +6,12 @@ import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/TestSystem';
 import type { Floor } from '../../../domain/models/Floor';
 import { FloorTerminals, QUIET_MS } from '../../../domain/services/floor-terminals/FloorTerminals';
-import type { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
+import type {
+  LiveAction,
+  TaskTerminalAccess,
+} from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { OfficeTool } from '../office-tool/OfficeTool';
-import { TerminalTools } from './TerminalTools';
+import { SCREEN_CHARS, SCREEN_CUT, TerminalTools } from './TerminalTools';
 
 const models = new TestModels();
 
@@ -20,7 +23,7 @@ const USERS = { kind: 'you' } as const;
 const USERS_TAB = "That tab is the user's; open your own with terminal_open.";
 const OTHERS_TAB = 'That tab was opened by another task; open your own with terminal_open.';
 
-function setup({ seated = true, allow = true, limit = '' } = {}) {
+function setup({ seated = true, allow = true, limit = '', unasked = '' } = {}) {
   const floors = new InMemoryRepository<Floor>([aFloor()]);
   const ptys = new FakePseudoTerminals();
   const terminals = new FloorTerminals(
@@ -32,11 +35,13 @@ function setup({ seated = true, allow = true, limit = '' } = {}) {
     models.terminal,
   );
   const asked: { taskId: string; title: string; detail: string }[] = [];
+  const live: (LiveAction | undefined)[] = [];
   const access = mock<TaskTerminalAccess>({
     seat: async () => (seated ? SEAT : undefined),
-    decide: async (taskId: string, title: string, detail: string) => {
+    decide: async (taskId: string, title: string, detail: string, action?: LiveAction) => {
+      live.push(action);
       asked.push({ taskId, title, detail });
-      return { allowed: allow, ...(limit ? { limit } : {}) };
+      return { allowed: allow, ...(limit ? { limit } : {}), ...(unasked ? { unasked } : {}) };
     },
   });
   const tools = new Map(
@@ -47,7 +52,7 @@ function setup({ seated = true, allow = true, limit = '' } = {}) {
     if (!found) throw new Error(`No tool ${name}`);
     return found;
   };
-  return { terminals, ptys, asked, tool, names: [...tools.keys()] };
+  return { terminals, ptys, asked, live, tool, names: [...tools.keys()] };
 }
 
 const describeTabs: TerminalTools['describeTabs'] = (tabs) =>
@@ -209,6 +214,20 @@ describe('TerminalTools', () => {
       { text: 'Closed tab 1.', isError: false },
       ['\u0003'],
       true,
+    ]);
+  });
+
+  it('says why nobody was asked, when that is why it did not run', async () => {
+    // Arrange
+    const { tool, ptys } = setup({ allow: false, unasked: 'Too many already wait.' });
+
+    // Act
+    const reply = await tool('terminal_open').call(CALLER, {});
+
+    // Assert
+    expect([reply, ptys.spawned.length]).toEqual([
+      { text: 'Too many already wait.', isError: true },
+      0,
     ]);
   });
 
@@ -401,6 +420,88 @@ describe('TerminalTools', () => {
   });
 });
 
+describe('TerminalTools, a screen that cannot be read', () => {
+  it('tells the reviewer that part of it is missing', async () => {
+    // Arrange
+    const terminals = new FloorTerminals(
+      new InMemoryRepository<Floor>([aFloor()]),
+      new FakePseudoTerminals(),
+      new RecordingEvents(),
+      new SequentialIds(),
+      new FixedClock(),
+      models.terminal,
+    );
+    await terminals.start('floor-1', MINE);
+    const live: LiveAction[] = [];
+    const tools = new TerminalTools(
+      closingTerminals(terminals),
+      mock<TaskTerminalAccess>({
+        seat: async () => SEAT,
+        decide: async (_taskId: string, _title: string, _detail: string, action?: LiveAction) => {
+          live.push(action!);
+          return { allowed: false };
+        },
+      }),
+    ).tools();
+
+    // Act
+    await tools
+      .find((tool) => tool.name === 'terminal_send_keys')
+      ?.call(CALLER, {
+        tab: 1,
+        keys: 'y',
+      });
+
+    // Assert
+    expect(live).toEqual([
+      {
+        tool: 'terminal_send_keys',
+        input: { folder: SEAT.cwd, tabTitle: 'orders-api', running: true, keys: 'y' },
+        unread: true,
+        again: expect.any(Function),
+      },
+    ]);
+  });
+});
+
+describe('TerminalTools, what a tab shows when it is read again', () => {
+  const sent = async () => {
+    const office = setup();
+    await office.terminals.start('floor-1', MINE);
+    office.ptys.last.print('one');
+    await office.tool('terminal_send_keys').call(CALLER, { tab: 1, keys: 'y' });
+    return office;
+  };
+
+  it('reads the screen as it is now', async () => {
+    // Arrange
+    const { ptys, live } = await sent();
+    ptys.last.print(' two');
+
+    // Act
+    const now = live[0]!.again!();
+
+    // Assert
+    expect(now).toMatchObject({
+      tool: 'terminal_send_keys',
+      input: { screen: 'one two', keys: 'y' },
+    });
+  });
+
+  it('says a tab that is gone could not be read', async () => {
+    // Arrange
+    const { terminals, live } = await sent();
+    terminals.close('tab-1');
+
+    // Act
+    const now = live[0]!.again!();
+
+    // Assert
+    expect(now).toMatchObject({ input: { running: false }, unread: true });
+    expect(now.input).not.toHaveProperty('screen');
+  });
+});
+
 /** The terminals as the tools see them, with a read that finds the tab closed too. */
 function closingTerminals(terminals: FloorTerminals) {
   return mock<FloorTerminals>({
@@ -433,4 +534,77 @@ it('says which limit refused, and that the user did not', async () => {
     },
     [],
   ]);
+});
+
+describe('TerminalTools, what the rule reviewer is given', () => {
+  it('tells the folder web terminal_open opens in', async () => {
+    // Arrange
+    const { tool, live } = setup();
+
+    // Act
+    await tool('terminal_open').call(CALLER, {});
+
+    // Assert
+    expect(live).toEqual([{ tool: 'terminal_open', input: { folder: SEAT.cwd } }]);
+  });
+
+  it.each<[string, object, object]>([
+    ['terminal_run', { tab: 1, command: 'y' }, { command: 'y' }],
+    ['terminal_send_keys', { tab: 1, keys: 'y{enter}' }, { keys: 'y{enter}' }],
+    ['terminal_close', { tab: 1 }, {}],
+  ])('tells the folder of the tab and what it shows with %s', async (name, input, parts) => {
+    // Arrange
+    vi.useFakeTimers();
+    const { tool, terminals, ptys, live } = setup();
+    await terminals.start('floor-1', MINE);
+    ptys.last.print('Delete the database? [y/N] ');
+
+    // Act
+    const calling = tool(name).call(CALLER, input);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    await calling;
+
+    // Assert
+    vi.useRealTimers();
+    expect(live).toEqual([
+      {
+        tool: name,
+        input: {
+          folder: SEAT.cwd,
+          tabTitle: 'orders-api',
+          running: true,
+          screen: 'Delete the database? [y/N] ',
+          ...parts,
+        },
+        again: expect.any(Function),
+      },
+    ]);
+  });
+
+  it('tells only the end of a long screen', async () => {
+    // Arrange
+    const { tool, terminals, ptys, live } = setup();
+    await terminals.start('floor-1', MINE);
+    ptys.last.print(`${'a'.repeat(SCREEN_CHARS)}end`);
+
+    // Act
+    await tool('terminal_send_keys').call(CALLER, { tab: 1, keys: 'y' });
+
+    // Assert
+    expect(live[0]?.input.screen).toBe(`${SCREEN_CUT}${'a'.repeat(SCREEN_CHARS - 3)}end`);
+  });
+
+  it('tells more lines than terminal_read shows by default, when they fit', async () => {
+    // Arrange
+    const { tool, terminals, ptys, live } = setup();
+    await terminals.start('floor-1', MINE);
+    const printed = Array.from({ length: 100 }, (_, index) => `${index}`).join('\n');
+    ptys.last.print(printed);
+
+    // Act
+    await tool('terminal_send_keys').call(CALLER, { tab: 1, keys: 'y' });
+
+    // Assert
+    expect(live[0]?.input.screen).toBe(printed);
+  });
 });

@@ -50,9 +50,13 @@ export class WorkshopsController {
 
   @Command('workshops.answer')
   async answer(
-    @CommandInput('workshops.answer') { workshopId, optionId }: ParsedCommand<'workshops.answer'>,
+    @CommandInput('workshops.answer') {
+      workshopId,
+      cardId,
+      optionId,
+    }: ParsedCommand<'workshops.answer'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.workshops.answer(workshopId, optionId));
+    return commandResult(await this.workshops.answer(workshopId, cardId, optionId));
   }
 
   @Command('workshops.save')

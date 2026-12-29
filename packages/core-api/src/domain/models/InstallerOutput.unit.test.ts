@@ -33,6 +33,26 @@ describe('InstallerOutput', () => {
     expect(clean).toBe('got [hidden]\n[hidden]\nhttps://[hidden]@example.com/repo');
   });
 
+  it.each([
+    ['a slash in the password', 'https://bob:pa/ss@example.com/repo'],
+    ['an @ in the password', 'https://bob:p@ss@example.com/repo'],
+    ['digits and a slash that read as a port', 'https://bob:123/pa@example.com/repo'],
+  ])('hides a URL’s whole login, with %s', (_name, url) => {
+    // Act
+    const clean = installerOutput.clean(`from ${url} failed`, PERSON, []);
+
+    // Assert
+    expect(clean).toBe('from https://[hidden]@example.com/repo failed');
+  });
+
+  it('leaves a URL with a port and no login as it is', () => {
+    // Act
+    const clean = installerOutput.clean('from https://example.com:8080/a now', PERSON, []);
+
+    // Assert
+    expect(clean).toBe('from https://example.com:8080/a now');
+  });
+
   it('writes the home folder as ~ and hides the user name as a word, not inside another', () => {
     // Arrange
     const raw = 'cannot write /Users/ada/Library (owner ada, ADA_HOME) in Canada';

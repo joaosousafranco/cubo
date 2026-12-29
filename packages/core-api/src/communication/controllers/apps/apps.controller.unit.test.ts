@@ -100,7 +100,7 @@ describe('AppsController', () => {
       ],
       [
         'apps.run',
-        { appId: 'app-1', command: 'refresh', floorId: 'floor-1' },
+        { appId: 'app-1', command: 'refresh', floorId: 'floor-1', mark: 'person' },
         () => apps.run,
         ['app-1', 'refresh', 'you', 'floor-1', undefined],
       ],
@@ -108,7 +108,7 @@ describe('AppsController', () => {
         'apps.run',
         { appId: 'app-1', command: 'start', floorId: 'floor-1', input: '$(touch pwned)' },
         () => apps.run,
-        ['app-1', 'start', 'you', 'floor-1', '$(touch pwned)'],
+        ['app-1', 'start', 'page', 'floor-1', '$(touch pwned)'],
       ],
       [
         'apps.ask',
@@ -180,6 +180,19 @@ describe('AppsController', () => {
   });
 
   describe('#apps.run', () => {
+    describe('happy path', () => {
+      it.each([undefined, 'someone-else', 'Person', ''])(
+        'takes a run marked %j as not the person’s',
+        async (mark) => {
+          // Act
+          await runCommand(app, 'apps.run', { appId: 'app-1', command: 'refresh', mark });
+
+          // Assert
+          expect(vi.mocked(apps.run).mock.calls.at(-1)?.[2]).toBe('page');
+        },
+      );
+    });
+
     describe('error handling', () => {
       it('refuses an input over 200 characters without running the command', async () => {
         // Act

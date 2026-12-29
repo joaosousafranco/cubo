@@ -108,7 +108,7 @@ export function HeightHandle({
         onPointerDown={startDrag}
         onKeyDown={keyResize}
         onDoubleClick={onReset}
-        className="group flex h-4 cursor-row-resize touch-none items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex h-4 shrink-0 cursor-row-resize touch-none items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {/* At rest the grip stands out at least 3:1 from the page in both themes: 3.7:1 light, 5.2:1 dark. */}
         <span

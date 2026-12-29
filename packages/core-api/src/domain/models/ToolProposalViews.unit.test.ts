@@ -1,5 +1,6 @@
 import { TestModels } from '../../../test/TestModels';
 import type { ToolProposal } from './ToolProposal';
+import { ToolProposalViews } from './ToolProposalViews';
 
 const models = new TestModels();
 
@@ -104,7 +105,7 @@ describe('ToolProposalViews', () => {
       });
     });
 
-    it('says approving is offered, and what became of the approval, without its time', () => {
+    it('says approving is offered, and what became of the approval, with its time', () => {
       // Arrange
       const install = {
         approvedAt: '2026-01-02T00:00:00.000Z',
@@ -119,11 +120,51 @@ describe('ToolProposalViews', () => {
       const view = models.toolProposalViews.view(proposal({ state: 'failed', install }), true);
 
       // Assert
-      const { approvedAt: _kept, ...shown } = install;
       expect({ install: view.install, offered: view.approveOffered }).toEqual({
-        install: shown,
+        install,
         offered: true,
       });
+    });
+
+    it('says why approving is not offered', () => {
+      // Act
+      const view = models.toolProposalViews.view(proposal(), false, 'system');
+
+      // Assert
+      expect(view.approveRefused).toBe('system');
+    });
+
+    it('says no expiry once the approval is no longer waiting', () => {
+      // Arrange
+      const install = { approvedAt: '2026-01-02T00:00:00.000Z', approvedVersion: '1.7.1' };
+
+      // Act
+      const view = new ToolProposalViews().view(proposal({ state: 'installing', install }));
+
+      // Assert
+      expect(view).not.toHaveProperty('approvalExpiresAt');
+    });
+
+    it('says when a waiting approval expires', () => {
+      // Arrange
+      const install = { approvedAt: '2026-01-02T00:00:00.000Z', approvedVersion: '1.7.1' };
+
+      // Act
+      const view = models.toolProposalViews.view(proposal({ state: 'approved', install }));
+
+      // Assert
+      expect(view.approvalExpiresAt).toBe('2026-01-03T00:00:00.000Z');
+    });
+
+    it('says no expiry for an approval time it cannot read', () => {
+      // Arrange
+      const install = { approvedAt: 'soon', approvedVersion: '1.7.1' };
+
+      // Act
+      const view = models.toolProposalViews.view(proposal({ state: 'approved', install }));
+
+      // Assert
+      expect(view).not.toHaveProperty('approvalExpiresAt');
     });
 
     it('leaves out the publisher when the manager gave none', () => {
@@ -136,6 +177,16 @@ describe('ToolProposalViews', () => {
 
       // Assert
       expect(view.plan).not.toHaveProperty('publisher');
+    });
+
+    it('says a proposal was replaced only when it was', () => {
+      // Act
+      const replaced = models.toolProposalViews.view(proposal(), false, undefined, true);
+      const current = models.toolProposalViews.view(proposal());
+
+      // Assert
+      expect(replaced.replaced).toBe(true);
+      expect(current).not.toHaveProperty('replaced');
     });
   });
 });

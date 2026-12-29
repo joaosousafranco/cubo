@@ -247,6 +247,29 @@ describe('TaskLifecycle', () => {
       expect(idle!.status).toBe('idle');
     });
 
+    it('opens its session under a card asked while it opened, and goes on waiting', () => {
+      // Arrange
+      const [starting] = models.taskLifecycle.markStarting(newTask(), LATER);
+      const [waiting] = models.taskLifecycle.permissionRequested(starting!, REQUEST, LATER);
+
+      // Act
+      const [opened] = models.taskLifecycle.sessionOpened(
+        waiting!,
+        'session-1',
+        { modes: [], models: [] },
+        LATER,
+        'digest',
+      );
+
+      // Assert
+      expect(opened).toEqual({
+        ...waiting!,
+        sessionId: 'session-1',
+        controls: { modes: [], models: [] },
+        instructionsDigest: 'digest',
+      });
+    });
+
     it('waits on a question asked while it starts, and goes on starting once it is answered', () => {
       // Arrange
       const [starting] = models.taskLifecycle.markStarting(newTask(), LATER);

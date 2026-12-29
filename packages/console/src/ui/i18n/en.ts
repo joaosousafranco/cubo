@@ -259,7 +259,22 @@ export const en = {
     tooLargeTogether: 'A message’s attachments can be at most {{maxMb}} MB together.',
   },
   drawer: {
+    linkAddress: 'Link goes to:',
+    formAddress: 'Form is sent to:',
+    pageAddress: 'Page:',
+    pageUnread: 'Part of this was not read.',
+    calledByAgent: 'The agent calls it:',
     decline: 'Decline',
+    cut_one: '… (cut: {{count}} more character)',
+    cut_other: '… (cut: {{count}} more characters)',
+    cutDenyOnly: 'This request is too long to show in full, so it cannot be allowed.',
+    unreadDenyOnly: 'This request was not read in full, so it cannot be allowed.',
+    middleLeftOut_one:
+      'Too long to show whole: {{count}} character is left out of the middle of the text.',
+    middleLeftOut_other:
+      'Too long to show whole: {{count}} characters are left out of the middle of the text.',
+    cutMiddle_one: '… (cut here: {{count}} character left out of the middle) …',
+    cutMiddle_other: '… (cut here: {{count}} characters left out of the middle) …',
     compaction: {
       sized: 'Cubo compacted the context: {{before}} → {{after}}',
       done: 'Cubo compacted the context',
@@ -430,6 +445,10 @@ export const en = {
         'The agent could not resume this chat’s session, so it does not remember what was said before.',
       worktreeInPlace:
         'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
+      workshopWriteRefused:
+        'Cubo refused a change the agent asked for: a workshop only lets it write its draft file, and never move a file.',
+      workshopWriteRefusedSize:
+        'Cubo refused a change the agent asked for: it was too large for Cubo to read in full.',
       accessCancelled:
         'You stopped this task: Cubo may not use its folder. Restart it once your account has the access back.',
       accessInPlace:
@@ -708,6 +727,7 @@ export const en = {
     officeHarness: 'The office asks through',
     officeHarnessHint:
       'The harness the office uses to pick the agent type for a task, name it and seat new hires. It only answers; it never changes anything.',
+    officeHarnessRulesHint: 'It also checks your rules in your own words.',
   },
   living: {
     wall: 'The wall',
@@ -1200,8 +1220,10 @@ export const en = {
     publisher: 'Publisher',
     publisherVerified: 'Publisher checked against Cubo’s list',
     publisherUnchecked: 'Reported by the package manager, not checked',
-    notInstalling: 'The office does not install tools yet: you run this command yourself.',
+    notInstalling: 'The office does not run this install here: you run the command yourself.',
     decided: {
+      cleared: '{{tool}}: removed from the list.',
+      approved: '{{tool}}: approved. Its task shows how the install goes.',
       skipped: '{{tool}}: the agent checks for it, and goes on without it if it isn’t there.',
       declined: 'Declined {{tool}} on this floor.',
     },
@@ -1225,12 +1247,68 @@ export const en = {
     youRunIt:
       'Run this command in your own terminal, not in an office terminal tab. Before you press Enter, check that the line you pasted is the one shown here.',
     skip: 'Use what’s installed',
+    clear: 'Remove from the list',
     ranCommand: 'Ran the command? Choose Use what’s installed and the agent checks for it.',
     decline: 'Decline',
     copy: 'Copy command',
     copied: 'Copied',
-    approved:
-      'Approved. The office does not install yet, so nothing has been installed: that comes in a later version of Cubo.',
+    approved: 'Approved. Waiting for its turn: the office installs one tool at a time.',
+    approve: 'Approve install',
+    approveAgain: 'Approve again',
+    morePackages:
+      'The package manager may also install or update other packages this one needs, from its official sources.',
+    passwordWindow:
+      'A password window opens during the install. It names only the system’s installer program, not the tool. Expect exactly one, and cancel any other.',
+    pairFirst:
+      'Approving needs this browser paired as your console. Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs.',
+    planChanged: 'The plan changed while this card was open. Read it again before you approve.',
+    noTaskWaits: 'No task is waiting for this tool any more.',
+    expiresAt: 'If it has not started by {{at}}, the approval expires.',
+    overdue:
+      'Still installing, past its time limit: other installs wait until it ends. If a permission window is open, answer or close it.',
+    unconfirmed:
+      'The install ended without an error, but the office could not confirm it. Check that the tool runs before you rely on it.',
+    installedOther: 'Installed. Approved {{approved}}; this computer has {{installed}}.',
+    installedVersion: 'Installed {{installed}}.',
+    installedUnknown: 'Installed, version unknown.',
+    restartPending: 'Restart this computer to finish: the tool may not work until then.',
+    stillRunning: 'Not confirmed: the installer may still be running.',
+    approvedInstalled: 'Approved {{approved}}, installed {{installed}}.',
+    recorded: 'The package manager records version {{installed}}.',
+    installerSays: 'The installer’s own words',
+    refused: {
+      newer: 'A newer proposal of this tool replaced this one.',
+      declined: 'This package was declined on this floor.',
+    },
+    end: {
+      'source-changed': 'The package no longer comes from the source on the card, so nothing ran.',
+      'would-remove': 'Installing it would have removed another package, so nothing ran.',
+      'plan-changed': 'The plan is no longer the one you approved, so nothing ran.',
+      unchecked: 'The office could not check the package with the package manager, so nothing ran.',
+      'you-run-it': 'The office may not run this here: you run the command yourself.',
+      'not-offered': 'The office does not run installs here any more, so nothing ran.',
+      exited:
+        'The package manager ended with an error. The tool may be partly installed: check before you use it.',
+      cancelled: 'The system’s permission window was closed or refused.',
+      'restart-needed': 'This computer must restart before the package manager can install it.',
+      'timed-out':
+        'It took too long and was ended. The tool may be partly installed: check before you use it.',
+      'still-running':
+        'It went past its time limit and could not be ended. Check this computer before you approve again.',
+      'could-not-start': 'The package manager could not be started.',
+      'other-version': 'Another version than the one you approved is installed.',
+      'missing-after':
+        'The package manager ended without an error but does not record the package.',
+      'office-stopped':
+        'Cubo stopped before the install ended. Check whether the tool is there before you approve again.',
+      declined: 'The package was declined before the install began.',
+      'not-started': 'Cubo stopped before the install started, so nothing ran.',
+      'approval-expired': 'The install did not start within a day of your approval.',
+      'task-closed': 'Every task that asked for it closed before the install began.',
+      'office-error':
+        'The office failed while running the install. Check whether the tool is there before you approve again.',
+      'not-recorded': 'Cubo could not record that the install was starting, so nothing ran.',
+    },
     cannotInstall: 'The office cannot install this here: {{message}}',
     cannotInstallIds: 'Package ids you can install in your own way: {{ids}}',
     state: {
@@ -1238,7 +1316,7 @@ export const en = {
         'You chose what is installed: the agent checks for the tool, and goes on without it if it isn’t there.',
       declined: 'Declined on this floor: agents do not propose it again.',
       'cannot-install': 'The office cannot install this here.',
-      installing: 'Installing…',
+      installing: 'Installing… This can take a few minutes.',
       installed: 'Installed.',
       failed: 'The install failed.',
       cancelled: 'The install was cancelled.',
@@ -1386,6 +1464,7 @@ export const en = {
       files: 'Files on {{floor}}',
     },
     keys: { go: 'go', actions: 'actions', close: 'close', back: 'back' },
+    moreBelow: 'More below: scroll, or press Page Down',
     kind: {
       command: 'Command',
       task: 'Task',
@@ -1402,6 +1481,7 @@ export const en = {
       check: 'Check',
       instruction: 'Instruction',
       allow: 'Allowed request',
+      exact: 'Allowed request',
       sentence: 'Rule in your own words',
     },
     command: {
@@ -1758,6 +1838,7 @@ export const en = {
     commands: 'Commands',
     run: 'Run',
     running: 'Running…',
+    notRun: 'Not run: the button had just appeared, moved or been uncovered. Press it again.',
     off: 'Switched off',
     ran: '{{when}}, by {{by}}',
     note: {
@@ -1774,7 +1855,16 @@ export const en = {
       notStarted: 'Its lead did not start: the office could not start its task.',
       notStartedBecause: 'Its lead did not start: {{detail}}',
     },
-    by: { you: 'you', tool: 'a person', automation: 'an automation' },
+    by: { you: 'you', page: 'the app’s page', tool: 'a person', automation: 'an automation' },
+    refusal: {
+      limit: 'The limit “{{limit}}” refused it, so nothing started.',
+      officeAddress: 'The command names the office’s own address, so nothing started.',
+    },
+    pageRefused: 'The page asked to run “{{command}}”. {{why}}',
+    dismissNote: 'Dismiss note',
+    updated: 'This app was updated.',
+    removed: 'This app was removed.',
+    loadUpdate: 'Load new version',
     ok: 'Succeeded',
     failed: 'Failed',
     never: 'Not run yet.',
@@ -1973,6 +2063,12 @@ export const en = {
     },
   },
   playbookRoom: {
+    refusedByLimit: '“{{check}}” was refused by the limit “{{limit}}”.',
+    refusedByAddress: '“{{check}}” was refused: its command names the office’s own address.',
+    blockedRefused_one:
+      'The gate of “{{title}}” has not passed: the office refused to run the check {{checks}}. The work waits for you.',
+    blockedRefused_other:
+      'The gate of “{{title}}” has not passed: the office refused to run the checks {{checks}}. The work waits for you.',
     title: 'Playbook: {{title}}',
     steps: 'Steps of {{title}}',
     byYou: 'moved on by you',
@@ -2194,6 +2290,77 @@ export const en = {
     loadingText: 'Loading {{id}}…',
     textFailed: 'Could not load {{id}}.',
   },
+  sentenceRules: {
+    heading: 'Rules in your own words',
+    hint: 'A reviewer reads each request against these rules, then asks you or blocks it.',
+    notABoundary:
+      'A model can be talked round, so a “Block” rule in your own words is a help, not a security boundary. For what must never happen, use a limit.',
+    unseen:
+      'Your harness doesn’t ask before some actions in this run mode, so these rules can’t see them.',
+    add: 'Add a rule in your own words',
+    addButton: 'Add',
+    rule: 'Rule',
+    placeholder: 'Ask me before…',
+    examples: 'Examples:',
+    example: {
+      email: 'Ask me before sending an email to anyone outside the team',
+      delete: 'Block deleting folders outside the task folder',
+      publish: 'Ask me before anything is pushed or published',
+      money: 'Ask me before anything that spends money',
+    },
+    outcome: 'What the rule does',
+    outcomeOf: 'What “{{rule}}” does',
+    ask: 'Ask me',
+    block: 'Block',
+    tooShort: 'Write the rule as a full sentence.',
+    tooLong: 'A rule in your own words has at most {{max}} characters.',
+    empty: 'No rules yet. The run mode decides alone.',
+    notInForce: 'Not in force',
+    notInForceHint: 'The office doesn’t check these rules. You can remove them.',
+  },
+  ruleReview: {
+    name: 'Rule reviewer',
+    checking: 'Checking your rules…',
+    verdict: {
+      none: 'No rule applied.',
+      ask: 'Your rule says to ask you.',
+      block: 'Your rule blocked this.',
+    },
+    yourRule: 'Your rule:',
+    reviewerWrote: 'The reviewer wrote:',
+    reasonWithheld: 'Reason withheld: it quoted the action.',
+    couldNotDecide: 'The rule reviewer could not decide:',
+    mayApply: 'May fall under your rule:',
+    unchecked: 'These Block rules were not fully checked for this request:',
+    confirm: {
+      question: 'Allow although these rules were not fully checked?',
+      cancel: 'Cancel',
+      allow: 'Allow anyway',
+    },
+    uncheckedCard:
+      'These Block rules were not fully checked for this request, and could have refused it:',
+    cause: {
+      timeout: 'it took too long.',
+      cancelled: 'the check was stopped.',
+      error: 'the check failed.',
+      signIn: 'sign in to your harness.',
+      unreadable: 'its answer could not be read.',
+      budget: 'this task has used all its checks. Every request now asks you.',
+      tooLong: 'the request is too long to be checked.',
+      missing: 'what would run did not reach the office.',
+      hidden: 'no rule applied to what was sent, and part of the request was hidden from it.',
+      harness: 'this harness does not tell the office enough to check.',
+      webAction: 'actions on web pages are not checked yet.',
+      changed: 'what the request is about kept changing while it was checked.',
+      unclear: 'it could not tell what the action does.',
+      invisible: 'the request holds characters that show nothing or reorder text.',
+      password: 'it may hold a password, so it was left to you.',
+    },
+    noModel: 'no model was asked',
+    defaultModel: 'default model',
+    seconds: '{{seconds}} s',
+    again: 'an earlier answer used again',
+  },
   rules: {
     about:
       'Rules say how work must be done. Limits are enforced: the office denies a matching edit or command before anyone sees it. Checks gate a step. Instructions start every matching task. Each rule applies by scope (every floor or this one, every agent type or one) with nothing to tick. People can propose rules; they do nothing until you accept them.',
@@ -2218,11 +2385,20 @@ export const en = {
     instructionsHint: 'Text every matching task starts with.',
     allowed: 'Allowed',
     allowedTag: 'always on this floor',
-    allowedHint: 'Requests you allowed for good: the very same request goes ahead without asking.',
+    allowedHint:
+      'Requests that go ahead without asking. “Always on this floor” on a card covers that very request only; a rule you write here covers any request with exactly its title, but never starts a terminal command.',
     addAllowed: 'Add allowed request',
     request: 'Request',
     requestPlaceholder: 'Run npm test',
-    goesAhead: 'Goes ahead without asking:',
+    goesAhead: 'Any request with exactly this title goes ahead without asking:',
+    madeOn: 'Made {{at}}',
+    goesAheadExact: 'This exact request goes ahead without asking.',
+    oldRequest: 'Request:',
+    byTitleHint:
+      'This covers any request with exactly this title, upper and lower case and spacing included, whatever it would run or change. Agents choose their own titles. It never starts a terminal command.',
+    confirmAgain: 'Needs confirming again',
+    confirmAgainHow:
+      'It no longer lets anything through: write the rule again, or press “Always on this floor” on the next card if it offers that. Then remove this one.',
     allowTitle: 'Allow: {{title}}',
     addLimit: 'Add limit',
     addCheck: 'Add check',
@@ -2361,6 +2537,7 @@ export const en = {
     },
   },
   acting: {
+    partlyUnread: 'Part of this request was not read, so this is not all it did.',
     hint: 'What people did under your name, outside the office: commits and pushes, pull requests, writes through connectors.',
     none: 'Nothing has been done as you on this floor yet.',
     list: 'Done as you',
@@ -2494,6 +2671,7 @@ export const en = {
       tabs: 'App tabs',
       global: 'Global',
       none: 'No apps on {{floor}} yet. Create one in Library › Apps; a global app shows here on every floor.',
+      removed: '“{{title}}” was removed.',
     },
     people: {
       title: 'People',
@@ -2760,6 +2938,9 @@ export const en = {
     playbook: {
       yourStep: '“{{playbook}}” is at your step: {{step}}',
       blocked: '“{{playbook}}” is stuck at “{{step}}”: its gate kept failing',
+      blockedRefused_one: '“{{playbook}}” is stuck at “{{step}}”: the check {{checks}} was refused',
+      blockedRefused_other:
+        '“{{playbook}}” is stuck at “{{step}}”: the checks {{checks}} were refused',
       done: '“{{playbook}}” is done',
     },
     taskFailed: '“{{title}}” failed',
@@ -2960,10 +3141,21 @@ export const en = {
     waiting: 'waiting {{minutes}} min',
     waitingNow: 'just now',
     allowAll: 'Allow all',
+    allowOthers: 'Allow the others',
+    cutSome_one:
+      '{{count}} of these requests is too long to show in full, so it cannot be allowed.',
+    cutSome_other:
+      '{{count}} of these requests are too long to show in full, so they cannot be allowed.',
     allow: 'Allow',
+    partlyUnread:
+      'Part of this request was not read: it was too long, nested too deeply or held too many values. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
+    otherTitle:
+      'One of your rules has this title, but the agent asked under another one, so the rule does not cover this request.',
     always: 'Always on this floor',
-    alwaysHint: 'The office keeps this rule and still checks its limits on every call.',
+    alwaysHint:
+      'Allows this very request from now on: the same title, text, kind, tool input and files. A command’s description and time limit may differ. To cover requests by their title, write a rule under Rules. The office still checks its limits on every call.',
     denyAll: 'Deny all',
+    chooseOnCard: 'There is more than one way to allow this: open the task and choose.',
     deny: 'Deny',
     oneByOne: 'One by one',
     together: 'Together',
@@ -2985,6 +3177,7 @@ export const en = {
     openReview: 'Open in Review',
     rule: '{{name}} proposes a rule',
     tool: 'An agent asks to install {{tool}}',
+    toolFailed: 'The install of {{tool}} did not finish',
     standing: 'That sounds like it holds every time. Make it a rule for this floor?',
     makeRule: 'Make it a rule',
     notNow: 'Not now',
@@ -3002,10 +3195,16 @@ export const en = {
       'The automation or its event source changed after the agent asked, so this would not run what the card shows. Nothing was changed. Decline it, and ask the agent again.',
     ProposalRefusal: '{{message}}',
     ProposalRefusal_state: 'Nothing changed: this proposal is no longer waiting for your decision.',
+    ProposalRefusal_stale:
+      'Not approved: this proposal changed since the card was shown, so nothing ran. Read it as it is now and approve again; if it looks the same, reload the page.',
     ProposalRefusal_digest:
-      'Not approved: the stored plan no longer matches this card, so nothing changed. Reload the page and review it again.',
+      'Not approved: the plan changed, so nothing ran. Read the card as it is now and approve again; if it looks the same, reload the page.',
     ProposalRefusal_key:
       'Not approved: the office cannot read its proposal key, so it cannot check this plan. Nothing changed. Restart Cubo; if this goes on, check the file global/proposal-key in its data folder.',
+    FloorRuleLimitFailure: 'A floor has at most {{limit}} rules in your own words.',
+    OfficeRuleLimitFailure: 'The office keeps at most {{limit}} rules of its own.',
+    SentenceMarksFailure:
+      'A rule in your own words may not hold control characters or characters that change the direction of text.',
     SpecPicksNeededFailure:
       'Changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
     SpecPicksNeededFailure_one:

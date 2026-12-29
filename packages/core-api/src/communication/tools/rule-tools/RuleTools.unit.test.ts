@@ -3,9 +3,11 @@ import { aFloor, aStaffMember, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
+import { OfficeAddresses } from '../../../domain/models/OfficeAddresses';
 import type { Rule } from '../../../domain/models/Rule';
 import type { StaffMember } from '../../../domain/models/StaffMember';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
+import type { MachineAddresses } from '../../../domain/ports/MachineAddresses';
 import { RulesService } from '../../../domain/services/rules-service/RulesService';
 import type { TaskJournal } from '../../../domain/services/task-journal/TaskJournal';
 import { RuleTools } from './RuleTools';
@@ -22,6 +24,8 @@ function setup(staff: StaffMember[] = [aStaffMember()]) {
     new FixedClock(),
     models.ruleMatching,
     models.taskLifecycle,
+    { isWindows: () => false, isMac: () => false },
+    new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] })),
   );
   const tasks = new Map([
     ['task-1', aTask()],

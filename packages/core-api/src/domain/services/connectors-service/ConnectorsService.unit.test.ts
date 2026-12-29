@@ -8,11 +8,11 @@ import type { Connector, ConnectorInput } from '../../models/Connector';
 import { ConnectorCallFailure } from '../../models/ConnectorCallFailure';
 import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
 import { InvalidConnectorFailure } from '../../models/InvalidConnectorFailure';
-import type { PermissionDecision } from '../../models/PermissionPolicy';
+import type { ReviewInput } from '../../models/ReviewInput';
 import { StorageFailure } from '../../models/StorageFailure';
-import type { PermissionRequest } from '../../models/Task';
+import type { CutText, PermissionRequest } from '../../models/Task';
 import type { ConnectorCall } from '../../ports/ConnectorClients';
-import type { PermissionDesk } from '../permission-desk/PermissionDesk';
+import type { DeskDecision, PermissionDesk } from '../permission-desk/PermissionDesk';
 import type { TaskJournal } from '../task-journal/TaskJournal';
 import { type ConnectorSecret, ConnectorsService, MAX_ANSWER_CHARS } from './ConnectorsService';
 
@@ -43,7 +43,7 @@ type Options = {
   readonly secrets?: ConnectorSecret[];
   readonly operations?: Result<readonly ConnectorOperation[], ConnectorCallFailure>;
   readonly answer?: Result<string, ConnectorCallFailure>;
-  readonly decision?: PermissionDecision;
+  readonly decision?: DeskDecision;
 };
 
 function service(options: Options = {}) {
@@ -53,7 +53,8 @@ function service(options: Options = {}) {
   const looked: (string | undefined)[] = [];
   const calls: { connector: string; call: ConnectorCall; secret: string | undefined }[] = [];
   const asked: string[] = [];
-  const requests: Omit<PermissionRequest, 'requestedAt'>[] = [];
+  const requests: (Omit<PermissionRequest, 'requestedAt'> & CutText)[] = [];
+  const reviewInputs: (ReviewInput | undefined)[] = [];
   const connectorsService = new ConnectorsService(
     connectors,
     secrets,
@@ -68,7 +69,12 @@ function service(options: Options = {}) {
       },
     },
     mock<PermissionDesk>({
-      ask: async (taskId: string, request: Omit<PermissionRequest, 'requestedAt'>) => {
+      ask: async (
+        taskId: string,
+        request: Omit<PermissionRequest, 'requestedAt'> & CutText,
+        reviewInput?: ReviewInput,
+      ) => {
+        reviewInputs.push(reviewInput);
         asked.push(`${taskId} ${request.title} ${request.detail}`);
         requests.push(request);
         return options.decision ?? { outcome: 'selected', optionId: 'allow' };
@@ -83,7 +89,8 @@ function service(options: Options = {}) {
     new FixedClock(),
     models.connectorRules,
   );
-  return { connectorsService, connectors, secrets, events, looked, calls, asked, requests };
+  const found = { connectorsService, connectors, secrets, events, looked, calls, asked, requests };
+  return { ...found, reviewInputs };
 }
 
 describe('ConnectorsService', () => {
@@ -99,7 +106,7 @@ describe('ConnectorsService', () => {
       // Assert
       expect({ added, secrets: secrets.all(), looked, listed }).toEqual({
         added: { ...SAVED, id: 'conn-1' },
-        secrets: [{ id: 'conn-1', value: 'token-1' }],
+        secrets: [{ id: 'conn-1', value: 'token-1', marker: expect.any(String) }],
         looked: ['token-1'],
         listed: [{ ...SAVED, id: 'conn-1', signedIn: true }],
       });
@@ -197,7 +204,7 @@ describe('ConnectorsService', () => {
         left: connectors.all(),
         changed: events.ofType('office.changed').length,
       }).toEqual({
-        signedIn: [{ id: 'c-1', value: 'new' }],
+        signedIn: [{ id: 'c-1', value: 'new', marker: expect.any(String) }],
         signedOut: [],
         looked: ['new', undefined, undefined],
         removed: undefined,
@@ -565,6 +572,72 @@ describe('ConnectorsService', () => {
       expect(requests.map((r) => r.actionKind)).toEqual(['outside']);
     });
 
+    it('gives the rule reviewer the whole input of a write, which the card cuts', async () => {
+      // Arrange
+      const asking = { ...SAVED, writes: 'ask' as const };
+      const { connectorsService, requests, reviewInputs } = service({ connectors: [asking] });
+      const input = { title: 'b'.repeat(5_000) };
+
+      // Act
+      await connectorsService.call('task-1', 'Tracker', 'create_issue', input);
+
+      // Assert
+      expect(reviewInputs).toEqual([
+        {
+          title: 'Tracker: create_issue',
+          input: {
+            connection: 'Tracker',
+            connectionId: 'c-1',
+            kind: API.kind,
+            address: API.address,
+            signIn: SAVED.signIn,
+            operation: 'create_issue',
+            arguments: input,
+          },
+        },
+      ]);
+      expect(requests.map((request) => request.detail?.length)).toEqual([2_000]);
+    });
+
+    it('marks a write with how it signs in and a sign that changes with the secret, never the secret', async () => {
+      // Arrange
+      const asking = { ...SAVED, writes: 'ask' as const };
+      const { connectorsService, reviewInputs } = service({ connectors: [asking] });
+      const marks: unknown[] = [];
+
+      // Act
+      for (const secret of ['token-1', 'token-2']) {
+        await connectorsService.signIn('c-1', secret);
+        await connectorsService.call('task-1', 'Tracker', 'create_issue', {});
+        marks.push(reviewInputs.at(-1)?.input);
+      }
+
+      // Assert
+      const signed = expect.objectContaining({
+        signIn: SAVED.signIn,
+        signInMarker: expect.stringMatching(/^conn-/),
+      });
+      expect(marks).toEqual([signed, signed]);
+      expect(marks[1]).not.toEqual(marks[0]);
+      expect(JSON.stringify(marks)).not.toContain('token-');
+    });
+
+    it('does not call a write whose sign-in the office cannot read', async () => {
+      // Arrange
+      const asking = { ...SAVED, writes: 'ask' as const };
+      const { connectorsService, secrets, asked, calls } = service({ connectors: [asking] });
+      secrets.failOn('get', new StorageFailure(new Error('disk')));
+
+      // Act
+      const [, failure] = await connectorsService.call('task-1', 'Tracker', 'create_issue', {});
+
+      // Assert
+      expect(failure).toEqual(
+        new ConnectorCallFailure('The office could not read the sign-in of "Tracker".'),
+      );
+      expect({ asked, calls }).toEqual({ asked: [], calls: [] });
+    });
+
     it('neither asks nor marks a request for a read, even when writes ask', async () => {
       // Arrange
       const asking = { ...SAVED, writes: 'ask' as const };
@@ -620,6 +693,23 @@ describe('ConnectorsService', () => {
       });
     });
 
+    it('says why nobody was asked, when that is why nothing was called', async () => {
+      // Arrange
+      const { connectorsService, calls } = service({
+        connectors: [{ ...SAVED, writes: 'ask' as const }],
+        decision: { outcome: 'cancelled', unasked: 'Too many already wait.' },
+      });
+
+      // Act
+      const [, refused] = await connectorsService.call('task-1', 'Tracker', 'create_issue', {});
+
+      // Assert
+      expect({ refused, calls }).toEqual({
+        refused: new ConnectorCallFailure('Too many already wait.'),
+        calls: [],
+      });
+    });
+
     it('says why a call failed, and fails when the sign-in or the record cannot be read or kept', async () => {
       // Arrange
       const disk = new StorageFailure('disk');
@@ -642,5 +732,29 @@ describe('ConnectorsService', () => {
       // Assert
       expect(failures).toEqual([new ConnectorCallFailure('401 Unauthorized'), disk, disk, disk]);
     });
+  });
+});
+
+describe('ConnectorsService, the card of a change', () => {
+  const written = (text: string) => JSON.stringify({ text });
+  const around = written('').length;
+
+  it.each<[string, number, number | undefined]>([
+    ['says nothing was left off input that fits', 2_000 - around, undefined],
+    ['says how much of longer input was left off', 2_000 - around + 7, 7],
+  ])('%s', async (_case, length, detailCut) => {
+    // Arrange
+    const { connectorsService, requests } = service({
+      connectors: [{ ...SAVED, writes: 'ask' }],
+    });
+    const text = 'x'.repeat(length);
+
+    // Act
+    await connectorsService.call('task-1', 'tracker', 'create_issue', { text });
+
+    // Assert
+    expect(
+      requests.map((request) => [request.detail, request.detailCut, request.wholeDetail]),
+    ).toEqual([[written(text).slice(0, 2_000), detailCut, detailCut ? written(text) : undefined]]);
   });
 });

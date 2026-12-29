@@ -11,6 +11,7 @@ import { PageDocument } from '@cubo/contract/kernel/PageDocument';
 import { PlainTexts } from '@cubo/contract/kernel/PlainTexts';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import type { BindingType } from '@jsfsi-core/ts-react';
 import type { ResolutionContext } from 'inversify';
 import { BrowserStreamSocket } from '../../adapters/browser-stream-socket/BrowserStreamSocket';
@@ -51,6 +52,7 @@ import { PersonCards } from '../../domain/models/PersonCards';
 import { PersonContexts } from '../../domain/models/PersonContexts';
 import { Repeats } from '../../domain/models/Repeats';
 import { Review } from '../../domain/models/Review';
+import { SentenceRules } from '../../domain/models/SentenceRules';
 import { SnapshotSharing } from '../../domain/models/SnapshotSharing';
 import { StartedTasks } from '../../domain/models/StartedTasks';
 import { TaskRoom } from '../../domain/models/TaskRoom';
@@ -172,6 +174,10 @@ export const AppBindings: BindingType<unknown>[] = [
     type: OfficeSelectors,
     dynamicValue: once((context) => new OfficeSelectors(context.get(TaskStates))),
   },
+  {
+    type: SentenceRules,
+    dynamicValue: once((context) => new SentenceRules(context.get(OfficeSelectors))),
+  },
   { type: SnapshotSharing, dynamicValue: once(() => new SnapshotSharing()) },
   {
     type: OfficeStateChanges,
@@ -179,6 +185,7 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   { type: Answers, dynamicValue: once(() => new Answers()) },
   { type: PlainTexts, dynamicValue: once(() => new PlainTexts()) },
+  { type: WrittenOutTexts, dynamicValue: once(() => new WrittenOutTexts()) },
   { type: CommandTexts, dynamicValue: once(() => new CommandTexts()) },
   { type: AppInput, dynamicValue: once(() => new AppInput()) },
   { type: Apps, dynamicValue: once((context) => new Apps(context.get(AppInput))) },
@@ -208,7 +215,12 @@ export const AppBindings: BindingType<unknown>[] = [
   {
     type: Attention,
     dynamicValue: once(
-      (context) => new Attention(context.get(OfficeSelectors), context.get(Review)),
+      (context) =>
+        new Attention(
+          context.get(OfficeSelectors),
+          context.get(Review),
+          context.get(SentenceRules),
+        ),
     ),
   },
   {

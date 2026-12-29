@@ -12,13 +12,25 @@ import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
-
 import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
-import type { AgentPermissionRequest, CommandWords } from '../../domain/models/Task';
+import type { ReviewInput } from '../../domain/models/ReviewInput';
+import {
+  ARGUMENT_KEYS,
+  DESCRIPTION_KEYS,
+  DESTINATION_KEYS,
+  MOVE_DESTINATION_KEYS,
+  PATH_KEYS,
+  TIMEOUT_KEYS,
+} from '../../domain/models/RuleReviewPolicy';
+import type { AgentPermissionRequest, AskedCommand, CommandWords } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
+import { NestedInput } from '../acp-nested-input/NestedInput';
+import type { CompletedCall } from '../acp-tool-calls/ACPToolCalls';
 
 const MAX_DETAIL = 2000;
+/** A tool's input whose compact writing is shorter than this is indented on the card; a longer one is one line. */
+const INDENTED_BELOW = 20_000;
 
 const count = z.number().nonnegative().catch(0);
 
@@ -39,13 +51,6 @@ export type ControlTargets = {
 };
 
 const text = z.string().nullish();
-/** The keys a harness describes a command with: what a limit does not read. */
-const DESCRIPTION_KEYS = ['description', 'command_description'];
-
-/** The fields a command's arguments may be sent under, apart from the command itself. */
-const ARGUMENT_KEYS = ['args', 'arguments', 'argv', 'flags', 'options', 'subcommand'];
-/** A number under one of these says how long to wait, and is no word of the arguments. */
-const TIMEOUT_KEYS = ['timeout', 'timeoutMs', 'timeout_ms'];
 
 const inputRecord = z.record(z.string(), z.unknown());
 
@@ -57,6 +62,26 @@ const commandText = z.string().min(1);
 const commandValue = z
   .union([z.string(), z.array(z.string()).transform((words) => words.join(' '))])
   .pipe(commandText);
+
+const wordList = z.array(z.string());
+const namedValues = z.union([
+  z.record(z.string(), z.string()),
+  z
+    .array(z.object({ name: z.string(), value: z.string() }))
+    .transform((list) => Object.fromEntries(list.map(({ name, value }) => [name, value]))),
+]);
+/** A tool input that names a command a terminal could start: arguments under any other name are not read. */
+const askedInput = z.object({
+  command: z.union([z.string().min(1), z.tuple([z.string().min(1)], z.string())]),
+  args: wordList.optional(),
+  cwd: z.string().optional(),
+  env: namedValues.optional(),
+  arguments: z.undefined().optional(),
+  argv: z.undefined().optional(),
+  flags: z.undefined().optional(),
+  options: z.undefined().optional(),
+  subcommand: z.undefined().optional(),
+});
 
 /** What an editor tool sends as its `command`, and where it carries the text of the file. */
 const EDITOR_VERBS: ReadonlySet<unknown> = new Set([
@@ -240,22 +265,190 @@ export class ACPTranslation {
     };
   }
 
-  permissionRequestFrom(params: acp.RequestPermissionRequest): AgentPermissionRequest {
-    const { toolCall } = params;
-    const detail = this.detailOf(toolCall);
-    const paths = (toolCall.locations ?? []).map((location) => location.path);
+  /**
+   * The request as the office takes it, filled in from the call's earlier reports where they add to what it says itself.
+   * The words it was asked with stay beside the filled ones, and a reported kind is never taken for its own. A limit
+   * never reads less for it: a request that named no command is read by its title and detail, which stay read.
+   */
+  permissionRequestFrom(
+    params: acp.RequestPermissionRequest,
+    completed: CompletedCall = { toolCall: params.toolCall },
+  ): AgentPermissionRequest {
+    const { toolCall: filled, reportedKind, tooLong } = completed;
+    const asked = this.requestFrom(params.toolCall, params.options, reportedKind);
+    const full =
+      filled === params.toolCall ? asked : this.requestFrom(filled, params.options, reportedKind);
+    const changed = asked.title !== full.title || asked.detail !== full.detail;
+    const read = `${asked.title}\n${asked.detail ?? ''}`;
+    const unchanged = full.command === undefined && read === `${full.title}\n${full.detail ?? ''}`;
+    const context =
+      asked.command !== undefined || unchanged
+        ? full.commandContext
+        : [...(full.commandContext ?? []), read];
+    const unsearched =
+      new NestedInput(filled.rawInput).tooDeep() ||
+      this.namesUnread(full.toolKind ?? reportedKind, filled.rawInput);
+    return {
+      ...full,
+      ...(context === undefined ? {} : { commandContext: context }),
+      ...(changed
+        ? {
+            asAsked: {
+              title: asked.title,
+              ...(asked.detail === undefined ? {} : { detail: asked.detail }),
+            },
+          }
+        : {}),
+      ...(reportedKind ? { reportedKind } : {}),
+      ...(tooLong || unsearched ? { partlyUnread: true as const } : {}),
+    };
+  }
+
+  private requestFrom(
+    toolCall: acp.ToolCallUpdate,
+    options: readonly acp.PermissionOption[],
+    reportedKind?: acp.ToolKind,
+  ): AgentPermissionRequest {
+    const text = this.textFrom(toolCall);
+    const { detail, detailCut } = this.onCard(text);
+    const paths = this.pathsOf(toolCall);
+    const locations = (toolCall.locations ?? []).map((location) => location.path);
+    const destinationKeys =
+      (toolCall.kind ?? reportedKind) === 'move'
+        ? [...DESTINATION_KEYS, ...MOVE_DESTINATION_KEYS]
+        : DESTINATION_KEYS;
+    const destinations = this.namedUnder(destinationKeys, toolCall);
     return {
       id: toolCall.toolCallId,
       title: toolCall.title ?? toolCall.name ?? 'Permission requested',
-      options: params.options.map((option) => ({
+      options: options.map((option) => ({
         id: option.optionId,
         name: option.name,
         kind: option.kind,
       })),
       ...(toolCall.kind ? { toolKind: toolCall.kind } : {}),
       ...(detail ? { detail } : {}),
+      ...(detailCut === undefined ? {} : { detailCut, wholeDetail: text }),
       ...(paths.length > 0 ? { paths } : {}),
-      ...this.commandWordsOf(toolCall),
+      ...(paths.length > 0 && locations.length === 0 ? { unlocated: true as const } : {}),
+      ...(locations.length > 0 ? { locations } : {}),
+      ...(destinations.length > 0 ? { destinations } : {}),
+      ...this.withLineRead(this.commandWordsOf(toolCall), toolCall, detailCut),
+      ...this.commandPartsOf(toolCall),
+      ...this.startsOf(toolCall, detail),
+    };
+  }
+
+  /**
+   * Every file a request names: its locations, its changes and the paths in its input. Not every harness gives locations,
+   * and a limit on paths reads all of these.
+   */
+  private pathsOf(toolCall: acp.ToolCallUpdate): readonly string[] {
+    const { locations, content } = toolCall;
+    const paths = [
+      ...(locations ?? []).map((location) => location.path),
+      ...(content ?? []).flatMap((item) => (item.type === 'diff' ? [item.path] : [])),
+      ...this.namedUnder(PATH_KEYS, toolCall),
+    ];
+    return [...new Set(paths)];
+  }
+
+  /**
+   * The paths the input gives under these keys, one or a list of them: at its top, however large it is, and inside its
+   * lists and objects as far as they are searched.
+   */
+  private namedUnder(keys: readonly string[], { rawInput }: acp.ToolCallUpdate): readonly string[] {
+    const record = inputRecord.safeParse(rawInput);
+    const top = record.success ? keys.flatMap((key) => [record.data[key]].flat()) : [];
+    const named = [...top, ...new NestedInput(rawInput).under(keys)].filter(
+      (path): path is string => typeof path === 'string' && path !== '',
+    );
+    return [...new Set(named)];
+  }
+
+  /**
+   * Whether what may be an edit holds more than is searched for the files it names, so some file it touches may be
+   * missed.
+   */
+  private namesUnread(kind: acp.ToolKind | null | undefined, rawInput: unknown): boolean {
+    const edits =
+      !kind || kind === 'other' || kind === 'edit' || kind === 'delete' || kind === 'move';
+    return edits && new NestedInput(rawInput).tooMany();
+  }
+
+  /** The command and its arguments as words still apart, for the dial: a list keeps its own. */
+  private commandPartsOf({ rawInput }: acp.ToolCallUpdate): Pick<CommandWords, 'commandParts'> {
+    const record = inputRecord.safeParse(rawInput);
+    if (!record.success) return {};
+    const values = record.data;
+    const key = this.commandKeyIn(values);
+    if (key === undefined) return {};
+    const listed = wordList.safeParse(values[key]);
+    const head = listed.success ? listed.data : [commandValue.parse(values[key])];
+    const tails = this.argumentsIn(values, key);
+    const parts = (tails.length > 0 ? tails : [[]]).map((tail) => [...head, ...tail]);
+    // Each field alone and all of them in the order sent are often the same words.
+    return {
+      commandParts: [...new Map(parts.map((words) => [JSON.stringify(words), words])).values()],
+    };
+  }
+
+  private commandKeyIn(values: Readonly<Record<string, unknown>>): string | undefined {
+    return ['command', 'cmd'].find((field) => commandValue.safeParse(values[field]).success);
+  }
+
+  /**
+   * The command a request names, apart from its arguments, folder and environment, as a terminal would be asked to start
+   * it. Nothing where the input holds any of these in a way that cannot be told apart, or where the card does not show
+   * it all, so that start is asked about.
+   */
+  private startsOf(
+    { rawInput, title }: acp.ToolCallUpdate,
+    detail: string,
+  ): { readonly starts?: AskedCommand } {
+    const parsed = askedInput.safeParse(rawInput);
+    if (!parsed.success || new NestedInput(rawInput).tooDeep()) return {};
+    const { command, args, cwd, env } = parsed.data;
+    if (Array.isArray(command) && args) return {};
+    const [first, ...rest] = Array.isArray(command) ? command : [command, ...(args ?? [])];
+    // The input written out uncut shows all of it; otherwise the card's title or its whole text must be the line, with
+    // nothing else to hide.
+    const line = [first, ...rest].join(' ');
+    const shown =
+      detail === this.writtenOut(rawInput) ||
+      (cwd === undefined &&
+        env === undefined &&
+        [title ?? '', detail].some((text) => this.unquoted(text) === line));
+    if (!shown) return {};
+    return {
+      starts: {
+        command: first,
+        args: rest,
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(env === undefined ? {} : { env }),
+      },
+    };
+  }
+
+  /** A card's title or text without the backticks a harness may write a command in. */
+  private unquoted(text: string): string {
+    const line = text.trim();
+    return line.length > 1 && line.startsWith('`') && line.endsWith('`') ? line.slice(1, -1) : line;
+  }
+
+  /** The whole of what a request would do, nothing cut, for the rule reviewer alone. */
+  reviewInputFrom({ toolCall }: acp.RequestPermissionRequest): ReviewInput {
+    const { title, name, rawInput, content, locations, _meta } = toolCall;
+    const tool = claudeMeta.safeParse(_meta).data?.claudeCode.toolName ?? name;
+    // Input nested too deeply is not written out for the reviewer, and what was not read is never judged.
+    const deep = new NestedInput(rawInput).tooDeep();
+    return {
+      title: title ?? name ?? 'Permission requested',
+      ...(tool ? { tool } : {}),
+      ...(rawInput === undefined || rawInput === null || deep ? {} : { input: rawInput }),
+      ...(deep ? { unread: true as const } : {}),
+      ...(content?.length ? { content } : {}),
+      ...(locations?.length ? { locations } : {}),
     };
   }
 
@@ -269,7 +462,7 @@ export class ACPTranslation {
     const shell = claudeMeta.safeParse(_meta).data?.claudeCode.toolName ?? name;
     const record = inputRecord.safeParse(rawInput);
     const values = record.success ? record.data : { input: rawInput };
-    const key = ['command', 'cmd'].find((field) => commandValue.safeParse(values[field]).success);
+    const key = this.commandKeyIn(values);
     const command = key === undefined ? undefined : commandValue.parse(values[key]);
     const listed = key !== undefined && Array.isArray(values[key]);
     const skipped = this.editsAFile(values)
@@ -289,13 +482,18 @@ export class ACPTranslation {
         ? titled
         : undefined;
     const wholes = command === undefined ? [] : this.joinedTo(command, key, values);
-    const context = [label === undefined ? titled : undefined, ...wholes, ...others].filter(
-      (text): text is string => Boolean(text),
-    );
+    const caretless = command === undefined ? [] : this.withoutCarets([command, ...wholes]);
+    const context = [
+      label === undefined ? titled : undefined,
+      ...wholes,
+      ...others,
+      ...caretless,
+    ].filter((text): text is string => Boolean(text));
     return {
       ...(command === undefined ? {} : { command }),
       ...(context.length > 0 ? { commandContext: context } : {}),
       ...(label === undefined ? {} : { commandLabel: label }),
+      ...(caretless.length > 0 ? { caretless } : {}),
       ...(command !== undefined && (listed || this.quotesOtherwise(shell))
         ? { otherShell: true }
         : {}),
@@ -321,15 +519,26 @@ export class ACPTranslation {
     commandKey: string | undefined,
     values: Readonly<Record<string, unknown>>,
   ): readonly string[] {
+    const wholes = this.argumentsIn(values, commandKey).map((words) =>
+      [command, ...words].join(' '),
+    );
+    return [...new Set(wholes)];
+  }
+
+  /**
+   * The words of each field of arguments, and those of every field in the order sent, the command's own and the
+   * descriptions apart. Nothing where no field holds arguments.
+   */
+  private argumentsIn(
+    values: Readonly<Record<string, unknown>>,
+    commandKey: string | undefined,
+  ): readonly (readonly string[])[] {
     if (!this.hasArguments(values)) return [];
     const each = ARGUMENT_KEYS.map((field) => this.wordsIn(values[field]));
     const sent = Object.entries(values)
       .filter(([field]) => field !== commandKey && !DESCRIPTION_KEYS.includes(field))
       .flatMap(([, value]) => this.wordsIn(value));
-    const wholes = [...each, sent]
-      .filter((words) => words.length > 0)
-      .map((words) => [command, ...words].join(' '));
-    return [...new Set(wholes)];
+    return [...each, sent].filter((words) => words.length > 0);
   }
 
   /**
@@ -364,8 +573,52 @@ export class ACPTranslation {
     return words;
   }
 
+  /**
+   * On Windows a command goes through `cmd.exe`, which takes `^` off it: each line that holds one is also read without
+   * them. More text to match, so it can only refuse more.
+   */
+  private withoutCarets(lines: readonly string[]): readonly string[] {
+    if (this.platform !== 'win32') return [];
+    return lines.filter((line) => line.includes('^')).map((line) => line.replaceAll('^', ''));
+  }
+
+  /** A value as text: written out, or by its keys and values alone when it is nested too deeply for that. */
   private writtenAs(value: unknown): string {
-    return typeof value === 'string' ? value : JSON.stringify(value);
+    if (typeof value === 'string') return value;
+    const nested = new NestedInput(value);
+    return nested.tooDeep() ? nested.words().join(' ') : JSON.stringify(value);
+  }
+
+  /**
+   * A tool's input as text: indented, so that it can be read, while it is small and shallow. Otherwise on one line, its
+   * parts apart: indentation grows with the square of the nesting. Every line break of a written text is one the writing
+   * made, as those of a string are escaped.
+   */
+  private writtenOut(value: unknown): string {
+    const nested = new NestedInput(value);
+    if (nested.tooDeep()) return nested.words().join(' ');
+    return JSON.stringify(value).length < INDENTED_BELOW
+      ? JSON.stringify(value, null, 2)
+      : this.onOneLine(value);
+  }
+
+  private onOneLine(value: unknown): string {
+    return JSON.stringify(value, null, 1).replace(/\n */g, ' ');
+  }
+
+  /**
+   * Indentation takes room on the card. Where that cut a request that names no command, its limits also read what the
+   * card would have held of the input on one line.
+   */
+  private withLineRead(
+    words: CommandWords,
+    { title, rawInput }: acp.ToolCallUpdate,
+    detailCut: number | undefined,
+  ): CommandWords {
+    if (words.command !== undefined || detailCut === undefined) return words;
+    if (rawInput === undefined || new NestedInput(rawInput).tooDeep()) return words;
+    const line = `${title ?? ''}\n${this.onOneLine(rawInput).slice(0, MAX_DETAIL)}`;
+    return { ...words, commandContext: [...(words.commandContext ?? []), line] };
   }
 
   /** Whether the shell that runs a command quotes otherwise than a POSIX one: PowerShell, and any on Windows. */
@@ -373,8 +626,13 @@ export class ACPTranslation {
     return this.platform === 'win32' || /^(?:powershell|pwsh)$/i.test(tool ?? '');
   }
 
-  permissionResponseFrom(decision: PermissionDecision): acp.RequestPermissionResponse {
-    return decision.outcome === 'selected'
+  /** An id two of the request's options share names neither, so the request is cancelled instead. */
+  permissionResponseFrom(
+    decision: PermissionDecision,
+    offered: readonly acp.PermissionOption[],
+  ): acp.RequestPermissionResponse {
+    return decision.outcome === 'selected' &&
+      offered.filter(({ optionId }) => optionId === decision.optionId).length < 2
       ? { outcome: { outcome: 'selected', optionId: decision.optionId } }
       : { outcome: { outcome: 'cancelled' } };
   }
@@ -428,11 +686,20 @@ export class ACPTranslation {
     };
   }
 
-  /** A command an agent asks to run, as the office takes it. */
+  /**
+   * A command an agent asks to run, as the office takes it. The limits read it as they would read a permission request
+   * whose input names the same command and arguments.
+   */
   terminalRunFrom(params: acp.CreateTerminalRequest): AgentTerminalRun {
+    const { command, args = [] } = params;
+    const words = this.commandWordsOf({
+      toolCallId: '',
+      rawInput: args.length > 0 ? { command, args } : { command },
+    });
     return {
-      command: params.command,
-      args: params.args ?? [],
+      command,
+      args,
+      words,
       env: Object.fromEntries((params.env ?? []).map(({ name, value }) => [name, value])),
       ...(params.cwd ? { cwd: params.cwd } : {}),
       ...(params.outputByteLimit ? { outputByteLimit: params.outputByteLimit } : {}),
@@ -590,15 +857,21 @@ export class ACPTranslation {
     }
   }
 
-  private detailOf(toolCall: acp.ToolCallUpdate): string {
+  /** All of what a request says it would do: its own text, or its input written out. */
+  private textFrom(toolCall: acp.ToolCallUpdate): string {
     const text = this.joinText(
       (toolCall.content ?? []).map((item) =>
         item.type === 'content' ? this.textOf(item.content) : '',
       ),
     );
-    const raw =
-      text || (toolCall.rawInput === undefined ? '' : JSON.stringify(toolCall.rawInput, null, 2));
-    return raw.length <= MAX_DETAIL ? raw : `${raw.slice(0, MAX_DETAIL - 1)}…`;
+    return text || (toolCall.rawInput === undefined ? '' : this.writtenOut(toolCall.rawInput));
+  }
+
+  /** A text as its card holds it: a long one cut, with how many of its characters that leaves out. */
+  private onCard(text: string): { readonly detail: string; readonly detailCut?: number } {
+    if (text.length <= MAX_DETAIL) return { detail: text };
+    const kept = MAX_DETAIL - 1;
+    return { detail: `${text.slice(0, kept)}…`, detailCut: text.length - kept };
   }
 
   private severityOf(severity: string): NoticeSeverity {

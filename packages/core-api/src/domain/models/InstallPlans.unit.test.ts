@@ -36,11 +36,11 @@ describe('InstallPlans', () => {
       // Assert
       expect(plan?.argv).not.toContain('--scope');
       expect(plan?.display).toBe(
-        'winget install --id jqlang.jq --exact --source winget --version 1.7.1 --accept-package-agreements --accept-source-agreements --disable-interactivity',
+        'winget install --id jqlang.jq --exact --source winget --version 1.7.1 --no-upgrade --accept-package-agreements --accept-source-agreements --disable-interactivity',
       );
     });
 
-    it('builds the apt argv with the exact version, removing nothing and keeping configuration files', () => {
+    it('builds the apt argv with the exact version, upgrading and removing nothing and keeping configuration files', () => {
       // Act
       const [plan] = installPlans.build({ method: 'apt', packageId: 'jq', version: '1.7.1-3' });
 
@@ -51,6 +51,7 @@ describe('InstallPlans', () => {
         '--yes',
         '--no-install-recommends',
         '--no-remove',
+        '--no-upgrade',
         '-o',
         'Dpkg::Options::=--force-confdef',
         '-o',
@@ -58,7 +59,7 @@ describe('InstallPlans', () => {
         'jq=1.7.1-3',
       ]);
       expect(plan?.display).toBe(
-        'apt-get install --yes --no-install-recommends --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold jq=1.7.1-3',
+        'apt-get install --yes --no-install-recommends --no-remove --no-upgrade -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold jq=1.7.1-3',
       );
     });
 
@@ -82,6 +83,7 @@ describe('InstallPlans', () => {
         'user',
         '--version',
         '1.7.1',
+        '--no-upgrade',
         '--accept-package-agreements',
         '--accept-source-agreements',
         '--disable-interactivity',

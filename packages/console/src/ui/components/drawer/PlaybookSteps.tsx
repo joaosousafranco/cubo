@@ -1,9 +1,11 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { CircleCheck, CircleDashed, CircleDot, Hand, Route } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { gateText, useStepWho } from '../../pages/library/PlaybooksTab';
+import { useRefusedCheckText } from '../../pages/rules/refusalText';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 
@@ -59,8 +61,10 @@ export function PlaybookStepActions({ task }: { task: TaskView }) {
  * your own step to move on, or a gate that kept failing to send back or let go on.
  */
 export function PlaybookSteps({ task }: { task: TaskView }) {
+  const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
   const who = useStepWho();
+  const refusedText = useRefusedCheckText();
   const { playbook } = task;
   if (!playbook) return null;
   const current = playbook.steps[playbook.step]!;
@@ -129,8 +133,23 @@ export function PlaybookSteps({ task }: { task: TaskView }) {
         <div className="flex flex-col gap-2">
           <p className="flex items-center gap-1.5 text-sm">
             <Hand className="size-4 shrink-0 text-destructive" aria-hidden />
-            {t('playbookRoom.blocked', { title: current.title })}
+            {playbook.refusedChecks
+              ? t('playbookRoom.blockedRefused', {
+                  title: texts.quotable(current.title),
+                  count: playbook.refusedChecks.length,
+                  checks: playbook.refusedChecks
+                    .map((each) => `“${texts.quotable(each.check)}”`)
+                    .join(', '),
+                })
+              : t('playbookRoom.blocked', { title: texts.quotable(current.title) })}
           </p>
+          {playbook.refusedChecks && (
+            <ul className="text-sm">
+              {playbook.refusedChecks.map((refused) => (
+                <li key={refused.check}>{refusedText(refused)}</li>
+              ))}
+            </ul>
+          )}
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md border bg-background p-2 font-mono text-xs">
             {playbook.blockedBy}
           </pre>

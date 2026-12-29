@@ -15,6 +15,7 @@ import type {
   AutonomyPreset,
   FloorAutonomy,
 } from '../kernel/Autonomy';
+import type { CommandRefusal } from '../kernel/CommandRefusal';
 import type {
   CompactionRecord,
   CompactionSettings,
@@ -245,6 +246,8 @@ export type WorkshopView = {
   readonly compacting?: true;
   /** The office's latest compactions of its context, the newest last. */
   readonly compactions?: readonly CompactionRecord[];
+  /** Saving its draft keeps a rule that lets through any request with a title: the screen says so. */
+  readonly coversByTitle?: true;
   /** The values its draft needs the user to type when they save (never the values themselves). */
   readonly secretFields?: readonly WorkshopSecretField[];
 };
@@ -315,8 +318,26 @@ export type TaskStatusView =
 export type PermissionRequestView = {
   readonly id: string;
   readonly title: string;
+  /** How many more characters the whole title has than the one here. */
+  readonly titleCut?: number;
   readonly toolKind?: ToolKind;
   readonly detail?: string;
+  /** Where the link an action on a page would follow really goes, as the office read it. */
+  readonly linkAddress?: string;
+  /** Where the form an action on a page would send is sent. */
+  readonly formAddress?: string;
+  /** The page an action is on an element of. */
+  readonly pageAddress?: string;
+  /** Part of what an action on a page would reach could not be read; for the card to say, and nothing else. */
+  readonly pageUnread?: true;
+  /** How many more characters the whole text has than the one here. */
+  readonly detailCut?: number;
+  /** Where in `detail` the left-out characters were, when they are not its end. */
+  readonly detailCutAt?: number;
+  /** Part of what it would do could not be read, so it is not all here. */
+  readonly partlyUnread?: true;
+  /** A typed rule has the card's title, and does not cover it: the agent asked under another one. */
+  readonly otherTitle?: true;
   readonly options: readonly {
     readonly id: string;
     readonly name: string;
@@ -331,6 +352,10 @@ export type PermissionRequestView = {
   readonly access?: FolderAccessQuestion;
   /** A plan to approve: allowing it approves the task's intended change to the floor's spec. */
   readonly planApproval?: true;
+  /** “Always” is offered: a rule can cover this very request and no other. */
+  readonly always?: true;
+  /** A digest of all the office holds of the request: two cards with one digest are the very same. */
+  readonly digest?: string;
   /** The rule reviewer's check that made the request wait, with the sentence of the rule it named. */
   readonly review?: PermissionReview & { readonly rule?: string };
 };
@@ -455,6 +480,8 @@ export type ReviewView = {
     readonly command: string;
     readonly passed: boolean;
     readonly output: string;
+    /** Why the office did not run it, when it refused. */
+    readonly refused?: CommandRefusal;
   }[];
   /** Files the task and the floor both changed, that accepting the task's copy needs the user to pick a version of. */
   readonly conflicts?: readonly {
@@ -557,6 +584,8 @@ export type RuleView = {
   readonly proposedBy?: { readonly name: string; readonly taskId?: string };
   readonly suggested?: boolean;
   readonly off?: boolean;
+  /** An allow rule you typed, covering any request with its title; one without it needs confirming again. */
+  readonly byTitle?: true;
   readonly builtIn: boolean;
   readonly createdAt: string;
 };
@@ -570,7 +599,13 @@ export type ActingView = {
   readonly staffId?: string;
   readonly kind: ActionKind;
   readonly title: string;
+  /** How many more characters the whole title has than the one here. */
+  readonly titleCut?: number;
   readonly detail?: string;
+  /** How many more characters the whole text has than the one here. */
+  readonly detailCut?: number;
+  /** Part of the request was not read, so the text is not all it did. */
+  readonly partlyUnread?: true;
   readonly level: AutonomyLevel;
   readonly at: string;
 };
@@ -622,6 +657,11 @@ export type OfficeSnapshot = {
    * itself, or offers to.
    */
   readonly buildId?: string;
+  /**
+   * The office checks requests against rules written as sentences, so the console shows them and what the rule reviewer
+   * said. Left out, they are not in force.
+   */
+  readonly sentenceRules?: true;
   /** The office's connections, oldest first; never their sign-ins. */
   readonly connectors: readonly ConnectorView[];
   /** Where programs on this computer post events for the office, oldest first; never their secrets. */

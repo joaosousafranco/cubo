@@ -1,4 +1,4 @@
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor } from '../../../../test/builders';
 import { FakeBrowserEngines, FakeBrowserPage } from '../../../../test/FakeBrowserEngines';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -184,12 +184,24 @@ describe('FloorBrowsers', () => {
         await browsers.reload('web-1'),
         await browsers.input('web-1', click),
         await browsers.evaluate('web-1', 'document.title'),
+        await browsers.inspect('web-1', 'location.href'),
         await browsers.screenshot('web-1'),
+        await browsers.holdFocus('web-1'),
       ];
 
       // Assert
       expect({ results: results.map(([value]) => value), calls: engines.page().calls }).toEqual({
-        results: [undefined, undefined, undefined, undefined, undefined, 'value', 'cG5n'],
+        results: [
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'value',
+          'value',
+          'cG5n',
+          undefined,
+        ],
         calls: [
           'navigate https://example.com',
           'back',
@@ -197,7 +209,9 @@ describe('FloorBrowsers', () => {
           'reload',
           'input mouse',
           'evaluate document.title',
+          'inspect location.href',
           'screenshot',
+          'holdFocus',
         ],
       });
     });
@@ -209,7 +223,9 @@ describe('FloorBrowsers', () => {
       ['reload', (b: FloorBrowsers) => b.reload('nope')],
       ['input', (b: FloorBrowsers) => b.input('nope', { kind: 'text', text: 'x' })],
       ['evaluate', (b: FloorBrowsers) => b.evaluate('nope', '1')],
+      ['inspect', (b: FloorBrowsers) => b.inspect('nope', '1')],
       ['screenshot', (b: FloorBrowsers) => b.screenshot('nope')],
+      ['holdFocus', (b: FloorBrowsers) => b.holdFocus('nope')],
       ['watch', (b: FloorBrowsers) => b.watch('nope', 1, 1, 1, noWatcher)],
       ['close', (b: FloorBrowsers) => b.close('nope')],
     ])('refuses %s for a tab it does not know', async (_name, act) => {
@@ -354,6 +370,37 @@ describe('FloorBrowsers', () => {
 
       // Assert
       expect(log).toEqual(['ended']);
+    });
+  });
+
+  describe('what lies under a point', () => {
+    it('asks the tab’s page, and says when the tab is not there', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+      const [tab] = await browsers.start('floor-1', YOU);
+      engines.page().under = 'frame';
+
+      // Act
+      const found = [await browsers.beneath(tab!.id, 1, 2), await browsers.beneath('gone', 1, 2)];
+
+      // Assert
+      expect(found).toEqual([Ok('frame'), Fail(new BrowserTabNotFoundFailure('gone'))]);
+    });
+  });
+
+  describe('dialogs', () => {
+    it('gives the dialogs of a tab’s page, and none for a tab that is not there', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+      const [tab] = await browsers.start('floor-1', YOU);
+      const dialog = { kind: 'alert' as const, message: 'Hi', dismissed: true };
+      engines.page().dialogs.push(dialog);
+
+      // Act
+      const taken = [browsers.takeDialogs(tab!.id), browsers.takeDialogs('gone')];
+
+      // Assert
+      expect(taken).toEqual([[dialog], []]);
     });
   });
 

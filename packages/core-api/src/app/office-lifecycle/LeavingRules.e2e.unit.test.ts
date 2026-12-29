@@ -144,7 +144,8 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
     await vi.waitFor(() => {
       const subTask = office.tasks().find((task) => task.parentTaskId === leadTask);
       expect(subTask?.status).toBe('closed');
-      expect(office.task(leadTask)?.status).toBe('idle');
+      // The helper's report waits in the queue while the lead's turn is still ending: idle alone does not mean done.
+      expect(office.task(leadTask)).toMatchObject({ status: 'idle', queuedMessages: [] });
     }, WAIT);
     const helperId = office.tasks().find((task) => task.parentTaskId === leadTask)?.staffId;
     const { staff } = await office.snapshot();

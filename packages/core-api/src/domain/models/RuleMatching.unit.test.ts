@@ -1,5 +1,6 @@
 import { TestModels } from '../../../test/TestModels';
 import { CommandPattern } from './CommandPattern';
+import { CommandReadings } from './CommandReadings';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 import { BUILT_IN_RULES, type Rule } from './Rule';
 
@@ -216,23 +217,94 @@ describe('RuleMatching', () => {
   });
 
   describe('allowedBy', () => {
-    it('finds the allow rule that holds the very same request, whatever its case and spacing', () => {
+    const typed = aRule({ id: 'tests', kind: 'allow', byTitle: true, text: 'run the tests' });
+    const exact = aRule({ id: 'exact', kind: 'exact', digest: 'd-1', text: 'npm test' });
+
+    it.each([
+      ['as written', 'run the tests', 'tests'],
+      ['in another case', 'Run the tests', undefined],
+      ['with other spacing', 'run  the tests', undefined],
+      ['with a space around it', ' run the tests ', undefined],
+      ['with a line break for a space', 'run the\ntests', undefined],
+    ])('matches a rule you typed by its title, letter for letter: %s', (_, title, expected) => {
       // Arrange
-      const tests = aRule({ id: 'tests', kind: 'allow', text: 'Run  the tests' });
-      const rules = [
-        aRule({ text: 'run the tests' }),
-        aRule({ id: 'lint', kind: 'allow', text: 'npm run lint' }),
-        tests,
-      ];
+      const rules = [aRule({ text: 'run the tests' }), typed];
 
       // Act
+      const found = models.ruleMatching.allowedBy(rules, { title })?.id;
+
+      // Assert
+      expect(found).toBe(expected);
+    });
+
+    it('takes the exact rule over a typed one, so its command is not asked about twice', () => {
+      // Arrange
+      const rules = [{ ...typed, text: 'npm test' }, exact];
+
+      // Act
+      const found = models.ruleMatching.allowedBy(rules, { title: 'npm test' }, 'd-1');
+
+      // Assert
+      expect(found).toBe(exact);
+    });
+
+    it('allows nothing from a rule that only holds a title', () => {
+      // Arrange
+      const old = aRule({ kind: 'allow', text: 'npm test' });
+
+      // Act
+      const found = models.ruleMatching.allowedBy([old], { title: 'npm test' }, 'd-1');
+
+      // Assert
+      expect(found).toBeUndefined();
+    });
+
+    it('matches an exact rule by its digest alone', () => {
+      // Act
       const found = [
-        models.ruleMatching.allowedBy(rules, { title: ' run the TESTS ' })?.id,
-        models.ruleMatching.allowedBy(rules, { title: 'Run the build' }),
+        models.ruleMatching.allowedBy([exact], { title: 'another title' }, 'd-1')?.id,
+        models.ruleMatching.allowedBy([exact], { title: 'npm test' }, 'd-2'),
+        models.ruleMatching.allowedBy([exact], { title: 'npm test' }),
+        models.ruleMatching.allowedBy([aRule({ kind: 'exact' })], { title: 'npm test' }),
       ];
 
       // Assert
-      expect(found).toEqual(['tests', undefined]);
+      expect(found).toEqual(['exact', undefined, undefined, undefined]);
+    });
+
+    it.each([
+      ['whose own title differs', { asAsked: { title: 'Permission requested' } }, undefined],
+      ['whose own text alone differs', { asAsked: { title: 'run the tests' } }, 'tests'],
+      ['part of which was not read', { partlyUnread: true as const }, undefined],
+      ['reported as a plan', { reportedKind: 'switch_mode' as const }, undefined],
+    ])('by a typed title, on a request %s', (_, given, expected) => {
+      // Act
+      const found = models.ruleMatching.allowedBy([typed], { title: 'run the tests', ...given });
+
+      // Assert
+      expect(found?.id).toBe(expected);
+    });
+
+    it('allows no request part of which was not read, even by its digest', () => {
+      // Arrange
+      const request = { title: 'npm test', partlyUnread: true as const };
+
+      // Act
+      const found = models.ruleMatching.allowedBy([exact], request, 'd-1');
+
+      // Assert
+      expect(found).toBeUndefined();
+    });
+
+    it('allows no plan, by a title or by a digest', () => {
+      // Arrange
+      const plan = { title: 'run the tests', toolKind: 'switch_mode' as const };
+
+      // Act
+      const found = models.ruleMatching.allowedBy([typed, exact], plan, 'd-1');
+
+      // Assert
+      expect(found).toBeUndefined();
     });
   });
 
@@ -269,6 +341,301 @@ describe('RuleMatching', () => {
 
       // Assert
       expect(broken.map((rule) => rule?.id)).toEqual(['secrets', 'lock', undefined, undefined]);
+    });
+
+    it.each([
+      './package-lock.json',
+      'src/../package-lock.json',
+      '.\\package-lock.json',
+      '/work/app/./package-lock.json',
+      '/work/app/src//..//package-lock.json',
+      '/elsewhere/../work/app/package-lock.json',
+      '../app/../app/./config/.env',
+      '../app/package-lock.json',
+      '/../work/app/package-lock.json',
+      '../../work/app/package-lock.json',
+    ])('reads the path %s for what it names', (path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: [path] },
+        '/work/app',
+      );
+
+      // Assert
+      expect(broken).toBeDefined();
+    });
+
+    it.each([
+      ['C:\\work\\app', 'C:\\..\\work\\app\\package-lock.json'],
+      ['C:\\work\\app', '..\\app\\package-lock.json'],
+      ['\\\\host\\share\\app', './package-lock.json'],
+      ['\\\\host\\share\\app', 'a/../package-lock.json'],
+      ['\\\\host\\share\\app', '\\\\host\\share\\app\\x\\..\\package-lock.json'],
+      ['\\\\host\\share\\app', '\\\\host\\share\\..\\app\\package-lock.json'],
+      ['/work/x/../app/', '/work/app/package-lock.json'],
+      ['/work/./app', 'package-lock.json'],
+    ])('reads under %s the path %s for what it names', (root, path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: [path] },
+        root,
+        { host: { isWindows: () => root.includes('\\'), isMac: () => false } },
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    const hostOf = (system: 'linux' | 'mac' | 'windows') => ({
+      isWindows: () => system === 'windows',
+      isMac: () => system === 'mac',
+    });
+
+    const editOf = (path: string) => ({ toolKind: 'edit' as const, title: 'Edit', paths: [path] });
+
+    it.each([
+      ['mac', '/work/App', '/Work/app/package-lock.json', 'lock'],
+      ['windows', 'C:\\Work\\App', 'c:/work/app/package-lock.json', 'lock'],
+      ['linux', '/work/App', '/Work/app/package-lock.json', undefined],
+    ] as const)('compares the folder as %s names it', (system, root, path, broken) => {
+      // Act
+      const limit = models.ruleMatching.brokenLimit(rules, editOf(path), root, {
+        host: hostOf(system),
+      });
+
+      // Assert
+      expect(limit?.id).toBe(broken);
+    });
+
+    it.each([
+      [
+        'the folder',
+        '/work/caf\u00e9',
+        '/work/cafe\u0301/package-lock.json',
+        './package-lock.json',
+      ],
+      ['the file', '/work/app', '/work/app/cafe\u0301.txt', 'caf\u00e9.txt'],
+      ['the limit', '/work/app', '/work/app/caf\u00e9.txt', 'cafe\u0301.txt'],
+      ['a name with a line break', '/work/app', '/work/app/config/a\nb', 'config/**'],
+      ['two leading slashes', '/work/app', '//work/app/package-lock.json', './package-lock.json'],
+    ])('reads %s for what it names', (_case, root, path, text) => {
+      // Arrange
+      const limit = aRule({ id: 'named', kind: 'limit', limitOn: 'path', text });
+
+      // Act
+      const broken = models.ruleMatching.brokenLimit([limit], editOf(path), root);
+
+      // Assert
+      expect(broken?.id).toBe('named');
+    });
+
+    it('keeps the two leading slashes of a Windows share', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        editOf('//work/app/package-lock.json'),
+        '/work/app',
+        { host: hostOf('windows') },
+      );
+
+      // Assert
+      expect(broken).toBeUndefined();
+    });
+
+    const other = (input: unknown, extra: object = {}) => ({
+      toolKind: 'other' as const,
+      title: 'Write',
+      paths: ['/work/app/.env'],
+      reviewInput: { title: 'Write', input, ...extra },
+    });
+
+    it.each([
+      ['new text', other({ path: '/work/app/.env', content: 'KEY=1' })],
+      ['text to replace', other({ path: '.env', before: 'a', after: 'b' })],
+      ['a list of changes', other({ edits: [{ path: '.env', new_str: 'x' }] })],
+      ['only a change to show', other({ path: '.env' }, { content: [{ type: 'diff' }] })],
+      ['text the office could not read', other(undefined, { unread: true })],
+      ['text too long to read', other(undefined, { tooLong: true })],
+      ['an empty text to write', other({ path: '.env', content: '' })],
+      ['a switch that deletes', other({ path: '.env', delete: true })],
+      [
+        'a new name for a file it locates too',
+        other({ path: 'a', new_path: '.env' }, { locations: [{ path: 'a' }, { path: '.env' }] }),
+      ],
+      ['text under a file field', other({ file: { path: '.env', content: 'x' } })],
+      ['text in a list of paths', other({ paths: [{ path: '.env', content: 'x' }] })],
+      ['an object as a description', other({ path: '.env', description: { content: 'x' } })],
+      ['a list as a command’s description', other({ path: '.env', command_description: ['x'] })],
+      ['an object as a folder to run in', other({ path: '.env', cwd: { content: 'x' } })],
+      ['a list as a server name', other({ path: '.env', serverName: ['x'] })],
+    ])('holds a path limit for a request of no particular kind with %s', (_, request) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(rules, request, '/work/app');
+
+      // Assert
+      expect(broken?.id).toBe('secrets');
+    });
+
+    it.each([
+      ['new text', other({ path: '.env', content: 'x' })],
+      ['a change to show', other({ path: '.env' }, { content: [{ type: 'diff' }] })],
+    ])('holds a path limit for a request that names no kind, with %s', (_, request) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { ...request, toolKind: undefined },
+        '/work/app',
+      );
+
+      // Assert
+      expect(broken?.id).toBe('secrets');
+    });
+
+    it.each([
+      ['only a path', other({ path: '/work/app/.env' })],
+      ['a path and words about it', other({ path: '.env', description: 'Look', timeout: 5 })],
+      [
+        'a path the request locates too',
+        other('/work/app/.env', { locations: [{ path: '/work/app/.env' }] }),
+      ],
+      ['a list of paths', other({ paths: ['.env', 'a.ts'] })],
+      ['a field with nothing in it', other({ path: '.env', content: null })],
+      ['no kind and only a path', { ...other({ path: '.env' }), toolKind: undefined }],
+      ['no input', other(undefined)],
+      ['no full text', { ...other({}), reviewInput: undefined }],
+      ['another file', { ...other({ text: 'x' }), paths: ['/work/app/a.ts'] }],
+      ['the kind of a read', { ...other({ path: '.env', text: 'x' }), toolKind: 'read' as const }],
+    ])('lets a request with %s pass a path limit', (_, request) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(rules, request, '/work/app');
+
+      // Assert
+      expect(broken).toBeUndefined();
+    });
+
+    it('holds a path limit for where a move sends a file', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        {
+          toolKind: 'move',
+          title: 'Move',
+          paths: ['/work/app/a'],
+          destinations: ['/work/app/package-lock.json'],
+        },
+        '/work/app',
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it('holds a path limit under the second folder given too', () => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        editOf('/work/app/package-lock.json'),
+        '/copies/task-1',
+        { otherRoot: '/work/app' },
+      );
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it.each([
+      ['inside the task’s own folder', '/floors/t/copy/files/src/a.ts', undefined],
+      ['relative to the task’s own folder', 'src/a.ts', undefined],
+      ['in the floor’s folder', '/work/files/a.ts', 'files'],
+    ])('reads a path %s against one folder', (_case, path, broken) => {
+      // Arrange
+      const limit = aRule({ id: 'files', kind: 'limit', limitOn: 'path', text: '**/files/**' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit([limit], editOf(path), '/floors/t/copy/files', {
+        otherRoot: '/work/files',
+      });
+
+      // Assert
+      expect(held?.id).toBe(broken);
+    });
+
+    it('leaves a file whose name only ends like a `**/name` limit', () => {
+      // Arrange
+      const limit = aRule({ id: 'named', kind: 'limit', limitOn: 'path', text: '**/name' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit([limit], editOf('othername'), '/work/app');
+
+      // Assert
+      expect(held).toBeUndefined();
+    });
+
+    it.each([
+      ['mac', undefined],
+      ['windows', undefined],
+      ['linux', 'floor'],
+    ] as const)('knows its own folder in another case as %s names it', (system, broken) => {
+      // Arrange
+      const limit = aRule({ id: 'floor', kind: 'limit', limitOn: 'path', text: 't/**' });
+
+      // Act
+      const held = models.ruleMatching.brokenLimit(
+        [limit],
+        editOf('/floors/t/copy/Files/a.ts'),
+        '/floors/t/copy/files',
+        { host: hostOf(system), otherRoot: '/floors' },
+      );
+
+      // Assert
+      expect(held?.id).toBe(broken);
+    });
+
+    it.each([
+      ['by a `..` out of its own folder', '/copies/task-1/../../work/app/package-lock.json'],
+      ['by its whole path', '/work/app/package-lock.json'],
+    ])('holds a limit on a file of the floor’s folder reached %s', (_case, path) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(rules, editOf(path), '/copies/task-1', {
+        otherRoot: '/work/app',
+      });
+
+      // Assert
+      expect(broken?.id).toBe('lock');
+    });
+
+    it('holds a limit written as a whole path on a file of the floor’s folder', () => {
+      // Arrange
+      const limit = aRule({ id: 'whole', kind: 'limit', limitOn: 'path', text: '/work/app/a.ts' });
+
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        [limit],
+        editOf('/work/app/a.ts'),
+        '/copies/task-1',
+        { otherRoot: '/work/app' },
+      );
+
+      // Assert
+      expect(broken?.id).toBe('whole');
+    });
+
+    it('builds the pattern of each path limit once, however many paths the request names', () => {
+      // Arrange
+      const built = vi.spyOn(models.ruleMatching, 'globPattern');
+
+      // Act
+      models.ruleMatching.brokenLimit(
+        rules,
+        { toolKind: 'edit', title: 'Edit', paths: ['a', 'b', 'c'] },
+        '/work/app',
+      );
+
+      // Assert
+      expect(built.mock.calls).toEqual([['**/.env*'], ['./package-lock.json']]);
+      built.mockRestore();
     });
 
     it('finds a command limit a command breaks, whatever its spacing and case', () => {
@@ -336,6 +703,24 @@ describe('RuleMatching', () => {
 
     // Assert
     expect(test.mock.calls.map(([text]) => text)).toEqual(readings);
+  });
+
+  it('works out the readings of each text once, whatever the number of limits', () => {
+    // Arrange
+    const read = vi.spyOn(CommandReadings.prototype, 'of');
+    const limits = ['doas', 'runas', 'pkexec'].map((text) =>
+      aRule({ kind: 'limit', limitOn: 'command', text }),
+    );
+
+    // Act
+    models.ruleMatching.brokenLimit(
+      limits,
+      { title: 'ls', command: 'ls', commandContext: ['cwd'] },
+      '/work/app',
+    );
+
+    // Assert
+    expect(read.mock.calls).toEqual([['cwd'], ['ls']]);
   });
 
   it('says who may have refused an edit or a command wherever there is a limit', () => {

@@ -690,7 +690,7 @@ describe('TaskPanel', () => {
       );
 
       // Act
-      await user.click(screen.getByRole('button', { name: 'Reject' }));
+      await user.click(screen.getByRole('button', { name: 'Deny' }));
 
       // Assert
       expect({
@@ -698,7 +698,12 @@ describe('TaskPanel', () => {
         commands: client.commands,
       }).toEqual({
         detail: 'npm test',
-        commands: [{ name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'reject' } }],
+        commands: [
+          {
+            name: 'tasks.answer',
+            input: { taskId: 'task-1', cardId: 'perm-1', optionId: 'reject' },
+          },
+        ],
       });
     });
   });
@@ -735,7 +740,12 @@ describe('TaskPanel', () => {
         commands: client.commands,
       }).toEqual({
         choices: ['red', 'blue', 'Decline'],
-        commands: [{ name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'choice:1' } }],
+        commands: [
+          {
+            name: 'tasks.answer',
+            input: { taskId: 'task-1', cardId: 'question:colour', optionId: 'choice:1' },
+          },
+        ],
       });
       expect(within(card).queryByText(/recommends/)).not.toBeInTheDocument();
     });
@@ -1296,5 +1306,30 @@ describe('RunModeSelect', () => {
       expect(screen.getAllByText('Dada por si').length).toBeGreaterThan(0);
       expect(finished).toBe('Dada por si · Concluído');
     });
+  });
+});
+
+describe('a double press on a card', () => {
+  const task = aTask({
+    status: 'waiting',
+    pendingPermission: {
+      id: 'card-1',
+      title: 'Run the tests',
+      options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+      requestedAt: NOW,
+    },
+  });
+
+  it('answers once', async () => {
+    // Arrange
+    const { user, client } = renderPanel(task);
+
+    // Act
+    await user.dblClick(screen.getByRole('button', { name: 'Allow' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      { name: 'tasks.answer', input: { taskId: 'task-1', cardId: 'card-1', optionId: 'allow' } },
+    ]);
   });
 });

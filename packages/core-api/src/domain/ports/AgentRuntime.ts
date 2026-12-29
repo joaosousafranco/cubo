@@ -2,14 +2,14 @@ import type { AgentActivity, SessionControls } from '@cubo/contract/kernel/Agent
 import type { HarnessSignIn } from '@cubo/contract/kernel/HarnessSignIn';
 import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import type { Failure, Result } from '@jsfsi-core/ts-crossplatform';
-
 import type { AgentRequestFailure } from '../models/AgentRequestFailure';
 import type { AgentTurnFailure } from '../models/AgentTurnFailure';
 import type { Harness, HarnessProbe } from '../models/Harness';
 import type { HarnessAuthenticationFailure } from '../models/HarnessAuthenticationFailure';
 import type { HarnessUnavailableFailure } from '../models/HarnessUnavailableFailure';
 import type { PermissionDecision } from '../models/PermissionPolicy';
-import type { AgentPermissionRequest } from '../models/Task';
+import type { ReviewInput } from '../models/ReviewInput';
+import type { AgentPermissionRequest, CommandWords } from '../models/Task';
 import type { StdioToolServer, ToolEndpoint } from './ToolAccess';
 
 export type PromptContent =
@@ -29,7 +29,11 @@ export type TurnFailure = AgentTurnFailure | HarnessAuthenticationFailure;
 
 export type AgentSessionListener = {
   onActivity(activity: AgentActivity): void;
-  onPermission(request: AgentPermissionRequest): Promise<PermissionDecision>;
+  /** `reviewInput` is the request's full text, for the rule reviewer alone. */
+  onPermission(
+    request: AgentPermissionRequest,
+    reviewInput?: ReviewInput,
+  ): Promise<PermissionDecision>;
   /**
    * The agent reached for a tool in a way no activity or permission request shows: it asked for a terminal it was not
    * given, asked a form question nobody can be asked, or announced a subagent's session.
@@ -90,6 +94,8 @@ export type AgentTerminalRun = {
   readonly command: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
+  /** What it would run, for the limits to read. */
+  readonly words: CommandWords;
   readonly cwd?: string;
   /** The most of the output to keep, in bytes; the newest part is kept. */
   readonly outputByteLimit?: number;

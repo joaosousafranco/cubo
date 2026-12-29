@@ -1,4 +1,5 @@
 import type { WorkshopKind, WorkshopSecretField } from '@cubo/contract/kernel/Workshops';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, type Failure, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
@@ -105,6 +106,7 @@ function setup() {
     models.floorChatText,
     models.workshopRules,
     new WorkshopContexts(models.compaction),
+    new WrittenOutTexts(),
   );
   const said = async (id: string) => {
     const [entries] = await workshops.transcript(id);
@@ -235,6 +237,49 @@ describe('Workshops', () => {
     });
   });
 
+  it('says in the conversation that it refused a write, and says nothing of another refusal', async () => {
+    // Arrange
+    const { workshops, runtime, said } = setup();
+    await workshops.start('skill', 'A lint skill');
+    const session = runtime.lastSession;
+    const asked = (toolKind: 'edit' | 'execute') => ({
+      id: toolKind,
+      title: 'Write',
+      toolKind,
+      paths: ['/elsewhere/SKILL.md'],
+      options: [{ id: 'no', name: 'Reject', kind: 'reject_once' as const }],
+    });
+
+    // Act
+    await session.requestPermission(asked('execute'));
+    await session.requestPermission(asked('edit'));
+
+    // Assert
+    expect(await said('workshop-1')).toEqual(['user', 'warning: office:workshop-write-refused']);
+  });
+
+  it('says in the conversation when it refused a write because of its size', async () => {
+    // Arrange
+    const { workshops, runtime, said } = setup();
+    await workshops.start('skill', 'A lint skill');
+
+    // Act
+    await runtime.lastSession.requestPermission({
+      id: 'p',
+      title: 'Write',
+      toolKind: 'edit',
+      paths: ['/workshops/workshop-1/SKILL.md'],
+      partlyUnread: true,
+      options: [{ id: 'no', name: 'Reject', kind: 'reject_once' }],
+    });
+
+    // Assert
+    expect(await said('workshop-1')).toEqual([
+      'user',
+      'warning: office:workshop-write-refused-size',
+    ]);
+  });
+
   describe("the agent's questions", () => {
     const question = (id: string) => ({
       id,
@@ -266,6 +311,58 @@ describe('Workshops', () => {
       expect(workshops.list()[0]?.question).not.toHaveProperty('otherShell');
     });
 
+    it('writes out what would not show in a question’s title and detail', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+
+      // Act
+      void runtime.lastSession.requestPermission({
+        ...question('q'),
+        title: 'Which\u202E one?',
+        detail: 'Pick\u200B one',
+      });
+
+      // Assert
+      expect(workshops.list()[0]?.question).toMatchObject({
+        title: 'Which\\u202e one?',
+        detail: 'Pick\\u200b one',
+      });
+    });
+
+    it('adds no detail to a question that has none', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+      const { detail: _none, ...asked } = question('q');
+
+      // Act
+      void runtime.lastSession.requestPermission(asked);
+
+      // Assert
+      expect(workshops.list()[0]?.question).not.toHaveProperty('detail');
+    });
+
+    it('takes no answer meant for the question before the one on show', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+      const session = runtime.lastSession;
+      const first = session.requestPermission(question('q'));
+      const earlier = workshops.list()[0]!.question!.id;
+      void session.requestPermission(question('q'));
+      await first;
+
+      // Act
+      const [, stale] = workshops.answer('workshop-1', earlier, 'choice:0');
+
+      // Assert
+      expect({ stale, waits: workshops.list()[0]?.question?.id !== earlier }).toEqual({
+        stale: new WorkshopQuestionFailure('workshop-1', 'choice:0'),
+        waits: true,
+      });
+    });
+
     it('holds a question as a card until the user picks an answer', async () => {
       // Arrange
       const { workshops, runtime } = setup();
@@ -275,10 +372,10 @@ describe('Workshops', () => {
       // Act
       const decision = session.requestPermission(question('q'));
       const shown = workshops.list()[0]?.question;
-      const [, unknown] = workshops.answer('workshop-1', 'choice:7');
-      const [, gone] = workshops.answer('nope', 'choice:0');
-      const answered = workshops.answer('workshop-1', 'choice:0');
-      const [, twice] = workshops.answer('workshop-1', 'choice:0');
+      const [, unknown] = workshops.answer('workshop-1', shown!.id, 'choice:7');
+      const [, gone] = workshops.answer('nope', shown!.id, 'choice:0');
+      const answered = workshops.answer('workshop-1', shown!.id, 'choice:0');
+      const [, twice] = workshops.answer('workshop-1', shown!.id, 'choice:0');
 
       // Assert
       expect({
@@ -290,7 +387,7 @@ describe('Workshops', () => {
         decision: await decision,
         after: workshops.list()[0]?.question,
       }).toEqual({
-        shown: { ...question('q'), requestedAt: TEST_NOW },
+        shown: { ...question('q'), id: 'permission-1', requestedAt: TEST_NOW },
         unknown: new WorkshopQuestionFailure('workshop-1', 'choice:7'),
         gone: new WorkshopNotFoundFailure('nope'),
         answered: Ok(undefined),

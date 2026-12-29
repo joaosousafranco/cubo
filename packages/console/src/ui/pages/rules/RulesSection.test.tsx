@@ -2,12 +2,13 @@ import type { ActingView, OfficeSnapshot, RuleView } from '@cubo/contract/contra
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act as reactAct, screen, waitFor, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aFloor, anAgentType, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import i18n from '../../i18n/i18n';
 import { RulesSection } from './RulesSection';
 
 const AT = '2026-12-12T10:00:00.000Z';
@@ -81,6 +82,20 @@ describe('RulesSection', () => {
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     });
 
+    it('shows a rule’s text of several lines as lines', () => {
+      // Act
+      renderSection({
+        rules: [aRule({ id: 'two', kind: 'check', suggested: false, text: 'npm ci\nnpm test' })],
+      });
+
+      // Assert
+      const text = screen.getByText(/npm ci/);
+      expect({ text: text.textContent, classes: text.className.split(' ') }).toEqual({
+        text: 'npm ci\nnpm test',
+        classes: expect.arrayContaining(['whitespace-pre-wrap']),
+      });
+    });
+
     it('shows the rules that reach the floor in four kinds, built-in ones in your language', () => {
       // Act
       renderSection({
@@ -114,6 +129,7 @@ describe('RulesSection', () => {
           aRule({
             id: 'tests',
             kind: 'allow',
+            byTitle: true,
             title: 'Allow: npm test',
             text: 'npm test',
             floorId: 'floor-1',
@@ -166,7 +182,7 @@ describe('RulesSection', () => {
         command: 'No commands matching git push*--force',
         path: 'No edits to .env*',
         check: 'Must pass npm run build',
-        allowed: 'Goes ahead without asking: npm test',
+        allowed: 'Any request with exactly this title goes ahead without asking: npm test',
         builtInText: true,
         scope: ['Every floor', 'Software Engineer', 'Added by you'],
         unknownType: true,
@@ -292,6 +308,130 @@ describe('RulesSection', () => {
         ],
         open: null,
       });
+    });
+
+    const EXACT = aRule({
+      id: 'exact',
+      kind: 'exact',
+      title: 'Allow: npm test',
+      text: 'Allow: npm test',
+      floorId: 'floor-1',
+    });
+    const OLD = aRule({
+      id: 'old',
+      kind: 'allow',
+      title: 'Allow: deploy',
+      text: 'deploy',
+      floorId: 'floor-1',
+    });
+    const itemOf = (title: string) =>
+      within(screen.getByRole('heading', { name: title }).closest('li')!);
+
+    it('says an “Always” rule covers that request alone, and lets it be switched off or removed, not rewritten', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderSection({ rules: [EXACT] }, undefined, client);
+      const item = itemOf('Allow: npm test');
+
+      // Act
+      await user.click(item.getByRole('switch'));
+      await user.click(item.getByRole('button', { name: 'Remove Allow: npm test' }));
+
+      // Assert
+      expect({
+        covers: item.getByText(/goes ahead without asking/).closest('p')?.textContent,
+        edit: item.queryByRole('button', { name: /Edit/ }),
+        sent: sent(client),
+      }).toEqual({
+        covers: 'This exact request goes ahead without asking. ',
+        edit: null,
+        sent: [
+          ['rules.update', { ruleId: 'exact', off: true }],
+          ['rules.remove', { ruleId: 'exact' }],
+        ],
+      });
+    });
+
+    it.each([
+      ['en', /^Made .*\b26\b/],
+      ['pt-PT', /^Criada em .*\b26\b/],
+    ])(
+      'says in %s when each “Always” rule was made, as two may share a title',
+      async (language, made) => {
+        // Arrange
+        await reactAct(() => i18n.changeLanguage(language));
+
+        // Act
+        renderSection({
+          rules: [
+            { ...EXACT, createdAt: '2026-12-26T10:00:00.000Z' },
+            { ...EXACT, id: 'later', createdAt: '2026-12-27T10:00:00.000Z' },
+            { ...OLD, createdAt: '2026-12-28T10:00:00.000Z' },
+          ],
+        });
+
+        // Assert
+        const dates = screen.getAllByText(/^(Made|Criada em) /).map((date) => date.textContent);
+        expect({ count: dates.length, different: new Set(dates).size }).toEqual({
+          count: 2,
+          different: 2,
+        });
+        expect(dates[0]).toMatch(made);
+        await reactAct(() => i18n.changeLanguage('en'));
+      },
+    );
+
+    it('marks a rule from before as needing confirming again, says how, and lets it be removed', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderSection({ rules: [OLD] }, undefined, client);
+      const item = itemOf('Allow: deploy');
+
+      // Act
+      await user.click(item.getByRole('button', { name: 'Remove Allow: deploy' }));
+
+      // Assert
+      expect({
+        mark: item.getByText('Needs confirming again') !== null,
+        how:
+          item.getByText(
+            'It no longer lets anything through: write the rule again, or press “Always on this floor” on the next card if it offers that. Then remove this one.',
+          ) !== null,
+        switch: item.queryByRole('switch'),
+        edit: item.queryByRole('button', { name: /Edit/ }),
+        sent: sent(client),
+      }).toEqual({
+        mark: true,
+        how: true,
+        switch: null,
+        edit: null,
+        sent: [['rules.remove', { ruleId: 'old' }]],
+      });
+    });
+
+    it('says a rule you type covers any request with that title, and marks it as typed', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderSection({ rules: [] }, undefined, client);
+      await user.click(screen.getByRole('button', { name: 'Add allowed request' }));
+      const form = screen.getByRole('form', { name: 'Add allowed request' });
+      await user.type(within(form).getByLabelText('Title'), 'Tests');
+      await user.type(within(form).getByLabelText('Request'), 'npm test');
+      const said = within(form).getByText(
+        'This covers any request with exactly this title, upper and lower case and spacing included, whatever it would run or change. Agents choose their own titles. It never starts a terminal command.',
+      );
+
+      // Act
+      await user.click(within(form).getByRole('button', { name: 'Save rule' }));
+
+      // Assert
+      expect(said).not.toBeNull();
+      expect(sent(client)).toEqual([
+        [
+          'rules.add',
+          { kind: 'allow', title: 'Tests', text: 'npm test', byTitle: true, floorId: 'floor-1' },
+        ],
+      ]);
     });
 
     it('keeps the form open when the rule is refused, and closes it on cancel', async () => {
@@ -571,6 +711,50 @@ describe('RulesSection', () => {
       });
     });
 
+    it('says on an act that part of its request was not read, and on no other', () => {
+      // Act
+      renderSection(
+        {
+          acting: [
+            { ...act, partlyUnread: true },
+            { ...act, id: 'a2' },
+          ],
+        },
+        '/library?tab=rules&rules=acting',
+      );
+
+      // Assert
+      const rows = screen.getAllByRole('listitem');
+      expect(
+        rows.map((row) =>
+          Boolean(
+            within(row).queryByText(
+              'Part of this request was not read, so this is not all it did.',
+            ),
+          ),
+        ),
+      ).toEqual([true, false]);
+    });
+
+    it.each([
+      ['en', 'gh pr create… (cut: 5 more characters)'],
+      ['pt-PT', 'gh pr create… (cortado: mais 5 caracteres)'],
+    ])('says in %s how much of an act’s title was cut', async (language, expected) => {
+      // Arrange
+      await reactAct(() => i18n.changeLanguage(language));
+
+      // Act
+      renderSection(
+        { acting: [{ ...act, title: 'gh pr create', titleCut: 5 }] },
+        '/library?tab=rules&rules=acting',
+      );
+      const shown = document.querySelector('li .font-mono')?.textContent;
+      await reactAct(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(shown).toBe(expected);
+    });
+
     it('says when nothing was done as you, and goes back to the rules', async () => {
       // Arrange
       const { user } = renderSection({}, '/library?tab=rules&rules=acting');
@@ -585,6 +769,55 @@ describe('RulesSection', () => {
       expect({ none, location: locationSpy.current }).toEqual({
         none: true,
         location: '/library?tab=rules',
+      });
+    });
+  });
+
+  describe('characters that would not show', () => {
+    it('writes them out in the list, and edits the rule as it was saved', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const rule = aRule({
+        id: 'x',
+        kind: 'limit',
+        limitOn: 'command',
+        title: 'No\u200Bpush',
+        text: 'git\u00A0push \u202E*',
+        floorId: 'floor-1',
+      });
+      const proposed = aRule({
+        id: 'p',
+        title: 'Do\u200Bcs',
+        text: 'Write\u2066 them.',
+        suggested: true,
+      });
+      const { user } = renderSection({ rules: [rule, proposed] }, undefined, client);
+      const listed = {
+        title: screen.getByRole('heading', { name: 'No\\u200bpush' }).textContent,
+        text: screen.getByText(/git/).textContent,
+        proposed: screen.getByRole('button', { name: 'Accept Do\\u200bcs' }).ariaLabel,
+        proposedText: screen.getByText(/them\./).textContent,
+      };
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Edit No\\u200bpush' }));
+      const form = screen.getByRole('form', { name: 'Edit No\\u200bpush' });
+      await user.click(within(form).getByRole('button', { name: 'Save rule' }));
+
+      // Assert
+      expect({ listed, sent: sent(client) }).toEqual({
+        listed: {
+          title: 'No\\u200bpush',
+          text: 'git\u00A0push \\u202e*',
+          proposed: 'Accept Do\\u200bcs',
+          proposedText: 'Write\\u2066 them.',
+        },
+        sent: [
+          [
+            'rules.update',
+            expect.objectContaining({ title: 'No\u200Bpush', text: 'git\u00A0push \u202E*' }),
+          ],
+        ],
       });
     });
   });

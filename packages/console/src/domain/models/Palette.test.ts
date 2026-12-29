@@ -152,6 +152,28 @@ describe('Palette', () => {
       ]);
     });
 
+    it.each([
+      [undefined, ['rule:rule-1']],
+      [true, ['rule:rule-1', 'rule:sentence']],
+    ] as const)(
+      'lists a rule in your own words only where such rules are in force: %s',
+      (sentenceRules, listed) => {
+        // Arrange
+        const snapshot = aSnapshot({
+          staff: [],
+          floors: [],
+          rules: [A_RULE, { ...A_RULE, id: 'sentence', kind: 'sentence' }],
+          ...(sentenceRules ? { sentenceRules } : {}),
+        });
+
+        // Act
+        const keys = palette.officeEntries(snapshot).map((entry) => entry.key);
+
+        // Assert
+        expect(keys).toEqual(listed);
+      },
+    );
+
     it('finds the remembered entries that are still there, in the order remembered', () => {
       // Arrange
       const entries = palette.officeEntries(

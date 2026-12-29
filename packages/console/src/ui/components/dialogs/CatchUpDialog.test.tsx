@@ -1,6 +1,6 @@
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
   aFloor,
@@ -14,6 +14,7 @@ import {
 import { LEFT_AT_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
+import i18n from '../../i18n/i18n';
 import { CatchUpDialog } from './CatchUpDialog';
 
 const RECENT = new Date(Date.now() - 60_000).toISOString();
@@ -160,6 +161,47 @@ describe('CatchUpDialog', () => {
     });
   });
 
+  it.each([
+    ['en', 'Waiting for you', 'echo… (cut: 5 more characters): one person asks'],
+    ['pt-PT', 'À sua espera', 'echo… (cortado: mais 5 caracteres): uma pessoa pede'],
+  ])('says in %s how much of a request’s title was cut', async (language, region, line) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({
+          status: 'waiting',
+          pendingPermission: { ...REQUEST, title: 'echo', titleCut: 5 },
+        }),
+      ],
+    });
+
+    // Act
+    renderCatchUp('left', snapshot);
+    await settle();
+    const lines = linesOf(region);
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(lines).toEqual([line]);
+  });
+
+  it('marks the line breaks of a request’s title in its one line', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ status: 'waiting', pendingPermission: { ...REQUEST, title: 'cd app\nnpm test' } }),
+      ],
+    });
+
+    // Act
+    renderCatchUp('left', snapshot);
+    await settle();
+
+    // Assert
+    expect(linesOf('Waiting for you')).toEqual(['cd app ⏎ npm test: one person asks']);
+  });
+
   it('says an agent proposes a change to an automation, which waits for you', async () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -249,6 +291,24 @@ describe('CatchUpDialog', () => {
     });
   });
 
+  it('writes a proposed rule’s title out, on one line', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      floors: [],
+      tasks: [],
+      rules: [aRule({ suggested: true, title: 'Keep\nit\u202E small' })],
+    });
+
+    // Act
+    renderCatchUp('day', snapshot);
+    await settle();
+
+    // Assert
+    expect(screen.getByText(/Rule proposed/).textContent).toBe(
+      'Rule proposed: Keep ⏎ it\\u202e small',
+    );
+  });
+
   it('says when the stretch was quiet, counts the tokens, and leaves out rules with no floor to open', async () => {
     // Arrange
     const quiet = aSnapshot({ floors: [], tasks: [], rules: [], notices: [] });
@@ -306,6 +366,27 @@ describe('CatchUpDialog', () => {
       location: locationSpy.current,
       gone: screen.queryByRole('button', { name: 'An agent asks to install git' }),
     }).toEqual({ location: '/floors/floor-1/tasks/task-1', gone: null });
+  });
+
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  it.each([
+    ['en', 'The install of jq did not finish'],
+    ['pt-PT', 'A instalação de jq não foi concluída'],
+  ])('says a failed install failed (%s)', async (language, text) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+    const snapshot = aSnapshot({
+      tasks: [aTask({ id: 'task-1' })],
+      toolProposals: [aToolProposal({ tool: 'jq', state: 'failed' })],
+    });
+
+    // Act
+    renderCatchUp('day', snapshot);
+    await settle();
+
+    // Assert
+    expect(screen.getByRole('button', { name: text })).toBeInTheDocument();
   });
 
   it('closes with Escape', async () => {

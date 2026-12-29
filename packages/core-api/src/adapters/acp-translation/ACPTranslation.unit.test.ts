@@ -1,9 +1,12 @@
 import type * as acp from '@agentclientprotocol/sdk';
 import { TestModels } from '../../../test/TestModels';
-import { BUILT_IN_RULES } from '../../domain/models/Rule';
+import { BUILT_IN_RULES, type Rule } from '../../domain/models/Rule';
 import type { AgentPermissionRequest } from '../../domain/models/Task';
 
+import { MAX_NAMED_VALUES } from '../acp-nested-input/NestedInput';
 import { ACPTranslation } from './ACPTranslation';
+
+const models = new TestModels();
 
 const translation = new (class extends ACPTranslation {
   protected override readonly platform = 'linux';
@@ -424,6 +427,48 @@ describe('ACPTranslation', () => {
       expect(request.detail!.endsWith('…')).toBe(true);
     });
 
+    it('gives the whole request for the rule reviewer, nothing cut and each part named', () => {
+      // Arrange
+      const content = [
+        { type: 'diff' as const, path: '/a', oldText: 'old', newText: 'n'.repeat(5_000) },
+      ];
+      const toolCall = {
+        toolCallId: 't1',
+        title: 't'.repeat(500),
+        rawInput: { command: 'x'.repeat(3_000), description: 'lists files' },
+        content,
+        locations: [{ path: '/a', line: 3 }],
+        _meta: { claudeCode: { toolName: 'Bash' } },
+      };
+
+      // Act
+      const reviewInput = translation.reviewInputFrom({ sessionId: 's1', toolCall, options: [] });
+
+      // Assert
+      expect(reviewInput).toEqual({
+        title: toolCall.title,
+        tool: 'Bash',
+        input: toolCall.rawInput,
+        content,
+        locations: toolCall.locations,
+      });
+    });
+
+    it.each([
+      ['the tool’s name', { name: 'shell' }, { title: 'shell', tool: 'shell' }],
+      ['nothing', { rawInput: null, content: [] }, { title: 'Permission requested' }],
+    ])('gives the reviewer no more than came, with %s', (_case, toolCall, expected) => {
+      // Act
+      const reviewInput = translation.reviewInputFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', ...toolCall },
+        options: [],
+      });
+
+      // Assert
+      expect(reviewInput).toEqual(expected);
+    });
+
     it('keeps the paths a request touches', () => {
       // Arrange
       const params = {
@@ -441,6 +486,248 @@ describe('ACPTranslation', () => {
 
       // Assert
       expect(request.paths).toEqual(['/a/.env', '/a/b.ts']);
+    });
+
+    const change = (path: string) => ({ type: 'diff' as const, path, oldText: 'a', newText: 'b' });
+
+    it.each<[string, Record<string, unknown>, readonly string[]]>([
+      ['its changes', { content: [change('/w/a'), change('/w/b')] }, ['/w/a', '/w/b']],
+      ['a path its input names', { rawInput: { file_path: '/w/a' } }, ['/w/a']],
+      ['a list of paths its input names', { rawInput: { paths: ['a', 'b'] } }, ['a', 'b']],
+      [
+        'its locations, changes and input, each once',
+        {
+          locations: [{ path: '/w/a' }],
+          content: [change('/w/a'), change('/w/b')],
+          rawInput: { path: '/w/c', filename: '/w/b' },
+        },
+        ['/w/a', '/w/b', '/w/c'],
+      ],
+    ])('takes the paths a request touches from %s', (_case, toolCall, paths) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', ...toolCall },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toEqual(paths);
+    });
+
+    it.each([
+      ['no location', {}, true],
+      ['an empty list of locations', { locations: [] }, true],
+      ['a location', { locations: [{ path: '/w/a' }] }, undefined],
+    ])('marks a request that names a file with %s', (_case, located, unlocated) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', rawInput: { path: '/w/a' }, ...located },
+        options: [],
+      });
+
+      // Assert
+      expect(request.unlocated).toBe(unlocated);
+    });
+
+    it.each([
+      'new_path',
+      'newPath',
+      'new_file_path',
+      'newFilePath',
+      'destination',
+      'destination_path',
+      'destinationPath',
+      'target_path',
+      'targetPath',
+      'move_path',
+      'movePath',
+      'dest',
+      'dst',
+      'to',
+      'target',
+    ])('takes where a move sends a file from %s, apart from its paths', (key) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'move',
+          rawInput: { path: '/w/a', [key]: '/w/b' },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect({ paths: request.paths, destinations: request.destinations }).toEqual({
+        paths: ['/w/a'],
+        destinations: ['/w/b'],
+      });
+    });
+
+    it.each(['to', 'target'])('reads %s as a destination for a move alone', (key) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          rawInput: { path: '/w/a', [key]: 'the new text' },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.destinations).toBeUndefined();
+    });
+
+    it.each(['to', 'target'])(
+      'reads %s as a destination where only an earlier report said it is a move',
+      (key) => {
+        // Arrange
+        const toolCall = { toolCallId: 't1', rawInput: { path: '/w/a', [key]: '/w/b' } };
+
+        // Act
+        const request = translation.permissionRequestFrom(
+          { sessionId: 's1', toolCall, options: [] },
+          { toolCall: { ...toolCall }, reportedKind: 'move' },
+        );
+
+        // Assert
+        expect(request.destinations).toEqual(['/w/b']);
+      },
+    );
+
+    // Digests taken from main's code: a rule saved there still covers the very same request.
+    it.each([
+      [
+        'a file only its input names',
+        undefined,
+        '94c7238ec6c4760301fd1574d181b9c0cd34cb87a1218f1f152b59e5a0c490c4',
+      ],
+      [
+        'a location given twice',
+        [{ path: '/work/a.ts' }, { path: '/work/a.ts' }],
+        'e4333c1d40c70005fa0d733b382294552422a9006f1c97220efc0de62b13ff83',
+      ],
+    ])('keeps the digest of a request with %s', (_case, locations, digest) => {
+      // Arrange
+      const rawInput = { file_path: '/work/a.ts', old_string: 'a', new_string: 'b' };
+      const params = {
+        sessionId: 's',
+        toolCall: {
+          toolCallId: 't1',
+          title: 'Edit a.ts',
+          kind: 'edit' as const,
+          rawInput,
+          content: [
+            {
+              type: 'content' as const,
+              content: { type: 'text' as const, text: JSON.stringify(rawInput, null, 2) },
+            },
+          ],
+          ...(locations ? { locations } : {}),
+        },
+        options: [{ optionId: 'ok', name: 'Allow', kind: 'allow_once' as const }],
+      };
+
+      // Act
+      const kept = models.exactRequests.ofRequest(
+        translation.permissionRequestFrom(params),
+        translation.reviewInputFrom(params),
+        "floor's folder",
+      );
+
+      // Assert
+      expect(kept).toBe(digest);
+    });
+
+    it.each<[string, unknown, readonly string[], readonly string[] | undefined]>([
+      [
+        'a list of edits',
+        { edits: [{ path: '/w/a' }, { file_path: '/w/b' }] },
+        ['/w/a', '/w/b'],
+        undefined,
+      ],
+      ['an input that is a list', [{ path: '/w/a' }], ['/w/a'], undefined],
+      ['a group', { change: { target: { paths: ['/w/a', '/w/b'] } } }, ['/w/a', '/w/b'], undefined],
+      ['a nested move', { moves: [{ path: '/w/a', new_path: '/w/b' }] }, ['/w/a'], ['/w/b']],
+    ])('takes the paths named inside %s', (_case, rawInput, paths, destinations) => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', kind: 'edit', rawInput },
+        options: [],
+      });
+
+      // Assert
+      expect({ paths: request.paths, destinations: request.destinations }).toEqual({
+        paths,
+        destinations,
+      });
+    });
+
+    it('reads no path inside a text', () => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          rawInput: { edits: '[{"path":"/w/a"}]', changes: ['path: /w/b'] },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toBeUndefined();
+    });
+
+    it.each([
+      ['edit', MAX_NAMED_VALUES, true],
+      ['delete', MAX_NAMED_VALUES, true],
+      ['move', MAX_NAMED_VALUES, true],
+      ['edit', MAX_NAMED_VALUES - 3, undefined],
+      ['execute', MAX_NAMED_VALUES, undefined],
+      ['other', MAX_NAMED_VALUES, true],
+    ] as const)(
+      'marks an %s request whose input holds %i more values than the paths it names: %s',
+      (kind, more, partlyUnread) => {
+        // Act: the input, its path, its list and the list's values.
+        const request = translation.permissionRequestFrom({
+          sessionId: 's1',
+          toolCall: {
+            toolCallId: 't1',
+            kind,
+            rawInput: { path: '/w/a', lines: Array.from({ length: more }, () => 1) },
+          },
+          options: [],
+        });
+
+        // Assert
+        expect({ paths: request.paths, partlyUnread: request.partlyUnread }).toEqual({
+          paths: ['/w/a'],
+          partlyUnread,
+        });
+      },
+    );
+
+    it('takes no path from an input key that names none', () => {
+      // Act
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit',
+          content: [{ type: 'content', content: { type: 'text', text: 'x' } }],
+          rawInput: { path: '', file: 7, paths: [null], text: '/w/a' },
+        },
+        options: [],
+      });
+
+      // Assert
+      expect(request.paths).toBeUndefined();
     });
 
     const asked = (toolCall: Record<string, unknown>) =>
@@ -544,6 +831,32 @@ describe('ACPTranslation', () => {
       expect(request.otherShell).toBe(true);
     });
 
+    it.each([
+      ['a line', { command: 'git pu^sh --for^ce' }, 'git push --force'],
+      ['a program and its arguments', { command: 'git', args: ['pu^sh'] }, 'git push'],
+    ])('also reads %s without carets on Windows', (_name, rawInput, line) => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+      const params = { sessionId: 's1', toolCall: { toolCallId: 't1', rawInput }, options: [] };
+
+      // Act
+      const onWindows = windows.permissionRequestFrom(params);
+      const elsewhere = translation.permissionRequestFrom(params);
+
+      // Assert
+      expect({
+        context: onWindows.commandContext,
+        caretless: onWindows.caretless,
+        elsewhere: elsewhere.caretless,
+      }).toEqual({
+        context: expect.arrayContaining([line]),
+        caretless: [line],
+        elsewhere: undefined,
+      });
+    });
+
     it('ignores an action kind a harness sends, so only the office can mark a request as acting outside', () => {
       // Arrange
       const params = {
@@ -581,13 +894,38 @@ describe('ACPTranslation', () => {
       expect(request).toEqual({ id: 't1', title: 'Permission requested', options: [] });
     });
 
+    const answers = [
+      { optionId: 'ok', name: 'Allow', kind: 'allow_once' as const },
+      { optionId: 'no', name: 'Reject', kind: 'reject_once' as const },
+    ];
+
     it('turns decisions into permission responses', () => {
-      expect(translation.permissionResponseFrom({ outcome: 'selected', optionId: 'ok' })).toEqual({
-        outcome: { outcome: 'selected', optionId: 'ok' },
-      });
-      expect(translation.permissionResponseFrom({ outcome: 'cancelled' })).toEqual({
+      expect(
+        translation.permissionResponseFrom({ outcome: 'selected', optionId: 'ok' }, answers),
+      ).toEqual({ outcome: { outcome: 'selected', optionId: 'ok' } });
+      expect(translation.permissionResponseFrom({ outcome: 'cancelled' }, answers)).toEqual({
         outcome: { outcome: 'cancelled' },
       });
+    });
+
+    it('sends no answer id that two options share, and still one that is an option’s own', () => {
+      // Arrange
+      const shared = [
+        { optionId: 'same', name: 'Allow', kind: 'allow_once' as const },
+        { optionId: 'same', name: 'Reject', kind: 'reject_once' as const },
+        { optionId: 'own', name: 'Skip', kind: 'reject_once' as const },
+      ];
+
+      // Act
+      const sent = ['same', 'own'].map((optionId) =>
+        translation.permissionResponseFrom({ outcome: 'selected', optionId }, shared),
+      );
+
+      // Assert
+      expect(sent).toEqual([
+        { outcome: { outcome: 'cancelled' } },
+        { outcome: { outcome: 'selected', optionId: 'own' } },
+      ]);
     });
   });
 
@@ -893,6 +1231,33 @@ describe('ACPTranslation', () => {
     });
   });
 
+  describe('the words of a command the dial reads', () => {
+    const partsOf = (rawInput: unknown) =>
+      translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', rawInput },
+        options: [],
+      }).commandParts;
+
+    it.each<[string, unknown, readonly (readonly string[])[] | undefined]>([
+      ['a command and its arguments', { command: 'git', args: ['push'] }, [['git', 'push']]],
+      ['a line', { command: 'git push' }, [['git push']]],
+      ['a list', { command: ['git', '-C', 'my dir', 'clean'] }, [['git', '-C', 'my dir', 'clean']]],
+      ['arguments under another name', { cmd: 'git', argv: ['push'] }, [['git', 'push']]],
+      ['no command', { path: 'a.ts' }, undefined],
+      ['no input', undefined, undefined],
+    ])('keeps apart the words of %s', (_case, rawInput, expected) => {
+      // Arrange
+      const input = rawInput;
+
+      // Act
+      const parts = partsOf(input);
+
+      // Assert
+      expect(parts).toEqual(expected);
+    });
+  });
+
   describe('elicitedQuestionFrom', () => {
     const form = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
       sessionId: 's-1',
@@ -1060,6 +1425,117 @@ describe('ACPTranslation', () => {
     });
   });
 
+  describe('the command a permission request would start', () => {
+    const startsOf = (rawInput: unknown) =>
+      translation.permissionRequestFrom({
+        sessionId: 's',
+        toolCall: { toolCallId: 't', title: 'Run', kind: 'execute', rawInput },
+        options: [],
+      }).starts;
+
+    it.each([
+      ['a line', { command: 'npm test', description: 'Tests' }, { command: 'npm test', args: [] }],
+      [
+        'a command and its arguments',
+        { command: 'npm', args: ['test'] },
+        { command: 'npm', args: ['test'] },
+      ],
+      [
+        'a list of words',
+        { command: ['bash', '-lc', 'ls'] },
+        { command: 'bash', args: ['-lc', 'ls'] },
+      ],
+      [
+        'a folder and an environment',
+        { command: 'ls', cwd: '/tmp', env: { CI: '1' } },
+        { command: 'ls', args: [], cwd: '/tmp', env: { CI: '1' } },
+      ],
+      [
+        'an environment as a list',
+        { command: 'ls', env: [{ name: 'CI', value: '1' }] },
+        { command: 'ls', args: [], env: { CI: '1' } },
+      ],
+    ])('reads it from %s', (_, rawInput, starts) => {
+      // Act
+      const read = startsOf(rawInput);
+
+      // Assert
+      expect(read).toEqual(starts);
+    });
+
+    it.each([
+      ['no input', undefined],
+      ['no command', { path: '/tmp/a' }],
+      ['an empty list of words', { command: [] }],
+      ['arguments that are not a list of words', { command: 'npm', args: 'test' }],
+      ['arguments under another name', { command: 'npm', flags: ['--force'] }],
+      ['arguments beside a list of words', { command: ['npm'], args: ['test'] }],
+      ['a folder that is not text', { command: 'ls', cwd: 3 }],
+      ['an environment that is not names and values', { command: 'ls', env: 'CI=1' }],
+    ])('reads none from %s', (_, rawInput) => {
+      // Act
+      const read = startsOf(rawInput);
+
+      // Assert
+      expect(read).toBeUndefined();
+    });
+
+    const shownAs = (title: string, rawInput: unknown, said = 'Runs the tests') =>
+      translation.permissionRequestFrom({
+        sessionId: 's',
+        toolCall: {
+          toolCallId: 't',
+          title,
+          kind: 'execute',
+          rawInput,
+          content: [{ type: 'content', content: { type: 'text', text: said } }],
+        },
+        options: [],
+      }).starts;
+
+    it('reads it where the card’s title, or its whole text, is the line', () => {
+      // Act
+      const read = [
+        shownAs('npm run test', { command: 'npm', args: ['run', 'test'] }),
+        shownAs('`npm test`', { command: 'npm test' }),
+        shownAs('Run', { command: 'npm test' }, 'npm test'),
+      ].map((starts) => starts?.command);
+
+      // Assert
+      expect(read).toEqual(['npm', 'npm test', 'npm test']);
+    });
+
+    it('reads none where the line is only one of several in the card’s text', () => {
+      // Act
+      const read = shownAs('Run', { command: 'npm test' }, 'Do not run:\nnpm test');
+
+      // Assert
+      expect(read).toBeUndefined();
+    });
+
+    it.each([
+      ['the card shows more than the command', 'git push --dry-run', { command: 'git push' }],
+      ['the command is not on the card', 'Run tests', { command: 'npm test' }],
+      ['an argument is not on the card', 'npm', { command: 'npm', args: ['publish'] }],
+      ['the folder is not on the card', 'ls', { command: 'ls', cwd: '/tmp' }],
+      ['the environment is not on the card', 'ls', { command: 'ls', env: { CI: '1' } }],
+    ])('reads none where %s', (_, title, rawInput) => {
+      // Act
+      const read = shownAs(title, rawInput);
+
+      // Assert
+      expect(read).toBeUndefined();
+    });
+
+    it('reads none from an input the card cuts short', () => {
+      // Act
+      const read = startsOf({ command: `echo ${'x'.repeat(100_000)}` });
+
+      // Assert
+      expect(read).toBeUndefined();
+    });
+  });
+
   describe('terminals', () => {
     it('takes a command with its environment, folder and limit, or without them', () => {
       // Act
@@ -1079,10 +1555,45 @@ describe('ACPTranslation', () => {
           command: 'npm',
           args: ['test'],
           env: { CI: '1' },
+          words: { command: 'npm', commandContext: ['npm test', '["test"]'] },
           cwd: '/work',
           outputByteLimit: 100,
         },
-        bare: { command: 'ls', args: [], env: {} },
+        bare: { command: 'ls', args: [], env: {}, words: { command: 'ls' } },
+      });
+    });
+
+    const windows = new (class extends ACPTranslation {
+      protected override readonly platform = 'win32';
+    })();
+    const carets = { sessionId: 's', command: 'git', args: ['pu^sh', '--for^ce'] };
+
+    it('also reads a command without its carets on Windows, where cmd.exe takes them off', () => {
+      // Act
+      const split = windows.terminalRunFrom(carets).words;
+      const whole = windows.terminalRunFrom({ sessionId: 's', command: 'r^m -rf x' }).words;
+
+      // Assert
+      expect({
+        split: split.commandContext,
+        whole: whole.commandContext,
+        caretless: whole.caretless,
+      }).toEqual({
+        split: expect.arrayContaining(['git pu^sh --for^ce', 'git push --force']),
+        whole: ['rm -rf x'],
+        caretless: ['rm -rf x'],
+      });
+    });
+
+    it('reads a command as written elsewhere, and adds nothing on Windows without a caret', () => {
+      // Act
+      const elsewhere = translation.terminalRunFrom(carets).words.commandContext;
+      const plain = windows.terminalRunFrom({ sessionId: 's', command: 'ls' }).words;
+
+      // Assert
+      expect({ elsewhere, plain }).toEqual({
+        elsewhere: ['git pu^sh --for^ce', '["pu^sh","--for^ce"]'],
+        plain: { command: 'ls', otherShell: true },
       });
     });
 
@@ -1100,6 +1611,90 @@ describe('ACPTranslation', () => {
         { output: 'a', truncated: true, exitStatus: { exitCode: 1 } },
         { output: 'a', truncated: false, exitStatus: { exitCode: null } },
       ]);
+    });
+  });
+
+  describe('what command limits find in a terminal request', () => {
+    const matching = new TestModels().ruleMatching;
+    const own = {
+      id: 'made-up',
+      kind: 'limit' as const,
+      limitOn: 'command' as const,
+      title: 'Made up',
+      text: 'frobnicate',
+      builtIn: false,
+      createdAt: '2026-12-12T10:00:00.000Z',
+    };
+    const RULES = [...BUILT_IN_RULES.filter((rule) => !rule.off), own];
+
+    const found = (command: string, args?: string[]) =>
+      matching.brokenLimit(
+        RULES,
+        {
+          toolKind: 'execute',
+          title: 'Run a command',
+          ...translation.terminalRunFrom({ sessionId: 's', command, ...(args ? { args } : {}) })
+            .words,
+        },
+        '/work/app',
+      )?.id;
+
+    it.each([
+      ['a whole line', 'git push --force', undefined, 'builtin:force-push'],
+      ['a quoted flag', "rm '-rf' x", undefined, 'builtin:wipe'],
+      ['a program and its arguments', 'git', ['push', '--force'], 'builtin:force-push'],
+      ['a program with its path', '/bin/rm', ['-rf', 'x'], 'builtin:wipe'],
+      ['a line given to sh -c', 'sh', ['-c', 'git push --force'], 'builtin:force-push'],
+      ['a line given to bash -lc', 'bash', ['-lc', 'cd a && rm -rf b'], 'builtin:wipe'],
+      ['quotes inside bash -lc', 'bash', ['-lc', "git push '--force'"], 'builtin:force-push'],
+      ['an empty list of arguments', 'sudo ls', [], 'builtin:no-sudo'],
+      ['a limit you wrote, on a search pattern', 'grep frobnicate a.txt', undefined, 'made-up'],
+      [
+        'a commit message sent apart, as in a permission request',
+        'git',
+        ['commit', '-m', 'why rm -rf is refused'],
+        'builtin:wipe',
+      ],
+    ])('refuses %s', (_name, command, args, rule) => {
+      // Act
+      const result = found(command, args);
+
+      // Assert
+      expect(result).toBe(rule);
+    });
+
+    it.each([
+      ['a command no limit forbids', 'npm', ['test']],
+      ['a search pattern', "grep -rn 'rm -rf' src", undefined],
+      ['a commit message', "git commit -m 'docs: why rm -rf is refused'", undefined],
+    ])('lets %s through', (_name, command, args) => {
+      // Act
+      const result = found(command, args);
+
+      // Assert
+      expect(result).toBeUndefined();
+    });
+
+    it('lets an everyday command with a caret through on Windows', () => {
+      // Arrange
+      const windows = new (class extends ACPTranslation {
+        protected override readonly platform = 'win32';
+      })();
+      const rawInput = { command: 'git diff HEAD^' };
+      const request = windows.permissionRequestFrom({
+        sessionId: 's',
+        toolCall: { toolCallId: 't', kind: 'execute', title: rawInput.command, rawInput },
+        options: [],
+      });
+
+      // Act
+      const result = matching.brokenLimit(RULES, request, '/work/app');
+
+      // Assert
+      expect({ caretless: request.caretless, result: result?.id }).toEqual({
+        caretless: ['git diff HEAD'],
+        result: undefined,
+      });
     });
   });
 
@@ -1180,5 +1775,470 @@ describe('ACPTranslation', () => {
         needsSignIn: false,
       });
     });
+  });
+});
+
+/** A limit of the person's own, on a word no other limit names. */
+const NO_SHIPPING: Rule = {
+  id: 'no-shipping',
+  kind: 'limit',
+  limitOn: 'command',
+  title: 'No shipping',
+  text: 'shipit *',
+  builtIn: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+describe('ACPTranslation, a request filled in from the call’s earlier reports', () => {
+  const matching = new TestModels().ruleMatching;
+  const BARE = { sessionId: 's1', toolCall: { toolCallId: 't1' }, options: [] };
+  const said = (text: string) => [
+    { type: 'content' as const, content: { type: 'text' as const, text } },
+  ];
+
+  it('gives the card what the request left out, and the limits the command it lacked', () => {
+    // Arrange
+    const filled = {
+      toolCallId: 't1',
+      title: 'mcp.shop.publish',
+      rawInput: { command: 'publish' },
+      locations: [{ path: '/work/a.ts' }],
+    };
+
+    // Act
+    const request = translation.permissionRequestFrom(BARE, { toolCall: filled });
+
+    // Assert
+    expect(request).toMatchObject({
+      title: 'mcp.shop.publish',
+      detail: '{\n  "command": "publish"\n}',
+      paths: ['/work/a.ts'],
+      command: 'publish',
+      commandContext: ['mcp.shop.publish', 'Permission requested\n'],
+    });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['its text', { content: said('shipit now') }],
+    ['its title', { title: 'shipit now' }],
+    ['the tool’s name', { name: 'shipit now' }],
+  ])('keeps a limit on what %s says once a command is filled in', (_case, asked) => {
+    // Arrange
+    const toolCall = { toolCallId: 't1', kind: 'execute' as const, ...asked };
+    const filled = { title: 'Run', ...toolCall, rawInput: { command: 'ls' } };
+
+    // Act
+    const request = translation.permissionRequestFrom({ ...BARE, toolCall }, { toolCall: filled });
+
+    // Assert
+    expect(matching.brokenLimit([NO_SHIPPING], request, '/work')?.id).toBe('no-shipping');
+  });
+
+  it('adds nothing to a request that named its command itself', () => {
+    // Arrange
+    const toolCall = { toolCallId: 't1', title: 'Run', rawInput: { command: 'ls' } };
+
+    // Act
+    const request = translation.permissionRequestFrom(
+      { ...BARE, toolCall },
+      { toolCall: { ...toolCall, locations: [{ path: '/a' }] } },
+    );
+
+    // Assert
+    expect(request.commandContext).toEqual(['Run']);
+  });
+
+  it('adds nothing when the reports filled in nothing the limits read', () => {
+    // Act
+    const request = translation.permissionRequestFrom(BARE, { toolCall: { toolCallId: 't1' } });
+
+    // Assert
+    expect(request).toEqual(translation.permissionRequestFrom(BARE));
+  });
+});
+
+describe('ACPTranslation, what a request says as asked and as filled in', () => {
+  const policy = new TestModels().permissionPolicy;
+  const asked = (toolCall: Partial<acp.ToolCallUpdate>) => ({
+    sessionId: 's1',
+    toolCall: { toolCallId: 't1', ...toolCall },
+    options: [],
+  });
+
+  it.each<[string, string, 'shape' | 'schedule']>([
+    ['rules_add', 'Add a limit', 'shape'],
+    ['schedule_repeat', 'Every morning', 'schedule'],
+  ])('keeps the words of a bare %s beside a title its reports give', (name, title, kind) => {
+    // Arrange
+    const params = asked({ name });
+
+    // Act
+    const request = translation.permissionRequestFrom(params, {
+      toolCall: { ...params.toolCall, title },
+    });
+
+    // Assert
+    expect(request).toMatchObject({ title, asAsked: { title: name } });
+    expect(policy.actionKindOf({ ...request, ...request.asAsked }, false)).toBe(kind);
+  });
+
+  it('keeps the text it was asked with beside input its reports give', () => {
+    // Arrange
+    const params = asked({ title: 'Run' });
+
+    // Act
+    const request = translation.permissionRequestFrom(params, {
+      toolCall: { ...params.toolCall, rawInput: { command: 'ls' } },
+    });
+
+    // Assert
+    expect(request.asAsked).toEqual({ title: 'Run' });
+  });
+
+  it('says nothing of it when the reports change no words', () => {
+    // Arrange
+    const params = asked({
+      title: 'Edit',
+      content: [{ type: 'content', content: { type: 'text', text: 'why' } }],
+    });
+
+    // Act
+    const request = translation.permissionRequestFrom(params, {
+      toolCall: { ...params.toolCall, locations: [{ path: '/a' }] },
+    });
+
+    // Assert
+    expect(request).not.toHaveProperty('asAsked');
+  });
+
+  it.each<['edit' | 'execute']>([['edit'], ['execute']])(
+    'names the %s kind of a bare request as reported, not as its own',
+    (reportedKind) => {
+      // Arrange
+      const params = asked({});
+
+      // Act
+      const request = translation.permissionRequestFrom(params, {
+        toolCall: { ...params.toolCall, locations: [{ path: '/work/.env' }] },
+        reportedKind,
+      });
+
+      // Assert
+      expect(request).toMatchObject({ reportedKind, paths: ['/work/.env'] });
+      expect(request).not.toHaveProperty('toolKind');
+    },
+  );
+
+  it('is marked partly unread when a report was too long to keep', () => {
+    // Arrange
+    const params = asked({ title: 'Run' });
+
+    // Act
+    const request = translation.permissionRequestFrom(params, {
+      toolCall: params.toolCall,
+      tooLong: true,
+    });
+
+    // Assert
+    expect(request.partlyUnread).toBe(true);
+  });
+
+  it('is not marked so otherwise', () => {
+    // Act
+    const request = translation.permissionRequestFrom(asked({ rawInput: { command: 'ls' } }));
+
+    // Assert
+    expect(request).not.toHaveProperty('partlyUnread');
+  });
+});
+
+describe('ACPTranslation, how a tool’s input is written on the card', () => {
+  const matching = new TestModels().ruleMatching;
+  const requestFor = (rawInput: unknown) =>
+    translation.permissionRequestFrom({
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1', title: 'Send', rawInput },
+      options: [],
+    });
+  /** An input whose compact writing has this many characters. */
+  const ofCompactLength = (length: number) => ({
+    a: 'x'.repeat(length - JSON.stringify({ a: '', b: 1 }).length),
+    b: 1,
+  });
+
+  it('indents it, so that it can be read', () => {
+    // Act
+    const request = requestFor({ to: 'ada', body: 'hi' });
+
+    // Assert
+    expect(request.detail).toBe('{\n  "to": "ada",\n  "body": "hi"\n}');
+  });
+
+  it('lets a limit read as much of a long input as one line holds', () => {
+    // Arrange
+    const limit: Rule = { ...NO_SHIPPING, text: '*"zz": "shipit"*' };
+    // Indented, the last field falls past what the card holds; on one line it does not.
+    const rawInput = {
+      ...Object.fromEntries(Array.from({ length: 150 }, (_, at) => [`k${1000 + at}`, 1])),
+      zz: 'shipit',
+    };
+
+    // Act
+    const request = requestFor(rawInput);
+
+    // Assert
+    expect(request.detail).not.toContain('shipit');
+    expect(matching.brokenLimit([limit], { ...request, toolKind: 'execute' }, '/work')?.id).toBe(
+      'no-shipping',
+    );
+  });
+
+  it('gives the limits the line of a long input that names no title and no value', () => {
+    // Arrange
+    const rawInput = Object.fromEntries(Array.from({ length: 300 }, (_, at) => [`k${at}`, '']));
+
+    // Act
+    const request = translation.permissionRequestFrom({
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1', rawInput },
+      options: [],
+    });
+
+    // Assert
+    expect(request.commandContext).toEqual([expect.stringMatching(/^\n\{ "k0": ""/)]);
+  });
+
+  it.each<[string, Partial<acp.ToolCallUpdate>]>([
+    ['there is no input', {}],
+    [
+      'its input is nested too deeply to write',
+      { rawInput: JSON.parse(`${'['.repeat(100)}${']'.repeat(100)}`) },
+    ],
+  ])('gives the limits no line of a long text when %s', (_case, more) => {
+    // Arrange
+    const content = [
+      { type: 'content' as const, content: { type: 'text' as const, text: 'x'.repeat(5000) } },
+    ];
+
+    // Act
+    const request = translation.permissionRequestFrom({
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1', title: 'Send', content, ...more },
+      options: [],
+    });
+
+    // Assert
+    expect(request.commandContext?.filter((text) => text.startsWith('Send\n')) ?? []).toEqual([]);
+  });
+
+  it.each<[string, number, string]>([
+    ['indents input just under 20,000 compact characters', 19_999, '{\n  "a": "x'],
+    ['writes input of 20,000 compact characters on one line', 20_000, '{ "a": "x'],
+  ])('%s', (_case, length, start) => {
+    // Act
+    const request = requestFor(ofCompactLength(length));
+
+    // Assert
+    expect(request.detail?.startsWith(start)).toBe(true);
+  });
+
+  it('says how much of a long text the card leaves out', () => {
+    // Arrange
+    const rawInput = { body: 'x'.repeat(5000) };
+
+    // Act
+    const request = requestFor(rawInput);
+
+    // Assert
+    expect([request.detail?.length, request.detail?.endsWith('…'), request.detailCut]).toEqual([
+      2000,
+      true,
+      JSON.stringify(rawInput, null, 2).length - 1999,
+    ]);
+    expect(request.wholeDetail).toBe(JSON.stringify(rawInput, null, 2));
+  });
+
+  it('says nothing of a cut for a text shown whole', () => {
+    // Act
+    const request = requestFor({ body: 'x' });
+
+    // Assert
+    expect(request).not.toHaveProperty('detailCut');
+    expect(request).not.toHaveProperty('wholeDetail');
+  });
+});
+
+describe('ACPTranslation, input nested deeply', () => {
+  const matching = new TestModels().ruleMatching;
+  const nested = (levels: number, value: unknown) => {
+    let held = value;
+    for (let level = 0; level < levels; level += 1) held = [held];
+    return held;
+  };
+  const params = (rawInput: unknown) => ({
+    sessionId: 's1',
+    toolCall: { toolCallId: 't1', title: 'Run', kind: 'execute' as const, rawInput },
+    options: [],
+  });
+  const DEEP = { script: nested(100_000, ['shipit', 'now']) };
+
+  it('shows its words on the card, not written out level by level', () => {
+    // Act
+    const request = translation.permissionRequestFrom(params(DEEP));
+
+    // Assert
+    expect([request.detail, request.partlyUnread]).toEqual(['script shipit now', true]);
+  });
+
+  it('still shows the limits the command it holds', () => {
+    // Arrange
+    const rawInput = { command: 'ls', extra: nested(100, ['shipit', 'now']) };
+
+    // Act
+    const request = translation.permissionRequestFrom(params(rawInput));
+
+    // Assert
+    expect(matching.brokenLimit([NO_SHIPPING], request, '/work')?.id).toBe('no-shipping');
+  });
+
+  it('leaves out no key or value of it, however empty', () => {
+    // Act
+    const request = translation.permissionRequestFrom(
+      params({ 'shipit now': null, timeout: 9, rest: nested(100, '') }),
+    );
+
+    // Assert
+    expect(request.detail).toBe('shipit now null timeout 9 rest ');
+  });
+
+  it('never takes it for a command already asked about', () => {
+    // Act
+    const request = translation.permissionRequestFrom(
+      params({ command: 'ls', extra: nested(100, 1) }),
+    );
+
+    // Assert
+    expect(request).not.toHaveProperty('starts');
+  });
+
+  it('gives the reviewer none of it, and says so, so that the person is asked', () => {
+    // Act
+    const reviewInput = translation.reviewInputFrom(params(DEEP));
+
+    // Assert
+    expect(reviewInput).toEqual({ title: 'Run', unread: true });
+  });
+
+  it('indents input within the limit, its words apart', () => {
+    // Act
+    const request = translation.permissionRequestFrom(
+      params({ script: 'say hi', all: [true, 'a\nb'], none: {} }),
+    );
+
+    // Assert
+    expect(request.detail).toBe(
+      '{\n  "script": "say hi",\n  "all": [\n    true,\n    "a\\nb"\n  ],\n  "none": {}\n}',
+    );
+  });
+});
+
+describe('ACPTranslation, a card asked by its id alone', () => {
+  const models = new TestModels();
+  const asked = (rawInput: Record<string, unknown>) => {
+    const params = {
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1' },
+      options: [{ optionId: 'ok', name: 'Allow', kind: 'allow_once' as const }],
+    };
+    const toolCall = { ...params.toolCall, title: 'Run', rawInput };
+    const request = translation.permissionRequestFrom(params, {
+      toolCall,
+      reportedKind: 'execute',
+    });
+    const input = translation.reviewInputFrom({ ...params, toolCall });
+    return { request, digest: models.exactRequests.ofRequest(request, input, "floor's folder") };
+  };
+
+  it('shows what runs and offers “Always” on it', () => {
+    // Act
+    const { request, digest } = asked({ command: 'npm test' });
+
+    // Assert
+    expect([request.detail, typeof digest]).toEqual([
+      JSON.stringify({ command: 'npm test' }, null, 2),
+      'string',
+    ]);
+  });
+
+  it('offers none where the card cannot show it whole', () => {
+    // Act
+    const { request, digest } = asked({ command: `echo ${'x'.repeat(3_000)}` });
+
+    // Assert
+    expect([request.detailCut === undefined, digest]).toEqual([false, undefined]);
+  });
+
+  it('keeps one digest for a plain request however its card lays out the text', () => {
+    // Arrange
+    const toolCall = {
+      toolCallId: 't1',
+      title: 'Run',
+      kind: 'execute' as const,
+      rawInput: { command: 'npm test', timeout: 5 },
+    };
+    const params = {
+      sessionId: 's1',
+      toolCall,
+      options: [{ optionId: 'ok', name: 'Allow', kind: 'allow_once' as const }],
+    };
+    const request = translation.permissionRequestFrom(params);
+    const input = translation.reviewInputFrom(params);
+
+    // Act
+    const digests = [request.detail, JSON.stringify(toolCall.rawInput)].map((detail) =>
+      models.exactRequests.ofRequest({ ...request, detail: detail! }, input, "floor's folder"),
+    );
+
+    // Assert
+    expect([typeof digests[0], digests[1]]).toEqual(['string', digests[0]]);
+  });
+});
+
+describe('ACPTranslation, a request that says no kind, under a path limit', () => {
+  const matching = new TestModels().ruleMatching;
+  const limit: Rule = {
+    id: 'secrets',
+    kind: 'limit',
+    title: 'Secrets',
+    text: '**/.env',
+    limitOn: 'path',
+    builtIn: false,
+    createdAt: '2026-12-12T10:00:00.000Z',
+  };
+  const withInput = { rawInput: { path: '/work/.env', content: 'x' } };
+  const withDiff = {
+    content: [{ type: 'diff' as const, path: '/work/.env', oldText: 'a', newText: 'b' }],
+  };
+
+  it.each<[string, Partial<acp.ToolCallUpdate>]>([
+    ['no kind and an input', withInput],
+    ['no kind and a diff', withDiff],
+    ['a null kind and an input', { kind: null, ...withInput }],
+    ['a null kind and a diff', { kind: null, ...withDiff }],
+  ])('is refused with %s', (_, toolCall) => {
+    // Arrange
+    const params = {
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1', locations: [{ path: '/work/.env' }], ...toolCall },
+      options: [],
+    };
+    const request = translation.permissionRequestFrom(params);
+    const reviewInput = translation.reviewInputFrom(params);
+
+    // Act
+    const broken = matching.brokenLimit([limit], { ...request, reviewInput }, '/work');
+
+    // Assert
+    expect(broken?.id).toBe('secrets');
   });
 });

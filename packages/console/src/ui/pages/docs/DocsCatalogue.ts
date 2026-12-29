@@ -19,6 +19,8 @@ export type DocsTopic = {
   readonly id: string;
   readonly steps: number;
   readonly tips: number;
+  /** About rules written as sentences: left out, search included, while the office does not check them. */
+  readonly sentenceRules?: true;
 };
 
 export type DocsSection = {
@@ -61,7 +63,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'wall', steps: 3, tips: 1 },
       { id: 'followPerson', steps: 3, tips: 1 },
       { id: 'fileViewer', steps: 2, tips: 2 },
-      { id: 'dock', steps: 2, tips: 4 },
+      { id: 'dock', steps: 2, tips: 7 },
     ],
   },
   {
@@ -71,9 +73,9 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'newTask', steps: 4, tips: 2 },
       { id: 'attachments', steps: 2, tips: 3 },
       { id: 'interruptSteer', steps: 3, tips: 1 },
-      { id: 'needsReply', steps: 3, tips: 1 },
-      { id: 'palette', steps: 2, tips: 1 },
-      { id: 'repeating', steps: 3, tips: 2 },
+      { id: 'needsReply', steps: 3, tips: 2 },
+      { id: 'palette', steps: 2, tips: 2 },
+      { id: 'repeating', steps: 3, tips: 3 },
     ],
   },
   {
@@ -90,7 +92,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     id: 'review',
     icon: ClipboardCheck,
     topics: [
-      { id: 'attention', steps: 3, tips: 3 },
+      { id: 'attention', steps: 3, tips: 7 },
       { id: 'reviewDesk', steps: 3, tips: 1 },
       { id: 'merge', steps: 3, tips: 2 },
       { id: 'rewind', steps: 2, tips: 1 },
@@ -102,10 +104,12 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     topics: [
       { id: 'playbooks', steps: 3, tips: 1 },
       { id: 'rules', steps: 3, tips: 3 },
+      { id: 'ownWords', steps: 5, tips: 3, sentenceRules: true },
+      { id: 'reviewer', steps: 6, tips: 3, sentenceRules: true },
       { id: 'scripts', steps: 3, tips: 3 },
-      { id: 'installTools', steps: 5, tips: 3 },
+      { id: 'installTools', steps: 7, tips: 4 },
       { id: 'connections', steps: 2, tips: 2 },
-      { id: 'apps', steps: 3, tips: 1 },
+      { id: 'apps', steps: 3, tips: 3 },
     ],
   },
   {

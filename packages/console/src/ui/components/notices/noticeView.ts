@@ -1,10 +1,14 @@
 import type { Notice } from '@cubo/contract/contract/Notices';
 import type { OfficeSnapshot, StaffMemberView } from '@cubo/contract/contract/OfficeSnapshot';
 import { NOTICE_REQUIREMENTS_MAX } from '@cubo/contract/kernel/Spec';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import type { TFunction } from 'i18next';
 import type { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { DrawerTarget } from '../../app/useDrawer';
+import { cutText } from '../drawer/cutText';
 import { everyText } from '../repeat/repeatText';
+
+const names = new WrittenOutTexts();
 
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -110,7 +114,7 @@ export function noticeView(
     case 'needsYou':
       return {
         title: t('toast.needsYou', { name }),
-        detail: notice.question,
+        detail: cutText(t, notice.question, notice.questionCut),
         tone: 'warning',
         ...about,
         ...atTask(notice.taskId),
@@ -125,7 +129,11 @@ export function noticeView(
       };
     case 'told':
       return {
-        title: t('toast.told', { name, action: notice.action, count: notice.count ?? 1 }),
+        title: t('toast.told', {
+          name,
+          action: cutText(t, notice.action, notice.actionCut),
+          count: notice.count ?? 1,
+        }),
         detail: notice.title,
         tone: 'info',
         ...about,
@@ -181,17 +189,24 @@ export function noticeView(
         detail: t('toast.eventSourcePausedDetail'),
         tone: 'warning',
       };
-    case 'playbook':
+    case 'playbook': {
+      const playbook = names.quotable(notice.playbook);
+      const step = names.quotable(notice.step);
       return {
-        title: t(`toast.playbook.${notice.event}`, {
-          playbook: notice.playbook,
-          step: notice.step,
-        }),
+        title: notice.refusedChecks
+          ? t('toast.playbook.blockedRefused', {
+              playbook,
+              step,
+              count: notice.refusedChecks.length,
+              checks: notice.refusedChecks.map((check) => `“${names.quotable(check)}”`).join(', '),
+            })
+          : t(`toast.playbook.${notice.event}`, { playbook, step }),
         detail: notice.title,
         tone: notice.event === 'done' ? 'success' : 'warning',
         ...about,
         ...atTask(notice.taskId),
       };
+    }
     case 'alreadyMerged':
       return {
         title: t('toast.alreadyMerged', { base: notice.into }),

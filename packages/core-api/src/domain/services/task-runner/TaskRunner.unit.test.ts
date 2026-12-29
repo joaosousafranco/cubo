@@ -1,5 +1,6 @@
 import type { AgentActivity } from '@cubo/contract/kernel/AgentActivity';
 import { ACCESS_OPTIONS } from '@cubo/contract/kernel/FolderAccess';
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../../../../test/builders';
 import { CountingToolGrants } from '../../../../test/CountingToolGrants';
@@ -25,6 +26,7 @@ import { TestTaskRunner } from '../../../../test/TestTaskRunner';
 import { AgentRequestFailure } from '../../models/AgentRequestFailure';
 import type { AgentType } from '../../models/AgentType';
 import { BrowserFailure } from '../../models/BrowserFailure';
+import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 import type { Floor } from '../../models/Floor';
 import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
@@ -37,6 +39,7 @@ import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
 import { DESK_TITLE } from '../../models/Task';
 import { STALLED_TURN } from '../../models/Teamwork';
+import { UncheckedRequests } from '../../models/UncheckedRequests';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import type { AgentRuntime, AgentTerminals, TurnFailure } from '../../ports/AgentRuntime';
 import type { Checkpoints } from '../../ports/Checkpoints';
@@ -50,6 +53,7 @@ import type { NotebookService } from '../notebook-service/NotebookService';
 import { PermissionDesk } from '../permission-desk/PermissionDesk';
 import type { PlaybookRunner } from '../playbook-runner/PlaybookRunner';
 import type { ReviewDesk } from '../review-desk/ReviewDesk';
+import type { RuleReviewer } from '../rule-reviewer/RuleReviewer';
 import type { RulesService } from '../rules-service/RulesService';
 import type { SidePaneTestBrowsers } from '../side-pane-test-browsers/SidePaneTestBrowsers';
 import type { SkillLibrary } from '../skill-library/SkillLibrary';
@@ -68,6 +72,10 @@ import type { TurnReader } from '../turn-reader/TurnReader';
 import { STALL_MS, TurnWatch } from '../turn-watch/TurnWatch';
 import type { TokenRecorder, UsageLedger } from '../usage-ledger/UsageLedger';
 import { KEPT_NOTE, STEER_PREFIX, type TaskRunner } from './TaskRunner';
+
+/** The id of the card on show. */
+const cardOf = (journal: TaskJournal, taskId = 'task-1'): string =>
+  journal.get(taskId)?.pendingPermission?.id ?? 'no-card';
 
 const models = new TestModels();
 
@@ -120,8 +128,12 @@ class FakeStaffer extends TaskTurns {
 
   readonly ended: string[] = [];
 
+  /** Keeps the end of a turn under way until `finish`, as a report slow to go out does. */
+  holdEnd = false;
+
   override async turnEnded(task: Task): Promise<void> {
     this.ended.push(task.id);
+    if (this.holdEnd) await new Promise<void>((resolve) => (this.release = resolve));
   }
 }
 
@@ -192,7 +204,14 @@ function setup(
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: async () => undefined }),
     listeningOffice(),
+    new SequentialIds(),
     mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
+    new WrittenOutTexts(),
+    models.exactRequests,
+    models.requestKinds,
+    mock<RuleReviewer>({ applies: () => false, forget: () => undefined }),
+    new UncheckedRequests(models.browser),
+    new InMemoryRepository<Harness>(),
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
   const staffer = new FakeStaffer(journal);
@@ -689,6 +708,60 @@ describe('TaskRunner', () => {
         given: undefined,
       });
     });
+
+    const START = {
+      command: 'npm',
+      args: ['test'],
+      env: {},
+      cwd: '/work/orders-api',
+      taskFolder: '/work/orders-api',
+    };
+
+    it('tells the desk the folder the task works in', async () => {
+      // Arrange
+      const { runtime, permissions } = await started();
+
+      // Act
+      const folder = permissions['folders'].get('task-1');
+
+      // Assert
+      expect(folder).toBe(runtime.requests[0]?.cwd);
+      expect(folder).toBeDefined();
+    });
+
+    it('starts a terminal in the turn after a cancelled one', async () => {
+      // Arrange
+      const { runner, runtime, permissions, journal } = await started();
+      await runner.interrupt('task-1', 'Carry on');
+      await flush();
+
+      // Act
+      void permissions.commandToStart('task-1', START);
+      await flush();
+
+      // Assert
+      expect({
+        running: runtime.lastSession.turnRunning,
+        card: journal.get('task-1')!.pendingPermission?.title,
+      }).toEqual({ running: true, card: 'npm test' });
+    });
+
+    it('withdraws the card that still waits when its turn ends', async () => {
+      // Arrange
+      const { runtime, permissions, journal } = await started();
+      let refused: unknown;
+      void permissions.commandToStart('task-1', START).then(([, failure]) => (refused = failure));
+      await flush();
+
+      // Act
+      runtime.lastSession.finishTurn();
+      await flush();
+
+      // Assert
+      expect({ refused, card: journal.get('task-1')!.pendingPermission }).toEqual({
+        refused: new CommandNotAllowedFailure('withdrawn'),
+      });
+    });
   });
 
   describe('rules', () => {
@@ -842,7 +915,7 @@ describe('TaskRunner', () => {
         context.worktrees.refused = false;
 
         // Act
-        context.permissions.answer('task-1', ACCESS_OPTIONS.retry);
+        context.permissions.answer('task-1', cardOf(context.journal), ACCESS_OPTIONS.retry);
         await flush();
 
         // Assert
@@ -873,7 +946,7 @@ describe('TaskRunner', () => {
         await startedFrom(context);
 
         // Act
-        context.permissions.answer('task-1', ACCESS_OPTIONS.inPlace);
+        context.permissions.answer('task-1', cardOf(context.journal), ACCESS_OPTIONS.inPlace);
         await flush();
 
         // Assert
@@ -895,7 +968,7 @@ describe('TaskRunner', () => {
         await startedFrom(context);
 
         // Act
-        context.permissions.answer('task-1', ACCESS_OPTIONS.retry);
+        context.permissions.answer('task-1', cardOf(context.journal), ACCESS_OPTIONS.retry);
         await flush();
 
         // Assert
@@ -906,7 +979,7 @@ describe('TaskRunner', () => {
           status: context.journal.get('task-1')?.status,
           opened: context.runtime.requests.length,
         }).toEqual({
-          id: 'folder-access-task-1-2',
+          id: 'permission-2',
           options: [ACCESS_OPTIONS.retry, ACCESS_OPTIONS.inPlace, ACCESS_OPTIONS.cancel],
           status: 'waiting',
           opened: 0,
@@ -920,7 +993,7 @@ describe('TaskRunner', () => {
         await startedFrom(context);
 
         // Act
-        context.permissions.answer('task-1', ACCESS_OPTIONS.cancel);
+        context.permissions.answer('task-1', cardOf(context.journal), ACCESS_OPTIONS.cancel);
         await flush();
 
         // Assert
@@ -1137,7 +1210,8 @@ describe('TaskRunner', () => {
             opened: 0,
           });
           expect(journal.get('task-1')?.pendingPermission).toEqual({
-            id: 'folder-access-task-1-1',
+            id: 'permission-1',
+            digest: expect.any(String),
             title: 'Cubo may not read 21 paths in /work/orders-api',
             detail: [...listed, 'and 1 more'].join('\n'),
             options: [
@@ -1201,11 +1275,11 @@ describe('TaskRunner', () => {
           const first = journal.get('task-1')?.pendingPermission?.id;
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.retry);
           await flush();
           const second = journal.get('task-1')?.pendingPermission?.id;
           copies.refused = [];
-          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.retry);
           await flush();
 
           // Assert
@@ -1216,7 +1290,7 @@ describe('TaskRunner', () => {
             status: journal.get('task-1')?.status,
             pending: journal.get('task-1')?.pendingPermission,
           }).toEqual({
-            ids: ['folder-access-task-1-1', 'folder-access-task-1-2'],
+            ids: ['permission-1', 'permission-2'],
             asked: 3,
             cwd: '/office/floors/floor-1/tasks/task-1/copy/files',
             status: 'working',
@@ -1228,12 +1302,12 @@ describe('TaskRunner', () => {
           // Arrange
           const copies = new FakeTaskCopies();
           copies.refused = ['private.txt'];
-          const { runtime, permissions } = await started({ copies });
-          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          const { journal, runtime, permissions } = await started({ copies });
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.retry);
           await flush();
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.leaveOut);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.leaveOut);
           await flush();
 
           // Assert
@@ -1292,7 +1366,7 @@ describe('TaskRunner', () => {
           copies.refused = [];
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.retry);
           await flush();
 
           // Assert
@@ -1316,7 +1390,7 @@ describe('TaskRunner', () => {
           const { runtime, journal, permissions } = await started({ copies });
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.leaveOut);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.leaveOut);
           await flush();
 
           // Assert
@@ -1343,7 +1417,7 @@ describe('TaskRunner', () => {
           const { runtime, journal, permissions } = await started({ copies });
 
           // Act
-          permissions.answer('task-1', ACCESS_OPTIONS.inPlace);
+          permissions.answer('task-1', cardOf(journal), ACCESS_OPTIONS.inPlace);
           await flush();
 
           // Assert
@@ -1388,7 +1462,7 @@ describe('TaskRunner', () => {
           const stopped = await started({ copies: stopping });
 
           // Act
-          cancelled.permissions.answer('task-1', ACCESS_OPTIONS.cancel);
+          cancelled.permissions.answer('task-1', cardOf(cancelled.journal), ACCESS_OPTIONS.cancel);
           await stopped.runner.stop('task-1');
           await flush();
 
@@ -1563,6 +1637,20 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.modes).toEqual(['plan']);
     });
 
+    it('hands the full text of an agent’s request to the permission desk', async () => {
+      // Arrange
+      const { runtime, permissions } = await started();
+      const ask = vi.spyOn(permissions, 'ask');
+      const request = { id: 'permission-1', title: 'Run', options: [] };
+      const reviewInput = { title: 'Run', input: { command: 'npm publish' } };
+
+      // Act
+      void runtime.lastSession.requestPermission(request, reviewInput);
+
+      // Assert
+      expect(ask).toHaveBeenCalledWith('task-1', request, reviewInput);
+    });
+
     it('leaves the asking mode alone once the plan is approved, with no reset and no notice', async () => {
       // Arrange
       const { runtime, journal, permissions } = await started({
@@ -1576,7 +1664,7 @@ describe('TaskRunner', () => {
         options: [{ id: 'go', name: 'Yes', kind: 'allow_once' }],
       });
       await flush();
-      permissions.answer('task-1', 'go');
+      permissions.answer('task-1', cardOf(journal), 'go');
       await approving;
 
       // Act
@@ -2136,13 +2224,13 @@ describe('TaskRunner', () => {
       });
       await flush();
       const waiting = journal.get('task-1')!;
-      permissions.answer('task-1', 'no');
+      permissions.answer('task-1', cardOf(journal), 'no');
       const decision = await executing;
 
       expect(read).toEqual({ outcome: 'selected', optionId: 'ok' });
       expect(waiting.status).toBe('waiting');
       expect(waiting.pendingPermission).toEqual(
-        expect.objectContaining({ id: 'p2', title: 'Run tests' }),
+        expect.objectContaining({ id: 'permission-2', title: 'Run tests' }),
       );
       expect(decision).toEqual({ outcome: 'selected', optionId: 'no' });
       expect(journal.get('task-1')!.status).toBe('working');
@@ -2694,7 +2782,7 @@ describe('TaskRunner', () => {
         await flush();
 
         // Act
-        await runner.forget('task-1');
+        await runner.rewriting('task-1', (forget) => forget());
         void runner.start('task-1', { kind: 'message', text: 'Anew' });
         await flush();
 
@@ -3553,6 +3641,94 @@ describe('TaskRunner', () => {
         expect([runner.hasSession('task-1'), runtime.lastSession.closed]).toEqual([false, true]);
       });
 
+      it.each([
+        [
+          'queued',
+          async (journal: TaskJournal, runtime: FakeAgentRuntime) => {
+            journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+            runtime.lastSession.finishTurn();
+          },
+          'Also the docs',
+        ],
+        [
+          'sent at once, cutting the turn short',
+          async (_: TaskJournal, __: FakeAgentRuntime, runner: TaskRunner) => {
+            await runner.interrupt('task-1', 'Use the other file');
+          },
+          '[Added while you worked] Use the other file',
+        ],
+      ])(
+        'sends a message %s in a new session when the one under way is to be recycled',
+        async (_, send, words) => {
+          // Arrange
+          const { runtime, runner, journal, staffer } = await started();
+          const first = runtime.lastSession;
+          await runner.recycle('staff-1');
+
+          // Act
+          await send(journal, runtime, runner);
+          await flush();
+          const second = runtime.lastSession;
+          const sent = {
+            old: first.prompts,
+            oldClosed: first.closed,
+            resumed: runtime.requests.at(-1)!.resumeSessionId,
+            new: second.prompts,
+            status: journal.get('task-1')!.status,
+          };
+          second.finishTurn();
+          await flush();
+
+          // Assert
+          expect({ sent, ended: staffer.ended }).toEqual({
+            sent: {
+              old: ['Fix the bug'],
+              oldClosed: true,
+              resumed: 'session-1',
+              new: [expect.stringContaining(words)],
+              status: 'working',
+            },
+            ended: ['task-1'],
+          });
+        },
+      );
+
+      it('does not say a message was sent mid-turn to a new session that did not keep the conversation', async () => {
+        // Arrange
+        const { runtime, runner } = await started();
+        runtime.supportsResume = false;
+        await runner.recycle('staff-1');
+
+        // Act
+        await runner.interrupt('task-1', 'Use the other file');
+        await flush();
+
+        // Assert
+        const [prompt] = runtime.lastSession.prompts;
+        expect({
+          brief: prompt?.includes('Fix the bug'),
+          message: prompt?.includes('Use the other file'),
+          saidMidTurn: prompt?.includes(STEER_PREFIX),
+        }).toEqual({ brief: true, message: true, saidMidTurn: false });
+      });
+
+      it('closes the session of a change that came as the turn was ending, before the next message', async () => {
+        // Arrange
+        const { runtime, runner, staffer } = await started();
+        const first = runtime.lastSession;
+        staffer.holdEnd = true;
+        first.finishTurn();
+        await flush();
+
+        // Act
+        await runner.recycle('staff-1');
+        staffer.finish();
+        await flush();
+
+        // Assert
+        expect([first.closed, runner.hasSession('task-1')]).toEqual([true, false]);
+      });
+
       it('closes the session of a stopped task at once', async () => {
         // Arrange
         const { runtime, runner } = await started();
@@ -3564,6 +3740,145 @@ describe('TaskRunner', () => {
 
         // Assert
         expect([runner.hasSession('task-1'), runtime.lastSession.closed]).toEqual([false, true]);
+      });
+    });
+
+    describe('a change while a session is opening', () => {
+      const original = anAgentType({ instructions: 'Old rules.' });
+      const edited = { ...original, instructions: 'New rules.' };
+
+      /** A first task whose agent has not opened its session yet. */
+      async function opening() {
+        const context = setup({ agentType: original });
+        context.runtime.holdOpen = true;
+        await startedFrom(context);
+        return context;
+      }
+
+      /** Lets every session asked for open. */
+      async function opened(runtime: FakeAgentRuntime) {
+        runtime.holdOpen = false;
+        runtime.finishOpen();
+        await flush();
+      }
+
+      it.each([
+        [
+          'agent type is edited',
+          async ({ agentTypes, runner }: ReturnType<typeof setup>) => {
+            await agentTypes.save(edited);
+            await runner.refreshInstructions();
+          },
+        ],
+        [
+          'person is given another model',
+          async ({ staff, runner }: ReturnType<typeof setup>) => {
+            await staff.save(aStaffMember({ modelId: 'sonnet' }));
+            await runner.recycle('staff-1');
+          },
+        ],
+      ])('opens the session again when the %s, and prompts only that one', async (_, change) => {
+        // Arrange
+        const context = await opening();
+        const { runtime, runner } = context;
+
+        // Act
+        await change(context);
+        await opened(runtime);
+
+        // Assert
+        const [stale, current] = runtime.sessions;
+        expect({
+          sessions: runtime.sessions.length,
+          stale: [stale!.closed, stale!.prompts.length],
+          current: [current!.closed, current!.prompts.length],
+          live: runner.hasSession('task-1'),
+        }).toEqual({ sessions: 2, stale: [true, 0], current: [false, 1], live: true });
+      });
+
+      it('gives the new session the edited instructions', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime } = await opening();
+        await agentTypes.save(edited);
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(
+          runtime.requests.map((request) => request.instructions.includes('New rules.')),
+        ).toEqual([false, true]);
+      });
+
+      it('keeps the session it opened when the change does not reach its person', async () => {
+        // Arrange
+        const { runner, runtime } = await opening();
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [[false, 1]],
+        );
+      });
+
+      it('keeps the session it opened when its person can no longer be read', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime } = await opening();
+        await agentTypes.remove(original.id);
+        await runner.refreshInstructions();
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [[false, 1]],
+        );
+      });
+
+      it('opens the session again when a second edit comes while the first is checked', async () => {
+        // Arrange
+        const { runner, runtime, staff } = await opening();
+        await runner.refreshInstructions();
+        const read = staff.get.bind(staff);
+        vi.spyOn(staff, 'get').mockImplementationOnce(async (id) => {
+          const before = await read(id);
+          await staff.save(aStaffMember({ modelId: 'sonnet' }));
+          void runner.recycle('staff-1');
+          return before;
+        });
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect(runtime.sessions.map((session) => [session.closed, session.prompts.length])).toEqual(
+          [
+            [true, 0],
+            [false, 1],
+          ],
+        );
+      });
+
+      it('opens no other session for a task stopped while it opened', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime, journal } = await opening();
+        await agentTypes.save(edited);
+        await runner.refreshInstructions();
+        await runner.stop('task-1');
+
+        // Act
+        await opened(runtime);
+
+        // Assert
+        expect({
+          sessions: runtime.sessions.map((session) => [session.closed, session.prompts.length]),
+          status: journal.get('task-1')!.status,
+        }).toEqual({ sessions: [[true, 0]], status: 'stopped' });
       });
     });
 
@@ -4413,6 +4728,21 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.prompts).toEqual([]);
     });
 
+    it('stops what the rule reviewer checks of a task stopped before its turn', async () => {
+      // Arrange
+      const { journal, runner, permissions } = setup();
+      await journal.load();
+      const abort = vi.spyOn(permissions, 'abortChecks');
+      const starting = runner.start('task-1', { kind: 'first' });
+
+      // Act
+      await runner.stop('task-1');
+      await starting;
+
+      // Assert
+      expect(abort).toHaveBeenCalledWith('task-1');
+    });
+
     it('stops every active task on shutdown and closes sessions', async () => {
       const { journal, runner, runtime } = await started();
 
@@ -4641,11 +4971,15 @@ describe('TaskRunner', () => {
     });
 
     it.each([
-      ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1')],
-      ['it was rewound', (runner: TaskRunner) => runner.forget('task-1')],
+      ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1'), ['task-1']],
+      [
+        'it is rewound',
+        (runner: TaskRunner) => runner.rewriting('task-1', (forget) => forget()),
+        ['task-1', 'task-1'],
+      ],
     ])(
-      'ends the turn of a task whose session closed because %s while the turn’s checkpoint was kept, sending its queued message in a new session',
-      async (_, closeIt) => {
+      'sends a queued message in a new session when %s while the turn’s checkpoint was kept',
+      async (_, closeIt, ended) => {
         // Arrange
         const checkpoints = new FakeCheckpoints();
         checkpoints.holding = true;
@@ -4659,13 +4993,14 @@ describe('TaskRunner', () => {
         const session = runtime.lastSession;
 
         // Act
-        await closeIt(runner);
+        const changing = closeIt(runner);
         checkpoints.release();
-        await turn;
+        await changing;
         await flush();
         const whileSent = journal.get('task-1')!.status;
         checkpoints.holding = false;
         runtime.lastSession.finishTurn();
+        await turn;
         await flush();
 
         // Assert
@@ -4688,7 +5023,7 @@ describe('TaskRunner', () => {
           whileSent: 'working',
           status: 'idle',
           newTurnRunning: false,
-          ended: ['task-1', 'task-1'],
+          ended,
         });
       },
     );
@@ -4936,6 +5271,538 @@ describe('TaskRunner', () => {
 
       expect(closeFailure).toEqual(new InvalidTaskTransitionFailure('task-1', 'working', 'close'));
       expect(stopFailure).toEqual(new InvalidTaskTransitionFailure('task-1', 'closed', 'stop'));
+    });
+  });
+
+  describe('a card asked while the task is set up', () => {
+    const ask = (id = 'ask-1') => ({
+      id,
+      title: 'Run the tests',
+      toolKind: 'execute' as const,
+      options: [
+        { id: 'allow', name: 'Allow', kind: 'allow_once' as const },
+        { id: 'reject', name: 'Reject', kind: 'reject_once' as const },
+      ],
+    });
+
+    /** A task whose start holds on setting the mode, with a card its agent asked meanwhile. */
+    async function askedWhileModeSet(options: Parameters<typeof setup>[0] = {}) {
+      const context = setup(options);
+      context.runtime.controls = { ...context.runtime.controls, currentModeId: 'plan' };
+      context.runtime.holdMode = true;
+      await context.journal.load();
+      const start = context.runner.start('task-1', { kind: 'first' });
+      await flush();
+      const session = context.runtime.lastSession;
+      const decision = session.requestPermission(ask());
+      await flush();
+      return { ...context, start, session, decision };
+    }
+
+    /** A task whose session is still opening, with a card its agent asked meanwhile. */
+    async function askedWhileOpening(options: Parameters<typeof setup>[0] = {}) {
+      const context = setup(options);
+      context.runtime.holdOpen = true;
+      await context.journal.load();
+      const start = context.runner.start('task-1', { kind: 'first' });
+      await flush();
+      const decision = context.runtime.requests[0]!.listener.onPermission(ask());
+      await flush();
+      return { ...context, start, decision };
+    }
+
+    const shown = (journal: TaskJournal) => {
+      const task = journal.get('task-1')!;
+      return { status: task.status, card: task.pendingPermission?.title, turns: task.turns };
+    };
+
+    /** Lets `count` microtasks run, to land between two steps of a start. */
+    async function microticks(count: number) {
+      for (let tick = 0; tick < count; tick += 1) await Promise.resolve();
+    }
+
+    /** A start whose set-up ends `offset` microtasks before its agent asks; after it asks, when negative. */
+    async function askedAsSetUpEnds(offset: number) {
+      const context = setup();
+      context.runtime.controls = { ...context.runtime.controls, currentModeId: 'plan' };
+      context.runtime.holdMode = true;
+      await context.journal.load();
+      const start = context.runner.start('task-1', { kind: 'first' });
+      await flush();
+      const session = context.runtime.lastSession;
+      if (offset >= 0) {
+        session.finishMode();
+        await microticks(offset);
+      }
+      const decision = session.requestPermission(ask());
+      if (offset < 0) {
+        await microticks(-offset);
+        session.finishMode();
+      }
+      await flush();
+      return { ...context, start, session, decision };
+    }
+
+    const AROUND_THE_END = Array.from({ length: 31 }, (_, index) => index - 15);
+
+    describe('happy path', () => {
+      it.each(['allow', 'reject'])(
+        'keeps a card asked while the mode is set, and sends the prompt once after %s',
+        async (optionId) => {
+          // Arrange
+          const { session, journal, permissions, decision } = await askedWhileModeSet();
+          session.finishMode();
+          await flush();
+          const unanswered = { ...shown(journal), prompts: session.prompts.length };
+
+          // Act
+          permissions.answer('task-1', cardOf(journal), optionId);
+          await flush();
+
+          // Assert
+          expect({
+            unanswered,
+            decision: await decision,
+            answered: shown(journal),
+            prompts: session.prompts.length,
+          }).toEqual({
+            unanswered: { status: 'waiting', card: 'Run the tests', turns: 0, prompts: 0 },
+            decision: { outcome: 'selected', optionId },
+            answered: { status: 'working', card: undefined, turns: 1 },
+            prompts: 1,
+          });
+        },
+      );
+
+      it.each(['allow', 'reject'])(
+        'keeps a card still open when the session opens, and sends the prompt once after %s',
+        async (optionId) => {
+          // Arrange
+          const { runtime, journal, permissions } = await askedWhileOpening();
+          runtime.finishOpen();
+          await flush();
+          const unanswered = {
+            ...shown(journal),
+            session: journal.get('task-1')?.sessionId,
+            prompts: runtime.lastSession.prompts.length,
+          };
+
+          // Act
+          permissions.answer('task-1', cardOf(journal), optionId);
+          await flush();
+
+          // Assert
+          expect({
+            unanswered,
+            answered: shown(journal),
+            prompts: runtime.lastSession.prompts.length,
+          }).toEqual({
+            unanswered: {
+              status: 'waiting',
+              card: 'Run the tests',
+              turns: 0,
+              session: 'session-1',
+              prompts: 0,
+            },
+            answered: { status: 'working', card: undefined, turns: 1 },
+            prompts: 1,
+          });
+        },
+      );
+
+      it('waits for every card in line before the prompt', async () => {
+        // Arrange
+        const { session, journal, permissions } = await askedWhileModeSet();
+        void session.requestPermission(ask('ask-2'));
+        await flush();
+        session.finishMode();
+        await flush();
+
+        // Act
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+        const between = session.prompts.length;
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+
+        // Assert
+        expect({ between, after: session.prompts.length }).toEqual({ between: 0, after: 1 });
+      });
+
+      it('goes on as before when the card is answered before set-up ends', async () => {
+        // Arrange
+        const { session, journal, permissions } = await askedWhileModeSet();
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+        const answered = { ...shown(journal), prompts: session.prompts.length };
+
+        // Act
+        session.finishMode();
+        await flush();
+
+        // Assert
+        expect({ answered, after: shown(journal), prompts: session.prompts.length }).toEqual({
+          answered: { status: 'starting', card: undefined, turns: 0, prompts: 0 },
+          after: { status: 'working', card: undefined, turns: 1 },
+          prompts: 1,
+        });
+      });
+
+      it('withdraws the old session’s card when its person is edited, and lets the new one ask', async () => {
+        // Arrange
+        const { runtime, runner, staff, journal, permissions, decision } =
+          await askedWhileOpening();
+        const old = runtime.requests[0]!.listener;
+        runtime.holdClose = true;
+        await staff.save({ ...aStaffMember(), modelId: 'sonnet' });
+        await runner.recycle('staff-1');
+
+        // Act
+        runtime.finishOpen();
+        await flush();
+        const closing = { ...shown(journal), decision: await decision };
+        const late = old.onPermission(ask('late'));
+        await flush();
+        runtime.holdClose = false;
+        runtime.lastSession.finishClose();
+        await flush();
+        const gone = { ...shown(journal), decision: await late };
+        const again = runtime.requests[1]!.listener.onPermission(ask('again'));
+        await flush();
+        const asked = shown(journal);
+        runtime.finishOpen();
+        await flush();
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+
+        // Assert
+        expect({
+          closing,
+          gone,
+          asked,
+          again: await again,
+          status: journal.get('task-1')?.status,
+          prompts: runtime.sessions.map((session) => session.prompts.length),
+        }).toEqual({
+          closing: {
+            status: 'starting',
+            card: undefined,
+            turns: 0,
+            decision: { outcome: 'cancelled' },
+          },
+          gone: {
+            status: 'starting',
+            card: undefined,
+            turns: 0,
+            decision: { outcome: 'cancelled' },
+          },
+          asked: { status: 'waiting', card: 'Run the tests', turns: 0 },
+          again: { outcome: 'selected', optionId: 'allow' },
+          status: 'working',
+          prompts: [0, 1],
+        });
+      });
+
+      it.each(
+        AROUND_THE_END.flatMap((offset) => [
+          { offset, optionId: 'allow' },
+          { offset, optionId: 'reject' },
+        ]),
+      )(
+        'sends the prompt once after $optionId of a card asked $offset microtasks from the end of set-up',
+        async ({ offset, optionId }) => {
+          // Arrange
+          const { session, journal, permissions, decision } = await askedAsSetUpEnds(offset);
+
+          // Act
+          permissions.answer('task-1', cardOf(journal), optionId);
+          await flush();
+
+          // Assert
+          expect({
+            decision: await decision,
+            answered: shown(journal),
+            prompts: session.prompts.length,
+          }).toEqual({
+            decision: { outcome: 'selected', optionId },
+            answered: { status: 'working', card: undefined, turns: 1 },
+            prompts: 1,
+          });
+        },
+      );
+
+      it.each(AROUND_THE_END)(
+        'sends the prompt once when a second card is asked %i microtasks from the first one’s answer',
+        async (offset) => {
+          // Arrange
+          const { session, journal, permissions } = await askedWhileModeSet();
+          session.finishMode();
+          await flush();
+          const first = cardOf(journal);
+          if (offset >= 0) {
+            permissions.answer('task-1', first, 'allow');
+            await microticks(offset);
+          }
+          void session.requestPermission(ask('ask-2'));
+          if (offset < 0) {
+            await microticks(-offset);
+            permissions.answer('task-1', first, 'allow');
+          }
+          await flush();
+
+          // Act
+          permissions.answer('task-1', cardOf(journal), 'allow');
+          await flush();
+
+          // Assert
+          expect({ task: shown(journal), prompts: session.prompts.length }).toEqual({
+            task: { status: 'working', card: undefined, turns: 1 },
+            prompts: 1,
+          });
+        },
+      );
+
+      it('shows the card a restarted task’s agent asks during set-up after a stop', async () => {
+        // Arrange
+        const { runtime, runner, session, journal, permissions, start } = await askedWhileModeSet();
+        await runner.stop('task-1');
+        session.finishMode();
+        await start;
+        void runner.start('task-1', { kind: 'first' });
+        await flush();
+
+        // Act
+        const decision = runtime.lastSession.requestPermission(ask('again'));
+        await flush();
+        const asked = shown(journal);
+        runtime.lastSession.finishMode();
+        permissions.answer('task-1', cardOf(journal), 'allow');
+        await flush();
+
+        // Assert
+        expect({
+          asked,
+          decision: await decision,
+          prompts: runtime.lastSession.prompts.length,
+        }).toEqual({
+          asked: { status: 'waiting', card: 'Run the tests', turns: 0 },
+          decision: { outcome: 'selected', optionId: 'allow' },
+          prompts: 1,
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it.each([
+        { way: 'Stop', status: 'stopped' },
+        { way: 'a dismissal', status: 'closed' },
+        { way: 'a shutdown', status: 'stopped' },
+      ])(
+        'closes the session with no prompt after $way, on a card that came up as the wait ended',
+        async ({ way, status }) => {
+          // Arrange
+          const context = setup({ tasks: [aTask({ status: 'stopped' })] });
+          const { runtime, runner, journal, permissions } = context;
+          // The first wait ends although a card is up, as when one comes just after the last answer.
+          const cleared = vi.spyOn(permissions, 'cleared').mockResolvedValueOnce(undefined);
+          runtime.controls = { ...runtime.controls, currentModeId: 'plan' };
+          runtime.holdMode = true;
+          await journal.load();
+          const start = runner.start('task-1', { kind: 'message', text: 'Also the docs' });
+          await flush();
+          const session = runtime.lastSession;
+          const decision = session.requestPermission(ask());
+          await flush();
+          session.finishMode();
+          await flush();
+
+          // Act
+          if (way === 'Stop') await runner.stop('task-1');
+          else if (way === 'a dismissal') await runner.dismiss('task-1');
+          else await runner.shutdown();
+          await start;
+
+          // Assert
+          expect({
+            waits: cleared.mock.calls.length,
+            task: shown(journal),
+            decision: await decision,
+            closed: session.closed,
+            prompts: session.prompts,
+            session: runner.hasSession('task-1'),
+          }).toEqual({
+            waits: 2,
+            task: { status, card: undefined, turns: 0 },
+            decision: { outcome: 'cancelled' },
+            closed: true,
+            prompts: [],
+            session: false,
+          });
+        },
+      );
+
+      it('keeps the message of a start stopped on a card that came up as the wait ended', async () => {
+        // Arrange
+        const context = setup({ tasks: [aTask({ status: 'stopped' })] });
+        const { runtime, runner, journal, permissions } = context;
+        vi.spyOn(permissions, 'cleared').mockResolvedValueOnce(undefined);
+        runtime.controls = { ...runtime.controls, currentModeId: 'plan' };
+        runtime.holdMode = true;
+        await journal.load();
+        const start = runner.start('task-1', { kind: 'message', text: 'Also the docs' });
+        await flush();
+        void runtime.lastSession.requestPermission(ask());
+        await flush();
+        runtime.lastSession.finishMode();
+        await flush();
+        await runner.stop('task-1');
+        await start;
+
+        // Act
+        runtime.holdMode = false;
+        void runner.start('task-1', { kind: 'first' });
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.prompts[0]).toContain('Also the docs');
+      });
+
+      it('refuses what a restarted task’s agent asks once it is stopped during set-up, whatever its dial', async () => {
+        // Arrange
+        const context = setup({ tasks: [aTask({ status: 'stopped', runMode: 'yolo' })] });
+        const { runtime, runner, journal } = context;
+        runtime.controls = { ...runtime.controls, currentModeId: 'plan' };
+        runtime.holdMode = true;
+        await journal.load();
+        const start = runner.start('task-1', { kind: 'first' });
+        await flush();
+        await runner.stop('task-1');
+
+        // Act
+        const decision = await runtime.lastSession.requestPermission(ask());
+        runtime.lastSession.finishMode();
+        await start;
+
+        // Assert
+        expect(decision).toEqual({ outcome: 'cancelled' });
+      });
+
+      it('cancels what the stopped session asks while a new start waits for it to close', async () => {
+        // Arrange
+        const { runner, session, journal, start } = await askedWhileModeSet();
+        session.holdClose = true;
+        await runner.stop('task-1');
+        session.finishMode();
+        await flush();
+        void runner.start('task-1', { kind: 'first' });
+        await flush();
+
+        // Act
+        const late = await session.requestPermission(ask('late'));
+        const stopped = shown(journal);
+        session.finishClose();
+        await start;
+
+        // Assert
+        expect({ late, stopped }).toEqual({
+          late: { outcome: 'cancelled' },
+          stopped: { status: 'stopped', card: undefined, turns: 0 },
+        });
+      });
+
+      it.each([
+        { way: 'Stop', status: 'stopped' },
+        { way: 'a dismissal', status: 'closed' },
+        { way: 'a shutdown', status: 'stopped' },
+      ])('leaves no card and no prompt after $way', async ({ way, status }) => {
+        // Arrange
+        const { runner, session, journal, decision, start } = await askedWhileModeSet();
+        session.finishMode();
+        await flush();
+
+        // Act
+        if (way === 'Stop') await runner.stop('task-1');
+        else if (way === 'a dismissal') await runner.dismiss('task-1');
+        else await runner.shutdown();
+        await start;
+
+        // Assert
+        expect({
+          after: shown(journal),
+          decision: await decision,
+          closed: session.closed,
+          prompts: session.prompts,
+          session: runner.hasSession('task-1'),
+        }).toEqual({
+          after: { status, card: undefined, turns: 0 },
+          decision: { outcome: 'cancelled' },
+          closed: true,
+          prompts: [],
+          session: false,
+        });
+      });
+
+      it('refuses to close or interrupt the task, which keeps its card to be answered', async () => {
+        // Arrange
+        const { runner, session, journal } = await askedWhileModeSet();
+        session.finishMode();
+        await flush();
+
+        // Act
+        const [, notClosed] = await runner.close('task-1');
+        const [, notInterrupted] = await runner.interrupt('task-1');
+
+        // Assert
+        expect([notClosed, notInterrupted, shown(journal)]).toEqual([
+          expect.any(InvalidTaskTransitionFailure),
+          expect.any(InvalidTaskTransitionFailure),
+          { status: 'waiting', card: 'Run the tests', turns: 0 },
+        ]);
+      });
+
+      it('keeps what was queued when the session cannot open under a card', async () => {
+        // Arrange
+        const { runtime, runner, journal, decision, start } = await askedWhileOpening();
+        journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+        runtime.nextFailure = new HarnessUnavailableFailure('claude-code', 'No sessions today');
+        runtime.finishOpen();
+        await start;
+        const failed = { ...shown(journal), decision: await decision };
+
+        // Act
+        runtime.holdOpen = false;
+        void runner.start('task-1', { kind: 'first' });
+        await flush();
+
+        // Assert
+        expect(failed).toEqual({
+          status: 'failed',
+          card: undefined,
+          turns: 0,
+          decision: { outcome: 'cancelled' },
+        });
+        expect(runtime.lastSession.prompts[0]).toContain('Also the docs');
+      });
+
+      it('withdraws the card before closing a session whose person’s model is not on offer', async () => {
+        // Arrange
+        const { runtime, journal, decision } = await askedWhileOpening({
+          staff: [aStaffMember({ modelId: 'gone' })],
+        });
+        runtime.holdClose = true;
+
+        // Act
+        runtime.finishOpen();
+        await flush();
+
+        // Assert
+        expect({
+          card: journal.get('task-1')?.pendingPermission,
+          decision: await decision,
+          closed: runtime.lastSession.closed,
+        }).toEqual({ card: undefined, decision: { outcome: 'cancelled' }, closed: true });
+        runtime.lastSession.finishClose();
+      });
     });
   });
 });

@@ -20,8 +20,12 @@ const ANSI = new RegExp(
   'g',
 );
 
-/** A URL's user and password. */
-const URL_LOGIN = /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
+/**
+ * A URL's user and password, up to the last `@`. After a `:`, the password may hold a `/` or an `@` of its own, and digits
+ * before a `/` may be a password or a port: with an `@` later in the same word they are hidden, which may hide part of a
+ * harmless address.
+ */
+const URL_LOGIN = /(\b[a-z][a-z0-9+.-]*:\/\/)(?:[^\s/@:]*:\S*@|[^\s/]*@)/gi;
 
 const REGEXP_SPECIALS = /[.*+?^${}()|[\]\\]/g;
 

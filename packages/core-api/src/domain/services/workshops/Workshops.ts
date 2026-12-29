@@ -1,5 +1,7 @@
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import type { WorkshopKind, WorkshopPreferences } from '@cubo/contract/kernel/Workshops';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { WrittenOutTexts } from '@cubo/contract/kernel/WrittenOutTexts';
 import type { Failure } from '@jsfsi-core/ts-crossplatform';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -95,6 +97,7 @@ export class Workshops {
     private readonly floorChatText: FloorChatText,
     private readonly workshopRules: WorkshopRules,
     private readonly contexts: WorkshopContexts,
+    private readonly written: WrittenOutTexts,
   ) {}
 
   /** Clears what a run that ended left behind. */
@@ -174,9 +177,7 @@ export class Workshops {
         },
         onReach: REACH_UNHEEDED,
         onPermission: async (request) =>
-          request.question
-            ? this.asked(id, request)
-            : this.workshopRules.workshopDecision(request, folder),
+          request.question ? this.asked(id, request) : this.decided(id, request, folder, kind),
       },
     });
     if (failure) return this.abandoned(folder, failure);
@@ -229,11 +230,15 @@ export class Workshops {
   /** The user's pick for the question the workshop's agent asked. */
   answer(
     workshopId: string,
+    cardId: string,
     optionId: string,
   ): Result<void, WorkshopNotFoundFailure | WorkshopQuestionFailure> {
     if (!this.workshops.has(workshopId)) return Fail(new WorkshopNotFoundFailure(workshopId));
     const pending = this.questions.get(workshopId);
-    if (!pending?.question.options.some((option) => option.id === optionId)) {
+    if (
+      pending?.question.id !== cardId ||
+      !pending.question.options.some((option) => option.id === optionId)
+    ) {
       return Fail(new WorkshopQuestionFailure(workshopId, optionId));
     }
     this.answered(workshopId, { outcome: 'selected', optionId });
@@ -324,6 +329,26 @@ export class Workshops {
     this.events.publish({ type: 'office.changed' });
   }
 
+  /** The office answers a write on its own: a refused one is said in the conversation, as nobody was asked. */
+  private decided(
+    workshopId: string,
+    request: AgentPermissionRequest,
+    folder: string,
+    kind: WorkshopKind,
+  ): PermissionDecision {
+    const decision = this.workshopRules.workshopDecision(request, folder, kind);
+    if (this.workshopRules.refusedWrite(request, decision)) {
+      this.book.record(WORKSHOPS_FLOOR, workshopId, {
+        type: 'notice',
+        severity: 'warning',
+        text: this.workshopRules.unreadOnly(request, folder, kind)
+          ? 'office:workshop-write-refused-size'
+          : 'office:workshop-write-refused',
+      });
+    }
+    return decision;
+  }
+
   /** Holds the agent's question until the user picks an answer, or the workshop stops or ends. */
   private asked(workshopId: string, request: AgentPermissionRequest): Promise<PermissionDecision> {
     this.answered(workshopId, { outcome: 'cancelled' });
@@ -332,11 +357,26 @@ export class Workshops {
       commandContext: _context,
       commandLabel: _label,
       otherShell: _shell,
+      caretless: _caretless,
+      commandParts: _parts,
+      asAsked: _asAsked,
+      reportedKind: _reportedKind,
+      unlocated: _unlocated,
+      locations: _locations,
+      destinations: _destinations,
+      wholeDetail: _wholeDetail,
       ...asked
     } = request;
+    // For reading only, as on a task's card: the answer goes back by the option's id.
+    const { title, detail } = asked;
+    const shown = {
+      ...asked,
+      title: this.written.writtenOut(title),
+      ...(detail === undefined ? {} : { detail: this.written.writtenOut(detail) }),
+    };
     return new Promise((resolve) => {
       this.questions.set(workshopId, {
-        question: { ...asked, requestedAt: this.clock.now() },
+        question: { ...shown, id: this.ids.newId('permission'), requestedAt: this.clock.now() },
         resolve,
       });
       this.events.publish({ type: 'office.changed' });

@@ -1,12 +1,16 @@
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor } from '../../../../test/builders';
 import { FakePseudoTerminals } from '../../../../test/FakePseudoTerminals';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/TestSystem';
+import { CommandNotAllowedFailure } from '../../models/CommandNotAllowedFailure';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { LimitRefusedFailure } from '../../models/LimitRefusedFailure';
 import { TerminalNotFoundFailure } from '../../models/TerminalNotFoundFailure';
 import { FloorTerminals } from '../floor-terminals/FloorTerminals';
+import type { PermissionDesk } from '../permission-desk/PermissionDesk';
 import { TaskTerminals } from './TaskTerminals';
 
 const models = new TestModels();
@@ -23,7 +27,11 @@ class UnbatchedTerminals extends FloorTerminals {
   protected override readonly batchMs = 0;
 }
 
-function setup() {
+function setup(
+  checkCommand: PermissionDesk['checkCommand'] = async () => Ok(undefined),
+  commandToStart: PermissionDesk['commandToStart'] = async () => Ok('go'),
+  commandStarted: PermissionDesk['commandStarted'] = () => undefined,
+) {
   const ptys = new FakePseudoTerminals();
   const floors = new InMemoryRepository<Floor>([aFloor()]);
   const terminals = new UnbatchedTerminals(
@@ -34,8 +42,9 @@ function setup() {
     new FixedClock(),
     models.terminal,
   );
-  const tasks = new TaskTerminals(terminals);
-  return { ptys, terminals, tasks, agent: tasks.forTask(OWNER) };
+  const permissions = mock<PermissionDesk>({ checkCommand, commandToStart, commandStarted });
+  const tasks = new TaskTerminals(terminals, permissions);
+  return { ptys, terminals, tasks, permissions, agent: tasks.forTask(OWNER) };
 }
 
 describe('TaskTerminals', () => {
@@ -50,6 +59,7 @@ describe('TaskTerminals', () => {
       command: 'npm',
       args: [],
       env: {},
+      words: {},
       ...(limit === undefined ? {} : { outputByteLimit: limit }),
     });
     ptys.last.print(text);
@@ -67,8 +77,13 @@ describe('TaskTerminals', () => {
     const { ptys, terminals, agent } = setup();
 
     // Act
-    const [first] = await agent.create({ command: 'npm', args: ['test'], env: { CI: '1' } });
-    await agent.create({ command: 'ls', args: [], env: {}, cwd: '/tmp' });
+    const [first] = await agent.create({
+      command: 'npm',
+      args: ['test'],
+      env: { CI: '1' },
+      words: {},
+    });
+    await agent.create({ command: 'ls', args: [], env: {}, words: {}, cwd: '/tmp' });
 
     // Assert
     expect({
@@ -97,6 +112,7 @@ describe('TaskTerminals', () => {
       command: 'npm',
       args: ['test'],
       env: {},
+      words: {},
       outputByteLimit: 4,
     });
     ptys.last.print('passed');
@@ -119,9 +135,9 @@ describe('TaskTerminals', () => {
   it('kills and releases what it opened, keeping the tab, even one the user closed', async () => {
     // Arrange
     const { ptys, terminals, agent } = setup();
-    const [killed] = await agent.create({ command: 'sleep', args: ['9'], env: {} });
-    const [released] = await agent.create({ command: 'sleep', args: ['9'], env: {} });
-    const [closed] = await agent.create({ command: 'sleep', args: ['9'], env: {} });
+    const [killed] = await agent.create({ command: 'sleep', args: ['9'], env: {}, words: {} });
+    const [released] = await agent.create({ command: 'sleep', args: ['9'], env: {}, words: {} });
+    const [closed] = await agent.create({ command: 'sleep', args: ['9'], env: {}, words: {} });
     terminals.close(closed!);
 
     // Act
@@ -159,16 +175,123 @@ describe('TaskTerminals', () => {
     expect(failures).toEqual(new Array(4).fill(new TerminalNotFoundFailure(yours!.id)));
   });
 
+  it('asks the limits about the command as it would run, and starts nothing they refuse', async () => {
+    // Arrange
+    const checkCommand = vi.fn(async () => Fail(new LimitRefusedFailure('Never force-push')));
+    const { ptys, terminals, agent } = setup(checkCommand);
+
+    // Act
+    const [, failure] = await agent.create({
+      command: 'git',
+      args: ['push', '--force'],
+      env: {},
+      words: { command: 'git', commandContext: ['git push --force'] },
+    });
+
+    // Assert
+    expect({
+      failure,
+      asked: checkCommand.mock.calls,
+      tabs: terminals.list(),
+      spawned: ptys.spawned,
+    }).toEqual({
+      failure: new LimitRefusedFailure('Never force-push'),
+      asked: [
+        [
+          'task-1',
+          {
+            title: 'git push --force',
+            command: 'git',
+            commandContext: ['git push --force'],
+            env: {},
+          },
+        ],
+      ],
+      tabs: [],
+      spawned: [],
+    });
+  });
+
+  it('starts a command only once it may, asking about the folder and environment it would run with', async () => {
+    // Arrange
+    const commandToStart = vi.fn<PermissionDesk['commandToStart']>(async () =>
+      Fail(new CommandNotAllowedFailure('denied')),
+    );
+    const { ptys, agent } = setup(undefined, commandToStart);
+
+    // Act
+    const [, failure] = await agent.create({
+      command: 'npm',
+      args: ['test'],
+      env: { CI: '1' },
+      words: {},
+    });
+
+    // Assert
+    expect({ failure, asked: commandToStart.mock.calls, spawned: ptys.spawned }).toEqual({
+      failure: new CommandNotAllowedFailure('denied'),
+      asked: [
+        [
+          'task-1',
+          {
+            command: 'npm',
+            args: ['test'],
+            env: { CI: '1' },
+            cwd: OWNER.cwd,
+            taskFolder: OWNER.cwd,
+          },
+        ],
+      ],
+      spawned: [],
+    });
+  });
+
+  it('tells the desk of a command once it has started, and of none that did not', async () => {
+    // Arrange
+    const commandStarted = vi.fn();
+    const { terminals, permissions, agent } = setup(undefined, undefined, commandStarted);
+    const lost = new TaskTerminals(terminals, permissions).forTask({ ...OWNER, floorId: 'gone' });
+    const run = { command: 'git', args: ['push'], env: {}, words: {} };
+
+    // Act
+    await lost.create(run);
+    await agent.create(run);
+
+    // Assert
+    expect(commandStarted.mock.calls).toEqual([
+      [
+        'task-1',
+        { command: 'git', args: ['push'], env: {}, cwd: OWNER.cwd, taskFolder: OWNER.cwd },
+        'go',
+      ],
+    ]);
+  });
+
+  it('hands the desk the lines a Windows shell would run, for the dial', async () => {
+    // Arrange
+    const commandStarted = vi.fn();
+    const { agent } = setup(undefined, undefined, commandStarted);
+    const words = { caretless: ['git push'] };
+
+    // Act
+    await agent.create({ command: 'g^it', args: ['push'], env: {}, words });
+
+    // Assert
+    expect(commandStarted.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ caretless: ['git push'] }),
+    );
+  });
+
   it('says so when the tab cannot open, and when the user closed it before reading', async () => {
     // Arrange
-    const { terminals } = setup();
-    const lost = new TaskTerminals(terminals).forTask({ ...OWNER, floorId: 'gone' });
+    const { terminals, permissions } = setup();
+    const lost = new TaskTerminals(terminals, permissions).forTask({ ...OWNER, floorId: 'gone' });
     const { terminals: own, agent } = setup();
-    const [id] = await agent.create({ command: 'ls', args: [], env: {} });
+    const [id] = await agent.create({ command: 'ls', args: [], env: {}, words: {} });
     own.close(id!);
 
     // Act
-    const [, openFailure] = await lost.create({ command: 'ls', args: [], env: {} });
+    const [, openFailure] = await lost.create({ command: 'ls', args: [], env: {}, words: {} });
     const [, readFailure] = agent.output(id!);
 
     // Assert
@@ -182,7 +305,7 @@ describe('TaskTerminals', () => {
     // Arrange
     const { ptys, terminals, tasks, agent } = setup();
     await terminals.start('floor-1', { kind: 'you' });
-    await agent.create({ command: 'npm', args: ['test'], env: {} });
+    await agent.create({ command: 'npm', args: ['test'], env: {}, words: {} });
     const before = [tasks.busy('task-1'), tasks.busy('task-2')];
 
     // Act

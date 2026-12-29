@@ -3,10 +3,12 @@ import { aNotice, aRule, aSnapshot, aTask, aToolProposal } from '../../../test/f
 import { Attention } from './Attention';
 import { OfficeSelectors } from './OfficeSelectors';
 import { Review } from './Review';
+import { SentenceRules } from './SentenceRules';
 
 const attention = new Attention(
   new OfficeSelectors(new TaskStates()),
   new Review(new TaskStates()),
+  new SentenceRules(new OfficeSelectors(new TaskStates())),
 );
 
 const request = (title: string, requestedAt: string, detail?: string) => ({
@@ -15,9 +17,44 @@ const request = (title: string, requestedAt: string, detail?: string) => ({
   options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
   requestedAt,
   ...(detail ? { detail } : {}),
+  // As the office does: cards that hold the same share a digest.
+  digest: JSON.stringify([title, 0, detail ?? '']),
 });
 
 describe('Attention', () => {
+  it('writes a row from the first request that rules were not fully checked for, whenever it came', () => {
+    // Arrange
+    const asking = (id: string, detail: string, detailCut?: number, unchecked?: string[]) =>
+      aTask({
+        id,
+        status: 'waiting',
+        pendingPermission: {
+          ...request('Push', `2026-12-12T10:00:0${id}.000Z`),
+          digest: 'same',
+          detail,
+          ...(detailCut ? { detailCut } : {}),
+          ...(unchecked
+            ? { review: { verdict: 'failed' as const, cause: 'error' as const, ms: 0, unchecked } }
+            : {}),
+        },
+      });
+
+    // Act
+    const [row] = attention.decisions(
+      aSnapshot({
+        tasks: [
+          asking('1', 'git pu…', 20),
+          asking('2', 'git push origin main', undefined, ['Block pushing']),
+          asking('3', 'git push origin…', 5, ['Block pushing']),
+        ],
+      }),
+    );
+
+    // Assert
+    expect(row).toMatchObject({ detail: 'git push origin main' });
+    expect(row).not.toHaveProperty('detailCut');
+  });
+
   it('groups identical requests into one row and orders everything the newest first, as the rail does', () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -25,7 +62,7 @@ describe('Attention', () => {
         aTask({
           id: 't1',
           status: 'waiting',
-          pendingPermission: request('Run  npm test', '2026-12-12T10:05:00.000Z'),
+          pendingPermission: request('run npm test', '2026-12-12T10:05:00.000Z'),
         }),
         aTask({
           id: 't2',
@@ -85,9 +122,9 @@ describe('Attention', () => {
       ]),
     ).toEqual([
       ['question', 'question:t5', '2026-12-12T10:04:00.000Z', undefined],
-      ['permission', 'permission:edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
+      ['permission', 'permission:["Edit a.ts",0,"diff"]', '2026-12-12T10:03:00.000Z', ['t3']],
       ['rule', 'rule:r1', '2026-12-12T10:02:00.000Z', undefined],
-      ['permission', 'permission:run npm test\n', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
+      ['permission', 'permission:["run npm test",0,""]', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
       ['failed', 'failed:t4', '2026-12-12T10:00:00.000Z', undefined],
     ]);
   });
@@ -128,19 +165,40 @@ describe('Attention', () => {
     expect(counted).toEqual({ people: 2, tasks: 3 });
   });
 
-  it('keys a request by its words and detail, and counts whole minutes', () => {
+  it('keys a request by the office’s digest, else by its card, and counts whole minutes', () => {
     // Arrange
     const now = Date.parse('2026-12-12T10:06:30.000Z');
 
     // Act
     const facts = [
-      attention.askKey({ title: ' A  b ' }),
+      attention.askKey({ id: 'card-1', digest: 'd' }),
+      attention.askKey({ id: 'card-1' }),
       attention.minutesSince('2026-12-12T10:00:00.000Z', now),
       attention.minutesSince('2026-12-12T11:00:00.000Z', now),
     ];
 
     // Assert
-    expect(facts).toEqual(['permission:a b\n', 6, 0]);
+    expect(facts).toEqual(['permission:d', 'permission:card-1', 6, 0]);
+  });
+
+  it('gives requests that read alike but hold different things a row each', () => {
+    // Arrange
+    const shown = request('rm a', '2026-12-12T10:00:00.000Z', 'b');
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 't1', status: 'waiting', pendingPermission: { ...shown, digest: 'one' } }),
+        aTask({ id: 't2', status: 'waiting', pendingPermission: { ...shown, digest: 'two' } }),
+      ],
+    });
+
+    // Act
+    const rows = attention.decisions(snapshot);
+
+    // Assert
+    expect(rows.map((row) => row.kind === 'permission' && row.asks.map((a) => a.task.id))).toEqual([
+      ['t1'],
+      ['t2'],
+    ]);
   });
 
   it('tells health and decisions apart from the other notices', () => {
@@ -189,6 +247,35 @@ describe('Attention', () => {
     expect(standing).toEqual([true, true, false, true]);
   });
 
+  it('keeps a failed install waiting since it was approved, until it is answered', () => {
+    // Arrange
+    const install = { approvedVersion: '1.7.1', approvedAt: '2026-12-12T11:00:00.000Z' };
+    const failed = aToolProposal({ id: 'a', state: 'failed', install });
+    const others = (['cancelled', 'expired', 'approved', 'installing', 'installed'] as const).map(
+      (state) => aToolProposal({ id: state, state, install }),
+    );
+
+    // Act
+    const decisions = attention.decisions(aSnapshot({ toolProposals: [failed, ...others] }));
+
+    // Assert
+    expect(decisions).toEqual([
+      { kind: 'tool', key: 'tool:a', proposal: failed, since: install.approvedAt },
+    ]);
+  });
+
+  it('does not wait on a failed install that a newer proposal replaced', () => {
+    // Arrange
+    const replaced = aToolProposal({ id: 'a', state: 'failed', replaced: true });
+
+    // Act
+    const decisions = attention.decisions(aSnapshot({ toolProposals: [replaced] }));
+
+    // Assert
+    expect(decisions).toEqual([]);
+    expect(attention.waitingTool(replaced)).toBe(false);
+  });
+
   it('waits on a tool proposal that is pending or cannot be installed, and on no other', () => {
     // Arrange
     const waiting = aToolProposal({ id: 'a', createdAt: '2026-12-12T10:00:00.000Z' });
@@ -211,6 +298,23 @@ describe('Attention', () => {
     ]);
     expect(attention.bellOf(decisions)).toEqual({ decisions: 2, tone: 'warning' });
     expect(attention.floorDecisions(snapshot, 'floor-1')).toEqual([]);
+  });
+
+  it.each([
+    [undefined, []],
+    [true, ['rule:s1']],
+  ] as const)('lists a proposed sentence rule only where such rules are in force', (on, keys) => {
+    // Arrange
+    const snapshot = aSnapshot({
+      ...(on ? { sentenceRules: on } : {}),
+      rules: [aRule({ id: 's1', kind: 'sentence', suggested: true })],
+    });
+
+    // Act
+    const found = attention.decisions(snapshot);
+
+    // Assert
+    expect(found.map((decision) => decision.key)).toEqual(keys);
   });
 
   it('rings the bell for requests and proposed rules, counting a request’s notice once', () => {
@@ -301,7 +405,7 @@ describe('Attention', () => {
 
     // Assert
     expect(shown).toEqual({
-      keys: ['permission:run tests?\n', 'question:desk-replied'],
+      keys: ['permission:["Run tests?",0,""]', 'question:desk-replied'],
       bell: { decisions: 2, tone: 'warning' },
     });
   });
@@ -528,7 +632,7 @@ describe('Attention', () => {
       ),
     ).toEqual([
       'question:here-question',
-      'permission:run npm test\n:here-ask@2026-12-12T10:04:00.000Z',
+      'permission:["Run npm test",0,""]:here-ask@2026-12-12T10:04:00.000Z',
       'failed:here-failed',
     ]);
   });
@@ -554,5 +658,40 @@ describe('Attention', () => {
 
     // Assert
     expect(ready.map((task) => task.id)).toEqual(['newer', 'older']);
+  });
+});
+
+describe('Attention, a request part of which was not read', () => {
+  it('keeps that on its row, for the row to say', () => {
+    // Arrange
+    const request = {
+      id: 'p1',
+      title: 'Edit files',
+      partlyUnread: true as const,
+      linkAddress: 'https://example.com/pay',
+      formAddress: 'https://example.com/send',
+      pageAddress: 'https://example.com/shop',
+      pageUnread: true as const,
+      otherTitle: true as const,
+      options: [],
+      requestedAt: '2026-12-12T10:00:00.000Z',
+    };
+    const snapshot = aSnapshot({
+      tasks: [aTask({ status: 'waiting', pendingPermission: request })],
+    });
+
+    // Act
+    const [decision] = attention.decisions(snapshot);
+
+    // Assert
+    expect(decision).toMatchObject({
+      kind: 'permission',
+      partlyUnread: true,
+      linkAddress: 'https://example.com/pay',
+      formAddress: 'https://example.com/send',
+      pageAddress: 'https://example.com/shop',
+      pageUnread: true,
+      otherTitle: true,
+    });
   });
 });

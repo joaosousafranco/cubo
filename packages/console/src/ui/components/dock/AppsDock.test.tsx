@@ -1,6 +1,6 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aFloor, anAgentType, anApp, aSnapshot, aStateMark } from '../../../../test/fixtures';
@@ -111,7 +111,9 @@ describe('AppsDock', () => {
     const { user } = renderApps({ app: 'app-2' }, undefined, client);
 
     // Act
-    await user.click(screen.getByRole('button', { name: 'Run' }));
+    // From the keyboard, which runs at once: the button has only just appeared.
+    screen.getByRole('button', { name: 'Run' }).focus();
+    await user.keyboard('{Enter}');
     await user.type(
       screen.getByRole('textbox', { name: 'What should the Software Engineer do?' }),
       'Tidy it',
@@ -124,7 +126,10 @@ describe('AppsDock', () => {
     expect({ commands: client.commands, url: locationSpy.current }).toEqual({
       commands: [
         { name: 'apps.state', input: { appId: 'app-2', floorId: 'floor-1' } },
-        { name: 'apps.run', input: { appId: 'app-2', command: 'refresh', floorId: 'floor-1' } },
+        {
+          name: 'apps.run',
+          input: { appId: 'app-2', command: 'refresh', floorId: 'floor-1', mark: 'person' },
+        },
         { name: 'apps.ask', input: { appId: 'app-2', request: 'Tidy it', floorId: 'floor-1' } },
       ],
       url: '/floors/floor-1/tasks/task-9',
@@ -143,6 +148,73 @@ describe('AppsDock', () => {
     expect({ shown, url: locationSpy.current }).toEqual({
       shown: 'true',
       url: '/library?tab=apps',
+    });
+  });
+
+  it('keeps the app on screen when another comes first, and says so when it is removed', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderApps({}, [NOTES], client);
+    const emit = (apps: AppView[]) =>
+      act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps }) }));
+    const selected = () => tabs().find(([, is]) => is === 'true')?.[0];
+    const first = anApp({ id: 'app-0', name: 'first', title: 'A first one', grants: NO_PAGE });
+    await emit([first, NOTES]);
+    const added = selected();
+
+    // Act
+    await emit([first]);
+    const removed = {
+      selected: selected(),
+      said: screen.getByRole('alert').textContent,
+      commands: screen.queryByRole('list', { name: 'Commands' }),
+    };
+    await user.click(screen.getByRole('tab', { name: 'A first one' }));
+
+    // Assert
+    expect({ added, removed, picked: selected() }).toEqual({
+      added: 'Release notes',
+      removed: { selected: undefined, said: '“Release notes” was removed.', commands: null },
+      picked: 'A first one',
+    });
+  });
+
+  it('says the last app on the floor was removed', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    renderApps({}, [NOTES], client);
+
+    // Act
+    await act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ apps: [] }) }));
+
+    // Assert
+    expect(screen.getByRole('alert').textContent).toBe('“Release notes” was removed.');
+  });
+
+  it('shows a long description whole, and moves the focus to its tab once a new version loads', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderApps({}, [NOTES], client);
+    const described = screen.getByText(/On orders-api/);
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({ apps: [{ ...NOTES, description: 'Newer.' }] }),
+      }),
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Load new version' }));
+
+    // Assert
+    expect({
+      tabindex: described.getAttribute('tabindex'),
+      box: described.className,
+      focused: document.activeElement,
+    }).toEqual({
+      tabindex: '0',
+      box: expect.stringMatching(/^(?!.*(line-clamp|sr-only)).*max-h-12.*overflow-y-auto/),
+      focused: screen.getByRole('tab', { name: 'Release notes' }),
     });
   });
 });

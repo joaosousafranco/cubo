@@ -1,3 +1,4 @@
+import { MixedRunShape } from './MixedRunShape';
 import { PayloadSecrets } from './PayloadSecrets';
 
 const secrets = new PayloadSecrets();
@@ -26,6 +27,7 @@ describe('PayloadSecrets', () => {
       ['an API key shape', 'sk-abcdefghijklmnopqrstuvwx'],
       ['a GitHub token', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
       ['an AWS key id', 'AKIAABCDEFGHIJKLMNOP'],
+      ['a fine-grained GitHub token', 'github_pat_11ABCDEFG0abcdefghij_klmnopqrstuvwxyz0123456789'],
       ['a source secret of the office', 'evs_abcdef0123456789'],
       ['a source signing key of the office', 'evk_abcdef0123456789'],
     ])('hides %s', (_name, value) => {
@@ -37,6 +39,17 @@ describe('PayloadSecrets', () => {
 
       // Assert
       expect(result).toEqual({ text: 'before [hidden] after', hidden: 1 });
+    });
+
+    it('hides everything up to the end of a private key whose BEGIN line is missing', () => {
+      // Arrange
+      const text = 'MIIEowIBAAKC\nAQEA7z\n-----END RSA PRIVATE KEY-----\ndone';
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: '[hidden]\ndone', hidden: 1 });
     });
 
     it.each([
@@ -257,6 +270,37 @@ describe('PayloadSecrets', () => {
 
       // Assert
       expect(result).toEqual({ text, hidden: 0 });
+    });
+
+    it.each([
+      ['a whole key', '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----'],
+      [
+        'two whole keys',
+        '-----BEGIN PRIVATE KEY-----\na\n-----END PRIVATE KEY----- x -----BEGIN PRIVATE KEY-----\nb\n-----END PRIVATE KEY-----',
+      ],
+    ])('hides the rest of a cut key that comes after %s', (_name, keys) => {
+      // Arrange
+      const text = `${keys}\nMIIEowIBAAKC\nAQEA7z\n-----END RSA PRIVATE KEY-----\ndone`;
+
+      // Act
+      const { text: shown } = secrets.hide(text, []);
+
+      // Assert
+      expect(shown).not.toContain('MIIE');
+      expect(shown).not.toContain('AQEA');
+      expect(shown.endsWith('\ndone')).toBe(true);
+    });
+
+    it('hides a cut key before the BEGIN of the next one, and keeps what follows that one', () => {
+      // Arrange
+      const key = '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----';
+      const text = `${key}\nMIIE\n-----END PRIVATE KEY-----\n${key} after`;
+
+      // Act
+      const hidden = secrets.hide(text, []);
+
+      // Assert
+      expect(hidden).toEqual({ text: '[hidden][hidden]\n[hidden] after', hidden: 3 });
     });
 
     it('hides two private keys one by one', () => {
@@ -492,5 +536,88 @@ describe('PayloadSecrets', () => {
       // Assert
       expect(result).toEqual({ text: 'a b c', hidden: 0 });
     });
+  });
+
+  describe('error handling, a JSON web token', () => {
+    const METHODS: readonly [string, (text: string) => string][] = [
+      ['hide', (text) => secrets.hide(text, []).text],
+      ['hideKnown', (text) => secrets.hideKnown(text, [])],
+    ];
+    const token = `eyJ${'a'.repeat(4_000)}.bbbbbbbb.cccccccc`;
+
+    it.each(METHODS)('%s hides one however long its header is', (_name, hide) => {
+      // Act
+      const shown = hide(`before ${token} after`);
+
+      // Assert
+      expect(shown).toBe('before [hidden] after');
+    });
+
+    it.each(METHODS)('%s hides one glued after other text', (_name, hide) => {
+      // Act
+      const shown = [hide(`id-${token}`), hide(`-eyJ-eyJ.${token}`), hide(`a.${token}`)];
+
+      // Assert
+      expect(shown).toEqual(['id-[hidden]', '-eyJ-eyJ.[hidden]', 'a.[hidden]']);
+    });
+  });
+});
+
+describe('PayloadSecrets, keys told from names by what they hold', () => {
+  it('looks for them through MixedRunShape, which reads each run once', () => {
+    // Arrange
+    const replaced = vi.spyOn(MixedRunShape.prototype, 'replaced');
+    const apiKey = `sk-${'Ab1x'.repeat(10)}`;
+    const chatToken = `xoxb-${'1234567890'.repeat(3)}`;
+
+    // Act
+    secrets.hideKnown(`${apiKey} ${chatToken}`, []);
+
+    // Assert
+    expect(replaced.mock.results.map(({ value }) => value)).toEqual([
+      `[hidden] ${chatToken}`,
+      // The fine-grained GitHub token's pass finds none here.
+      `[hidden] ${chatToken}`,
+      '[hidden] [hidden]',
+    ]);
+  });
+
+  it('hideKnown hides a fine-grained repository token and keeps what the command does', () => {
+    // Arrange
+    const token = ['github', 'pat', 'a1B2c3D4e5F6g7H8i9J0', 'k'.repeat(20)].join('_');
+
+    // Act
+    const shown = new PayloadSecrets().hideKnown(`push --token ${token} origin`, []);
+
+    // Assert
+    expect(shown).toBe('push --token [hidden] origin');
+  });
+
+  describe('text that must keep all the rest', () => {
+    it.each([
+      ['with no digit', 'github_pat_Migration_Guide_for_the_whole_engineering_team'],
+      ['with no capital', 'github_pat_rotation_runbook_2026_for_every_service_account'],
+    ])('leaves alone a name %s that starts like a fine-grained GitHub token', (_case, name) => {
+      // Arrange & Act
+      const result = secrets.hideKnown(name, []);
+
+      // Assert
+      expect(result).toBe(name);
+    });
+  });
+});
+
+describe('PayloadSecrets, tokens known by their start', () => {
+  it.each<[string, string]>([
+    ['a package registry’s', `npm_${'A1b2'.repeat(9)}`],
+    ['a code host’s', `glpat-${'A1b2'.repeat(5)}`],
+    ['a cloud key', `AIza${'A1b2'.repeat(8)}A1b`],
+    ['a payment key', `sk_live_${'A1b2'.repeat(6)}`],
+  ])('hides %s from any outside text', (_case, token) => {
+    // Act
+    const { text } = new PayloadSecrets().hide(`use ${token} now`, []);
+
+    // Assert
+    expect(text).toBe('use [hidden] now');
   });
 });

@@ -262,7 +262,23 @@ export const pt: Dictionary = {
     tooLargeTogether: 'Os anexos de uma mensagem podem ter no máximo {{maxMb}} MB no total.',
   },
   drawer: {
+    linkAddress: 'A ligação vai para:',
+    formAddress: 'O formulário é enviado para:',
+    pageAddress: 'Página:',
+    pageUnread: 'Uma parte disto não foi lida.',
+    calledByAgent: 'O agente chama-lhe:',
     decline: 'Recusar',
+    cut_one: '… (cortado: mais {{count}} carácter)',
+    cut_other: '… (cortado: mais {{count}} caracteres)',
+    cutDenyOnly:
+      'Este pedido é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
+    unreadDenyOnly: 'Este pedido não foi lido por inteiro, por isso não pode ser autorizado.',
+    middleLeftOut_one:
+      'Demasiado longo para mostrar por inteiro: falta {{count}} carácter do meio do texto.',
+    middleLeftOut_other:
+      'Demasiado longo para mostrar por inteiro: faltam {{count}} caracteres do meio do texto.',
+    cutMiddle_one: '… (cortado aqui: falta {{count}} carácter do meio) …',
+    cutMiddle_other: '… (cortado aqui: faltam {{count}} caracteres do meio) …',
     compaction: {
       sized: 'O Cubo compactou o contexto: {{before}} → {{after}}',
       done: 'O Cubo compactou o contexto',
@@ -432,6 +448,10 @@ export const pt: Dictionary = {
         'O agente não conseguiu retomar a sessão desta conversa, por isso não se lembra do que foi dito antes.',
       worktreeInPlace:
         'O Cubo não pode criar a pasta própria desta tarefa ao lado da do piso: esta tarefa trabalha diretamente na pasta do piso, ao lado das outras.',
+      workshopWriteRefused:
+        'O Cubo recusou uma alteração que o agente pediu: num workshop, ele só pode escrever o ficheiro do rascunho, e nunca mover um ficheiro.',
+      workshopWriteRefusedSize:
+        'O Cubo recusou uma alteração que o agente pediu: era demasiado grande para o Cubo a ler por inteiro.',
       accessCancelled:
         'Parou esta tarefa: o Cubo não pode usar a pasta dela. Recomece-a quando a sua conta tiver o acesso de volta.',
       accessInPlace:
@@ -722,6 +742,8 @@ export const pt: Dictionary = {
     officeHarness: 'O escritório pergunta através de',
     officeHarnessHint:
       'O harness que o escritório usa para escolher o tipo de agente de uma tarefa, dar-lhe nome e sentar novas contratações. Só responde; nunca altera nada.',
+    officeHarnessRulesHint:
+      'Também verifica o que os agentes pedem para fazer à luz das regras nas suas palavras.',
   },
   living: {
     wall: 'A parede',
@@ -1225,8 +1247,10 @@ export const pt: Dictionary = {
     publisher: 'Editor',
     publisherVerified: 'Editor confirmado com a lista do Cubo',
     publisherUnchecked: 'Indicado pelo gestor de pacotes, não verificado',
-    notInstalling: 'O escritório ainda não instala ferramentas: é você que corre este comando.',
+    notInstalling: 'O escritório não corre esta instalação aqui: é você que corre o comando.',
     decided: {
+      cleared: '{{tool}}: retirada da lista.',
+      approved: '{{tool}}: aprovada. A tarefa mostra como corre a instalação.',
       skipped: '{{tool}}: o agente procura-a e, se não estiver lá, segue sem ela.',
       declined: '{{tool}} recusada neste piso.',
     },
@@ -1250,13 +1274,74 @@ export const pt: Dictionary = {
     youRunIt:
       'Corra este comando no seu próprio terminal, não num separador de terminal do escritório. Antes de carregar em Enter, confirme que a linha que colou é a que aparece aqui.',
     skip: 'Usar o que está instalado',
+    clear: 'Retirar da lista',
     ranCommand:
       'Já correu o comando? Escolha Usar o que está instalado e o agente procura a ferramenta.',
     decline: 'Recusar',
     copy: 'Copiar comando',
     copied: 'Copiado',
-    approved:
-      'Aprovada. O escritório ainda não instala, por isso nada foi instalado: isso chega numa versão futura do Cubo.',
+    approved: 'Aprovada. À espera da sua vez: o escritório instala uma ferramenta de cada vez.',
+    approve: 'Aprovar instalação',
+    approveAgain: 'Aprovar de novo',
+    morePackages:
+      'O gestor de pacotes pode também instalar ou atualizar outros pacotes de que este precisa, das suas fontes oficiais.',
+    passwordWindow:
+      'Durante a instalação abre-se uma janela de palavra-passe. Nomeia apenas o programa de instalação do sistema, não a ferramenta. Conte com uma só e cancele qualquer outra.',
+    pairFirst:
+      'Para aprovar, este navegador tem de estar emparelhado como a sua consola. Abra o Cubo a partir do menu da área de notificação, ou prima Enter no terminal onde o Cubo corre.',
+    planChanged:
+      'O plano mudou enquanto este cartão estava aberto. Leia-o de novo antes de aprovar.',
+    noTaskWaits: 'Já nenhuma tarefa está à espera desta ferramenta.',
+    expiresAt: 'Se não começar até {{at}}, a aprovação expira.',
+    overdue:
+      'Ainda a instalar, para lá do tempo limite: as outras instalações esperam que termine. Se houver uma janela de permissão aberta, responda-lhe ou feche-a.',
+    unconfirmed:
+      'A instalação terminou sem erro, mas o escritório não a conseguiu confirmar. Verifique que a ferramenta funciona antes de contar com ela.',
+    installedOther:
+      'Instalada. Aprovada a versão {{approved}}; este computador tem a versão {{installed}}.',
+    installedVersion: 'Instalada a versão {{installed}}.',
+    installedUnknown: 'Instalada, versão desconhecida.',
+    restartPending:
+      'Reinicie este computador para terminar: a ferramenta pode não funcionar até lá.',
+    stillRunning: 'Sem confirmação: o instalador pode ainda estar a correr.',
+    approvedInstalled: 'Aprovada a versão {{approved}}, instalada a versão {{installed}}.',
+    recorded: 'O gestor de pacotes regista a versão {{installed}}.',
+    installerSays: 'Palavras do próprio instalador',
+    refused: {
+      newer: 'Uma proposta mais recente desta ferramenta substituiu esta.',
+      declined: 'Este pacote foi recusado neste piso.',
+    },
+    end: {
+      'source-changed': 'O pacote já não vem da fonte indicada no cartão, por isso nada correu.',
+      'would-remove': 'Instalá-lo removeria outro pacote, por isso nada correu.',
+      'plan-changed': 'O plano já não é o que aprovou, por isso nada correu.',
+      unchecked:
+        'O escritório não conseguiu verificar o pacote com o gestor de pacotes, por isso nada correu.',
+      'you-run-it': 'O escritório não pode correr isto aqui: é você que corre o comando.',
+      'not-offered': 'O escritório já não corre instalações aqui, por isso nada correu.',
+      exited:
+        'O gestor de pacotes terminou com um erro. A ferramenta pode ter ficado instalada só em parte: verifique antes de a usar.',
+      cancelled: 'A janela de permissão do sistema foi fechada ou recusada.',
+      'restart-needed':
+        'Este computador tem de reiniciar antes de o gestor de pacotes a poder instalar.',
+      'timed-out':
+        'Demorou demasiado e foi terminada. A ferramenta pode ter ficado instalada só em parte: verifique antes de a usar.',
+      'still-running':
+        'Passou o tempo limite e não foi possível terminá-la. Verifique este computador antes de aprovar de novo.',
+      'could-not-start': 'Não foi possível iniciar o gestor de pacotes.',
+      'other-version': 'Está instalada uma versão diferente da que aprovou.',
+      'missing-after': 'O gestor de pacotes terminou sem erro mas não regista o pacote.',
+      'office-stopped':
+        'O Cubo parou antes de a instalação terminar. Verifique se a ferramenta existe antes de aprovar de novo.',
+      declined: 'O pacote foi recusado antes de a instalação começar.',
+      'not-started': 'O Cubo parou antes de a instalação começar, por isso nada correu.',
+      'approval-expired': 'A instalação não começou no prazo de um dia após a sua aprovação.',
+      'task-closed': 'Todas as tarefas que a pediram fecharam antes de a instalação começar.',
+      'office-error':
+        'O escritório falhou ao correr a instalação. Verifique se a ferramenta existe antes de aprovar de novo.',
+      'not-recorded':
+        'O Cubo não conseguiu registar que a instalação ia começar, por isso nada foi executado.',
+    },
     cannotInstall: 'O escritório não consegue instalar isto aqui: {{message}}',
     cannotInstallIds: 'Ids de pacote que pode instalar à sua maneira: {{ids}}',
     state: {
@@ -1264,7 +1349,7 @@ export const pt: Dictionary = {
         'Escolheu o que está instalado: o agente procura a ferramenta e, se não estiver lá, segue sem ela.',
       declined: 'Recusada neste piso: os agentes não voltam a propô-la.',
       'cannot-install': 'O escritório não consegue instalar isto aqui.',
-      installing: 'A instalar…',
+      installing: 'A instalar… Pode demorar alguns minutos.',
       installed: 'Instalada.',
       failed: 'A instalação falhou.',
       cancelled: 'A instalação foi cancelada.',
@@ -1413,6 +1498,7 @@ export const pt: Dictionary = {
       files: 'Ficheiros em {{floor}}',
     },
     keys: { go: 'ir', actions: 'ações', close: 'fechar', back: 'voltar' },
+    moreBelow: 'Há mais abaixo: desloque a lista ou prima Page Down',
     kind: {
       command: 'Comando',
       task: 'Tarefa',
@@ -1429,6 +1515,7 @@ export const pt: Dictionary = {
       check: 'Verificação',
       instruction: 'Instrução',
       allow: 'Pedido permitido',
+      exact: 'Pedido permitido',
       sentence: 'Regra por palavras suas',
     },
     command: {
@@ -1791,6 +1878,8 @@ export const pt: Dictionary = {
     commands: 'Comandos',
     run: 'Correr',
     running: 'A correr…',
+    notRun:
+      'Não correu: o botão tinha acabado de aparecer, mudar de sítio ou ficar destapado. Prima-o outra vez.',
     off: 'Desligado',
     ran: '{{when}}, por {{by}}',
     note: {
@@ -1808,7 +1897,16 @@ export const pt: Dictionary = {
       notStarted: 'O seu líder não começou: o escritório não conseguiu iniciar a sua tarefa.',
       notStartedBecause: 'O seu líder não começou: {{detail}}',
     },
-    by: { you: 'si', tool: 'uma pessoa', automation: 'uma automatização' },
+    by: { you: 'si', page: 'a página da app', tool: 'uma pessoa', automation: 'uma automatização' },
+    refusal: {
+      limit: 'O limite “{{limit}}” recusou o comando, por isso nada arrancou.',
+      officeAddress: 'O comando indica o endereço do próprio escritório, por isso nada arrancou.',
+    },
+    pageRefused: 'A página pediu para correr “{{command}}”. {{why}}',
+    dismissNote: 'Dispensar nota',
+    updated: 'Esta app foi atualizada.',
+    removed: 'Esta app foi removida.',
+    loadUpdate: 'Carregar nova versão',
     ok: 'Correu bem',
     failed: 'Falhou',
     never: 'Ainda não correu.',
@@ -2009,6 +2107,13 @@ export const pt: Dictionary = {
     },
   },
   playbookRoom: {
+    refusedByLimit: 'O limite “{{limit}}” recusou a verificação “{{check}}”.',
+    refusedByAddress:
+      'A verificação “{{check}}” foi recusada: o comando refere o endereço do próprio escritório.',
+    blockedRefused_one:
+      'O portão de “{{title}}” não passou: o escritório recusou correr a verificação {{checks}}. O trabalho espera por si.',
+    blockedRefused_other:
+      'O portão de “{{title}}” não passou: o escritório recusou correr as verificações {{checks}}. O trabalho espera por si.',
     title: 'Procedimento: {{title}}',
     steps: 'Passos de {{title}}',
     byYou: 'avançado por si',
@@ -2232,6 +2337,77 @@ export const pt: Dictionary = {
     loadingText: 'A carregar {{id}}…',
     textFailed: 'Não foi possível carregar {{id}}.',
   },
+  sentenceRules: {
+    heading: 'Regras nas suas palavras',
+    hint: 'Um revisor lê cada pedido à luz destas regras e depois pergunta-lhe ou bloqueia-o.',
+    notABoundary:
+      'Um modelo pode ser convencido do contrário, por isso uma regra “Bloquear” nas suas palavras é uma ajuda, não uma barreira de segurança. Para o que nunca pode acontecer, use um limite.',
+    unseen:
+      'O seu harness não pergunta antes de algumas ações neste modo de execução, por isso estas regras não as veem.',
+    add: 'Adicionar uma regra nas suas palavras',
+    addButton: 'Adicionar',
+    rule: 'Regra',
+    placeholder: 'Perguntar-me antes de…',
+    examples: 'Exemplos:',
+    example: {
+      email: 'Perguntar-me antes de enviar um email a alguém de fora da equipa',
+      delete: 'Bloquear a eliminação de pastas fora da pasta da tarefa',
+      publish: 'Perguntar-me antes de enviar (push) ou publicar qualquer coisa',
+      money: 'Perguntar-me antes de qualquer coisa que gaste dinheiro',
+    },
+    outcome: 'O que a regra faz',
+    outcomeOf: 'O que faz “{{rule}}”',
+    ask: 'Perguntar-me',
+    block: 'Bloquear',
+    tooShort: 'Escreva a regra como uma frase completa.',
+    tooLong: 'Uma regra nas suas palavras tem no máximo {{max}} caracteres.',
+    empty: 'Ainda não há regras. O modo de execução decide sozinho.',
+    notInForce: 'Sem efeito',
+    notInForceHint: 'O escritório não verifica estas regras. Pode removê-las.',
+  },
+  ruleReview: {
+    name: 'Revisor de regras',
+    checking: 'A verificar as suas regras…',
+    verdict: {
+      none: 'Nenhuma regra se aplicou.',
+      ask: 'A sua regra manda perguntar-lhe.',
+      block: 'A sua regra bloqueou isto.',
+    },
+    yourRule: 'A sua regra:',
+    reviewerWrote: 'O revisor escreveu:',
+    reasonWithheld: 'Motivo ocultado: citava a ação.',
+    couldNotDecide: 'O revisor de regras não conseguiu decidir:',
+    mayApply: 'Pode enquadrar-se na sua regra:',
+    unchecked: 'Estas regras de bloqueio não foram verificadas por completo para este pedido:',
+    confirm: {
+      question: 'Autorizar apesar de estas regras não terem sido verificadas por completo?',
+      cancel: 'Cancelar',
+      allow: 'Autorizar mesmo assim',
+    },
+    uncheckedCard:
+      'Estas regras de bloqueio não foram verificadas por completo para este pedido e podiam tê-lo recusado:',
+    cause: {
+      timeout: 'demorou demasiado.',
+      cancelled: 'a verificação foi parada.',
+      error: 'a verificação falhou.',
+      signIn: 'inicie sessão no seu harness.',
+      unreadable: 'não foi possível ler a resposta.',
+      budget: 'esta tarefa gastou todas as verificações. Agora, cada pedido é-lhe perguntado.',
+      tooLong: 'o pedido é demasiado longo para ser verificado.',
+      missing: 'o que seria executado não chegou ao escritório.',
+      hidden: 'nenhuma regra se aplicou ao que foi enviado, e parte do pedido ficou-lhe oculta.',
+      harness: 'este harness não diz ao escritório o suficiente para verificar.',
+      webAction: 'as ações em páginas web ainda não são verificadas.',
+      changed: 'aquilo a que o pedido se refere continuou a mudar durante a verificação.',
+      unclear: 'não conseguiu perceber o que a ação faz.',
+      invisible: 'o pedido contém caracteres que não se veem ou que reordenam o texto.',
+      password: 'pode conter uma palavra-passe, por isso ficou para si.',
+    },
+    noModel: 'nenhum modelo foi consultado',
+    defaultModel: 'modelo predefinido',
+    seconds: '{{seconds}} s',
+    again: 'reutilizada uma resposta anterior',
+  },
   rules: {
     about:
       'As regras dizem como o trabalho deve ser feito. Os limites são impostos: o escritório recusa uma edição ou comando correspondente antes de chegar a si. As verificações condicionam um passo. As instruções iniciam todas as tarefas abrangidas. Cada regra aplica-se pelo seu âmbito (todos os pisos ou este, todos os tipos de agente ou um) sem nada para marcar. As pessoas podem propor regras; não fazem nada até as aceitar.',
@@ -2256,11 +2432,20 @@ export const pt: Dictionary = {
     instructionsHint: 'Texto com que começa cada tarefa abrangida.',
     allowed: 'Autorizados',
     allowedTag: 'sempre neste piso',
-    allowedHint: 'Pedidos que autorizou de vez: o mesmo pedido avança sem perguntar.',
+    allowedHint:
+      'Pedidos que avançam sem perguntar. “Sempre neste piso” num cartão abrange apenas esse mesmo pedido; uma regra que escreva aqui abrange qualquer pedido com exatamente esse título, mas nunca inicia um comando de terminal.',
     addAllowed: 'Adicionar pedido autorizado',
     request: 'Pedido',
     requestPlaceholder: 'Run npm test',
-    goesAhead: 'Avança sem perguntar:',
+    goesAhead: 'Qualquer pedido com exatamente este título avança sem perguntar:',
+    madeOn: 'Criada em {{at}}',
+    goesAheadExact: 'Este pedido, tal e qual, avança sem perguntar.',
+    oldRequest: 'Pedido:',
+    byTitleHint:
+      'Abrange qualquer pedido com exatamente este título, incluindo maiúsculas, minúsculas e espaços, seja o que for que execute ou altere. São os agentes que escolhem os títulos. Nunca inicia um comando de terminal.',
+    confirmAgain: 'Precisa de nova confirmação',
+    confirmAgainHow:
+      'Já não deixa passar nada: volte a escrever a regra, ou prima “Sempre neste piso” no próximo cartão, se o oferecer. Depois remova esta.',
     allowTitle: 'Autorizar: {{title}}',
     addLimit: 'Adicionar limite',
     addCheck: 'Adicionar verificação',
@@ -2405,6 +2590,7 @@ export const pt: Dictionary = {
     },
   },
   acting: {
+    partlyUnread: 'Parte deste pedido não foi lida, por isso isto não é tudo o que ele fez.',
     hint: 'O que as pessoas fizeram em seu nome, fora do escritório: commits e pushes, pull requests, escritas através de ligações.',
     none: 'Ainda nada foi feito em seu nome neste piso.',
     list: 'Feito em seu nome',
@@ -2538,6 +2724,7 @@ export const pt: Dictionary = {
       tabs: 'Separadores das apps',
       global: 'Global',
       none: 'Ainda não há apps em {{floor}}. Crie uma em Biblioteca › Apps; uma app global aparece aqui em todos os pisos.',
+      removed: '“{{title}}” foi removida.',
     },
     people: {
       title: 'Pessoas',
@@ -2807,6 +2994,10 @@ export const pt: Dictionary = {
     playbook: {
       yourStep: '“{{playbook}}” chegou ao seu passo: {{step}}',
       blocked: '“{{playbook}}” parou em “{{step}}”: o portão continuou a falhar',
+      blockedRefused_one:
+        '“{{playbook}}” parou em “{{step}}”: a verificação {{checks}} foi recusada',
+      blockedRefused_other:
+        '“{{playbook}}” parou em “{{step}}”: as verificações {{checks}} foram recusadas',
       done: '“{{playbook}}” terminou',
     },
     taskFailed: '“{{title}}” falhou',
@@ -3018,10 +3209,20 @@ export const pt: Dictionary = {
     waiting: 'à espera há {{minutes}} min',
     waitingNow: 'agora mesmo',
     allowAll: 'Autorizar todos',
+    allowOthers: 'Autorizar os restantes',
+    cutSome_one:
+      '{{count}} destes pedidos é demasiado longo para ser mostrado por inteiro, por isso não pode ser autorizado.',
+    cutSome_other:
+      '{{count}} destes pedidos são demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados.',
     allow: 'Autorizar',
+    partlyUnread:
+      'Parte deste pedido não foi lida: era demasiado longa, tinha demasiados níveis ou tinha demasiados valores. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
+    otherTitle:
+      'Uma das suas regras tem este título, mas o agente fez o pedido com outro, por isso a regra não abrange este pedido.',
     always: 'Sempre neste piso',
     alwaysHint:
-      'O escritório guarda esta regra e continua a verificar os seus limites em cada pedido.',
+      'Autoriza este mesmo pedido daqui em diante: o mesmo título, texto, tipo, dados da ferramenta e ficheiros. A descrição e o tempo limite de um comando podem variar. Para abranger pedidos pelo título, escreva uma regra em Regras. O escritório continua a verificar os seus limites em cada pedido.',
+    chooseOnCard: 'Há mais do que uma forma de autorizar isto: abra a tarefa e escolha.',
     denyAll: 'Recusar todos',
     deny: 'Recusar',
     oneByOne: 'Um a um',
@@ -3044,6 +3245,7 @@ export const pt: Dictionary = {
     openReview: 'Abrir em Revisão',
     rule: '{{name}} propõe uma regra',
     tool: 'Um agente pede para instalar {{tool}}',
+    toolFailed: 'A instalação de {{tool}} não foi concluída',
     standing: 'Isso parece valer sempre. Torná-lo uma regra deste piso?',
     makeRule: 'Tornar regra',
     notNow: 'Agora não',
@@ -3061,10 +3263,16 @@ export const pt: Dictionary = {
       'A automação ou a sua fonte de eventos mudou depois de o agente pedir, por isso isto não correria o que o cartão mostra. Nada foi alterado. Recuse a proposta e volte a pedir ao agente.',
     ProposalRefusal: '{{message}}',
     ProposalRefusal_state: 'Nada mudou: esta proposta já não está à espera da sua decisão.',
+    ProposalRefusal_stale:
+      'Não foi aprovado: a proposta mudou desde que o cartão foi mostrado, por isso nada correu. Leia-a como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_digest:
-      'Não foi aprovado: o plano guardado já não corresponde a este cartão, por isso nada mudou. Recarregue a página e reveja-o.',
+      'Não foi aprovado: o plano mudou, por isso nada correu. Leia o cartão como está agora e volte a aprovar; se parecer igual, recarregue a página.',
     ProposalRefusal_key:
       'Não foi aprovado: o escritório não consegue ler a chave das propostas, por isso não pode verificar este plano. Nada mudou. Reinicie o Cubo; se continuar, verifique o ficheiro global/proposal-key na pasta de dados.',
+    FloorRuleLimitFailure: 'Um piso tem no máximo {{limit}} regras nas suas palavras.',
+    OfficeRuleLimitFailure: 'O escritório guarda no máximo {{limit}} regras próprias.',
+    SentenceMarksFailure:
+      'Uma regra nas suas palavras não pode conter caracteres de controlo nem caracteres que mudem a direção do texto.',
     SpecPicksNeededFailure:
       'Há alterações à especificação do piso desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     SpecPicksNeededFailure_one:

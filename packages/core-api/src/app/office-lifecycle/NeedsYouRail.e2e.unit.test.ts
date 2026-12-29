@@ -5,6 +5,7 @@ import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { z } from 'zod';
 import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
+import { RecordingScrub } from '../../../test/RecordingScrub';
 import { GitCommand } from '../../adapters/git-command/GitCommand';
 
 const created = z.object({ id: z.string() });
@@ -62,7 +63,7 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
 
   afterAll(async () => {
     const file = process.env.CUBO_RECORD_RAIL;
-    if (file) await writeFile(file, JSON.stringify({ ...recordings, terminalStream }, null, 2));
+    if (file) await writeFile(file, new RecordingScrub().json({ ...recordings, terminalStream }));
   });
 
   /** A git floor on the fake agent with four careful people (they ask before they run anything) and one in yolo. */
@@ -208,25 +209,43 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       // Act + Assert: each card's action, as the rail sends it, clears its card at the office.
       const { task: asking } = await taskIn(permission);
       const allowOnce = asking.pendingPermission?.options.find((o) => o.kind === 'allow_once');
-      await act('tasks.answer', { taskId: permission, optionId: allowOnce?.id });
+      await act('tasks.answer', {
+        taskId: permission,
+        cardId: asking.pendingPermission?.id,
+        optionId: allowOnce?.id,
+      });
       await until(permission, (task) => expect(task.pendingPermission).toBeUndefined());
       let now = await office.snapshot();
       expect(waiting(now, floorId)).toEqual({ needsYou: 2, failed: 1 });
       recordings.fourKinds.steps.push({
-        command: { name: 'tasks.answer', input: { taskId: permission, optionId: allowOnce?.id } },
+        command: {
+          name: 'tasks.answer',
+          input: {
+            taskId: permission,
+            cardId: asking.pendingPermission?.id,
+            optionId: allowOnce?.id,
+          },
+        },
         after: recorded(now),
       });
 
       const { task: questioning } = await taskIn(question);
       const choice = questioning.pendingPermission?.options[0]?.id;
-      await act('tasks.answer', { taskId: question, optionId: choice });
+      await act('tasks.answer', {
+        taskId: question,
+        cardId: questioning.pendingPermission?.id,
+        optionId: choice,
+      });
       await until(question, (task, snapshot) =>
         expect(shown(task, snapshot).state).not.toBe('needsYou'),
       );
       now = await office.snapshot();
       expect(waiting(now, floorId)).toEqual({ needsYou: 1, failed: 1 });
       recordings.fourKinds.steps.push({
-        command: { name: 'tasks.answer', input: { taskId: question, optionId: choice } },
+        command: {
+          name: 'tasks.answer',
+          input: { taskId: question, cardId: questioning.pendingPermission?.id, optionId: choice },
+        },
         after: recorded(now),
       });
 
@@ -254,12 +273,13 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
     });
 
     it.each([
-      { answer: 'deny', kind: 'reject_once' },
-      { answer: 'always', kind: 'allow_once' },
-    ])('clears a permission answered $answer', async ({ answer, kind }) => {
+      { answer: 'deny', kind: 'reject_once', asks: 'fake: permission', told: 'Skipped.' },
+      // “Always” needs the request's full text, which this command's request carries.
+      { answer: 'always', kind: 'allow_once', asks: 'fake: ask-run build', told: 'Allowed.' },
+    ])('clears a permission answered $answer', async ({ answer, kind, asks, told }) => {
       // Arrange
       const { floorId, bea, cy } = await gitFloor();
-      const taskId = await start(floorId, bea, 'fake: permission');
+      const taskId = await start(floorId, bea, asks);
       await until(taskId, (task) => expect(task.pendingPermission).toBeDefined());
       const before = await office.snapshot();
       const { task: asking } = await taskIn(taskId);
@@ -270,22 +290,21 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       // Act: Always on this floor first adds the floor's allow rule, as the rail does, then allows.
       if (answer === 'always') {
         const rule = {
-          kind: 'allow',
+          taskId,
+          cardId: request?.id,
           title: `Allow: ${request?.title}`.slice(0, 80),
-          text: (request?.title ?? '').slice(0, 400),
-          floorId,
         };
-        await act('rules.add', rule);
+        await act('rules.allowCard', rule);
         steps.push({
-          command: { name: 'rules.add', input: rule },
+          command: { name: 'rules.allowCard', input: rule },
           after: recorded(await office.snapshot()),
         });
       }
-      await act('tasks.answer', { taskId, optionId });
+      await act('tasks.answer', { taskId, cardId: request?.id, optionId });
       await until(taskId, (task) => expect(task.pendingPermission).toBeUndefined());
       const after = await office.snapshot();
       steps.push({
-        command: { name: 'tasks.answer', input: { taskId, optionId } },
+        command: { name: 'tasks.answer', input: { taskId, cardId: request?.id, optionId } },
         after: recorded(after),
       });
       recordings[answer] = { before: recorded(before), steps };
@@ -302,14 +321,14 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       }).toEqual({
         before: { needsYou: 1, failed: 0 },
         after: { needsYou: 0, failed: 0 },
-        said: answer === 'deny' ? 'Skipped.' : 'Tests pass.',
+        said: told,
       });
       if (answer === 'always') {
         // The floor's rule holds: the next person to ask the same is allowed without asking the user.
-        const next = await start(floorId, cy, 'fake: permission');
+        const next = await start(floorId, cy, asks);
         await until(next, (task) => expect(task.status).toBe('idle'));
         expect({
-          rule: after.rules.filter((rule) => rule.kind === 'allow' && rule.floorId === floorId)
+          rule: after.rules.filter((rule) => rule.kind === 'exact' && rule.floorId === floorId)
             .length,
           asked: office.task(next)?.pendingPermission,
           needsYou: waiting(await office.snapshot(), floorId).needsYou,
@@ -331,10 +350,10 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       // Act: Allow all answers every asking task, one after the other.
       for (const taskId of [first, second]) {
         const optionId = ask(taskId)?.options.find((option) => option.kind === 'allow_once')?.id;
-        await act('tasks.answer', { taskId, optionId });
+        await act('tasks.answer', { taskId, cardId: ask(taskId)?.id, optionId });
         await until(taskId, (task) => expect(task.pendingPermission).toBeUndefined());
         steps.push({
-          command: { name: 'tasks.answer', input: { taskId, optionId } },
+          command: { name: 'tasks.answer', input: { taskId, cardId: ask(taskId)?.id, optionId } },
           after: recorded(await office.snapshot()),
         });
       }

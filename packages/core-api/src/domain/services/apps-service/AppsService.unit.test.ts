@@ -1,3 +1,4 @@
+import { MAX_APP_RUNS } from '@cubo/contract/kernel/Apps';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, anAgentType, aStaffMember } from '../../../../test/builders';
@@ -64,6 +65,350 @@ async function installed(grants = ALL) {
   const [app] = await made.apps.install('floor-1', FOLDER, grants);
   return { ...made, appId: app!.id };
 }
+
+describe('AppsService and the limits', () => {
+  const REFUSED =
+    'The office refused this, not the user: the limit “No publishing” stops it. Do not try to get around it.';
+
+  async function limited(scope: { readonly agentTypeId?: string } = {}) {
+    const made = await installed();
+    await made.rules.add({
+      kind: 'limit',
+      limitOn: 'command',
+      title: 'No publishing',
+      text: 'run publish',
+      ...scope,
+    });
+    return made;
+  }
+
+  describe('happy path', () => {
+    it('runs a command no limit denies, and any command the person runs, as before', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await limited();
+      appCommands.prints('notes', 'published');
+
+      // Act
+      const [tool] = await apps.run(appId, 'refresh', 'tool');
+      const [person] = await apps.run(appId, 'publish', 'you');
+
+      // Assert
+      expect({
+        outputs: [tool?.output, person?.output],
+        commands: appCommands.calls.map((call) => call.command),
+      }).toEqual({
+        outputs: ['notes', 'published'],
+        commands: ['npm run notes', 'npm run publish'],
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('starts nothing for a person’s tool or an automation when a limit denies the line, and records why', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await limited();
+
+      // Act
+      const [tool] = await apps.run(appId, 'publish', 'tool', 'floor-1', 'card-7');
+      const [step] = await apps.step(appId, 'publish', 'floor-1');
+
+      // Assert
+      expect({
+        tool: { ok: tool?.ok, output: tool?.output },
+        step,
+        calls: appCommands.calls,
+        runs: apps.list()[0]?.runs.map((run) => [run.by, run.ok, run.output]),
+        running: apps.runningOf(appId),
+      }).toEqual({
+        tool: { ok: false, output: REFUSED },
+        step: `The command did not succeed:\n${REFUSED}`,
+        calls: [],
+        runs: [
+          ['tool', false, REFUSED],
+          ['automation', false, REFUSED],
+        ],
+        running: [],
+      });
+    });
+
+    it('reads a limit of one agent type for that type alone', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await limited({ agentTypeId: 'writer' });
+      appCommands.prints('published');
+
+      // Act
+      const [writer] = await apps.run(appId, 'publish', 'tool', 'floor-1', undefined, 'writer');
+      const [step] = await apps.step(appId, 'publish', 'floor-1', undefined, 'writer');
+      const [other] = await apps.run(appId, 'publish', 'tool', 'floor-1', undefined, 'engineer');
+
+      // Assert
+      expect({ ok: [writer?.ok, other?.ok], step, calls: appCommands.calls.length }).toEqual({
+        ok: [false, true],
+        step: `The command did not succeed:\n${REFUSED}`,
+        calls: 1,
+      });
+    });
+  });
+});
+
+describe('AppsService and a run the app’s page asks for', () => {
+  const REFUSED =
+    'The office refused this, not the user: the limit “No publishing” stops it. Do not try to get around it.';
+  const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
+  const noPublishing = {
+    kind: 'limit',
+    limitOn: 'command',
+    title: 'No publishing',
+    text: 'run publish',
+  } as const;
+
+  async function limited() {
+    const made = await installed();
+    await made.rules.add(noPublishing);
+    const lift = () => {
+      for (const rule of made.rules.list().filter((each) => each.title === 'No publishing'))
+        made.rules.remove(rule.id);
+    };
+    const ask = () => made.apps.run(made.appId, 'publish', 'page', 'floor-1');
+    return { ...made, ask, lift };
+  }
+
+  describe('happy path', () => {
+    it('runs a command no limit denies, even with people’s tools and automations off', async () => {
+      // Arrange
+      const grants = { ...ALL, tools: false, automations: false };
+      const { apps, appCommands, appId } = await installed(grants);
+      appCommands.prints('notes');
+
+      // Act
+      const [run] = await apps.run(appId, 'refresh', 'page');
+
+      // Assert
+      expect(run).toEqual({
+        command: 'refresh',
+        at: TEST_NOW,
+        by: 'page',
+        ok: true,
+        output: 'notes',
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('starts nothing when a limit denies the line, and says which limit refused it', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask } = await limited();
+
+      // Act
+      const [run] = await ask();
+
+      // Assert
+      expect({ run, calls: appCommands.calls, running: apps.runningOf(appId) }).toEqual({
+        run: {
+          command: 'publish',
+          at: TEST_NOW,
+          by: 'page',
+          ok: false,
+          output: REFUSED,
+          refused: { kind: 'limit', limit: 'No publishing' },
+        },
+        calls: [],
+        running: [],
+      });
+    });
+
+    it('says the office’s own address refused it', async () => {
+      // Arrange
+      const made = office();
+      made.addresses.listening([4517], ['127.0.0.1']);
+      const line = 'node ping.js http://127.0.0.1:4517/api/snapshot';
+      made.appFolders.write(FOLDER, 'APP.md', APP_MD.replace('npm run publish', line));
+      const [app] = await made.apps.install('floor-1', FOLDER, ALL);
+
+      // Act
+      const [run] = await made.apps.run(app!.id, 'publish', 'page');
+
+      // Assert
+      expect([run?.refused, made.appCommands.calls]).toEqual([{ kind: 'officeAddress' }, []]);
+    });
+
+    it('drops a repeat while the same refusal is still kept, however long ago: nothing recorded or announced', async () => {
+      // Arrange
+      const { apps, clock, events, ask } = await limited();
+      const [first] = await ask();
+      const announced = events.events.length;
+      clock.set(later(24 * 60 * 60_000));
+
+      // Act
+      const [repeat] = await ask();
+
+      // Assert
+      expect({
+        repeat,
+        recorded: apps.list()[0]?.runs.length,
+        announced: events.events.length - announced,
+      }).toEqual({ repeat: first, recorded: 1, announced: 0 });
+    });
+
+    it('records it once when the page asks twice at once', async () => {
+      // Arrange
+      const { apps, ask } = await limited();
+
+      // Act
+      await Promise.all([ask(), ask()]);
+
+      // Assert
+      expect(apps.list()[0]?.runs.length).toBe(1);
+    });
+
+    it('records it again once the runs since pushed it out of those kept', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask } = await limited();
+      await ask();
+      for (let run = 0; run < MAX_APP_RUNS; run += 1) {
+        appCommands.prints('mine');
+        await apps.run(appId, 'refresh', 'you', 'floor-1');
+      }
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(apps.list()[0]?.runs.at(-1)?.command).toBe('publish');
+    });
+
+    it('records it again when the command’s line changed', async () => {
+      // Arrange
+      const { apps, appFolders, appId, ask } = await limited();
+      await ask();
+      appFolders.write(
+        FOLDER,
+        'APP.md',
+        APP_MD.replace('npm run publish', 'npm run publish --tag'),
+      );
+      await apps.reinstall(appId);
+      await apps.grant(appId, ALL);
+
+      // Act
+      await ask();
+
+      // Assert
+      expect(apps.list()[0]?.runs.length).toBe(2);
+    });
+
+    it('records it again for another floor the page is used on', async () => {
+      // Arrange
+      const { apps, appId, ask } = await limited();
+      await apps.setGlobal(appId, true);
+      await ask();
+
+      // Act
+      await apps.run(appId, 'publish', 'page', 'floor-2');
+
+      // Assert
+      expect(apps.list()[0]?.runs.length).toBe(2);
+    });
+
+    it.each(['tool', 'automation'] as const)(
+      'never drops a refused %s run, nor takes it for the page’s',
+      async (by) => {
+        // Arrange
+        const { apps, appId, ask } = await limited();
+
+        // Act
+        await apps.run(appId, 'publish', by, 'floor-1');
+        await apps.run(appId, 'publish', by, 'floor-1');
+        await ask();
+
+        // Assert
+        expect(apps.list()[0]?.runs.map((run) => run.by)).toEqual([by, by, 'page']);
+      },
+    );
+
+    it('records it again when another limit is the one that refuses now', async () => {
+      // Arrange
+      const { rules, ask, lift } = await limited();
+      await ask();
+      lift();
+      await rules.add({ ...noPublishing, title: 'Nothing out' });
+
+      // Act
+      const [again] = await ask();
+
+      // Assert
+      expect(again?.refused).toEqual({ kind: 'limit', limit: 'Nothing out' });
+    });
+
+    it('never drops the person’s own run, and runs at once when the limit is gone', async () => {
+      // Arrange
+      const { apps, appCommands, appId, ask, lift } = await limited();
+      await ask();
+      appCommands.prints('mine', 'published');
+      const [mine] = await apps.run(appId, 'publish', 'you', 'floor-1');
+      lift();
+
+      // Act
+      const [asked] = await ask();
+
+      // Assert
+      expect([mine?.output, asked?.output]).toEqual(['mine', 'published']);
+    });
+  });
+});
+
+describe('AppsService and the office’s own address', () => {
+  const REFUSED = "The office's own console is not open to agents.";
+  const LINE = 'curl http://127.0.0.1:4517/api/snapshot';
+
+  async function naming() {
+    const made = office();
+    made.addresses.listening([4517], ['127.0.0.1']);
+    made.appFolders.write(FOLDER, 'APP.md', APP_MD.replace('npm run publish', LINE));
+    const [app] = await made.apps.install('floor-1', FOLDER, ALL);
+    return { ...made, appId: app!.id };
+  }
+
+  describe('happy path', () => {
+    it('runs a command that names it when the person starts it', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await naming();
+      appCommands.prints('snapshot');
+
+      // Act
+      const [person] = await apps.run(appId, 'publish', 'you');
+
+      // Assert
+      expect({
+        output: person?.output,
+        calls: appCommands.calls.map((call) => call.command),
+      }).toEqual({ output: 'snapshot', calls: [LINE] });
+    });
+  });
+
+  describe('error handling', () => {
+    it('starts nothing for a person’s tool or an automation, and records why', async () => {
+      // Arrange
+      const { apps, appCommands, appId } = await naming();
+
+      // Act
+      const [tool] = await apps.run(appId, 'publish', 'tool');
+      const [step] = await apps.step(appId, 'publish', 'floor-1');
+
+      // Assert
+      expect({
+        tool: { ok: tool?.ok, output: tool?.output },
+        step,
+        calls: appCommands.calls,
+        running: apps.runningOf(appId),
+      }).toEqual({
+        tool: { ok: false, output: REFUSED },
+        step: `The command did not succeed:\n${REFUSED}`,
+        calls: [],
+        running: [],
+      });
+    });
+  });
+});
 
 describe('AppsService', () => {
   it('shows what a folder offers before it is installed', async () => {
@@ -410,6 +755,64 @@ describe('AppsService', () => {
       new InvalidAppFailure("People may not run Release notes's commands."),
       new InvalidAppFailure("Automations may not run Release notes's commands."),
       new InvalidAppFailure('Refresh is running already.'),
+    ]);
+  });
+
+  it('writes out the titles of an app kept from before, in what it refuses', async () => {
+    // Arrange
+    const [installedApp] = await office().apps.install('floor-1', FOLDER, {
+      ...NONE,
+      commands: ['refresh'],
+    });
+    const older = {
+      ...installedApp!,
+      title: 'Notes\u201D \u202Ex',
+      lead: undefined,
+      commands: installedApp!.commands.map((command) => ({
+        ...command,
+        title: `${command.title} \u202Eq`,
+      })),
+    };
+    const { apps, appCommands } = testOffice({
+      floors: [aFloor(), aFloor({ id: 'floor-2', name: 'web', path: '/work/web' })],
+      apps: [older],
+    });
+    await apps.load();
+    appCommands.hold();
+    const first = apps.run(older.id, 'refresh', 'you');
+    await flush();
+
+    // Act
+    const failures = [
+      apps.page(older.id)[1],
+      apps.state(older.id, 'floor-2')[1],
+      (await apps.run(older.id, 'refresh', 'you', 'floor-2'))[1],
+      (await apps.run(older.id, 'lint\u202E', 'you'))[1],
+      (await apps.run(older.id, 'publish', 'you'))[1],
+      (await apps.run(older.id, 'refresh', 'tool'))[1],
+      (await apps.run(older.id, 'refresh', 'automation'))[1],
+      (await apps.run(older.id, 'refresh', 'you'))[1],
+      (await apps.ask(older.id, 'Go', 'floor-2'))[1],
+      (await apps.ask(older.id, 'Go'))[1],
+      (await apps.setOnWall(older.id, 'floor-2', true))[1],
+    ];
+    appCommands.release();
+    await first;
+
+    // Assert
+    const title = "Notes' \\u202ex";
+    expect(failures).toEqual([
+      new InvalidAppFailure(`${title} may not show its page.`),
+      new InvalidAppFailure(`${title} is not on that floor.`),
+      new InvalidAppFailure(`${title} is not on that floor.`),
+      new InvalidAppFailure(`${title} has no command lint\\u202e.`),
+      new InvalidAppFailure(`Publish \\u202eq of ${title} is switched off.`),
+      new InvalidAppFailure(`People may not run ${title}'s commands.`),
+      new InvalidAppFailure(`Automations may not run ${title}'s commands.`),
+      new InvalidAppFailure('Refresh \\u202eq is running already.'),
+      new InvalidAppFailure(`${title} is not on that floor.`),
+      new InvalidAppFailure(`${title} has no lead to ask.`),
+      new InvalidAppFailure(`${title} is not on that floor.`),
     ]);
   });
 
