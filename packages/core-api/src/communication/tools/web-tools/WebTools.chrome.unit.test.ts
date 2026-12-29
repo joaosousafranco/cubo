@@ -59,6 +59,8 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   let unrun: string | undefined;
   /** Zooms the page as a pinch does, over the socket the engine uses. */
   let zoom: (scale: number) => void = () => undefined;
+  /** Told each message of a browser once the engine has had it. */
+  const engineHeard = new Set<(text: string) => void>();
 
   /** Opens a page in the file's one tab, outlines it, and forgets what was asked on the way. */
   const show = async (html: string) => {
@@ -156,6 +158,12 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
       const [socket, failure] = await open(endpoint);
       if (failure) return Fail(failure);
       const send = socket.send.bind(socket);
+      const onMessage = socket.onMessage.bind(socket);
+      socket.onMessage = (listener) =>
+        onMessage((text) => {
+          listener(text);
+          for (const hear of engineHeard) hear(text);
+        });
       // Numbers no call of the engine's has.
       let id = 0;
       let tab: string | undefined;
@@ -2946,7 +2954,10 @@ onmessage = ({ data }) => {
 };
 </script>`;
 
-      /** The browser's owner: hears its dialogs on a connection of their own, and answers them. */
+      /**
+       * The browser's owner: hears its dialogs on a connection of their own, and answers them. Cubo hears of the answer
+       * on its own connection, in its own time, and holds the page until then: an answer is over once it has.
+       */
       const owner = async () => {
         const [connection, failure] = await new CdpSockets().connect(launch.endpoint);
         if (failure) throw new Error(failure.message);
@@ -2962,17 +2973,45 @@ onmessage = ({ data }) => {
         const answered: unknown[] = [];
         let opened = () => {};
         const asked = new Promise<void>((resolve) => (opened = resolve));
-        onTestFinished(() => connection.close());
+        let cuboHeard = () => {};
+        const closed = new Promise<void>((resolve) => (cuboHeard = resolve));
+        let ownerHeard = () => {};
+        const theirs = new Promise<void>((resolve) => (ownerHeard = resolve));
+        const hear = (text: string) => {
+          if (text.includes('"method":"Page.javascriptDialogClosed"')) cuboHeard();
+        };
+        engineHeard.add(hear);
+        /** Answers the dialog that is open, if one is, and waits until Cubo has heard it closed. */
+        const accept = async () => {
+          const [, failure] = await connection.send(
+            'Page.handleJavaScriptDialog',
+            { accept: true },
+            sessionId,
+          );
+          if (!failure) await Promise.all([theirs, closed]);
+          return failure;
+        };
+        // A test that failed leaves no dialog to the ones after it.
+        onTestFinished(async () => {
+          await accept();
+          engineHeard.delete(hear);
+          connection.close();
+        });
         connection.on(({ method, params }) => {
           if (method === 'Page.javascriptDialogOpening') opened();
-          if (method === 'Page.javascriptDialogClosed') answered.push(params.result);
+          if (method !== 'Page.javascriptDialogClosed') return;
+          answered.push(params.result);
+          ownerHeard();
         });
         await connection.send('Page.enable', {}, sessionId);
         return {
           asked,
           /** What has been answered so far, by anyone. */
           answered,
-          accept: () => connection.send('Page.handleJavaScriptDialog', { accept: true }, sessionId),
+          accept: async () => {
+            const failure = await accept();
+            if (failure) throw new Error(failure.message);
+          },
         };
       };
 
