@@ -212,6 +212,53 @@ describe('ChromeBrowserEngines', () => {
     });
   });
 
+  const NODE = {
+    'Page.getLayoutMetrics': { cssLayoutViewport: { pageX: 5, pageY: 100 } },
+    'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'target-1' },
+    'Page.createIsolatedWorld': { executionContextId: 3 },
+    'DOM.resolveNode': { object: { objectId: 'node-7' } },
+    'Runtime.callFunctionOn': { result: { value: 'closed' } },
+  };
+
+  it.each<[string, Replies, unknown]>([
+    ['what the office’s world sees of the node there', {}, Ok('closed')],
+    ['a node the office’s world reads whole', { 'Runtime.callFunctionOn': { result: { value: 'seen' } } }, Ok('seen')],
+    ['a frame', { 'Runtime.callFunctionOn': { result: { value: 'frame' } } }, Ok('frame')],
+    ['a node of another frame’s page', { 'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'inner' } }, Ok('frame')],
+    ['a node that cannot be looked at', { 'DOM.resolveNode': { error: 'No node' } }, Ok('closed')],
+    ['a node that answers nothing', { 'Runtime.callFunctionOn': { error: 'Gone' } }, Ok('closed')],
+    ['no node', { 'DOM.getNodeForLocation': { error: 'No node found at given location' } }, Ok('nothing')],
+    ['a page that cannot be asked', { 'DOM.getNodeForLocation': { error: 'Target closed' } }, Fail(new BrowserFailure('Target closed'))],
+    ['a page with no size', { 'Page.getLayoutMetrics': { error: 'No' } }, Fail(new BrowserFailure('No'))],
+    ['a page with no world', { 'Page.createIsolatedWorld': { error: 'No world' } }, Fail(new BrowserFailure('No world'))],
+  ])('says, of the point in the page, %s', async (_case, replies, expected) => {
+    // Arrange
+    const { socket, page } = await aPage(fakeChrome({ ...NODE, ...replies }));
+
+    // Act
+    const beneath = await page.beneath(10, 20);
+
+    // Assert
+    expect(beneath).toEqual(expected);
+  });
+
+  it('asks for the node where the point is in the whole page, and lets go of it', async () => {
+    // Arrange
+    const { socket, page } = await aPage(fakeChrome(NODE));
+
+    // Act
+    await page.beneath(10, 20);
+
+    // Assert
+    expect([
+      onSession(socket, 'DOM.getNodeForLocation')[0]?.params,
+      onSession(socket, 'Runtime.releaseObject')[0]?.params,
+    ]).toEqual([
+      { x: 15, y: 120, includeUserAgentShadowDOM: false, ignorePointerEventsNone: false },
+      { objectId: 'node-7' },
+    ]);
+  });
+
   it.each(['Target.createTarget', 'Target.attachToTarget'])(
     'says when %s fails',
     async (method) => {

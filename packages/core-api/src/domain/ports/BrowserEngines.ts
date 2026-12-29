@@ -1,6 +1,6 @@
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { BrowserFrame, BrowserInput, PageDialog } from '../models/Browser';
+import type { BrowserFrame, BrowserInput, PageBeneath, PageDialog } from '../models/Browser';
 import type { BrowserFailure } from '../models/BrowserFailure';
 
 /** One page of a browser. */
@@ -31,6 +31,8 @@ export abstract class BrowserPage {
    * focus from a script. Nothing changes in a browser that is only followed.
    */
   abstract holdFocus(): Promise<Result<void, BrowserFailure>>;
+  /** What is at a point of what the page shows, in CSS pixels from its top left. */
+  abstract beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>>;
   /**
    * The dialogs to tell of. A browser the office started has each dismissed as it opens, and gives it here once. One
    * that is only followed answers none: the one open, if any, is given until it is answered.

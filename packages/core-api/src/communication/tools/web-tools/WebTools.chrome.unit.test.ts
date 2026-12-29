@@ -1409,6 +1409,135 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
     expect(ran).toMatchObject({ isError: false, text: expect.stringMatching(/^false\n\n.*"Sure\?"$/s) });
   });
 
+  describe('what a closed shadow root hides', () => {
+    let site: Server;
+    let origin: string;
+    /** A button and, over its place, what a closed shadow root holds. */
+    const over = (inside: string) => `<button style="width:200px;height:60px" onclick="out.textContent = 'pressed'">Pay</button>
+<p id="out"></p><div id="h" style="position:absolute;top:0;left:0;width:300px;height:100px"></div>
+<script>h.attachShadow({ mode: 'closed' }).innerHTML = ${JSON.stringify(inside)};</script>`;
+
+    beforeAll(async () => {
+      site = createServer((request, response) =>
+        response.writeHead(200, { 'content-type': 'text/html' }).end(
+          request.url === '/frame' ? '<p>inside</p>' : '',
+        ),
+      );
+      await new Promise<void>((resolve) => site.listen(0, resolve));
+      origin = `127.0.0.1:${(site.address() as { port: number }).port}`;
+    });
+
+    afterAll(async () => {
+      site.closeAllConnections();
+      await new Promise((resolve) => site.close(resolve));
+    });
+
+    it('asks, saying part was not read, about what a closed root lays over a button', async () => {
+      // Arrange
+      await show(over('<div style="width:300px;height:100px"></div>'));
+      const ref = await refOf('Pay');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
+    });
+
+    it.each<[string, () => string]>([
+      ['of the same site', () => '<iframe srcdoc="<p>inside</p>" style="width:300px;height:100px;border:0"></iframe>'],
+      ['from another site', () => `<iframe src="http://${origin}/frame" style="width:300px;height:100px;border:0"></iframe>`],
+    ])('clicks nothing under a frame %s that a closed root hides', async (_case, frame) => {
+      // Arrange
+      await show(over(frame()));
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [out] = await change('out.textContent')();
+
+      // Assert
+      expect([clicked, out, asked]).toEqual([expect.stringContaining('covered by a frame'), '', []]);
+    });
+
+    it('cancels a press when a closed root brings a frame under it', async () => {
+      // Arrange
+      await show(`<button style="width:200px;height:60px" onmousedown="
+  const host = document.body.appendChild(document.createElement('div'));
+  host.style.cssText = 'position:absolute;top:0;left:0';
+  host.attachShadow({ mode: 'closed' }).innerHTML = '<iframe style=width:300px;height:100px;border:0></iframe>';
+" onclick="out.textContent = 'pressed'">Pay</button><p id="out"></p>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [out] = await change('out.textContent')();
+
+      // Assert
+      expect([clicked, out]).toEqual([expect.stringContaining('changed under the pointer'), '']);
+    });
+
+    it('looks at the same point while the tab is watched at twice the pixels', async () => {
+      // Arrange
+      await show(over('<iframe style="width:300px;height:100px;border:0"></iframe>'));
+      const ref = await refOf('Pay');
+      const [unwatch] = await browsers.watch(browsers.list('floor-1')[0]!.id, 400, 300, 2, {
+        frame: () => undefined,
+        ended: () => undefined,
+      });
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      await unwatch?.();
+
+      // Assert
+      expect(clicked).toEqual(expect.stringContaining('covered by a frame'));
+    });
+
+    it('reads in full a button far down a page, its words written by CSS boxes among them', async () => {
+      // Arrange
+      await show(`<style>button::before { content: ''; position: absolute; inset: 0 }</style>
+<div style="height:3000px"></div>
+<button style="position:relative;width:200px;height:60px" onclick="this.textContent = 'Paid'">Pay</button>
+<div style="height:3000px"></div>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+
+      // Assert
+      expect([clicked, asked.map(({ live }) => live?.unread)]).toMatchObject([
+        { isError: false },
+        [undefined],
+      ]);
+    });
+
+    it('asks, saying part was not read, about a button that holds a closed root of its own', async () => {
+      // Arrange
+      await show(`<div id="h" role="button" tabindex="0" style="width:200px;height:60px">Pay</div>
+<script>h.attachShadow({ mode: 'closed' }).innerHTML = '<span style="display:block;height:60px">Delete</span>';</script>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
+    });
+
+    it('clicks nothing where nothing of the page is found', async () => {
+      // Arrange
+      await show(`<button style="position:fixed;left:-500px;top:10px;width:100px">Away</button>`);
+      const ref = await refOf('Away');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+
+      // Assert
+      expect([clicked, asked]).toEqual([expect.stringContaining('Nothing is found at the point'), []]);
+    });
+  });
+
   it('pictures the page', async () => {
     // Act
     const picture = await call('web_screenshot');

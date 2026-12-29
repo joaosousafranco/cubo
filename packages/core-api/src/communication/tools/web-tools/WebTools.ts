@@ -1344,7 +1344,33 @@ export class WebTools extends ToolFamily {
     } = {},
   ): Promise<Result<Point, ToolRefusal>> {
     const [point, refusal] = await this.ask(open, { do: 'point', ref: at, ...how }, pointShape);
-    return refusal ? Fail(refusal) : this.usable(point, at);
+    if (refusal) return Fail(refusal);
+    const [read, unusable] = this.usable(point, at);
+    if (unusable) return Fail(unusable);
+    return how.click ? this.under(open, read) : Ok(read);
+  }
+
+  /**
+   * A click goes to what is at its point, which the page's scripts may not see: a closed shadow root keeps what it holds
+   * from them. The browser is asked too, so that what was not read is said, and a frame hidden there takes no click.
+   */
+  private async under(open: BrowserTab, read: Point): Promise<Result<Point, ToolRefusal>> {
+    const [there, failure] = await this.browsers.beneath(open.id, read.x, read.y);
+    if (failure) return Fail(this.refused(failure));
+    if (there === 'nothing') {
+      return Fail(
+        new ToolRefusal(
+          `Nothing is found at the point of ${read.label}, so it was not clicked. Take a web_screenshot to see where ` +
+            'it is.',
+        ),
+      );
+    }
+    if (there === 'seen') return Ok(read);
+    return Ok({
+      ...read,
+      unread: [...new Set([...(read.unread ?? []), there])],
+      ...(there === 'frame' ? { blocked: true } : {}),
+    });
   }
 
   /** A read of an element that is there and in sight. */

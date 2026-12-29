@@ -1,4 +1,4 @@
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, Ok, mock } from '@jsfsi-core/ts-crossplatform';
 import { aFloor } from '../../../../test/builders';
 import { FakeBrowserEngines, FakeBrowserPage } from '../../../../test/FakeBrowserEngines';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -370,6 +370,21 @@ describe('FloorBrowsers', () => {
 
       // Assert
       expect(log).toEqual(['ended']);
+    });
+  });
+
+  describe('what lies under a point', () => {
+    it('asks the tab’s page, and says when the tab is not there', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+      const [tab] = await browsers.start('floor-1', YOU);
+      engines.page().under = 'frame';
+
+      // Act
+      const found = [await browsers.beneath(tab!.id, 1, 2), await browsers.beneath('gone', 1, 2)];
+
+      // Assert
+      expect(found).toEqual([Ok('frame'), Fail(new BrowserTabNotFoundFailure('gone'))]);
     });
   });
 

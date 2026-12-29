@@ -71,6 +71,13 @@ export type BrowserInput =
     }
   | { readonly kind: 'text'; readonly text: string };
 
+/**
+ * What the browser itself finds at a point of a page, closed shadow roots and frames included, which no script of the
+ * page's sees into: what a script reads there too, something inside a closed shadow root, a frame or what is in one, or
+ * nothing.
+ */
+export type PageBeneath = 'seen' | 'closed' | 'frame' | 'nothing';
+
 /** A dialog a page opened: alert, confirm, prompt, or the question before a page is left. */
 export type PageDialog = {
   readonly kind: 'alert' | 'confirm' | 'prompt' | 'beforeunload';

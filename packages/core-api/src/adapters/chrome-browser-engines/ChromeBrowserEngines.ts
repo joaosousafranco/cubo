@@ -1,7 +1,12 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
-import type { BrowserFrame, BrowserInput, PageDialog } from '../../domain/models/Browser';
+import type {
+  BrowserFrame,
+  BrowserInput,
+  PageBeneath,
+  PageDialog,
+} from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
@@ -40,6 +45,20 @@ const OFFICE_WORLD = 'cubo';
 const KEPT_DIALOGS = 5;
 
 const DIALOGS = ['alert', 'confirm', 'prompt', 'beforeunload'] as const;
+
+/**
+ * Run on a node, in the office's world: whether it is a frame, or something a closed shadow root keeps from the page's
+ * scripts.
+ */
+const NODE_KIND = `function () {
+  // What CSS draws by an element is that element's.
+  let node = this;
+  while (!(node instanceof Node)) node = node.element;
+  if (['IFRAME', 'FRAME', 'FENCEDFRAME', 'OBJECT', 'EMBED'].includes(node.nodeName)) return 'frame';
+  for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode())
+    if (root.mode === 'closed') return 'closed';
+  return 'seen';
+}`;
 
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
@@ -252,6 +271,48 @@ class ChromePage implements BrowserPage {
     return failure ? Fail(failure) : this.run(expression, { uniqueContextId });
   }
 
+  async beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>> {
+    const [metrics, unmeasured] = await this.send('Page.getLayoutMetrics');
+    if (unmeasured) return Fail(unmeasured);
+    const scrolled = this.fields.record(metrics, 'cssLayoutViewport');
+    // The point is asked for where it is in the whole page, not in what shows of it.
+    const [node, none] = await this.send('DOM.getNodeForLocation', {
+      x: x + this.fields.number(scrolled, 'pageX'),
+      y: y + this.fields.number(scrolled, 'pageY'),
+      includeUserAgentShadowDOM: false,
+      ignorePointerEventsNone: false,
+    });
+    if (none) return none.message.startsWith('No node found') ? Ok('nothing') : Fail(none);
+    // A frame of the same site gives the node in it; one from another site gives the frame itself.
+    if (this.fields.text(node, 'frameId') !== this.id) return Ok('frame');
+    return this.kindOf(this.fields.number(node, 'backendNodeId'));
+  }
+
+  /** A node the office's world cannot be shown is taken as one no script reads. */
+  private async kindOf(backendNodeId: number): Promise<Result<PageBeneath, BrowserFailure>> {
+    const [world, unmade] = await this.createWorld();
+    if (unmade) return Fail(unmade);
+    const [resolved] = await this.send('DOM.resolveNode', {
+      backendNodeId,
+      executionContextId: this.fields.number(world, 'executionContextId'),
+    });
+    const objectId = this.fields.text(this.fields.record(resolved ?? {}, 'object'), 'objectId');
+    if (!objectId) return Ok('closed');
+    const [answer] = await this.send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: NODE_KIND,
+      returnByValue: true,
+    });
+    await this.send('Runtime.releaseObject', { objectId });
+    const kind = this.fields.text(this.fields.record(answer ?? {}, 'result'), 'value');
+    return Ok(kind === 'seen' || kind === 'frame' ? kind : 'closed');
+  }
+
+  /** Chrome gives the same world again for one name, until the page is left. */
+  private createWorld(): Promise<Result<Fields, BrowserFailure>> {
+    return this.send('Page.createIsolatedWorld', { frameId: this.id, worldName: OFFICE_WORLD });
+  }
+
   /**
    * The unique id of the office's world, made if it is not there. Chrome tells of worlds only while Runtime is on, which
    * also has it send all the page logs: it is on only for the look, with the logs kept so far discarded.
@@ -266,11 +327,7 @@ class ChromePage implements BrowserPage {
   }
 
   private async madeWorld(): Promise<Result<string, BrowserFailure>> {
-    // Chrome gives the same world again for one name, until the page is left.
-    const [world, failure] = await this.send('Page.createIsolatedWorld', {
-      frameId: this.id,
-      worldName: OFFICE_WORLD,
-    });
+    const [world, failure] = await this.createWorld();
     if (failure) return Fail(failure);
     // A world's number may be given to one of the page's own once the page is left; its unique id never is.
     const uniqueContextId = this.worlds.get(this.fields.number(world, 'executionContextId'));

@@ -13,7 +13,7 @@ import {
   SequentialIds,
 } from '../../../../test/TestSystem';
 import type { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
-import type { BrowserOpener, PageDialog } from '../../../domain/models/Browser';
+import type { BrowserOpener, PageBeneath, PageDialog } from '../../../domain/models/Browser';
 import { BrowserFailure } from '../../../domain/models/BrowserFailure';
 import type { Floor } from '../../../domain/models/Floor';
 import {
@@ -1512,6 +1512,58 @@ describe('WebTools', () => {
         1,
       ]);
     });
+  });
+});
+
+describe('WebTools, what lies under the point a click goes to', () => {
+  it('asks with part unread when a closed shadow root hides what is there', async () => {
+    // Arrange
+    const { call, live, userTab } = setup();
+    const { page } = await userTab({ point: BUTTON });
+    page.under = 'closed';
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply.isError, live.map((action) => action?.unread), page.looked[0]]).toEqual([
+      false,
+      [true],
+      [60, 40],
+    ]);
+  });
+
+  it('says why the browser could not look there', async () => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: BUTTON });
+    page.under = new BrowserFailure('Target closed');
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, asked]).toEqual([refused('The browser could not do it: Target closed'), []]);
+  });
+
+  it.each<[PageBeneath, string]>([
+    ['frame', '- button "Pay" [ref=3] is covered by a frame or embedded content, so a click would go to that and not to it. Nothing was clicked. Take a web_screenshot to see what covers it.'],
+    ['nothing', 'Nothing is found at the point of - button "Pay" [ref=3], so it was not clicked. Take a web_screenshot to see where it is.'],
+  ])('clicks nothing when the browser finds %s there', async (under, why) => {
+    // Arrange
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({ point: BUTTON });
+    page.under = under;
+
+    // Act
+    const reply = await call('web_click', { ref: 3 });
+
+    // Assert
+    expect([reply, asked, page.inputs.filter((input) => input.kind === 'mouse' && input.type !== 'mouseMoved')]).toEqual([
+      refused(why),
+      [],
+      [],
+    ]);
   });
 });
 

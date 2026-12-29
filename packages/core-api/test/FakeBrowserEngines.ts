@@ -1,6 +1,11 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { BrowserFrame, BrowserInput, PageDialog } from '../src/domain/models/Browser';
+import type {
+  BrowserFrame,
+  BrowserInput,
+  PageBeneath,
+  PageDialog,
+} from '../src/domain/models/Browser';
 import { BrowserFailure } from '../src/domain/models/BrowserFailure';
 import { PageHeldByDialogFailure } from '../src/domain/models/PageHeldByDialogFailure';
 import type {
@@ -23,6 +28,9 @@ export class FakeBrowserPage implements BrowserPage {
   dialogs: PageDialog[] = [];
   /** A dialog nobody here answers is open: no script runs. */
   held = false;
+  /** What the browser finds at a point, or why it cannot say, and the points it was asked about. */
+  under: PageBeneath | BrowserFailure = 'seen';
+  readonly looked: [number, number][] = [];
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
 
   constructor(
@@ -88,6 +96,12 @@ export class FakeBrowserPage implements BrowserPage {
 
   async holdFocus() {
     return this.act('holdFocus');
+  }
+
+  async beneath(x: number, y: number): Promise<Result<PageBeneath, BrowserFailure>> {
+    this.looked.push([x, y]);
+    this.calls.push(`beneath ${x},${y}`);
+    return this.under instanceof BrowserFailure ? Fail(this.under) : Ok(this.under);
   }
 
   takeDialogs(): readonly PageDialog[] {
