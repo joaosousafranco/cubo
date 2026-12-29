@@ -53,6 +53,9 @@ function factory({
     stop: vi.fn(async () => {
       calls.push('stop');
     }),
+    interrupt: vi.fn(async () => {
+      calls.push('interrupt');
+    }),
     problem: vi.fn(() => 'Cubo cannot use its data folder.'),
     listening: vi.fn(() => [
       'Cubo is running at http://127.0.0.1:4517/#pair=t',
@@ -224,7 +227,7 @@ describe('AppFactory', () => {
         await vi.waitFor(() => expect(runtime.exit).toHaveBeenCalled());
 
         // Assert
-        expect(calls).toEqual(['say Stopping Cubo…', 'close', 'stop', 'exit 0']);
+        expect(calls).toEqual(['say Stopping Cubo…', 'interrupt', 'close', 'stop', 'exit 0']);
       },
     );
 
@@ -241,7 +244,7 @@ describe('AppFactory', () => {
       await vi.waitFor(() => expect(runtime.exit).toHaveBeenCalled());
 
       // Assert
-      expect(calls).toEqual(['say Stopping Cubo…', 'close', 'stop', 'exit 0']);
+      expect(calls).toEqual(['say Stopping Cubo…', 'interrupt', 'close', 'stop', 'exit 0']);
     });
   });
 

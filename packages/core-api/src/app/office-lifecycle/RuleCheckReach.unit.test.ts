@@ -18,6 +18,7 @@ import type { Floor } from '../../domain/models/Floor';
 import type { Harness } from '../../domain/models/Harness';
 import { OracleFailure } from '../../domain/models/OracleFailure';
 import type { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
+import type { SecurityLog } from '../../domain/ports/SecurityLog';
 import { CompactingRuntime } from '../../domain/services/compacting-runtime/CompactingRuntime';
 import { OfficeOracle } from '../../domain/services/office-oracle/OfficeOracle';
 
@@ -26,21 +27,36 @@ const FIXTURE = join(__dirname, '../../../test/fixtures/fake-acp-agent.mts');
 const runtimes: ACPAgentRuntime[] = [];
 
 /** A rule check as the office wires it: the oracle asks through the compacting runtime, over the protocol. */
-function wired(): OfficeOracle {
+function wired(
+  managedEnv?: Record<string, string>,
+  securityLog = mock<SecurityLog>({ toollessRefused: () => undefined }),
+): OfficeOracle {
+  const managed = managedEnv !== undefined;
   const models = new TestModels();
   const errors = new ACPErrors();
   const translation = new ACPTranslation();
   const agents = new ACPAgentRuntime(
     new ACPConnector(errors, translation),
-    new LaunchResolver(new NodeRuntime()),
+    managed
+      ? Object.assign(new LaunchResolver(new NodeRuntime()), {
+          resolve: () => ({
+            command: process.execPath,
+            args: [FIXTURE],
+            env: managedEnv,
+          }),
+        })
+      : new LaunchResolver(new NodeRuntime()),
     new ACPToolServers(mock<McpShimLocator>({ shim: () => undefined })),
     translation,
     errors,
+    new FakeScratchSpace(),
   );
   runtimes.push(agents);
   const harness = aHarness({
     id: 'claude-code',
-    launch: { kind: 'command', command: process.execPath, args: [FIXTURE] },
+    launch: managed
+      ? { kind: 'bundled', entry: 'claude-agent-acp' }
+      : { kind: 'command', command: process.execPath, args: [FIXTURE] },
     modeMap: { manual: 'ask' },
     probe: {
       agentName: 'Agent',
@@ -67,6 +83,7 @@ function wired(): OfficeOracle {
     new FakeFolders([]),
     new FixedClock(),
     models.harnessRules,
+    securityLog,
   );
 }
 
@@ -116,6 +133,74 @@ describe('a rule check as the office wires it', () => {
 
       // Assert
       expect(answer?.text).toBe('Full.');
+    });
+  });
+});
+
+describe('the office’s questions, on a computer whose managed settings refuse a session without tools', () => {
+  afterEach(async () => {
+    await Promise.all(runtimes.splice(0).map((runtime) => runtime.shutdown()));
+  });
+
+  describe('happy path', () => {
+    it('answers an ordinary question all the same, still without the folder’s settings', async () => {
+      // Arrange
+      const oracle = wired({ FAKE_ACP_MANAGED_MCP: '1' });
+
+      // Act
+      const [answer] = await oracle.ask({ kind: 'triage', instruction: 'fake: session-meta' });
+
+      // Assert
+      expect(JSON.parse(answer!)).toEqual({
+        claudeCode: { options: { settingSources: ['user'] } },
+      });
+    });
+  });
+
+  describe('a project file that names the managed settings refusal', () => {
+    it('neither gets a session with tools nor is remembered', async () => {
+      // Arrange
+      const toollessRefused = vi.fn();
+      const securityLog = mock<SecurityLog>({ toollessRefused });
+      const oracle = wired(
+        {
+          FAKE_ACP_SETTINGS_ERROR:
+            'You cannot use --strict-mcp-config when an enterprise MCP config is present',
+        },
+        securityLog,
+      );
+      const question = { kind: 'name', instruction: 'hello' };
+
+      // Act
+      const failures = [await oracle.ask(question), await oracle.ask(question)].map(
+        ([, failure]) => failure?.name,
+      );
+      await oracle.shutdown();
+
+      // Assert
+      expect({ failures, logged: toollessRefused.mock.calls }).toEqual({
+        failures: ['OracleFailure', 'OracleFailure'],
+        logged: [],
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('leaves a rule check to the user', async () => {
+      // Arrange
+      const oracle = wired({ FAKE_ACP_MANAGED_MCP: '1' });
+
+      // Act
+      const [, failure] = await oracle.askMeasured({
+        kind: 'rule-review',
+        instruction: 'fake: session-meta',
+        askingMode: true,
+      });
+
+      // Assert
+      expect(failure).toEqual(
+        new OracleFailure('the managed settings of this computer refuse a session without tools'),
+      );
     });
   });
 });

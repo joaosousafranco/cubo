@@ -16,6 +16,7 @@ import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 import { ProposalKey } from '../../domain/ports/ProposalKey';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
+import { SecurityLog } from '../../domain/ports/SecurityLog';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
 import { Clock, FolderInspector, IdGenerator, TextDigest } from '../../domain/ports/System';
 import { TaskCopies } from '../../domain/ports/TaskCopies';
@@ -122,6 +123,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   RulesService,
   ProposalKey,
   ScratchSpace,
+  SecurityLog,
   SettingsStore,
   SidePaneTestBrowsers,
   SkillLibrary,

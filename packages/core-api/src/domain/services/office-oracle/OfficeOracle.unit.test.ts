@@ -1,5 +1,5 @@
 import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
-import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime, type FakeAgentSession } from '../../../../test/FakeAgentRuntime';
 import { FakeScratchSpace } from '../../../../test/FakeScratchSpace';
@@ -15,7 +15,9 @@ import { HarnessAuthenticationFailure } from '../../models/HarnessAuthentication
 import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
 import { OracleFailure } from '../../models/OracleFailure';
 import { StorageFailure } from '../../models/StorageFailure';
+import { ToollessRefusedFailure } from '../../models/ToollessRefusedFailure';
 import type { SessionRequest } from '../../ports/AgentRuntime';
+import type { SecurityLog } from '../../ports/SecurityLog';
 import {
   ANSWER_TIMEOUT_MS,
   CLOSE_LIMIT_MS,
@@ -43,6 +45,7 @@ class TimedOracle extends OfficeOracle {
       new FakeFolders(FOLDERS),
       new FixedClock(),
       new TestModels().harnessRules,
+      aLog(),
     );
   }
 }
@@ -73,6 +76,7 @@ function setup(timeoutMs?: number, quickDirector = false) {
         new FakeFolders(FOLDERS),
         new FixedClock(),
         new TestModels().harnessRules,
+        aLog(),
       )
     : timeoutMs === undefined
       ? new OfficeOracle(
@@ -84,6 +88,7 @@ function setup(timeoutMs?: number, quickDirector = false) {
           new FakeFolders(FOLDERS),
           new FixedClock(),
           new TestModels().harnessRules,
+          aLog(),
         )
       : new TimedOracle(runtime, harnesses, scratch, floors, timeoutMs);
   return { runtime, harnesses, scratch, floors, oracle };
@@ -735,7 +740,9 @@ const LIMIT_MS = 30_000;
 const TOKENS: TurnTokens = { input: 1500, output: 40, cachedRead: 0, cachedWrite: 0, total: 1540 };
 const MEASURED = { kind: 'rule-review', instruction: 'Which rules?', timeoutMs: LIMIT_MS };
 
-function measuring(runtime = new FakeAgentRuntime(), harness: Partial<Harness> = {}) {
+const aLog = () => mock<SecurityLog>({ toollessRefused: vi.fn() });
+
+function measuring(runtime = new FakeAgentRuntime(), harness: Partial<Harness> = {}, log = aLog()) {
   const scratch = new FakeScratchSpace();
   const clock = new FixedClock('2026-12-27T10:00:00.000Z');
   const oracle = new OfficeOracle(
@@ -747,6 +754,7 @@ function measuring(runtime = new FakeAgentRuntime(), harness: Partial<Harness> =
     new FakeFolders(FOLDERS),
     clock,
     new TestModels().harnessRules,
+    log,
   );
   return { runtime, scratch, clock, oracle };
 }
@@ -1494,20 +1502,24 @@ describe('OfficeOracle, a question asked in the mode that asks', () => {
       },
     );
 
-    it('asks for a session without tools, and only for the question in the asking mode', async () => {
+    it('asks for a session without tools for every question of its own', async () => {
       // Arrange
       const { runtime, oracle } = measuring(inMode('auto', ['default', 'auto']));
 
       // Act
-      for (const question of [ASKING, MEASURED]) {
-        const answering = oracle.askMeasured(question);
+      for (const ask of [
+        () => oracle.askMeasured(ASKING),
+        () => oracle.askMeasured(MEASURED),
+        () => oracle.ask({ kind: 'triage', instruction: 'Which?' }),
+      ]) {
+        const answering = ask();
         await flush();
         reply(runtime);
         await answering;
       }
 
       // Assert
-      expect(runtime.requests.map((request) => request.toolless)).toEqual([true, undefined]);
+      expect(runtime.requests.map((request) => request.toolless)).toEqual([true, true, true]);
     });
 
     it.each([
@@ -1752,6 +1764,7 @@ describe('OfficeOracle, a measured question’s time', () => {
         new FakeFolders(FOLDERS),
         new FixedClock(),
         new TestModels().harnessRules,
+        aLog(),
       );
       const answering = oracle.askMeasured(MEASURED);
 
@@ -1788,6 +1801,199 @@ describe('OfficeOracle, a measured question’s time', () => {
         failure: new OracleFailure('the model did not answer within 30 seconds', 'timeout'),
         sessions: 0,
         removed: ['/scratch/late'],
+      });
+    });
+  });
+});
+
+/** A runtime on a computer whose managed settings refuse a session without tools. */
+function managed(runtime = new FakeAgentRuntime()) {
+  const open = runtime.openSession.bind(runtime);
+  runtime.openSession = async (request) => {
+    if (request.toolless) runtime.nextFailure = new ToollessRefusedFailure('claude-code');
+    return open(request);
+  };
+  return runtime;
+}
+
+const TRIAGE = { kind: 'triage', instruction: 'Which?' };
+
+describe('OfficeOracle, on a computer whose managed settings refuse a session without tools', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const asked = async (runtime: FakeAgentRuntime, oracle: OfficeOracle) => {
+    const answering = oracle.ask(TRIAGE);
+    await flush();
+    reply(runtime);
+    return answering;
+  };
+
+  const toolless = (runtime: FakeAgentRuntime) =>
+    runtime.requests.map((request) => request.toolless);
+
+  describe('happy path', () => {
+    it('answers an ordinary question in a session that asks first and declines what it asks for', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring(managed(inMode('auto', ['default', 'auto'])));
+      const answering = oracle.ask(TRIAGE);
+      await flush();
+
+      // Act
+      const decision = await runtime.lastSession.requestPermission({
+        id: 'call-1',
+        title: 'ls',
+        options: [{ id: 'no', name: 'Reject', kind: 'reject_once' }],
+      });
+      reply(runtime);
+      const [answer] = await answering;
+
+      // Assert
+      expect({
+        answer,
+        decision,
+        toolless: toolless(runtime),
+        modes: runtime.lastSession.modes,
+      }).toEqual({
+        answer: 'ok',
+        decision: { outcome: 'selected', optionId: 'no' },
+        toolless: [true, undefined],
+        modes: ['default'],
+      });
+    });
+
+    it('opens both sessions with the person’s own settings alone', async () => {
+      // Arrange
+      const { runtime, oracle } = measuring(managed());
+      await asked(runtime, oracle);
+
+      // Act
+      await asked(runtime, oracle);
+
+      // Assert
+      expect(runtime.requests.map((request) => request.ownSettingsOnly)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+
+    it('does not try a session without tools again, and logs it once', async () => {
+      // Arrange
+      const log = aLog();
+      const { runtime, oracle } = measuring(managed(), {}, log);
+      await asked(runtime, oracle);
+
+      // Act
+      await asked(runtime, oracle);
+
+      // Assert
+      expect(toolless(runtime)).toEqual([true, undefined, undefined]);
+      expect(log.toollessRefused).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs it once when two questions find out at the same time', async () => {
+      // Arrange
+      const log = aLog();
+      const { runtime, oracle } = measuring(managed(), {}, log);
+
+      // Act
+      const answering = Promise.all([oracle.ask(TRIAGE), oracle.ask(TRIAGE)]);
+      await flush();
+      for (const session of runtime.sessions) {
+        session.emit({ type: 'message', role: 'agent', text: 'ok' });
+        session.finishTurn('end_turn');
+      }
+      await answering;
+
+      // Assert
+      expect(log.toollessRefused).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('error handling', () => {
+    it.each([
+      ['before the office knows', false],
+      ['after it knows', true],
+    ])('leaves a rule check to the user, %s', async (_case, known) => {
+      // Arrange
+      const { runtime, oracle } = measuring(managed());
+      if (known) await asked(runtime, oracle);
+      const before = runtime.requests.length;
+
+      // Act
+      const [, failure] = await oracle.askMeasured(ASKING);
+
+      // Assert
+      expect(failure).toEqual(
+        new OracleFailure('the managed settings of this computer refuse a session without tools'),
+      );
+      expect(toolless(runtime).slice(before)).toEqual([true]);
+    });
+
+    it('does not fall back when a session fails to open for another reason', async () => {
+      // Arrange
+      const log = aLog();
+      const { runtime, oracle } = measuring(new FakeAgentRuntime(), {}, log);
+      runtime.nextFailure = new HarnessUnavailableFailure('claude-code', 'Internal error');
+
+      // Act
+      const [, failure] = await oracle.ask(TRIAGE);
+
+      // Assert
+      expect(failure).toEqual(new OracleFailure('Internal error'));
+      expect(toolless(runtime)).toEqual([true]);
+      expect(log.toollessRefused).not.toHaveBeenCalled();
+    });
+
+    it('gives the failure of the fallback session when that fails too', async () => {
+      // Arrange
+      const runtime = new FakeAgentRuntime();
+      const open = runtime.openSession.bind(runtime);
+      runtime.openSession = async (request) => {
+        runtime.nextFailure = request.toolless
+          ? new ToollessRefusedFailure('claude-code')
+          : new HarnessAuthenticationFailure('claude-code', 'Authentication required');
+        return open(request);
+      };
+      const { oracle } = measuring(runtime);
+
+      // Act
+      const [, failure] = await oracle.ask(TRIAGE);
+
+      // Assert
+      expect(failure).toEqual(
+        new HarnessAuthenticationFailure('claude-code', 'Authentication required'),
+      );
+    });
+
+    it('closes a fallback session that opens after the question’s time ran out', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      const runtime = managed();
+      const refusing = runtime.openSession.bind(runtime);
+      let release = (): void => undefined;
+      runtime.openSession = async (request) => {
+        if (!request.toolless)
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        return refusing(request);
+      };
+      const { oracle } = measuring(runtime);
+      const answering = oracle.askMeasured(MEASURED);
+      await vi.advanceTimersByTimeAsync(LIMIT_MS);
+      const [, failure] = await answering;
+
+      // Act
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Assert
+      expect({ reason: failure?.message, closed: runtime.lastSession.closed }).toEqual({
+        reason: `the model did not answer within ${Math.round(LIMIT_MS / 1000)} seconds`,
+        closed: true,
       });
     });
   });

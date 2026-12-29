@@ -6,7 +6,12 @@ export type ApprovalRecord = {
   readonly by: 'console-session' | 'token-only';
 };
 
-/** Where the office keeps the record of who asked for what needs the paired console. It never holds a key or a token. */
+/**
+ * Where the office keeps the record of who asked for what needs the paired console, and of a protection it could not use.
+ * It never holds a key or a token.
+ */
 export abstract class SecurityLog {
   abstract approval(record: ApprovalRecord): void;
+  /** The computer's managed settings refuse a session without tools, so the office's own questions are asked with them. */
+  abstract toollessRefused(): void;
 }

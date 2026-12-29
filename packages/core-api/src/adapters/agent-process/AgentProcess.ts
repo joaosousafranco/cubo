@@ -18,6 +18,13 @@ export type ProcessExit = {
 
 const STDERR_TAIL = 4000;
 
+/**
+ * How long a process asked to stop has to exit before it is killed, and how long the killing is then waited for. Twice
+ * this has to stay under the desktop app's STOP_TIMEOUT_MS (packages/desktop, DesktopShell), after which it kills the
+ * office: a shutdown waits for the agents it ends, and still has its last writes to make.
+ */
+export const AGENT_EXIT_WAIT_MS = 2_000;
+
 type AgentChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
 export class AgentProcess {
@@ -50,6 +57,24 @@ export class AgentProcess {
 
   stop(): void {
     this.child.kill();
+  }
+
+  /** Stops the process and waits for it to exit, killing one that does not; never longer than twice the wait. */
+  async end(): Promise<void> {
+    this.stop();
+    if (await this.exitsInTime()) return;
+    this.child.kill('SIGKILL');
+    await this.exitsInTime();
+  }
+
+  private exitsInTime(): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), AGENT_EXIT_WAIT_MS);
+      void this.exited.then(() => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
   }
 
   /**

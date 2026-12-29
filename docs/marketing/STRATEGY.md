@@ -36,7 +36,7 @@ On track, Behind, Ahead.
 
 | Goal | Status | Why | Next |
 | --- | --- | --- | --- |
-| People find Cubo | On track | Launch post: 753 LinkedIn impressions and 305 video views; Reel 45 views; GitHub unique visitors (14 days) 108, up from 27, with LinkedIn now the top referrer; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
+| People find Cubo | On track | Launch post: 784 LinkedIn impressions and 333 video views; Reel 47 views; series post 1 live 29 Dec; GitHub unique visitors (14 days) 117, up from 27, with LinkedIn now the top referrer; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
 | Visitors try it | Behind | 27 unique GitHub visitors in 14 days, almost unchanged since the launch: the LinkedIn link sits in the first comment and few click it | Put a stronger reason to click in each series post; v0.2.0 release with notes on 12 Jan |
 | A community forms | Started | Seven stars by 27 Dec (four of them in the 21 hours to 26 Dec 08:30, while the launch post kept growing); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
 | The maintainer's reputation grows | On track | 20 engagements and 8 comments on the launch post, 1 follower gained, 2 profile views; replies sent to every commenter | Keep replying; the series puts the maintainer's name on two posts a week |
@@ -312,3 +312,4 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-26 · Stars went from 2 to 6 in a day while the launch post kept growing (632 impressions, 229 video views), with LinkedIn the second referrer after GitHub. The visitors-into-stars worry from yesterday eases; keep the series as planned.
 - 2026-12-27 · Scorecard refreshed: 7 stars, 103 unique visitors in 14 days, LinkedIn overtook GitHub as the top referrer (11 vs 10 uniques). No change to the plan; the series starts on 29 Dec.
 - 2026-12-28 · awesome-claude-code dropped: its rules require a human to file the issue form, and the maintainer chose to skip it. The listing was a bonus, not a channel; ecosystem referrals now rest on the ACP clients directory. No more reminders.
+- 2026-12-29 · Series post 1 went out at 18:15 instead of 09:00 (the morning run was interrupted). Kept the day rather than shifting the whole series; compare its first-48h numbers with later 09:00 posts before reading anything into timing.

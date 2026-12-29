@@ -116,7 +116,8 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     id: 'setup',
     icon: Settings,
     topics: [
-      { id: 'harness', steps: 4, tips: 1 },
+      { id: 'harness', steps: 4, tips: 2 },
+      { id: 'officeQuestions', steps: 2, tips: 3 },
       { id: 'usage', steps: 2, tips: 1 },
       { id: 'themeLanguage', steps: 2, tips: 1 },
       { id: 'eventSources', steps: 8, tips: 6 },
@@ -128,7 +129,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     icon: Wrench,
     topics: [
       { id: 'waiting', steps: 2, tips: 1 },
-      { id: 'signIn', steps: 2, tips: 1 },
+      { id: 'signIn', steps: 2, tips: 2 },
       { id: 'restart', steps: 2, tips: 1 },
       { id: 'newLink', steps: 2, tips: 3 },
       { id: 'approvals', steps: 2, tips: 2 },

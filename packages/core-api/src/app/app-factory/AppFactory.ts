@@ -116,8 +116,10 @@ export class AppFactory {
 
   private async shutDown(app: INestApplication): Promise<void> {
     this.runtime.say('Stopping Cubo…');
+    const office = app.get(OfficeLifecycle);
+    await office.interrupt();
     await app.close();
-    await app.get(OfficeLifecycle).stop();
+    await office.stop();
     this.runtime.exit(0);
   }
 }

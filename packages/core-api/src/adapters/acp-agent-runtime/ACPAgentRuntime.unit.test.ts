@@ -1,10 +1,19 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentActivity } from '@cubo/contract/kernel/AgentActivity';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aHarness } from '../../../test/builders';
+import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { AgentRequestFailure } from '../../domain/models/AgentRequestFailure';
 import { AgentTurnFailure } from '../../domain/models/AgentTurnFailure';
 import { BUILT_IN_SKILLS } from '../../domain/models/BuiltInSkills';
@@ -17,14 +26,23 @@ import { SkillFiles } from '../../domain/models/SkillFiles';
 import type { AgentPermissionRequest, PermissionRequest } from '../../domain/models/Task';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
 import { TerminalNotFoundFailure } from '../../domain/models/TerminalNotFoundFailure';
+import { ToollessRefusedFailure } from '../../domain/models/ToollessRefusedFailure';
 import type { AgentTerminals, SessionRequest } from '../../domain/ports/AgentRuntime';
+import type { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { ACPConnector } from '../acp-connector/ACPConnector';
 import { ACPErrors } from '../acp-errors/ACPErrors';
 import { ACPToolServers, type ToolShim } from '../acp-tool-servers/ACPToolServers';
 import { ACPTranslation } from '../acp-translation/ACPTranslation';
+import { AGENT_EXIT_WAIT_MS, AgentProcess } from '../agent-process/AgentProcess';
 import type { McpShimLocator } from '../mcp-shim-locator/McpShimLocator';
 import { NodeRuntime } from '../node-runtime/NodeRuntime';
-import { ACPAgentRuntime, REPLACED_INSTRUCTIONS_HEADER } from './ACPAgentRuntime';
+import { NodeScratchSpace } from '../node-scratch-space/NodeScratchSpace';
+import {
+  ACPAgentRuntime,
+  CHECK_TIMEOUT_MS,
+  REPLACED_INSTRUCTIONS_HEADER,
+  STATUS_TIMEOUT_MS,
+} from './ACPAgentRuntime';
 import { LaunchResolver } from './LaunchResolver';
 
 const FIXTURE = join(__dirname, '../../../test/fixtures/fake-acp-agent.mts');
@@ -69,15 +87,44 @@ function request(
 
 const runtimes: ACPAgentRuntime[] = [];
 
+/** The office's data folder, under which a check or a terminal sign-in has its scratch folder. */
+let office: string;
+
+beforeEach(() => {
+  office = realpathSync(mkdtempSync(join(tmpdir(), 'cubo-acp-office-')));
+});
+
 /** A runtime with a terminal sign-in that gives up soon. */
 class ImpatientRuntime extends ACPAgentRuntime {
   protected override readonly loginTimeoutMs = 300;
+}
+
+function officeScratch(): NodeScratchSpace {
+  return new NodeScratchSpace(
+    mock<OfficeDataFolder>({ globalPath: (...segments: string[]) => join(office, ...segments) }),
+  );
+}
+
+/** Whether a process with this id is still there. */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Waits, without the clock, for what a real process does. */
+async function until(happened: () => boolean): Promise<void> {
+  while (!happened()) await new Promise((resolve) => setImmediate(resolve));
 }
 
 function newRuntime(
   shim?: ToolShim,
   Runtime: typeof ACPAgentRuntime = ACPAgentRuntime,
   launches: LaunchResolver = new LaunchResolver(new NodeRuntime()),
+  scratch: ScratchSpace = officeScratch(),
 ): ACPAgentRuntime {
   const errors = new ACPErrors();
   const translation = new ACPTranslation();
@@ -87,6 +134,7 @@ function newRuntime(
     new ACPToolServers(mock<McpShimLocator>({ shim: () => shim })),
     translation,
     errors,
+    scratch,
   );
   runtimes.push(runtime);
   return runtime;
@@ -112,6 +160,7 @@ function messages(recorder: Recorder): string[] {
 
 afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((runtime) => runtime.shutdown()));
+  rmSync(office, { recursive: true, force: true });
 });
 
 describe('ACPAgentRuntime', () => {
@@ -1268,30 +1317,46 @@ describe('ACPAgentRuntime', () => {
       resolve: () => ({ command: process.execPath, args: [FIXTURE], env: {} }),
     });
 
-    it.each<[string, Harness, boolean | undefined, object | null]>([
+    const own = { settingSources: ['user'] };
+
+    it.each<[string, Harness, Pick<SessionRequest, 'toolless' | 'ownSettingsOnly'>, object | null]>(
       [
-        'turns off the bundled adapter’s built-in tools, other MCP servers and hooks',
-        bundled,
-        true,
-        {
-          claudeCode: {
-            options: {
-              tools: [],
-              strictMcpConfig: true,
-              settings: { disableAllHooks: true },
-              persistSession: false,
+        [
+          'turns off the bundled adapter’s built-in tools, other MCP servers and hooks, and reads no project settings',
+          bundled,
+          { toolless: true },
+          {
+            claudeCode: {
+              options: {
+                ...own,
+                tools: [],
+                strictMcpConfig: true,
+                settings: { disableAllHooks: true },
+                persistSession: false,
+              },
             },
           },
-        },
+        ],
+        [
+          'asks it for the person’s own settings alone, with tools, when only that is asked',
+          bundled,
+          { ownSettingsOnly: true },
+          { claudeCode: { options: own } },
+        ],
+        ['sends the bundled adapter nothing for any other session', bundled, {}, null],
+        [
+          'sends another harness nothing, as it knows no such options',
+          fakeHarness(),
+          { toolless: true, ownSettingsOnly: true },
+          null,
+        ],
       ],
-      ['sends the bundled adapter nothing for a session with tools', bundled, undefined, null],
-      ['sends another harness nothing, as it knows no such options', fakeHarness(), true, null],
-    ])('%s', async (_case, harness, toolless, meta) => {
+    )('%s', async (_case, harness, asked, meta) => {
       // Arrange
       const { session, recorder } = await opened(
         newRuntime(undefined, ACPAgentRuntime, launches),
         harness,
-        toolless ? { toolless: true } : {},
+        asked,
       );
 
       // Act
@@ -1299,6 +1364,619 @@ describe('ACPAgentRuntime', () => {
 
       // Assert
       expect(JSON.parse(messages(recorder)[0]!)).toEqual(meta);
+    });
+  });
+
+  describe('a session without tools on a computer whose managed settings refuse it', () => {
+    const bundled = fakeHarness({ FAKE_ACP_MANAGED_MCP: '1' });
+    const launches = Object.assign(new LaunchResolver(new NodeRuntime()), {
+      resolve: () => ({
+        command: process.execPath,
+        args: [FIXTURE],
+        env: { FAKE_ACP_MANAGED_MCP: '1' },
+      }),
+    });
+    const harness: Harness = { ...bundled, launch: { kind: 'bundled', entry: 'claude-agent-acp' } };
+
+    it('says the managed settings refused it', async () => {
+      // Arrange
+      const runtime = newRuntime(undefined, ACPAgentRuntime, launches);
+      const { sessionRequest } = request(harness);
+
+      // Act
+      const [, failure] = await runtime.openSession({ ...sessionRequest, toolless: true });
+
+      // Assert
+      expect(failure).toEqual(new ToollessRefusedFailure('harness-1'));
+    });
+
+    it('opens a session with tools and the person’s own settings alone there', async () => {
+      // Arrange
+      const runtime = newRuntime(undefined, ACPAgentRuntime, launches);
+
+      // Act
+      const [session] = await runtime.openSession({
+        ...request(harness).sessionRequest,
+        ownSettingsOnly: true,
+      });
+
+      // Assert
+      expect(session).toBeDefined();
+    });
+
+    it('opens a session with tools there', async () => {
+      // Arrange
+      const runtime = newRuntime(undefined, ACPAgentRuntime, launches);
+
+      // Act
+      const [session] = await runtime.openSession(request(harness).sessionRequest);
+
+      // Assert
+      expect(session).toBeDefined();
+    });
+
+    it.each([
+      ['its managed settings refusal', { FAKE_ACP_MANAGED_MCP: 'always' }, undefined],
+      [
+        'a settings error whose key is named as the refusal',
+        {
+          FAKE_ACP_SETTINGS_ERROR:
+            'You cannot use --strict-mcp-config when an enterprise MCP config is present',
+        },
+        true,
+      ],
+    ])('reports %s as the harness being unavailable', async (_case, env, toolless) => {
+      // Arrange
+      const answering = Object.assign(new LaunchResolver(new NodeRuntime()), {
+        resolve: () => ({ command: process.execPath, args: [FIXTURE], env }),
+      });
+      const runtime = newRuntime(undefined, ACPAgentRuntime, answering);
+      const { sessionRequest } = request(harness);
+
+      // Act
+      const [, failure] = await runtime.openSession({
+        ...sessionRequest,
+        ...(toolless ? { toolless } : {}),
+      });
+
+      // Assert
+      // A refusal of a session without tools is a kind of unavailability, so the name tells them apart.
+      expect(failure?.name).toBe('HarnessUnavailableFailure');
+    });
+
+    it('reports any other refusal of a session without tools as the harness being unavailable', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      const { sessionRequest } = request(fakeHarness({ FAKE_ACP_NEW_FAILS: '1' }));
+
+      // Act
+      const [, failure] = await runtime.openSession({ ...sessionRequest, toolless: true });
+
+      // Assert
+      expect(failure).toEqual(
+        new HarnessUnavailableFailure('harness-1', 'Internal error: No sessions today'),
+      );
+    });
+  });
+
+  describe('the folder a check or a terminal sign-in runs in', () => {
+    type Logged = {
+      readonly event: 'login' | 'session';
+      readonly folder: string;
+      readonly entries: readonly string[];
+      readonly permissions: number;
+      readonly meta: unknown;
+    };
+
+    let logs: string;
+
+    beforeEach(() => {
+      logs = mkdtempSync(join(tmpdir(), 'cubo-acp-logs-'));
+    });
+
+    afterEach(() => {
+      rmSync(logs, { recursive: true, force: true });
+    });
+
+    const scratch = () => join(office, 'scratch');
+
+    const logging = (env: Record<string, string> = {}) =>
+      fakeHarness({ FAKE_ACP_FOLDER_LOG: join(logs, 'folders.jsonl'), ...env });
+
+    const logged = (): Logged[] =>
+      readFileSync(join(logs, 'folders.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+
+    /** Windows has no such permissions: there the folder has those of the office's data folder. */
+    const onlyThisUser = process.platform === 'win32' ? expect.any(Number) : 0o700;
+
+    const privateFolder = () => ({
+      folder: expect.stringContaining(join(scratch(), 'harness-')),
+      entries: [],
+      permissions: onlyThisUser,
+    });
+
+    it('opens a check’s session in a new, empty scratch folder of the office that only this user can read', async () => {
+      // Arrange
+      const runtime = newRuntime();
+
+      // Act
+      await runtime.probe(logging());
+      await runtime.probe(logging());
+
+      // Assert
+      const [first, second] = logged();
+      expect(first).toEqual({
+        event: 'session',
+        meta: null,
+        projectSettings: '1',
+        ...privateFolder(),
+      });
+      expect(second?.folder).not.toBe(first?.folder);
+    });
+
+    it.each<[string, Record<string, string>]>([
+      ['a check', {}],
+      ['a check of a harness that needs a sign-in', { FAKE_ACP_AUTH: 'required' }],
+      ['a check whose session fails', { FAKE_ACP_NEW_FAILS: '1' }],
+      ['a check whose agent cannot start', { FAKE_ACP_CRASH_ON_START: '1' }],
+    ])('removes the folder of %s', async (_case, env) => {
+      // Act
+      await newRuntime().probe(logging(env));
+
+      // Assert
+      expect(readdirSync(scratch())).toEqual([]);
+    });
+
+    it('asks the bundled adapter for the person’s own settings alone, keeping no record of the session', async () => {
+      // Arrange
+      const launches = mock<LaunchResolver>({
+        resolve: () => ({
+          command: process.execPath,
+          args: [FIXTURE],
+          env: { FAKE_ACP_FOLDER_LOG: join(logs, 'folders.jsonl') },
+        }),
+      });
+      const harness = aHarness({ launch: { kind: 'bundled', entry: 'claude-agent-acp' } });
+
+      // Act
+      await newRuntime(undefined, ACPAgentRuntime, launches).probe(harness);
+
+      // Assert
+      expect(logged()[0]?.meta).toEqual({
+        claudeCode: { options: { settingSources: ['user'], persistSession: false } },
+      });
+    });
+
+    it.each<[string, string, Record<string, string>]>([
+      ['a terminal sign-in', 'fake-login', {}],
+      ['a failed terminal sign-in', 'fake-login', { FAKE_ACP_LOGIN_FAILS: '1' }],
+    ])('runs %s in a private folder and removes it', async (_case, method, env) => {
+      // Act
+      await newRuntime().authenticate(logging(env), method);
+
+      // Assert
+      expect(logged()).toEqual([
+        { event: 'login', meta: null, projectSettings: '1', ...privateFolder() },
+      ]);
+      expect(readdirSync(scratch())).toEqual([]);
+    });
+
+    it('removes the folder of a terminal sign-in that is given up', async () => {
+      // Act
+      await newRuntime(undefined, ImpatientRuntime).authenticate(logging(), 'fake-bare-login');
+
+      // Assert
+      expect(readdirSync(scratch())).toEqual([]);
+    });
+
+    it('fails a check and a terminal sign-in when no private folder can be made', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      writeFileSync(scratch(), 'a file where the scratch folders go');
+
+      // Act
+      const [, probe] = await runtime.probe(logging());
+      const [, login] = await runtime.authenticate(logging(), 'fake-login');
+
+      // Assert
+      const failure = new HarnessUnavailableFailure(
+        'harness-1',
+        expect.stringContaining('No private folder could be made to run it in: Error: EEXIST'),
+      );
+      expect([probe, login]).toEqual([failure, failure]);
+      expect(existsSync(join(logs, 'folders.jsonl'))).toBe(false);
+    });
+  });
+
+  describe('a check of an agent that says nobody is signed in, and opens a session all the same', () => {
+    const accounts = { FAKE_ACP_ACCOUNTS: '1', FAKE_ACP_COMMANDS: '1' };
+
+    it('says it needs a sign-in', async () => {
+      // Act
+      const [probe] = await newRuntime().probe(
+        fakeHarness({ ...accounts, FAKE_ACP_STATUS: 'unauthenticated' }),
+      );
+
+      // Assert
+      expect({ needsSignIn: probe?.needsSignIn, models: probe?.models.length }).toEqual({
+        needsSignIn: true,
+        models: 2,
+      });
+    });
+
+    it.each([
+      ['that is signed in', { ...accounts, FAKE_ACP_STATUS: 'authenticated' }],
+      ['that cannot tell', { ...accounts, FAKE_ACP_STATUS: 'unknown' }],
+      ['whose status fails', { ...accounts, FAKE_ACP_STATUS_FAILS: '1' }],
+      [
+        'that does not advertise a status',
+        { FAKE_ACP_STATUS: 'unauthenticated', FAKE_ACP_COMMANDS: '1' },
+      ],
+    ])('does not say so of an agent %s', async (_, env) => {
+      // Act
+      const [probe] = await newRuntime().probe(fakeHarness(env));
+
+      // Assert
+      expect(probe?.needsSignIn).toBe(false);
+    });
+  });
+
+  describe('a check or a sign-in that has to be ended', () => {
+    let pidFile: string;
+    /** Whether the agent was still running as each scratch folder was removed. */
+    let runningAtRemoval: boolean[];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      pidFile = join(office, 'agent.pid');
+      runningAtRemoval = [];
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const agent = (env: Record<string, string>) =>
+      fakeHarness({ FAKE_ACP_PID_FILE: pidFile, ...env });
+
+    const agentPid = () => Number(readFileSync(pidFile, 'utf8'));
+
+    const started = () => until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '');
+
+    function watched(): ACPAgentRuntime {
+      const real = officeScratch();
+      return newRuntime(undefined, ACPAgentRuntime, undefined, {
+        create: (kind) => real.create(kind),
+        clear: () => real.clear(),
+        remove: (path) => {
+          runningAtRemoval.push(isRunning(agentPid()));
+          return real.remove(path);
+        },
+      });
+    }
+
+    const folders = () => readdirSync(join(office, 'scratch'));
+
+    const tooLong = new HarnessUnavailableFailure(
+      'harness-1',
+      expect.stringContaining('did not answer within 3 minutes'),
+    );
+    const closing = new HarnessUnavailableFailure('harness-1', 'The office is shutting down.');
+
+    it('gives up on an agent that never answers, once the time for a check is up', async () => {
+      // Arrange
+      const check = watched().probe(agent({ FAKE_ACP_SILENT: '1' }));
+      let ended = false;
+      void check.then(() => {
+        ended = true;
+      });
+      await started();
+      await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1);
+      const early = { ended, running: isRunning(agentPid()), folders: folders().length };
+
+      // Act
+      await vi.advanceTimersByTimeAsync(1);
+      const [, failure] = await check;
+
+      // Assert
+      expect({ early, failure, running: isRunning(agentPid()), folders: folders() }).toEqual({
+        early: { ended: false, running: true, folders: 1 },
+        failure: tooLong,
+        running: false,
+        folders: [],
+      });
+    });
+
+    it('gives up on an agent that never opens the session', async () => {
+      // Arrange
+      const hold = join(office, 'hold');
+      const check = watched().probe(agent({ FAKE_ACP_NEW_HOLD_FILE: hold }));
+      await until(() => existsSync(`${hold}.asked`));
+
+      // Act
+      await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+      const [, failure] = await check;
+
+      // Assert
+      expect({ failure, running: isRunning(agentPid()), folders: folders() }).toEqual({
+        failure: tooLong,
+        running: false,
+        folders: [],
+      });
+    });
+
+    it('kills an agent that does not stop when asked, and only then removes its folder', async () => {
+      // Arrange
+      const ending = vi.spyOn(AgentProcess.prototype, 'end');
+      const check = watched().probe(agent({ FAKE_ACP_IGNORE_TERM: '1', FAKE_ACP_COMMANDS: '1' }));
+      await until(() => existsSync(join(office, 'scratch')) && existsSync(pidFile));
+      let ended = false;
+      void check.then(() => {
+        ended = true;
+      });
+      // The check asks the agent to stop as soon as it has its answer, and then waits for it.
+      await until(() => ending.mock.calls.length === 1);
+      await vi.advanceTimersByTimeAsync(AGENT_EXIT_WAIT_MS - 1);
+      const early = { ended, running: isRunning(agentPid()), removals: runningAtRemoval.length };
+
+      // Act
+      await vi.advanceTimersByTimeAsync(1);
+      const [probe] = await check;
+
+      // Assert
+      expect({ early, answered: probe?.agentName, runningAtRemoval }).toEqual({
+        early: { ended: false, running: true, removals: 0 },
+        answered: 'Fake ACP agent',
+        runningAtRemoval: [false],
+      });
+      ending.mockRestore();
+    });
+
+    it('keeps the answer of an agent that gives it just in time and is slow to exit', async () => {
+      // Arrange
+      const ending = vi.spyOn(AgentProcess.prototype, 'end');
+      const hold = join(office, 'hold');
+      const check = watched().probe(
+        agent({
+          FAKE_ACP_IGNORE_TERM: '1',
+          FAKE_ACP_COMMANDS: '1',
+          FAKE_ACP_NEW_HOLD_FILE: hold,
+        }),
+      );
+      await until(() => existsSync(`${hold}.asked`));
+      await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1);
+      writeFileSync(hold, '');
+      await until(() => ending.mock.calls.length === 1);
+
+      // Act
+      await vi.advanceTimersByTimeAsync(AGENT_EXIT_WAIT_MS);
+      const [probe, failure] = await check;
+
+      // Assert
+      expect({ failure, answered: probe?.agentName }).toEqual({
+        failure: undefined,
+        answered: 'Fake ACP agent',
+      });
+      ending.mockRestore();
+    });
+
+    it('stops waiting for a sign-in status that never comes, and keeps what else it found', async () => {
+      // Arrange
+      const asked = join(office, 'status.asked');
+      const check = watched().probe(
+        agent({
+          FAKE_ACP_ACCOUNTS: '1',
+          FAKE_ACP_COMMANDS: '1',
+          FAKE_ACP_STATUS_SILENT_FILE: asked,
+        }),
+      );
+      let ended = false;
+      void check.then(() => {
+        ended = true;
+      });
+      await until(() => existsSync(asked));
+      await vi.advanceTimersByTimeAsync(STATUS_TIMEOUT_MS - 1);
+      const early = ended;
+
+      // Act
+      await vi.advanceTimersByTimeAsync(1);
+      const [probe] = await check;
+
+      // Assert
+      expect({ early, needsSignIn: probe?.needsSignIn, models: probe?.models.length }).toEqual({
+        early: false,
+        needsSignIn: false,
+        models: 2,
+      });
+    });
+
+    it('stops a running check when the office shuts down, and starts no other', async () => {
+      // Arrange
+      const runtime = watched();
+      const check = runtime.probe(agent({ FAKE_ACP_SILENT: '1' }));
+      await started();
+      const pid = agentPid();
+
+      // Act
+      await runtime.shutdown();
+      const stopped = { running: isRunning(pid), folders: folders() };
+      const [, failure] = await check;
+      const [, later] = await runtime.probe(agent({}));
+
+      // Assert
+      expect({ stopped, failure, later, pid: agentPid() }).toEqual({
+        stopped: { running: false, folders: [] },
+        failure: closing,
+        later: closing,
+        pid,
+      });
+    });
+
+    it('starts no agent for a check the office shut down on before it began', async () => {
+      // Arrange
+      const starting = vi.spyOn(AgentProcess, 'start');
+      const runtime = newRuntime();
+      const check = runtime.probe(agent({ FAKE_ACP_SILENT: '1' }));
+
+      // Act
+      await runtime.stopChecks();
+      const [, failure] = await check;
+
+      // Assert
+      expect({ failure, started: starting.mock.calls.length, folders: folders() }).toEqual({
+        failure: closing,
+        started: 0,
+        folders: [],
+      });
+      starting.mockRestore();
+    });
+
+    it('ends a terminal sign-in the office shut down on as it was starting', async () => {
+      // Arrange
+      const real = officeScratch();
+      const runtime: ACPAgentRuntime = newRuntime(undefined, ACPAgentRuntime, undefined, {
+        create: (kind) => {
+          void runtime.stopChecks();
+          return real.create(kind);
+        },
+        clear: () => real.clear(),
+        remove: (path) => real.remove(path),
+      });
+
+      // Act
+      const [, failure] = await runtime.authenticate(
+        fakeHarness({ FAKE_ACP_LOGIN_HANGS: '1' }),
+        'fake-login',
+      );
+
+      // Assert
+      expect({ failure, folders: folders() }).toEqual({
+        failure: new HarnessAuthenticationFailure('harness-1', 'The office is shutting down.'),
+        folders: [],
+      });
+    });
+
+    it('stops a running terminal sign-in when the office shuts down', async () => {
+      // Arrange
+      const log = join(office, 'folders.log');
+      const runtime = newRuntime();
+      const signIn = runtime.authenticate(
+        fakeHarness({ FAKE_ACP_LOGIN_HANGS: '1', FAKE_ACP_FOLDER_LOG: log }),
+        'fake-login',
+      );
+      await until(() => existsSync(log));
+
+      // Act
+      await runtime.stopChecks();
+      const [, failure] = await signIn;
+
+      // Assert
+      expect({ failure, folders: folders() }).toEqual({
+        failure: new HarnessAuthenticationFailure('harness-1', 'The office is shutting down.'),
+        folders: [],
+      });
+    });
+  });
+
+  describe('what a harness is told to read for a check or a sign-in', () => {
+    let log: string;
+
+    beforeEach(() => {
+      log = join(office, 'folders.log');
+    });
+
+    const told = () =>
+      readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).projectSettings ?? 'all');
+
+    /** A harness declared with this command; what runs in its place is the fake agent. */
+    function declared(command: string, args: string[] = ['acp'], env: Record<string, string> = {}) {
+      const harness = aHarness({
+        launch: { kind: 'command', command, args },
+        env: { FAKE_ACP_FOLDER_LOG: log, ...env },
+      });
+      const launches = mock<LaunchResolver>({
+        resolve: () => ({ command: process.execPath, args: [FIXTURE], env: harness.env }),
+      });
+      return { harness, runtime: newRuntime(undefined, ACPAgentRuntime, launches) };
+    }
+
+    it.each([
+      ['opencode', ['acp']],
+      ['/home/ada/.opencode/bin/opencode', ['acp']],
+      ['C:\\tools\\opencode.cmd', ['acp']],
+      ['npx', ['-y', 'opencode-ai@1.2.10', 'acp']],
+      ['sh', ['-c', 'exec opencode acp']],
+      ['my-opencode-wrapper', []],
+    ])(
+      'leaves project settings unread for a check and a sign-in of %s %j',
+      async (command, args) => {
+        // Arrange
+        const { harness, runtime } = declared(command, args);
+
+        // Act
+        const [probe] = await runtime.probe(harness);
+        await runtime.authenticate(harness, 'fake-login');
+
+        // Assert
+        expect({ agent: probe?.agentName, told: told() }).toEqual({
+          agent: 'Fake ACP agent',
+          told: ['1', '1'],
+        });
+      },
+    );
+
+    it('leaves a task’s session of the same harness reading them', async () => {
+      // Arrange
+      const { harness, runtime } = declared('opencode');
+
+      // Act
+      await opened(runtime, harness);
+
+      // Assert
+      expect(told()).toEqual(['all']);
+    });
+
+    it.each<[string, string, (runtime: ACPAgentRuntime, harness: Harness) => Promise<unknown>]>([
+      [
+        'a sign-in through the agent',
+        'authenticate',
+        (runtime, harness) => runtime.authenticate(harness, 'fake-token'),
+      ],
+      ['the sign-in status', 'status', (runtime, harness) => runtime.signInStatus(harness)],
+      ['a sign-out', 'logout', (runtime, harness) => runtime.signOut(harness)],
+    ])('leaves project settings unread for %s', async (_case, event, ask) => {
+      // Arrange
+      const { harness, runtime } = declared('opencode', ['acp'], { FAKE_ACP_ACCOUNTS: '1' });
+
+      // Act
+      await ask(runtime, harness);
+
+      // Assert
+      expect(JSON.parse(readFileSync(log, 'utf8'))).toEqual({ event, projectSettings: '1' });
+    });
+
+    it('tells a bundled adapter nothing of the kind', async () => {
+      // Arrange
+      const launches = mock<LaunchResolver>({
+        resolve: () => ({
+          command: process.execPath,
+          args: [FIXTURE],
+          env: { FAKE_ACP_FOLDER_LOG: log },
+        }),
+      });
+      const harness = aHarness({ launch: { kind: 'bundled', entry: 'claude-agent-acp' } });
+
+      // Act
+      await newRuntime(undefined, ACPAgentRuntime, launches).probe(harness);
+
+      // Assert
+      expect(told()).toEqual(['all']);
     });
   });
 
@@ -1402,7 +2080,7 @@ describe('ACPAgentRuntime', () => {
       const [, failure] = await runtime.authenticate(fakeHarness(), 'fake-bare-login');
 
       expect(failure).toEqual(
-        new HarnessAuthenticationFailure('harness-1', 'The agent stopped (exit code null).'),
+        new HarnessAuthenticationFailure('harness-1', 'The sign-in was not finished in time.'),
       );
     });
 

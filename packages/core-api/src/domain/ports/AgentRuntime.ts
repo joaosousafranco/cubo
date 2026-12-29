@@ -75,8 +75,16 @@ export type SessionRequest = {
   /** More MCP servers the agent starts itself, such as its test browser. */
   readonly servers?: readonly StdioToolServer[];
   /**
+   * Keeps what the folder holds for the agent from running or instructing it: its settings' hooks, sign-in command and
+   * environment values, its MCP servers and its instruction files. The person's own settings and the computer's managed
+   * settings apply. The harness's adapter may still read the folder's settings for what the session starts with, such as
+   * the model list, the model and the mode. Where the harness can be opened so; elsewhere this changes nothing.
+   */
+  readonly ownSettingsOnly?: true;
+  /**
    * The agent gets no tools of its own, none of the user's MCP servers and no hooks, and its harness keeps no record of
-   * the session, where the harness can be opened so; elsewhere this changes nothing.
+   * the session, where the harness can be opened so; elsewhere this changes nothing. Where the computer's managed settings
+   * refuse it, the session fails to open with a `ToollessRefusedFailure`.
    */
   readonly toolless?: true;
   /** Where the agent's commands run when it asks the office for a terminal; without it, the office has none to give. */
@@ -148,5 +156,7 @@ export abstract class AgentRuntime {
     harness: Harness,
     cwd: string,
   ): Promise<Result<SessionListing, ConnectionFailure>>;
+  /** Stops the harness checks and terminal sign-ins under way, and starts no other. */
+  abstract stopChecks(): Promise<void>;
   abstract shutdown(): Promise<void>;
 }

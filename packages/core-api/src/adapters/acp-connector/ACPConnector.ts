@@ -25,7 +25,11 @@ export class ACPConnector {
     private readonly translation: ACPTranslation,
   ) {}
 
-  async open(launch: LaunchCommand): Promise<Result<ACPConnection, ACPRequestFailure>> {
+  /** Opens a connection; aborting `signal` before the agent answered ends its process and fails. */
+  async open(
+    launch: LaunchCommand,
+    signal?: AbortSignal,
+  ): Promise<Result<ACPConnection, ACPRequestFailure>> {
     const process = AgentProcess.start(launch, homedir());
     const routing = new ACPSessionRouting();
     const connection = acp
@@ -95,12 +99,22 @@ export class ACPConnector {
         }),
       ),
       process.exited.then((exit) => ({ error: new Error(this.errors.describeExit(exit)) })),
+      this.abandoned(signal),
     ]);
     if ('error' in outcome) {
-      process.stop();
+      await process.end();
       return Fail(new ACPRequestFailure(outcome.error));
     }
     return Ok(new ACPConnection(process, connection.agent, outcome.init, routing, this.errors));
+  }
+
+  /** Settles only if the signal aborts. */
+  private abandoned(signal: AbortSignal | undefined): Promise<{ error: Error }> {
+    return new Promise((resolve) => {
+      const give = (): void => resolve({ error: new Error('Given up.') });
+      if (signal?.aborted) give();
+      else signal?.addEventListener('abort', give, { once: true });
+    });
   }
 
   private done(result: Result<void, Failure>): Result<Record<string, never>, Failure> {

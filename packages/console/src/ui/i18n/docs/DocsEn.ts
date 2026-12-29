@@ -454,6 +454,16 @@ export const docsEn = {
           s3: 'Choose {harnesses.probe} to check it and list its models.',
           s4: 'Sign in if it asks.',
           t1: 'You can mix harnesses on one floor.',
+          t2: 'A check gives up after 3 minutes and says why. The first one can take longer than the next ones, while the agent downloads.',
+        },
+        officeQuestions: {
+          q: 'Can the office’s own questions use tools?',
+          a: 'Besides your tasks, the office asks a model short questions of its own, such as who should take a task or what to call it. With Claude Code they get no tools, none of your MCP servers and none of your hooks: the Claude Code hooks you set up do not run for them. For these questions, Claude Code is given your own settings and your organisation’s managed ones, and nothing in the project’s settings runs, though the model list and the model and mode a question starts with may still come from them. So they fail when you sign in only through the project’s settings.',
+          s1: 'Open {nav.settings}.',
+          s2: 'Under {settings.officeHarness}, choose the agent that answers them.',
+          t1: 'With OpenCode and Goose, the office’s own questions follow the agent’s own permission settings, so its tools may run without asking. To avoid that, choose another agent for the office, or a stricter mode in that agent’s own settings.',
+          t2: 'With other agents, the office chooses the mode that asks before using tools or, for Codex, its read-only mode, where there is one, and declines what is asked. Reading files, and what your own settings already allow, can still happen.',
+          t3: 'If your organisation’s managed settings refuse a session without tools, Claude Code is asked the same way as other agents, with your own MCP servers and hooks, never the project’s.',
         },
         usage: {
           q: 'How do I see what my agents use?',
@@ -517,6 +527,7 @@ export const docsEn = {
           s1: 'Open {nav.harnesses} and choose the sign-in the harness offers.',
           s2: 'Finish in the window or terminal that opens.',
           t1: 'Open {profile.open} to see who each harness is signed in as.',
+          t2: 'After a check, a card says {harnesses.needsSignIn} when its agent refuses to work, or says that nobody is signed in. A key or gateway token in the harness’s variables or your own settings counts as a sign-in.',
         },
         restart: {
           q: 'Cubo stopped while agents were working.',

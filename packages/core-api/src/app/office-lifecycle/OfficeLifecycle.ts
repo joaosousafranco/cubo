@@ -21,6 +21,8 @@ import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ScratchSpace } from '../../domain/ports/ScratchSpace';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConsolePairing } from '../../domain/services/console-pairing/ConsolePairing';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
@@ -82,11 +84,14 @@ export class OfficeLifecycle {
     private readonly consoleLinks: ConsoleLinkChannel,
     private readonly origins: ConsoleOrigins,
     private readonly pairing: ConsolePairing,
+    private readonly scratch: ScratchSpace,
   ) {
     this.config = configService.get<OfficeConfig>(OFFICE_CONFIG_TOKEN)!;
   }
 
   async start(): Promise<Result<void, StorageFailure>> {
+    // Before anything may make a folder there.
+    await this.scratch.clear();
     const [, loadFailure] = await this.loading
       .load()
       .catch((error: unknown) => Fail(new StorageFailure(error)));
@@ -144,6 +149,14 @@ export class OfficeLifecycle {
         : []),
       ...(this.consoleLinks.keyboard ? ['Press Enter for a new console link.'] : []),
     ];
+  }
+
+  /**
+   * The first thing on the way out, before the server waits for the requests under way: a harness check can keep one
+   * open for minutes.
+   */
+  interrupt(): Promise<void> {
+    return this.runtime.stopChecks();
   }
 
   async stop(): Promise<void> {

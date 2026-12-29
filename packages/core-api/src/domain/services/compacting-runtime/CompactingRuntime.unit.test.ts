@@ -891,9 +891,11 @@ describe('CompactingRuntime', () => {
         await runtime.signOut(harness),
         await runtime.listSessions(harness, '/work'),
       ];
+      await runtime.stopChecks();
       await runtime.shutdown();
 
       // Assert
+      expect(inner.checksStopped).toBe(true);
       expect({ results, authenticated: inner.authenticated, shutDown: inner.shutDown }).toEqual({
         results: [
           inner.probeResult,

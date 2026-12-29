@@ -37,6 +37,7 @@ import type { PermissionRequest, Task } from '../../models/Task';
 import { UncheckedRequests } from '../../models/UncheckedRequests';
 import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { OfficeSecrets } from '../../ports/OfficeSecrets';
+import type { SecurityLog } from '../../ports/SecurityLog';
 import type { TextDigest } from '../../ports/System';
 import {
   OfficeOracle,
@@ -904,6 +905,7 @@ describe('RuleReviewer', () => {
         new FakeFolders([]),
         new FixedClock(START),
         models.harnessRules,
+        mock<SecurityLog>(),
       );
       const { addRule, check } = await setup({ oracle });
       await addRule(ASK_RULE);
