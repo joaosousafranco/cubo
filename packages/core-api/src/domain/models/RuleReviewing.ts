@@ -151,6 +151,16 @@ export class RuleReviewing {
     return this.holdsAValue([...given, ...changed]);
   }
 
+  /**
+   * Whether a request gives more than which files it is about: a change to show, or something in its input besides paths
+   * and words about the call. One not read in full is taken to.
+   */
+  holdsMoreThanPaths({ input, content, locations, unread, tooLong }: ReviewInput): boolean {
+    if (unread || tooLong) return true;
+    const changes = (content ?? []).some((item) => this.isRecord(item) && this.isDiff(item));
+    return changes || this.saysWhatChanges(input, locations);
+  }
+
   /** A command, under its own key or as the whole input. */
   private namesACommand(input: unknown): boolean {
     if (!this.isRecord(input)) return this.holdsAValue([input]);

@@ -4020,6 +4020,36 @@ describe('PermissionDesk, a request its call’s earlier reports filled in', () 
     expect(decision).toEqual({ outcome: 'selected', optionId: 'no', limit: limit.title });
   });
 
+  it('holds a path limit for a request of no particular kind that says what it writes', async () => {
+    // Arrange
+    const limit = aRule({ limitOn: 'path', text: '.env' });
+    const { permissions } = await watched(
+      { runMode: 'yolo' },
+      {
+        limits: {
+          broken: async (_, request) => models.ruleMatching.brokenLimit([limit], request, '/work'),
+          allowed: async () => undefined,
+        },
+      },
+    );
+
+    // Act
+    const decision = await permissions.ask(
+      'task-1',
+      {
+        id: 'p1',
+        title: 'Permission requested',
+        toolKind: 'other',
+        paths: ['/work/.env'],
+        options: REFUSABLE,
+      },
+      { title: 'Write', input: { path: '/work/.env', content: 'KEY=1' } },
+    );
+
+    // Assert
+    expect(decision).toEqual({ outcome: 'selected', optionId: 'no', limit: limit.title });
+  });
+
   it.each([
     ['may not write', { mayWrite: false }, 'edit' as const],
     ['may not run', { mayRun: false }, 'execute' as const],

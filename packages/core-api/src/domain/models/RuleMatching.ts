@@ -10,7 +10,10 @@ import { CommandReadings } from './CommandReadings';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RequestKinds } from './RequestKinds';
+import type { ReviewInput } from './ReviewInput';
 import { BUILT_IN_RULES, type Rule, type RulePlace } from './Rule';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RuleReviewing } from './RuleReviewing';
 import type { CommandWords, NamedFiles, PermissionRequest, Reported } from './Task';
 
 const MAX_TITLE = 80;
@@ -48,6 +51,7 @@ export class RuleMatching {
     private readonly commandLine: CommandLine,
     private readonly commandReadings: CommandReadings,
     private readonly requestKinds: RequestKinds,
+    private readonly ruleReviewing: RuleReviewing,
   ) {}
 
   isBuiltInRule(ruleId: string): boolean {
@@ -116,19 +120,24 @@ export class RuleMatching {
   /**
    * The limit a request breaks, if any: an edit, delete or move of a path, or a move to one, that matches a path limit
    * (relative to the task's folder when inside it, else to the second one given, or as written), or a command that matches
-   * a command limit. Command limits apply to every request that names its command, whatever its kind.
+   * a command limit. A request of no particular kind is held to path limits too where its full text gives more than which
+   * files. Command limits apply to every request that names its command, whatever its kind.
    */
   brokenLimit(
     rules: readonly Rule[],
     request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail' | 'paths'> &
       CommandWords &
-      Pick<NamedFiles, 'destinations'>,
+      Pick<NamedFiles, 'destinations'> & { readonly reviewInput?: ReviewInput },
     root: string,
     { host, otherRoot }: LimitPlace = {},
   ): Rule | undefined {
     const limits = rules.filter((rule) => rule.kind === 'limit');
     const kind = request.toolKind;
-    if (kind !== undefined && EDIT_KINDS.includes(kind)) {
+    const changing =
+      kind === 'other' &&
+      request.reviewInput !== undefined &&
+      this.ruleReviewing.holdsMoreThanPaths(request.reviewInput);
+    if (changing || (kind !== undefined && EDIT_KINDS.includes(kind))) {
       const paths = [...(request.paths ?? []), ...(request.destinations ?? [])];
       const names = this.namesOf(root, otherRoot, paths, host);
       const edited = limits.find((rule) => {
