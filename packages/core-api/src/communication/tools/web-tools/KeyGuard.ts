@@ -14,6 +14,12 @@ export const HOLD_MS = 5000;
  */
 export const HOLD_STEPS = 20;
 
+/**
+ * Where no step ever runs, as in a frame that runs no script, text is held this long past the hold's time at most, so a
+ * frame that missed its release takes text again.
+ */
+export const UNSTEPPED_MS = 60_000;
+
 /** The name the guard calls to tell the office what became of a key; only the office's world has it. */
 const SAYS = 'cuboSaid';
 
@@ -44,6 +50,7 @@ type Command =
       /** How long each step of the text's hold takes, and how many there are. */
       readonly step: number;
       readonly steps: number;
+      readonly unstepped: number;
       readonly identity?: string;
       readonly page?: true;
       readonly all?: true;
@@ -87,6 +94,7 @@ export class KeyGuard extends PageStartScript {
       deadline,
       step: HOLD_MS / HOLD_STEPS,
       steps: HOLD_STEPS,
+      unstepped: UNSTEPPED_MS,
     } as const;
     const owner = (name: string) =>
       `function () { return globalThis.cuboKnown?.get(this) === ${JSON.stringify(name)}; }`;
@@ -146,7 +154,12 @@ export class KeyGuard extends PageStartScript {
         const { hold } = world;
         if (!event.isTrusted || !hold) return;
         // A key by its own time: one made within the hold is held however late the page gets to it. Text by the steps.
-        if (event.type === 'beforeinput' ? hold.left === 0 : event.timeStamp > hold.until) return;
+        const over =
+          event.type === 'beforeinput'
+            ? hold.left === 0 ||
+              (hold.left === hold.steps && event.timeStamp > hold.until + hold.unstepped)
+            : event.timeStamp > hold.until;
+        if (over) return;
         // A key comes up where its press passed, wherever the press took the focus.
         if (event.type === 'keyup' && hold.pressed) return;
         // Exactly the element: inside an approved dialog is not the dialog.
