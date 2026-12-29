@@ -694,6 +694,29 @@ describe('ChromeFrameHold', () => {
     ).toHaveLength(times);
   });
 
+  it('leaves the frames attached for a hold that begins while it is detaching', async () => {
+    // Arrange: the newer hold begins as the first frame is being let go of.
+    const host = new FakeHost();
+    host.followed = true;
+    host.trees = { main: [{ id: 'page' }], apart: [{ id: 'other-site', parentId: 'page' }] };
+    const [held] = await holding(host).arm();
+    host.reply = ({ method, params }) => {
+      if (method === 'Target.setAutoAttach' && params.autoAttach === false) host.shared = true;
+      return undefined;
+    };
+
+    // Act
+    await held!.release();
+
+    // Assert
+    expect(
+      host
+        .of('Target.setAutoAttach')
+        .filter(({ params }) => params.autoAttach === false)
+        .map(({ sessionId }) => sessionId),
+    ).toEqual(['apart']);
+  });
+
   it('discards the page logs kept so far before it has Chrome tell of them', async () => {
     // Arrange
     const host = new FakeHost();

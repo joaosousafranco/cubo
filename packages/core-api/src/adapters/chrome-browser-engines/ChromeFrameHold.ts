@@ -213,9 +213,11 @@ export class ChromeFrameHold {
 
   /** A followed browser is attached to the frames of other sites no longer than a hold needs. */
   private async detached(): Promise<void> {
-    if (!this.host.followed || this.host.othersHold(this)) return;
+    if (!this.host.followed) return;
     // The frames' own sessions first: the page's ends them.
     for (const sessionId of [...this.host.sessions()].reverse()) {
+      // Asked before each: a hold that began while one was waited for needs the rest, and this one's too.
+      if (this.host.othersHold(this)) return;
       await this.host.send(
         'Target.setAutoAttach',
         { autoAttach: false, waitForDebuggerOnStart: false, flatten: true },
