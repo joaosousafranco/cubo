@@ -2825,6 +2825,24 @@ describe('onPage, what has the focus inside a field read to type in', () => {
       'a',
       false,
     ],
+    [
+      'names no button in an editor',
+      '<div data-xpo-ref="1" contenteditable><button>Delete</button></div>',
+      'button',
+      false,
+    ],
+    [
+      'names no link in an editor',
+      '<div data-xpo-ref="1" contenteditable><a href="/x">Go</a></div>',
+      'a',
+      false,
+    ],
+    [
+      'names no control in a part of an editor that is not edited',
+      '<div data-xpo-ref="1" contenteditable><span contenteditable="false"><input type="checkbox"></span></div>',
+      'input',
+      false,
+    ],
   ])('%s', (_case, html, focusedOn, named) => {
     // Arrange
     show(html);

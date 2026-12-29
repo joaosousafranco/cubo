@@ -590,7 +590,7 @@ export class PageScripts {
     const takesText = (element: Element): boolean =>
       element instanceof HTMLTextAreaElement ||
       (element instanceof HTMLInputElement && FILLED.includes(element.type)) ||
-      element.closest('[contenteditable]:not([contenteditable="false"])') !== null;
+      element.matches('[contenteditable]:not([contenteditable="false"])');
 
     /**
      * Sets a date-like field, and reads back what it took: a text it cannot take leaves it as it was, with nothing

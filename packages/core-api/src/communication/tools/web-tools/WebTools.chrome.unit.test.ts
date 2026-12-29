@@ -2476,6 +2476,54 @@ addEventListener('keydown', (event) => { heard += 1; event.stopImmediatePropagat
       ]);
     });
 
+    it.each<[string, string]>([
+      ['a button', '<button id="x">Delete</button>'],
+      ['a link', '<a id="x" href="#gone" tabindex="0">Delete</a>'],
+      [
+        'a submit button with an address of its own',
+        '<button id="x" formaction="/sent">Buy</button>',
+      ],
+      [
+        'a control in a part that is not edited',
+        '<span contenteditable="false"><input id="x" type="submit" value="Delete"></span>',
+      ],
+    ])(
+      'presses no Enter on %s inside an editor that moved the focus to it',
+      async (_case, inner) => {
+        // Arrange
+        await open(
+          `<form action="/safe"><div id="e" contenteditable aria-label="Note">old${inner}</div></form>${RECORD}
+<script>e.addEventListener('input', () => x.focus()); addEventListener('submit', (event) => { event.preventDefault(); seen('submit'); })</script>`,
+        );
+        const ref = await refOf('Note');
+
+        // Act
+        const typed = await call('web_type', { ref, text: 'hi', append: true, submit: true });
+
+        // Assert
+        expect([typed, await out()]).toEqual([
+          expect.stringMatching(/^ERROR .*Enter was not pressed/),
+          expect.not.stringMatching(/click|submit|keydown/),
+        ]);
+      },
+    );
+
+    it('types into an editor made of paragraphs, and presses Enter there', async () => {
+      // Arrange
+      await open('<div id="e" contenteditable aria-label="Note"><p>old</p></div>');
+      const ref = await refOf('Note');
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'today', submit: true });
+      const [value] = await change('e.textContent')();
+
+      // Assert
+      expect([typed, value]).toEqual([
+        { isError: false, text: expect.stringMatching(/pressed Enter/) },
+        'today',
+      ]);
+    });
+
     /** A frame that runs no script of its own, with a field in it, named as `named` says. */
     const still = (named: string) => `new Promise((done) => {
   const frame = document.createElement('iframe');
