@@ -1,10 +1,11 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
-import type { BrowserFrame, BrowserInput } from '../../domain/models/Browser';
+import type { BrowserFrame, BrowserInput, PageDialog } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
+import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
 import type {
   BrowserEngine,
   BrowserEngines,
@@ -35,6 +36,11 @@ const DEFAULT_WEB_PORTS = [80, 443];
 /** The world the office's own page scripts run in, apart from the page's. */
 const OFFICE_WORLD = 'cubo';
 
+/** The most dialogs kept to tell of: a page that keeps opening them is told of by its latest. */
+const KEPT_DIALOGS = 5;
+
+const DIALOGS = ['alert', 'confirm', 'prompt', 'beforeunload'] as const;
+
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
 /** Every target the browser opens, frames and workers included, is attached and held until it is guarded. */
@@ -48,6 +54,11 @@ class ChromePage implements BrowserPage {
   private looking: Promise<unknown> = Promise.resolve();
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
   private focusHeld = false;
+  /** The dialogs dismissed and not yet told of. */
+  private dismissed: PageDialog[] = [];
+  /** In a followed browser, the dialog open now, and the calls that wait behind it. */
+  private shown: PageDialog | undefined;
+  private readonly behindDialog = new Set<() => void>();
   closing = false;
 
   constructor(
@@ -59,8 +70,51 @@ class ChromePage implements BrowserPage {
     private readonly followed: boolean,
   ) {}
 
+  /**
+   * A dialog holds its page, and the calls made to it, until it is answered: where the office does not answer, a call
+   * fails at once instead. Turning page logs off is sent all the same, to be done when the page goes on.
+   */
   private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
-    return this.cdp.send(method, params, this.sessionId);
+    if (!this.followed) return this.cdp.send(method, params, this.sessionId);
+    const held = Fail(new PageHeldByDialogFailure());
+    if (this.shown && method !== 'Runtime.disable') return Promise.resolve(held);
+    return new Promise((resolve) => {
+      const give = () => resolve(held);
+      if (this.shown) give();
+      else this.behindDialog.add(give);
+      void this.cdp.send(method, params, this.sessionId).then((answer) => {
+        this.behindDialog.delete(give);
+        resolve(answer);
+      });
+    });
+  }
+
+  dialogOpened(params: Fields): void {
+    const type = this.fields.text(params, 'type');
+    const dialog = {
+      kind: DIALOGS.find((kind) => kind === type) ?? 'alert',
+      message: this.fields.text(params, 'message'),
+      dismissed: !this.followed,
+    };
+    if (this.followed) {
+      this.shown = dialog;
+      for (const give of this.behindDialog) give();
+      this.behindDialog.clear();
+      return;
+    }
+    this.dismissed = [...this.dismissed, dialog].slice(-KEPT_DIALOGS);
+    void this.send('Page.handleJavaScriptDialog', { accept: false });
+  }
+
+  dialogClosed(): void {
+    this.shown = undefined;
+  }
+
+  takeDialogs(): readonly PageDialog[] {
+    if (this.followed) return this.shown ? [this.shown] : [];
+    const taken = this.dismissed;
+    this.dismissed = [];
+    return taken;
   }
 
   /** Turns on the page's events. */
@@ -467,6 +521,14 @@ class ChromeEngine implements BrowserEngine {
     }
     if (method === 'Page.screencastFrame') {
       this.pageOn(sessionId)?.framed(params);
+      return;
+    }
+    if (method === 'Page.javascriptDialogOpening') {
+      this.pageOn(sessionId)?.dialogOpened(params);
+      return;
+    }
+    if (method === 'Page.javascriptDialogClosed') {
+      this.pageOn(sessionId)?.dialogClosed();
       return;
     }
     if (method === 'Runtime.executionContextCreated') {

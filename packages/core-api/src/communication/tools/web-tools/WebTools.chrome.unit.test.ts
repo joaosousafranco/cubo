@@ -1310,6 +1310,105 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
     ]);
   });
 
+  it.each<[string, string, string, string]>([
+    ['alert', `alert('Saved')`, 'an alert', 'Saved'],
+    ['confirm', `window.answer = confirm('Delete all?')`, 'a confirm', 'Delete all?'],
+    ['prompt', `window.answer = prompt('Your name?')`, 'a prompt', 'Your name?'],
+  ])('dismisses the %s a click opens, and tells what it said', async (_kind, script, what, said) => {
+    // Arrange
+    await show(`<button onclick="${script}; out.textContent = 'went on: ' + String(window.answer)">Go</button>
+<p id="out"></p>`);
+    const ref = await refOf('Go');
+
+    // Act
+    const clicked = await call('web_click', { ref });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([clicked, out]).toEqual([
+      {
+        isError: false,
+        text: expect.stringMatching(
+          new RegExp(`^Clicked .*\n\nThe page opened ${what} dialog, and Cubo dismissed it\\. .*"${said.replace('?', '\\?')}"$`, 's'),
+        ),
+      },
+      expect.stringMatching(/^went on: (undefined|false|null)$/),
+    ]);
+  });
+
+  it.each<[string, string, object]>([
+    ['web_type', `<input aria-label="Go" oninput="alert('typed')">`, { text: 'a' }],
+    ['web_select', `<select aria-label="Go" onchange="alert('typed')"><option>a</option><option>b</option></select>`, { values: ['b'] }],
+  ])('comes back from %s when the page opens a dialog as it is done', async (name, html, input) => {
+    // Arrange
+    await show(html);
+    const ref = await refOf('Go');
+
+    // Act
+    const reply = await call(name, { ref, ...input });
+
+    // Assert
+    expect(reply).toMatchObject({ isError: false, text: expect.stringContaining('"typed"') });
+  });
+
+  it('dismisses the dialog of a frame from another site', async () => {
+    // Arrange
+    const site = createServer((request, response) =>
+      response
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(
+          request.url === '/frame'
+            ? `<button style="width:200px;height:100px" onclick="alert('from the frame')">In</button>`
+            : `<iframe style="width:300px;height:200px" src="http://127.0.0.1:${(site.address() as { port: number }).port}/frame"></iframe>`,
+        ),
+    );
+    await new Promise<void>((resolve) => site.listen(0, resolve));
+    await call('web_go', { url: `http://localhost:${(site.address() as { port: number }).port}/` });
+    const at = { x: 60, y: 60, button: 'left', clickCount: 1, modifiers: 0, kind: 'mouse' } as const;
+    const id = browsers.list('floor-1')[0]!.id;
+
+    // Act: a click inside the frame, which the tools cannot name.
+    await browsers.input(id, { ...at, type: 'mouseMoved', button: 'none' });
+    await browsers.input(id, { ...at, type: 'mousePressed' });
+    await browsers.input(id, { ...at, type: 'mouseReleased' });
+    const reply = await call('web_read');
+    site.closeAllConnections();
+    await new Promise((resolve) => site.close(resolve));
+
+    // Assert
+    expect(reply).toMatchObject({ text: expect.stringContaining('"from the frame"') });
+  });
+
+  it('stays on a page that asks before it is left, and says so', async () => {
+    // Arrange
+    await show(`<button>Edit</button><script>onbeforeunload = (event) => event.preventDefault()</script>`);
+    const ref = await refOf('Edit');
+    // A page may ask only once a person has acted on it.
+    await call('web_click', { ref });
+
+    // Act
+    const gone = await call('web_go', { url: 'about:blank' });
+    const found = await call('web_find', { text: 'Edit' });
+    await change('onbeforeunload = null')();
+
+    // Assert
+    expect([gone, found]).toEqual([
+      expect.stringContaining('the page was not left'),
+      { isError: false, text: expect.stringContaining('button "Edit"') },
+    ]);
+  });
+
+  it('dismisses what a script the agent runs asks', async () => {
+    // Arrange
+    await show(`<p>Script</p>`);
+
+    // Act
+    const ran = await call('web_eval', { expression: `confirm('Sure?')` });
+
+    // Assert
+    expect(ran).toMatchObject({ isError: false, text: expect.stringMatching(/^false\n\n.*"Sure\?"$/s) });
+  });
+
   it('pictures the page', async () => {
     // Act
     const picture = await call('web_screenshot');

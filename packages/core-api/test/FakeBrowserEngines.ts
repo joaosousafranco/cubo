@@ -1,7 +1,8 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { BrowserFrame, BrowserInput } from '../src/domain/models/Browser';
+import type { BrowserFrame, BrowserInput, PageDialog } from '../src/domain/models/Browser';
 import { BrowserFailure } from '../src/domain/models/BrowserFailure';
+import { PageHeldByDialogFailure } from '../src/domain/models/PageHeldByDialogFailure';
 import type {
   BrowserEngine,
   BrowserEngines,
@@ -18,6 +19,10 @@ export class FakeBrowserPage implements BrowserPage {
   answer: ((expression: string) => unknown) | undefined;
   failing: string | undefined;
   closed = false;
+  /** The dialogs the page has to tell of. */
+  dialogs: PageDialog[] = [];
+  /** A dialog nobody here answers is open: no script runs. */
+  held = false;
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
 
   constructor(
@@ -77,11 +82,16 @@ export class FakeBrowserPage implements BrowserPage {
   private async ran(how: string, expression: string): Promise<Result<unknown, BrowserFailure>> {
     const [, failure] = this.act(`${how} ${expression}`);
     if (failure) return Fail(failure);
+    if (this.held) return Fail(new PageHeldByDialogFailure());
     return Ok(this.answer ? this.answer(expression) : this.evaluated);
   }
 
   async holdFocus() {
     return this.act('holdFocus');
+  }
+
+  takeDialogs(): readonly PageDialog[] {
+    return this.dialogs.splice(0);
   }
 
   async screenshot(): Promise<Result<string, BrowserFailure>> {

@@ -8,6 +8,7 @@ import { listeningOffice } from '../../../test/ListeningOffice';
 import type { BrowserFrame } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
+import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
 import type { BrowserPageEvents } from '../../domain/ports/BrowserEngines';
 import type { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import type { CdpSocket } from '../cdp-connection/CdpConnection';
@@ -178,6 +179,37 @@ describe('ChromeBrowserEngines', () => {
     // Assert
     expect(results).toEqual(Array(2).fill(Fail(new BrowserFailure('No room'))));
     expect(onSession(socket, 'Emulation.setFocusEmulationEnabled')).toHaveLength(2);
+  });
+
+  const dialog = (socket: FakeCdpSocket, type: string, message: string) =>
+    socket.emit('Page.javascriptDialogOpening', { type, message }, 'session-1');
+
+  it('dismisses each dialog a page opens, and tells of the latest of them once', async () => {
+    // Arrange
+    const { socket, page } = await aPage();
+
+    // Act
+    for (const type of ['alert', 'confirm', 'prompt', 'beforeunload', 'other', 'confirm'])
+      dialog(socket, type, `says ${type}`);
+    socket.emit('Page.javascriptDialogClosed', {}, 'session-1');
+    dialog(socket, 'alert', 'elsewhere');
+    socket.emit('Page.javascriptDialogOpening', { type: 'alert' }, 'session-9');
+    socket.emit('Page.javascriptDialogClosed', {}, 'session-9');
+    const told = page.takeDialogs();
+
+    // Assert
+    expect(told.map(({ kind, message, dismissed }) => `${kind} ${message} ${dismissed}`)).toEqual([
+      'prompt says prompt true',
+      'beforeunload says beforeunload true',
+      'alert says other true',
+      'confirm says confirm true',
+      'alert elsewhere true',
+    ]);
+    expect(page.takeDialogs()).toEqual([]);
+    expect(onSession(socket, 'Page.handleJavaScriptDialog')[0]).toEqual({
+      params: { accept: false },
+      sessionId: 'session-1',
+    });
   });
 
   it.each(['Target.createTarget', 'Target.attachToTarget'])(
@@ -1240,6 +1272,40 @@ describe('ChromeBrowserEngines', () => {
         Ok(undefined),
         expect.not.arrayContaining(['Emulation.setFocusEmulationEnabled']),
       ]);
+    });
+
+    it('answers no dialog in a browser it only follows, and fails what waits behind one', async () => {
+      // Arrange: the page's script is never answered, as when a dialog holds it.
+      const socket = new FakeCdpSocket((call) => {
+        if (call.method === 'Runtime.evaluate') return undefined;
+        if (call.method === 'Target.createTarget') return { targetId: 'mine' };
+        return call.method === 'Target.attachToTarget' ? { sessionId: 'session-1' } : {};
+      });
+      const { engine } = await following(socket);
+      const [page] = await engine!.newPage('http://x/');
+      const waiting = page!.evaluate('confirm("Delete?")');
+
+      // Act
+      socket.emit(
+        'Page.javascriptDialogOpening',
+        { type: 'confirm', message: 'Delete?' },
+        'session-1',
+      );
+      const results = [await waiting, await page!.reload(), await page!.inspect('1')];
+      const open = [page!.takeDialogs(), page!.takeDialogs()];
+      socket.emit('Page.javascriptDialogClosed', {}, 'session-1');
+      const after = [page!.takeDialogs(), await page!.reload()];
+
+      // Assert
+      const held = Fail(new PageHeldByDialogFailure());
+      const shown = [{ kind: 'confirm', message: 'Delete?', dismissed: false }];
+      expect([results, open, after]).toEqual([
+        [held, held, held],
+        [shown, shown],
+        [[], Ok(undefined)],
+      ]);
+      expect(socket.methods()).not.toContain('Page.handleJavaScriptDialog');
+      expect(socket.methods().filter((method) => method === 'Runtime.disable')).toHaveLength(1);
     });
 
     it('leaves a browser it only follows unguarded: it is not the office’s to hold back', async () => {

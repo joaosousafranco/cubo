@@ -373,6 +373,22 @@ describe('FloorBrowsers', () => {
     });
   });
 
+  describe('dialogs', () => {
+    it('gives the dialogs of a tab’s page, and none for a tab that is not there', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+      const [tab] = await browsers.start('floor-1', YOU);
+      const dialog = { kind: 'alert' as const, message: 'Hi', dismissed: true };
+      engines.page().dialogs.push(dialog);
+
+      // Act
+      const taken = [browsers.takeDialogs(tab!.id), browsers.takeDialogs('gone')];
+
+      // Assert
+      expect(taken).toEqual([[dialog], []]);
+    });
+  });
+
   describe('following an agent’s Playwright browser', () => {
     const ADA = { kind: 'agent', taskId: 'task-1', name: 'Ada' } as const;
 

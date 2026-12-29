@@ -71,6 +71,15 @@ export type BrowserInput =
     }
   | { readonly kind: 'text'; readonly text: string };
 
+/** A dialog a page opened: alert, confirm, prompt, or the question before a page is left. */
+export type PageDialog = {
+  readonly kind: 'alert' | 'confirm' | 'prompt' | 'beforeunload';
+  /** The page's own words; empty before a page is left. */
+  readonly message: string;
+  /** The office dismissed it; otherwise it is open, left to whoever drives the browser. */
+  readonly dismissed: boolean;
+};
+
 /** Where a new tab goes when no address is given. */
 export const BLANK_PAGE = 'about:blank';
 

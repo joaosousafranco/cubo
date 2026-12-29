@@ -12,6 +12,7 @@ import {
   type BrowserSource,
   type BrowserTab,
   type FrameWatcher,
+  type PageDialog,
   type Unwatch,
 } from '../../models/Browser';
 import type { BrowserFailure } from '../../models/BrowserFailure';
@@ -162,6 +163,11 @@ export class FloorBrowsers {
 
   holdFocus(tabId: string): Promise<Result<void, TabFailure>> {
     return this.onPage(tabId, (page) => page.holdFocus());
+  }
+
+  /** The dialogs of a tab's page to tell of; none once the tab has gone. */
+  takeDialogs(tabId: string): readonly PageDialog[] {
+    return this.open.get(tabId)?.page.takeDialogs() ?? [];
   }
 
   screenshot(tabId: string): Promise<Result<string, TabFailure>> {

@@ -209,6 +209,7 @@ export const docsEn = {
           t4: 'Agents cannot open Cubo’s own console in the browser. To test another Cubo, run it on another port and data folder.',
           t5: 'After you answer, Cubo checks what an agent’s click, typing, choice or key press would act on again, just before it does it and, for a click, while the button is pressed down. If that, or the page address, has changed, you are asked again or the action is not done. When Cubo finds a frame or embedded content over the element, it does not click. A menu or layer that the press itself opens over the button does not make Cubo cancel the press: the agent is told that something came over it. Before pressing Enter after typing, Cubo also asks again when the field or editor does not show the text right after typing, or when what it holds changes before Enter. A date, time, colour or slider field that cannot take the text is left as it was, and the agent is told what it takes.',
           t6: 'The card shows the page and the address Cubo read for a link or a form, never a username or password written in a web address, and says when part of it was not read. What a page’s own code does with a click or a key can’t be known. Scripts an agent runs itself are not checked this way.',
+          t7: 'When a page in the floor’s browser opens a message, a question or a prompt, Cubo dismisses it and tells the agent what it said; a page that asks before you leave it is not left. In an agent’s own test browser or a test run, Cubo answers no dialog.',
         },
       },
     },
