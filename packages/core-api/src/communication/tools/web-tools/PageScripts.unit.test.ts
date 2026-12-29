@@ -1646,6 +1646,22 @@ describe('onPage, what a click on an element really hits', () => {
     expect(answer.unread).toEqual(expect.arrayContaining([expect.any(String)]));
   });
 
+  it('reads a click in a form whose field takes the name of one of the form’s own properties', () => {
+    // Arrange: a browser answers `form.localName` with the field of that name.
+    show('<div data-xpo-ref="1"><form><button>Go</button><input name="localName"></form></div>');
+    const form = document.querySelector('form')!;
+    Object.defineProperty(form, 'localName', { value: form.querySelector('input') });
+    const button = document.querySelector('button')!;
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => button });
+
+    // Act
+    const answer = Object(onPage({ do: 'point', ref: 1 }));
+    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    // Assert
+    expect(answer).toMatchObject({ found: true });
+  });
+
   it('follows the click into the open shadow it lands in', () => {
     // Arrange
     show('<pay-box data-xpo-ref="1"></pay-box>');

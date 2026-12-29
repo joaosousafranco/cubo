@@ -253,6 +253,21 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
     });
   });
 
+  it('clicks in a form that has a field named as one of its own properties', async () => {
+    // Arrange
+    const page = `<title>Named</title><div role="button" aria-label="Card" style="width: 300px">
+<form onsubmit="return false"><p style="height: 300px; margin: 0">Go</p><input name="localName" aria-label="Where">
+</form></div>`;
+    await call('web_go', { url: `data:text/html,${encodeURIComponent(page)}` });
+    const ref = await refOf('Card');
+
+    // Act
+    const clicked = await call('web_click', { ref });
+
+    // Assert
+    expect(clicked).toMatchObject({ text: expect.stringMatching(/^Clicked /) });
+  });
+
   it('clicks what is far below on a page that scrolls smoothly', async () => {
     // Arrange
     const tall = `<title>Tall</title><style>html { scroll-behavior: smooth }</style>

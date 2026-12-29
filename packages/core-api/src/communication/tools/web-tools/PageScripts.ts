@@ -493,9 +493,12 @@ export class PageScripts {
     };
 
     /** Whether an element holds another document, or may hold a shadow that is closed: neither can be read. */
-    const framed = (element: Element): boolean => FRAMES.includes(element.localName);
+    // Read with Element's own getter: a form answers a property's name with its field of that name.
+    const tagOf = (element: Element): string =>
+      String(Reflect.get(Element.prototype, 'localName', element));
+    const framed = (element: Element): boolean => FRAMES.includes(tagOf(element));
     const shadowed = (element: Element): boolean =>
-      element.localName.includes('-') && !element.shadowRoot;
+      tagOf(element).includes('-') && !element.shadowRoot;
 
     /** Focus on an element that cannot have it is focus inside a closed shadow of it. */
     const holdsFocusUnseen = (element: Element): boolean =>
