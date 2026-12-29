@@ -746,6 +746,8 @@ class ChromePage implements BrowserPage {
 class ChromeEngine implements BrowserEngine {
   private readonly pages = new Map<string, ChromePage>();
   private readonly attached = new Map<string, Attached>();
+  /** The followed pages being attached to, which are not among the pages yet. */
+  private readonly showing = new Set<string>();
   private closing = false;
 
   constructor(
@@ -818,8 +820,11 @@ class ChromeEngine implements BrowserEngine {
   /** A page of a followed browser, shown once. */
   private async show(info: Fields): Promise<void> {
     const targetId = this.fields.text(info, 'targetId');
-    if (this.pages.has(targetId)) return;
+    // The browser may name a page twice, listed and as new: the second finds the first still attaching.
+    if (this.pages.has(targetId) || this.showing.has(targetId)) return;
+    this.showing.add(targetId);
     const [page] = await this.attach(targetId);
+    this.showing.delete(targetId);
     if (page)
       this.events.opened(page, undefined, {
         title: this.fields.text(info, 'title'),

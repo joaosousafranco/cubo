@@ -1441,6 +1441,56 @@ describe('ChromeBrowserEngines', () => {
       return { engine, failure, events, socket };
     }
 
+    it('attaches once to a page named again before its attach is answered', async () => {
+      // Arrange: the browser tells of the page as new while the page it listed is being attached to.
+      const socket = new FakeCdpSocket((call) => {
+        if (call.method === 'Target.attachToTarget') return undefined;
+        return call.method === 'Target.getTargets' ? PAGES['Target.getTargets'] : {};
+      });
+      const attaches = () => socket.sent.filter((call) => call.method === 'Target.attachToTarget');
+      const connecting = following(socket);
+      await flush();
+      socket.emit('Target.targetCreated', {
+        targetInfo: { targetId: 'app', type: 'page', url: 'http://localhost:3000/' },
+      });
+      await flush();
+
+      // Act
+      for (const { id } of attaches())
+        socket.raw(JSON.stringify({ id, result: { sessionId: `session-${id}` } }));
+      const { events } = await connecting;
+      await flush();
+
+      // Assert
+      expect([attaches().length, events.heard.opened]).toEqual([
+        1,
+        ['app from ? http://localhost:3000/'],
+      ]);
+    });
+
+    it('attaches to a page again when its first attach failed', async () => {
+      // Arrange
+      let refused = false;
+      const socket = fakeChrome({
+        ...PAGES,
+        'Target.attachToTarget': () => {
+          if (refused) return { sessionId: 'session-1' };
+          refused = true;
+          return { error: 'No' };
+        },
+      });
+      const { events } = await following(socket);
+
+      // Act
+      socket.emit('Target.targetCreated', {
+        targetInfo: { targetId: 'app', type: 'page', url: 'http://localhost:3000/' },
+      });
+      await flush();
+
+      // Assert
+      expect(events.heard.opened).toEqual(['app from ? http://localhost:3000/']);
+    });
+
     it('shows the pages it has and every page it opens, once each', async () => {
       // Arrange
       const { socket, events } = await following();
