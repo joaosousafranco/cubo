@@ -61,7 +61,7 @@ const DIALOG_WORDS = 500;
 /** A click's reads: a form's address is said only when what is clicked sends it. */
 const CLICK = { click: true } as const;
 /** Off the page: the button let go there clicks nothing. */
-const AWAY = { x: -1, y: -1 };
+const AWAY = { x: -100_000, y: -100_000 };
 /** A username and password in an address written among other words, after its scheme: never shown on a card. */
 const LOGIN = /([a-z\d+.-]:\/\/)[^\s/?#\\"]*@/gi;
 /** What runs, or is read as written, and names no host: a card shows it whole. */

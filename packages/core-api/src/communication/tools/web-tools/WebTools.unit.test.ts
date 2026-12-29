@@ -2948,6 +2948,8 @@ describe('WebTools, what a click lands on', () => {
     '- button "Pay" [ref=3] is covered by a frame or embedded content, so a click would go to that and not to it. ' +
       'Nothing was clicked. Take a web_screenshot to see what covers it.',
   );
+  /** Where the button is let go to click nothing. */
+  const OFF = '-100000,-100000';
   const PRESSED_AWAY = (click: string) =>
     refused(
       `The page changed under the pointer as it was pressed, so ${click} was not completed. What the page does on a ` +
@@ -3049,13 +3051,13 @@ describe('WebTools, what a click lands on', () => {
       // Assert
       expect([reply, mouse(page).slice(-3)]).toEqual([
         PRESSED_AWAY('the click'),
-        ['mousePressed 60,40 left', 'mouseMoved -1,-1 left', 'mouseReleased -1,-1 left'],
+        ['mousePressed 60,40 left', `mouseMoved ${OFF} left`, `mouseReleased ${OFF} left`],
       ]);
     },
   );
 
   const PRESSED = ['mousePressed 60,40 left', 'mouseReleased 60,40 left'];
-  const AWAY = ['mousePressed 60,40 left', 'mouseReleased -1,-1 left'];
+  const AWAY = ['mousePressed 60,40 left', `mouseReleased ${OFF} left`];
   const OVERLAID = { ...PAY, unread: ['covered:b'], landed: true };
 
   it('lets go where it pressed, and says so, when something comes over what the press landed on', async () => {
@@ -3394,7 +3396,7 @@ describe('WebTools, what a click lands on', () => {
     ]).toEqual([true, pressed]);
     expect(reply.text).toContain('second click');
     expect(mouse(page).at(-1)).toBe(
-      pressed === 2 ? 'mouseReleased -1,-1 left' : 'mouseReleased 60,40 left',
+      pressed === 2 ? `mouseReleased ${OFF} left` : 'mouseReleased 60,40 left',
     );
   });
 

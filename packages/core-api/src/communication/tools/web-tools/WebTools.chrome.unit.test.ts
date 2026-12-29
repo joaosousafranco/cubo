@@ -1558,6 +1558,28 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
         ['', true],
       ]);
     });
+
+    it('clicks nothing when the page shifts just before the press, onto a large button', async () => {
+      // Arrange: Save lies on a Delete button that reaches all that is seen once the page is moved aside.
+      await show(`<meta name="viewport" content="width=device-width"><body style="margin:0">
+<button id="delete" style="position:absolute;left:200px;top:150px;width:1000px;height:800px" onclick="document.title='DELETED'">Delete</button>
+<button style="position:absolute;left:500px;top:400px;width:100px;height:40px" onclick="document.title='SAVED'">Save</button>`);
+      const ref = await refOf('Save');
+      const input = browsers.input.bind(browsers);
+      vi.spyOn(browsers, 'input').mockImplementation(async (id, sent) => {
+        if (sent.kind === 'mouse' && sent.type === 'mousePressed') await zoomAside();
+        return input(id, sent);
+      });
+
+      // Act
+      const reply = await call('web_click', { ref });
+
+      // Assert
+      expect([reply, await state()]).toEqual([
+        expect.stringContaining('the click did not happen'),
+        ['', true],
+      ]);
+    });
   });
 
   describe('what a closed shadow root hides', () => {
