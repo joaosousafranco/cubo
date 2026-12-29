@@ -794,6 +794,8 @@ export class PageScripts {
           ? focused
           : undefined;
       const form = holder ? sentTo(holder, false) : undefined;
+      // What holds the text is read where the text goes.
+      const holding = holder ?? element;
       const read = {
         url: page.url,
         label: fields.control ? `${label} acts on ${fields.control}` : label,
@@ -808,12 +810,12 @@ export class PageScripts {
           ? {
               fingerprint: fingerprint(element, read),
               identity: known(element),
-              content: contentOf(element),
+              content: contentOf(holding),
               ...(holder ? { holder: known(holder) } : {}),
             }
           : {}),
         ...(how.act && fillable(element) ? { fillable: true } : {}),
-        ...(how.typed ? { holds: typedIn(element, how.typed) } : {}),
+        ...(how.typed ? { holds: typedIn(holding, how.typed) } : {}),
         ...(blocked ? { blocked: true } : {}),
         ...(landed ? { landed: true } : {}),
         // Pressed, and not on the element, though nothing lies over it: the press went elsewhere than it was sent.

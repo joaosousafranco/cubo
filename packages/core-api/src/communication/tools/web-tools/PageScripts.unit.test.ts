@@ -2896,3 +2896,39 @@ describe('onPage, where Enter in a field inside the one read would send', () => 
     expect(read.form).toBe('http://localhost:3000/inner');
   });
 });
+
+describe('onPage, what a field inside the one read holds', () => {
+  const showInner = () => {
+    show('<div data-xpo-ref="1" role="textbox"><input></div>');
+    const inner = document.querySelector('input')!;
+    inner.value = 'first';
+    inner.focus();
+    return inner;
+  };
+
+  it('gives another content once the inner field holds something else', () => {
+    // Arrange
+    const inner = showInner();
+    const before = Object(onPage({ do: 'point', ref: 1, act: true })).content;
+
+    // Act
+    inner.value = 'second';
+    const after = Object(onPage({ do: 'point', ref: 1, act: true })).content;
+
+    // Assert
+    expect(after).not.toBe(before);
+  });
+
+  it('looks for the typed text in the inner field', () => {
+    // Arrange
+    showInner();
+
+    // Act
+    const read = Object(
+      onPage({ do: 'point', ref: 1, act: true, typed: { text: 'first', clear: true } }),
+    );
+
+    // Assert
+    expect(read.holds).toBe(true);
+  });
+});

@@ -1080,6 +1080,29 @@ lines</textarea>`);
     ]);
   });
 
+  it('asks again when a field inside the editor changes while the Enter card is open', async () => {
+    // Arrange
+    await show(`<div role="textbox" aria-label="Note" tabindex="0" onfocus="i.focus()">
+<input id="i" maxlength="3" onkeydown="if (event.key === 'Enter') out.textContent = 'sent'"></div><p id="out"></p>`);
+    const ref = await refOf('Note');
+    refusing = /changed/;
+    // The first card asks to type; the change comes with the next, which asks to press Enter.
+    whileAsked = async () => {
+      whileAsked = change(`i.value = 'zzz'`);
+    };
+
+    // Act
+    const typed = await call('web_type', { ref, text: 'abcdef', submit: true });
+    const [out] = await change('out.textContent')();
+
+    // Assert
+    expect([typed, out, asked.length]).toEqual([
+      expect.stringContaining('Enter was not pressed'),
+      '',
+      3,
+    ]);
+  });
+
   it.each<[string, string, string]>([
     [
       'spaces a card number',
