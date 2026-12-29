@@ -4164,4 +4164,23 @@ describe('WebTools, a key reaches only what was approved', () => {
       [],
     ]);
   });
+
+  it('asks again before Enter when another field inside the one typed in has the focus', async () => {
+    // Arrange
+    let looks = 0;
+    const { call, asked, userTab } = setup();
+    const { page } = await userTab({
+      point: () => ({ ...FIELD, holder: (looks += 1) > 2 ? 'other' : 'inner' }),
+      focus: { found: true, editable: true },
+    });
+
+    // Act
+    await call('web_type', { ref: 3, text: 'shoes', submit: true });
+
+    // Assert
+    expect([
+      asked.at(-1)?.title,
+      page.holds.map(({ top }) => /"identity":"(\w+)"/.exec(top)![1]),
+    ]).toEqual(['Press Enter in browser tab 1 (the page changed)', ['inner', 'other']]);
+  });
 });

@@ -586,6 +586,12 @@ export class PageScripts {
       (element instanceof HTMLInputElement &&
         (FILLED.includes(element.type) || element.type in SET));
 
+    /** Whether text typed where an element has the focus goes into it: a button or a link takes Enter, and no text. */
+    const takesText = (element: Element): boolean =>
+      element instanceof HTMLTextAreaElement ||
+      (element instanceof HTMLInputElement && FILLED.includes(element.type)) ||
+      element.closest('[contenteditable]:not([contenteditable="false"])') !== null;
+
     /**
      * Sets a date-like field, and reads back what it took: a text it cannot take leaves it as it was, with nothing
      * said to the page.
@@ -775,10 +781,21 @@ export class PageScripts {
       const pressed: unknown = how.at && Reflect.get(globalThis, 'cuboPressed');
       const landed = pressed instanceof Element && chainOf(pressed).includes(element);
       const focused = deepFocus();
+      // What has the focus in the element, when that is not the element: text goes there, and Enter with it.
+      const holder =
+        how.act &&
+        focused &&
+        focused !== element &&
+        chainOf(focused).includes(element) &&
+        takesText(focused)
+          ? focused
+          : undefined;
+      const form = holder ? sentTo(holder, false) : undefined;
       const read = {
         url: page.url,
         label: fields.control ? `${label} acts on ${fields.control}` : label,
         ...fields,
+        ...(form === undefined ? {} : { form }),
         ...(unread.length > 0 ? { unread } : {}),
       };
       return {
@@ -789,10 +806,7 @@ export class PageScripts {
               fingerprint: fingerprint(element, read),
               identity: known(element),
               content: contentOf(element),
-              // What has the focus in it, when that is not the element: text goes there.
-              ...(focused && focused !== element && chainOf(focused).includes(element)
-                ? { holder: known(focused) }
-                : {}),
+              ...(holder ? { holder: known(holder) } : {}),
             }
           : {}),
         ...(how.act && fillable(element) ? { fillable: true } : {}),

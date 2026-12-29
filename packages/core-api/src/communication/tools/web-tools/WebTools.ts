@@ -1167,7 +1167,10 @@ export class WebTools extends ToolFamily {
       approved,
       () => this.stillHolding(open, at),
       (on, now) =>
-        on.identity === now.identity && on.content === now.content && this.judge.sameRoute(on, now),
+        on.identity === now.identity &&
+        on.holder === now.holder &&
+        on.content === now.content &&
+        this.judge.sameRoute(on, now),
       (on) => {
         // The card shows the text asked for, which the same field no longer holds as it did.
         if (on.identity === field.identity && on.content !== field.content) said = DIFFERS;

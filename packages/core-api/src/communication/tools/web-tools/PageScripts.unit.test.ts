@@ -2794,6 +2794,37 @@ describe('onPage, what has the focus inside a field read to type in', () => {
       'input',
       false,
     ],
+
+    [
+      'names a text input in it',
+      '<div data-xpo-ref="1" role="textbox"><input></div>',
+      'input',
+      true,
+    ],
+    [
+      'names an editor in it',
+      '<div data-xpo-ref="1" role="textbox"><p contenteditable tabindex="0"></p></div>',
+      'p',
+      true,
+    ],
+    [
+      'names no button in it',
+      '<div data-xpo-ref="1" role="textbox"><button>Delete</button></div>',
+      'button',
+      false,
+    ],
+    [
+      'names no submit input in it',
+      '<div data-xpo-ref="1" role="textbox"><input type="submit"></div>',
+      'input',
+      false,
+    ],
+    [
+      'names no link in it',
+      '<div data-xpo-ref="1" role="textbox"><a href="/x">Go</a></div>',
+      'a',
+      false,
+    ],
   ])('%s', (_case, html, focusedOn, named) => {
     // Arrange
     show(html);
@@ -2805,5 +2836,19 @@ describe('onPage, what has the focus inside a field read to type in', () => {
 
     // Assert
     expect(read.holder).toBe(named ? has : undefined);
+  });
+});
+
+describe('onPage, where Enter in a field inside the one read would send', () => {
+  it('says the address of the form of what has the focus', () => {
+    // Arrange
+    show('<div data-xpo-ref="1" role="textbox"><form action="/inner"><input></form></div>');
+    document.querySelector('input')!.focus();
+
+    // Act
+    const read = Object(onPage({ do: 'point', ref: 1, act: true }));
+
+    // Assert
+    expect(read.form).toBe('http://localhost:3000/inner');
   });
 });
