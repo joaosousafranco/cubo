@@ -28,8 +28,8 @@ export type FrameHost = {
   sessions(): readonly string[];
   /** The unique id of the office's world in a frame, as Chrome last told of it. */
   worldOf(frameId: string): string | undefined;
-  /** Whether another hold of the page is under way, and needs what this one turned on. */
-  othersHold(): boolean;
+  /** Whether a hold of the page other than this one is under way, and needs what this one turned on. */
+  othersHold(hold: ChromeFrameHold): boolean;
 };
 
 type Frame = { readonly id: string; readonly parentId: string; readonly sessionId: string };
@@ -87,23 +87,31 @@ export class ChromeFrameHold {
     const within = new Set<string>();
     const refused = new Map<string, BrowserFailure>();
     let listed: Frame[] = [];
-    const threw = new Set<string>();
     // Listed again after: a frame made meanwhile has the script for new documents, not yet what the main frame does.
-    for (let pass = 0; pass < 2; pass += 1) listed = await this.sweep(held, within, refused, threw);
+    for (let pass = 0; pass < 2; pass += 1) listed = await this.sweep(held, within, refused);
     if (!held.has(this.host.pageId))
       return Fail(
         refused.get(this.host.pageId) ?? new BrowserFailure('The page changed while it was held.'),
       );
-    // One that is gone at the next look needs no hold; one that is still there and takes none then fails it, as does
-    // one first listed then whose script threw.
-    const missed = new Set(listed.filter(({ id }) => !held.has(id)).map(({ id }) => id));
-    if (missed.size > 0) {
-      const now = await this.sweep(held, within, refused, threw);
-      if (now.some(({ id }) => !held.has(id) && (missed.has(id) || threw.has(id))))
-        return Fail(UNHELD);
-    }
+    if (listed.some(({ id }) => !held.has(id)) && (await this.leftUnheld(held, within, listed)))
+      return Fail(UNHELD);
     await this.closed(this.arming);
     return Ok(undefined);
+  }
+
+  /**
+   * Whether a frame that was listed is still there with no hold, once those without one were tried again. One that is
+   * gone needs none.
+   */
+  private async leftUnheld(
+    held: Set<string>,
+    within: Set<string>,
+    listed: readonly Frame[],
+  ): Promise<boolean> {
+    const again = await this.sweep(held, within, new Map());
+    if (again.every(({ id }) => held.has(id))) return false;
+    const seen = new Set([...listed, ...again].map(({ id }) => id));
+    return (await this.frames()).some(({ id }) => !held.has(id) && seen.has(id));
   }
 
   /** Runs its script in each frame that has not taken one, noting those that did; gives the frames there are. */
@@ -111,7 +119,6 @@ export class ChromeFrameHold {
     held: Set<string>,
     within: Set<string>,
     refused: Map<string, BrowserFailure>,
-    threw: Set<string>,
   ): Promise<Frame[]> {
     await Promise.all(this.host.sessions().map((sessionId) => this.opened(sessionId)));
     const listed = await this.frames();
@@ -122,7 +129,6 @@ export class ChromeFrameHold {
     await Promise.all(
       scripted.map(async ([frame, script]) => {
         const [, failure] = await this.run(frame, script, this.arming);
-        if (failure === UNHELD) threw.add(frame.id);
         if (failure) refused.set(frame.id, failure);
         else held.add(frame.id);
       }),
@@ -150,7 +156,7 @@ export class ChromeFrameHold {
 
   /** A followed browser is attached to the frames of other sites no longer than a hold needs. */
   private async detached(): Promise<void> {
-    if (!this.host.followed || this.host.othersHold()) return;
+    if (!this.host.followed || this.host.othersHold(this)) return;
     // The frames' own sessions first: the page's ends them.
     for (const sessionId of [...this.host.sessions()].reverse()) {
       await this.host.send(

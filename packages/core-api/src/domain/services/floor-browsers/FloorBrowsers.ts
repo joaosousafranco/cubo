@@ -196,6 +196,13 @@ export class FloorBrowsers {
     return this.onPage(tabId, (page) => page.inspect(expression));
   }
 
+  framedAddress(
+    tabId: string,
+    expression: string,
+  ): Promise<Result<string | undefined, TabFailure>> {
+    return this.onPage(tabId, (page) => page.framedAddress(expression));
+  }
+
   holdFocus(tabId: string): Promise<Result<void, TabFailure>> {
     return this.onPage(tabId, (page) => page.holdFocus());
   }

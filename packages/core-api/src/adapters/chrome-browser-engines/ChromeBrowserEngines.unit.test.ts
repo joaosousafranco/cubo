@@ -22,6 +22,7 @@ import { ProfileHolders } from '../chrome-process/ProfileHolders';
 import { NodeProcesses } from '../node-processes/NodeProcesses';
 import { QuietRemover } from '../quiet-remover/QuietRemover';
 import { ChromeBrowserEngines, FOLLOWED_PAGE_MS } from './ChromeBrowserEngines';
+import { ARM_LIMIT_MS } from './ChromeFrameHold';
 
 type Collaborators = {
   readonly chromePath?: () => string | undefined;
@@ -2084,6 +2085,174 @@ describe('ChromeBrowserEngines', () => {
           (call) => call.method === 'Target.setAutoAttach' && call.params?.autoAttach === false,
         ).length,
       ]).toEqual([[], another ? 0 : 1]);
+    });
+
+    it('does not stop attaching under a later hold when a release it gave up on goes on', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      let answer = () => {};
+      let waits = false;
+      const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        if (call.method === 'Target.getTargets')
+          return { targetInfos: [{ targetId: 'theirs', type: 'page' }] };
+        if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
+        if (call.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'theirs' } } };
+        if (call.method === 'Runtime.enable')
+          socket.emit(
+            'Runtime.executionContextCreated',
+            {
+              context: {
+                id: 1,
+                uniqueId: 'unique-theirs',
+                name: 'cubo',
+                auxData: { type: 'isolated', frameId: 'theirs' },
+              },
+            },
+            'session-1',
+          );
+        return {};
+      });
+      const send = socket.send.bind(socket);
+      socket.send = (text) => {
+        if (!waits || !text.includes('"expression":"RELEASE"')) return send(text);
+        waits = false;
+        answer = () => send(text);
+      };
+      let followed: BrowserPage | undefined;
+      const engines = enginesWith({ connect: async () => Ok(socket) });
+      await engines.connect('ws://127.0.0.1:9/x', {
+        ...listener(),
+        opened: (page) => {
+          followed = page;
+        },
+      });
+      const [first] = await followed!.hold(SCRIPTS, () => undefined);
+      waits = true;
+      const releasing = first!.release();
+      await vi.advanceTimersByTimeAsync(ARM_LIMIT_MS);
+      await releasing;
+      await followed!.hold(SCRIPTS, () => undefined);
+
+      // Act
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Assert
+      expect(
+        socket.sent.filter(
+          (call) => call.method === 'Target.setAutoAttach' && call.params?.autoAttach === false,
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  describe('the address a frame shows', () => {
+    /** A page whose script gives the element of the frame `frameId`, among the frames and targets given. */
+    function framed(replies: Replies = {}) {
+      const socket: FakeCdpSocket = new FakeCdpSocket((call) => {
+        const scripted = replies[call.method];
+        if (scripted) return typeof scripted === 'function' ? scripted(call.params) : scripted;
+        if (call.method === 'Target.createTarget') return { targetId: 'target-1' };
+        if (call.method === 'Target.attachToTarget') return { sessionId: 'session-1' };
+        if (call.method === 'Page.createIsolatedWorld') return { executionContextId: 1 };
+        if (call.method === 'Runtime.enable')
+          socket.emit(
+            'Runtime.executionContextCreated',
+            {
+              context: {
+                id: 1,
+                uniqueId: 'unique',
+                name: 'cubo',
+                auxData: { type: 'isolated', frameId: 'target-1' },
+              },
+            },
+            'session-1',
+          );
+        if (call.method === 'Runtime.evaluate') return { result: { objectId: 'element' } };
+        if (call.method === 'DOM.describeNode') return { node: { frameId: 'deep' } };
+        if (call.method === 'Page.getFrameTree')
+          return {
+            frameTree: {
+              frame: { id: 'target-1', url: 'https://shop.example/' },
+              childFrames: [
+                { frame: { id: 'other', url: 'https://other.example/' } },
+                {
+                  frame: { id: 'child', url: 'https://child.example/' },
+                  childFrames: [
+                    { frame: { id: 'deep', url: 'https://deep.example/', urlFragment: '#now' } },
+                  ],
+                },
+              ],
+            },
+          };
+        return {};
+      });
+      return socket;
+    }
+
+    const addressIn = async (socket: FakeCdpSocket) => {
+      const { page } = await aPage(socket);
+      return page.framedAddress('ELEMENT');
+    };
+
+    it.each<[string, Replies, string | undefined]>([
+      ['the frame tree’s', {}, 'https://deep.example/#now'],
+      [
+        'its target’s, for a frame in no tree',
+        {
+          'DOM.describeNode': { node: { frameId: 'apart' } },
+          'Target.getTargets': {
+            targetInfos: [{ targetId: 'apart', url: 'https://apart.example/' }],
+          },
+        },
+        'https://apart.example/',
+      ],
+      [
+        'none, for a frame nobody lists',
+        { 'DOM.describeNode': { node: { frameId: 'x' } } },
+        undefined,
+      ],
+      ['none, for an element that holds no frame', { 'DOM.describeNode': { node: {} } }, undefined],
+      ['none, when the script gives no element', { 'Runtime.evaluate': { result: {} } }, undefined],
+    ])('is %s', async (_case, replies, address) => {
+      // Arrange
+      const socket = framed(replies);
+
+      // Act
+      const [shown, failure] = await addressIn(socket);
+
+      // Assert
+      expect([shown, failure]).toEqual([address, undefined]);
+    });
+
+    it.each<[string, Replies]>([
+      ['the page has no world of the office’s', { 'Page.createIsolatedWorld': { error: 'gone' } }],
+      ['the script cannot be run', { 'Runtime.evaluate': { error: 'gone' } }],
+      ['the element is gone', { 'DOM.describeNode': { error: 'gone' } }],
+      [
+        'the targets cannot be listed',
+        {
+          'DOM.describeNode': { node: { frameId: 'apart' } },
+          'Page.getFrameTree': { error: 'gone' },
+          'Target.getTargets': (() => {
+            let asked = false;
+            return () => {
+              if (asked) return { error: 'gone' };
+              asked = true;
+              return { targetInfos: [] };
+            };
+          })(),
+        },
+      ],
+    ])('cannot be said when %s', async (_case, replies) => {
+      // Arrange
+      const socket = framed(replies);
+
+      // Act
+      const [shown, failure] = await addressIn(socket);
+
+      // Assert
+      expect([shown, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
     });
   });
 });

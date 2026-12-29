@@ -575,4 +575,23 @@ describe('ChromeFrameHold', () => {
       methods.indexOf('Runtime.enable'),
     );
   });
+
+  it('fails when a frame first listed at the last look takes no script and stays', async () => {
+    // Arrange
+    const host = new FakeHost();
+    host.trees = withChild('first');
+    let looks = 0;
+    host.reply = ({ method, params }) => {
+      if (method === 'Page.getFrameTree' && ++looks === 3) host.trees = withChild('new');
+      if (method === 'Page.createIsolatedWorld' && params.frameId !== 'page')
+        return Fail(new BrowserFailure('refused'));
+      return undefined;
+    };
+
+    // Act
+    const [, failure] = await holding(host).arm();
+
+    // Assert
+    expect(failure).toEqual(NOT_HELD);
+  });
 });

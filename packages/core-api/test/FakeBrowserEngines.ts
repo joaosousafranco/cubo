@@ -34,6 +34,8 @@ export class FakeBrowserPage implements BrowserPage {
   under: PageBeneath | BrowserFailure = 'seen';
   readonly looked: [number, number][] = [];
   private onFrame: ((frame: BrowserFrame) => void) | undefined;
+  /** What the frame tree says the frame asked about shows, or why it cannot say. */
+  framed: string | BrowserFailure | undefined;
   /** The holds asked for, and what each says of a key or text sent while it lasts. */
   readonly holds: FrameScripts[] = [];
   says: readonly ('got' | 'held')[] = ['got'];
@@ -122,6 +124,11 @@ export class FakeBrowserPage implements BrowserPage {
     if (failure) return Fail(failure);
     if (this.held) return Fail(new PageHeldByDialogFailure());
     return Ok(this.answer ? this.answer(expression) : this.evaluated);
+  }
+
+  async framedAddress(expression: string): Promise<Result<string | undefined, BrowserFailure>> {
+    this.calls.push(`framedAddress ${expression}`);
+    return this.framed instanceof BrowserFailure ? Fail(this.framed) : Ok(this.framed);
   }
 
   async holdFocus() {

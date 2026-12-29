@@ -374,6 +374,54 @@ class ChromePage implements BrowserPage {
     return failure ? Fail(failure) : this.run(expression, { uniqueContextId });
   }
 
+  async framedAddress(expression: string): Promise<Result<string | undefined, BrowserFailure>> {
+    const [uniqueContextId, failure] = await this.inTurn(() => this.officeWorld());
+    if (failure) return Fail(failure);
+    this.looks += 1;
+    const objectGroup = `cubo-framed-${this.looks}`;
+    const [found, unfound] = await this.send('Runtime.evaluate', {
+      expression,
+      uniqueContextId,
+      objectGroup,
+    });
+    if (unfound) return Fail(unfound);
+    const objectId = this.fields.text(this.fields.record(found, 'result'), 'objectId');
+    if (!objectId) return Ok(undefined);
+    const [about, gone] = await this.send('DOM.describeNode', { objectId });
+    await this.send('Runtime.releaseObjectGroup', { objectGroup });
+    if (gone) return Fail(gone);
+    const frameId = this.fields.text(this.fields.record(about, 'node'), 'frameId');
+    return frameId ? this.addressOfFrame(frameId) : Ok(undefined);
+  }
+
+  /** What a frame shows: from the frame trees, or, for one of another site not attached to, from its target. */
+  private async addressOfFrame(
+    frameId: string,
+  ): Promise<Result<string | undefined, BrowserFailure>> {
+    for (const sessionId of [this.sessionId, ...this.frameSessions()]) {
+      const [tree] = await this.send('Page.getFrameTree', {}, sessionId);
+      const frame = this.frameIn(this.fields.record(tree ?? {}, 'frameTree'), frameId);
+      if (frame)
+        return Ok(`${this.fields.text(frame, 'url')}${this.fields.text(frame, 'urlFragment')}`);
+    }
+    const [all, failure] = await this.cdp.send('Target.getTargets', {});
+    if (failure) return Fail(failure);
+    const target = this.fields
+      .list(all, 'targetInfos')
+      .find((each) => this.fields.text(each, 'targetId') === frameId);
+    return Ok(target && this.fields.text(target, 'url'));
+  }
+
+  private frameIn(tree: Fields, frameId: string): Fields | undefined {
+    const frame = this.fields.record(tree, 'frame');
+    if (this.fields.text(frame, 'id') === frameId) return frame;
+    for (const child of this.fields.list(tree, 'childFrames')) {
+      const found = this.frameIn(child, frameId);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
   async hold(
     scripts: FrameScripts,
     said: (text: string) => void,
@@ -415,7 +463,7 @@ class ChromePage implements BrowserPage {
       send: (method, params, sessionId) => this.send(method, params, sessionId),
       sessions: () => [this.sessionId, ...this.frameSessions()],
       worldOf: (frameId) => this.frameWorlds.get(frameId),
-      othersHold: () => this.holds.size > 1,
+      othersHold: (hold) => [...this.holds].some((each) => each !== hold),
     };
   }
 

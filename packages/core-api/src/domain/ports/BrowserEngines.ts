@@ -42,6 +42,11 @@ export abstract class BrowserPage {
    */
   abstract inspect(expression: string): Promise<Result<unknown, BrowserFailure>>;
   /**
+   * The address shown now, as the browser's frame tree has it, by the frame whose element `expression` gives in the
+   * office's own world; none when it gives no frame's element.
+   */
+  abstract framedAddress(expression: string): Promise<Result<string | undefined, BrowserFailure>>;
+  /**
    * From now on the page has the focus, as one a person is using does: a page without it hears of no field getting the
    * focus from a script. Nothing changes in a browser that is only followed.
    */
