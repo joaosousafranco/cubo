@@ -2226,7 +2226,9 @@ onmessage = ({ data }) => data === 'got' && seen('frame:' + data);
       site = createServer((request, response) => {
         const answer = () =>
           response
-            .writeHead(200, { 'content-type': 'text/html' })
+            .writeHead(200, {
+              'content-type': request.url?.endsWith('.svg') ? 'image/svg+xml' : 'text/html',
+            })
             .end(served.get((request.url ?? '').split('?')[0]!) ?? '');
         if (request.url === '/hang' || request.url === '/restored') return hung(answer);
         return answer();
@@ -3428,6 +3430,43 @@ root.innerHTML = '${framed(src)}';
       const WITHIN_CARD = ["x → something inside a part of this page that Cubo can't read", true];
       const PRESSED = { isError: false, text: expect.stringMatching(/^Pressed x/) };
 
+      /** Notes each key the page hears. */
+      const HEARS = `window.heard = ''; addEventListener('keydown', ({ key }) => (window.heard += key));`;
+      const BODILESS: readonly [string, string, string, string][] = [
+        [
+          'an SVG file',
+          '/page.svg',
+          `<svg xmlns="http://www.w3.org/2000/svg"><script>${HEARS.replace('=>', '=&gt;')}</script></svg>`,
+          '1',
+        ],
+        [
+          'a page whose body was removed',
+          '/page',
+          `<p>hi</p><script>${HEARS}</script>`,
+          'document.body.remove()',
+        ],
+      ];
+
+      it.each(BROWSERS.flatMap((browser) => BODILESS.map((page) => [browser, ...page] as const)))(
+        'in %s browser, sends the key approved for %s with nothing focused',
+        async (browser, _case, path, html, then) => {
+          // Arrange
+          const open = browser === 'the office’s' ? browsers.list('floor-1')[0]! : tab;
+          served.set(path, html);
+          await call('web_go', { url: here(path), tab: open.number });
+          await browsers.evaluate(open.id, then);
+          asked = [];
+          whileAsked = undefined;
+
+          // Act
+          const pressed = await call('web_press', { key: 'x', tab: open.number });
+          const [heard] = await browsers.evaluate(open.id, 'window.heard');
+
+          // Assert
+          expect([pressed, card(), heard]).toEqual([PRESSED, [NOTHING_CARD], 'x']);
+        },
+      );
+
       it.each(BROWSERS)(
         'says something has the focus in a closed root of the body, in %s browser',
         async (browser) => {
@@ -3458,7 +3497,7 @@ root.innerHTML = '${framed(src)}';
       );
 
       it.each(BROWSERS)(
-        'sends no key approved for nothing to a hidden field focused while asked, in %s browser',
+        'asks again when a hidden field is focused while asked about nothing, in %s browser',
         async (browser) => {
           // Arrange
           const page = await hiddenField(browser);
@@ -3469,9 +3508,9 @@ root.innerHTML = '${framed(src)}';
 
           // Assert
           expect([pressed, card(), await page.typed()]).toEqual([
-            expect.stringMatching(/changed after it was approved, so Cubo sent no key\./),
-            [NOTHING_CARD],
-            '',
+            PRESSED,
+            [NOTHING_CARD, WITHIN_CARD],
+            'x',
           ]);
         },
       );

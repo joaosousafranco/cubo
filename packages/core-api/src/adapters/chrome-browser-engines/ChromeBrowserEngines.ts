@@ -137,7 +137,7 @@ const STILL_FOCUSED = `function () {
     at = root.host;
     root = Node.prototype.getRootNode.call(at);
   }
-  return root === document && (document.activeElement ?? document.body) === at;
+  return root === document && (document.activeElement ?? document.body ?? document.documentElement) === at;
 }`;
 /** The kinds of shadow root Chrome tells of. */
 const ROOT_TYPES = ['open', 'closed', 'user-agent'];

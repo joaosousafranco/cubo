@@ -74,8 +74,6 @@ const BODY_PART = 'a part of the page that it keeps to itself';
 /** What has the focus where only the browser can look, as a card names it, and when the browser does not say. */
 const WITHIN = "something inside a part of this page that Cubo can't read";
 const PAGE_OR_HIDDEN = "the page itself, or something in a part of it that Cubo can't read";
-/** Why a key is not sent when what was approved for the page itself reads another way. */
-const ANOTHER = 'what has the focus, or the page, changed after it was approved';
 
 /** The most of a dialog's words that are passed on. */
 const DIALOG_WORDS = 500;
@@ -267,6 +265,8 @@ type Focused = z.output<typeof focusedShape> & {
    * there, something in a frame there, or nothing it says. Absent when it says nothing has it.
    */
   readonly part?: 'within' | 'inside' | 'unseen';
+  /** Why the browser could not be asked, when the part is `unseen` for that. */
+  readonly unlooked?: ToolRefusal;
   /** A frame's whole address, as the browser gave it, and the name of the document loaded there. */
   readonly shows?: string;
   readonly loader?: string;
@@ -695,7 +695,6 @@ export class WebTools extends ToolFamily {
           if (gone) return Fail(gone);
           const [, denied] = await card(keyTarget, '');
           if (denied) return Fail(denied);
-          let carded = keyTarget.focused;
           const [approved, moved] = await this.judge.landed(
             keyTarget,
             () => this.keyable(open, key),
@@ -705,12 +704,7 @@ export class WebTools extends ToolFamily {
               on.focused.shows === now.focused.shows &&
               on.focused.loader === now.focused.loader &&
               this.judge.sameRead(on.focused, now.focused),
-            async (on) => {
-              // An answer about the page's own focus is approved as it was read: another is not asked about.
-              if (carded.page) return Fail(await this.another(open, key));
-              carded = on.focused;
-              return card(on, CHANGED);
-            },
+            (on) => card(on, CHANGED),
           );
           if (moved) return Fail(moved);
           return this.pressed(open, key, approved.focused, strokes);
@@ -1449,13 +1443,6 @@ export class WebTools extends ToolFamily {
     );
   }
 
-  /** What is said when the page's own focus, once approved, is not what was approved. */
-  private async another(open: BrowserTab, key: string): Promise<ToolRefusal> {
-    return new ToolRefusal(
-      `${key} was not pressed: ${ANOTHER}, so Cubo sent no key.${await this.focusedNow(open)} Take a new web_snapshot.`,
-    );
-  }
-
   /** Presses the key on what was approved, and says it was pressed only when that was seen to receive it. */
   private async pressed(
     open: BrowserTab,
@@ -1572,17 +1559,30 @@ export class WebTools extends ToolFamily {
     if (sight === 'there') return focused;
     const part = failure || sight === 'elsewhere' ? 'unseen' : sight;
     const label = part === 'unseen' ? PAGE_OR_HIDDEN : WITHIN;
-    return { ...focused, label, unread: ['shadow'], part };
+    const unlooked = failure ? { unlooked: this.refused(failure) } : {};
+    return { ...focused, label, unread: ['shadow'], part, ...unlooked };
   }
 
-  /** As `keyTarget`, refusing a frame Cubo cannot say anything of: there is nothing to approve. */
+  /**
+   * As `keyTarget`, refusing what no key would be sent to whatever the answer to a card: the browser's failure to say
+   * where the focus is, a focus that moved between two looks, and what Cubo cannot say anything of.
+   */
   private async keyable(
     open: BrowserTab,
     key: string,
   ): Promise<Result<{ focused: Focused }, ToolRefusal>> {
     const [target, failure] = await this.keyTarget(open);
     if (failure) return Fail(failure);
-    if (target.focused.part === 'inside') {
+    const { part, unlooked } = target.focused;
+    if (unlooked) return Fail(unlooked);
+    if (part === 'unseen') {
+      return Fail(
+        new ToolRefusal(
+          `${key} was not pressed: the focus moved while Cubo was looking for it, so Cubo sent no key. Try again.`,
+        ),
+      );
+    }
+    if (part === 'inside') {
       return Fail(
         new ToolRefusal(
           `${key} was not pressed: the focus is inside ${BODY_PART}, where Cubo can't see, so Cubo sent no key. ` +
