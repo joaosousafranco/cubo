@@ -2718,6 +2718,13 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
           { load: (key) => added(leaf('a.localhost', key)), asks: 'window[0]' },
         ],
         [
+          'the page adds a frame that holds another site’s frame',
+          {
+            load: (key) => added(at('a.localhost', `/wrap${key ? '?key' : ''}`)),
+            asks: 'window[0][0]',
+          },
+        ],
+        [
           'another site’s frame adds a frame that runs no script',
           {
             frame: idle('a.localhost'),
@@ -2734,6 +2741,8 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
         ]),
       )('keeps %s from a document that loads as %s', async (sent, _name, { frame, load, asks }) => {
         // Arrange
+        const key = sent === 'Enter';
+        served.set('/wrap', `<iframe src="${leaf('b.localhost', key)}"></iframe>`);
         await openThere(
           `<div id="e" contenteditable aria-label="Note">old</div><button id="a">Pay</button>${
             frame ? `<iframe src="${frame()}"></iframe>` : ''
@@ -2741,7 +2750,6 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
         );
         const ref = await refOf('Note');
         await inTab(`document.getElementById('a').focus()`);
-        const key = sent === 'Enter';
         asSent(`new Promise((done) => {
   addEventListener('message', ({ data }) => data === 'ready' && done());
   ${load(key)};

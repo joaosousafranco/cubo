@@ -2838,6 +2838,18 @@ describe('onPage, what has the focus inside a field read to type in', () => {
       false,
     ],
     [
+      'names no button, though it is marked as edited',
+      '<div data-xpo-ref="1" role="textbox"><button contenteditable>Delete</button></div>',
+      'button',
+      false,
+    ],
+    [
+      'names no submit input, though it is marked as edited',
+      '<div data-xpo-ref="1" role="textbox"><input type="submit" contenteditable></div>',
+      'input',
+      false,
+    ],
+    [
       'names no control in a part of an editor that is not edited',
       '<div data-xpo-ref="1" contenteditable><span contenteditable="false"><input type="checkbox"></span></div>',
       'input',

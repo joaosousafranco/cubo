@@ -169,9 +169,9 @@ describe('ChromeFrameHold', () => {
 
   it.each<[string, boolean, string[], object]>([
     [
-      'a followed browser turns the frame’s page events on, then runs the script at once too',
+      'a followed browser attaches to its frames and turns its page events on, then runs the script at once too',
       true,
-      ['Page.enable', 'Page.addScriptToEvaluateOnNewDocument'],
+      ['Target.setAutoAttach', 'Page.enable', 'Page.addScriptToEvaluateOnNewDocument'],
       { source: 'OTHER', worldName: 'cubo', runImmediately: true },
     ],
     [
@@ -206,6 +206,27 @@ describe('ChromeFrameHold', () => {
 
     // Assert
     expect(host.of('Page.addScriptToEvaluateOnNewDocument')).toHaveLength(1);
+  });
+
+  it('holds a frame that took the place of one that left during the last look', async () => {
+    // Arrange: as many sessions after it as before.
+    const host = new FakeHost();
+    host.trees = { main: [{ id: 'page' }], first: [{ id: 'leaving', parentId: 'page' }] };
+    let looks = 0;
+    host.reply = ({ method, sessionId }) => {
+      if (method === 'Page.getFrameTree' && sessionId === 'main' && ++looks === 2) {
+        delete host.trees.first;
+        host.trees.second = [{ id: 'arrived', parentId: 'page' }];
+      }
+      // Chrome lists nothing for a session that has left.
+      return host.trees[sessionId] ? undefined : Fail(new BrowserFailure('detached'));
+    };
+
+    // Act
+    const [, failure] = await holding(host).arm();
+
+    // Assert
+    expect([failure, host.ran().at(-1)]).toEqual([undefined, 'second world-arrived OTHER']);
   });
 
   it.each([3, 4])(

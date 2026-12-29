@@ -45,6 +45,8 @@ export class ChromeFrameHold {
   private readonly registered = new Map<string, string>();
   /** The sessions that did not take the script for new documents. */
   private readonly unregistered = new Set<string>();
+  /** The sessions a look has set up. */
+  private readonly swept = new Set<string>();
   private over = false;
 
   constructor(
@@ -70,7 +72,11 @@ export class ChromeFrameHold {
     // In a followed browser a frame's document may load before the script is registered. With the page's events on, the
     // script reaches the documents made from here on, and runs at once in the one there is. Not waited for: Chrome takes
     // a session's calls in the order they are made.
-    if (this.host.followed) void this.host.send('Page.enable', {}, sessionId);
+    // Its own frames of further sites are attached to in turn, whenever it makes them.
+    if (this.host.followed) {
+      void this.attaching(sessionId, this.releasing);
+      void this.host.send('Page.enable', {}, sessionId);
+    }
     const [added, failure] = await this.host.send(
       'Page.addScriptToEvaluateOnNewDocument',
       {
@@ -100,13 +106,11 @@ export class ChromeFrameHold {
     let listed: Frame[] = [];
     // Listed again after: a frame made meanwhile has the script for new documents, not yet what the main frame does.
     // And again while frames of further sites attach, each only once the one above it has, until time is up.
-    let attached = 0;
     for (
       let pass = 0;
-      pass < 2 || (!this.over && this.host.sessions().length > attached);
+      pass < 2 || (!this.over && this.host.sessions().some((id) => !this.swept.has(id)));
       pass += 1
     ) {
-      attached = this.host.sessions().length;
       listed = await this.sweep(held, within, refused);
     }
     if (!held.has(this.host.pageId))
@@ -143,7 +147,9 @@ export class ChromeFrameHold {
     within: Set<string>,
     refused: Map<string, BrowserFailure>,
   ): Promise<Frame[]> {
-    await Promise.all(this.host.sessions().map((sessionId) => this.opened(sessionId)));
+    const sessions = this.host.sessions();
+    await Promise.all(sessions.map((sessionId) => this.opened(sessionId)));
+    for (const sessionId of sessions) this.swept.add(sessionId);
     const listed = await this.frames();
     const scripted: [Frame, string][] = [];
     for (const frame of listed) {
@@ -201,15 +207,17 @@ export class ChromeFrameHold {
 
   /** Registers for new documents before the frames there are now, once for each session. */
   private async opened(sessionId: string): Promise<void> {
-    if (this.host.followed) {
-      await this.arming(
-        'Target.setAutoAttach',
-        { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
-        sessionId,
-      );
-    }
+    if (this.host.followed) await this.attaching(sessionId, this.arming);
     if (!this.registered.has(sessionId)) await this.join(sessionId);
     await this.listening(sessionId, this.arming);
+  }
+
+  private async attaching(sessionId: string, send: Send): Promise<void> {
+    await send(
+      'Target.setAutoAttach',
+      { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
+      sessionId,
+    );
   }
 
   /** Chrome tells of the office's worlds, and gives them what says things to the office, only while Runtime is on. */

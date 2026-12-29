@@ -589,8 +589,11 @@ export class PageScripts {
     /** Whether text typed where an element has the focus goes into it: a button or a link takes Enter, and no text. */
     const takesText = (element: Element): boolean =>
       element instanceof HTMLTextAreaElement ||
-      (element instanceof HTMLInputElement && FILLED.includes(element.type)) ||
-      element.matches('[contenteditable]:not([contenteditable="false"])');
+      (element instanceof HTMLInputElement
+        ? FILLED.includes(element.type)
+        : // A control marked as edited still takes Enter as a control.
+          element.matches('[contenteditable]:not([contenteditable="false"])') &&
+          !element.matches('button, select, summary, a[href]'));
 
     /**
      * Sets a date-like field, and reads back what it took: a text it cannot take leaves it as it was, with nothing
