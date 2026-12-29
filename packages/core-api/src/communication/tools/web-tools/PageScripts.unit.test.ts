@@ -2808,13 +2808,13 @@ describe('onPage, whether the focus is still on the element approved', () => {
     const nothing = onPage({ do: 'focusOn', identity });
 
     // Assert
-    expect([on, moved, nothing]).toEqual([true, false, false]);
+    expect([on === document.querySelector('input'), moved, nothing]).toEqual([true, false, false]);
   });
 
-  it.each<[string, boolean, boolean, boolean | string]>([
+  it.each<[string, boolean, boolean, 'element' | 'inside']>([
     ['says it is inside while a frame it cannot see into has it', true, false, 'inside'],
-    ['goes by the focused element where the page is without the focus', false, false, true],
-    ['says so where the element matches', true, true, true],
+    ['gives the focused element where the page is without the focus', false, false, 'element'],
+    ['gives the element where it matches', true, true, 'element'],
   ])('%s', (_case, page, matches, expected) => {
     // Arrange
     const identity = focused();
@@ -2825,7 +2825,7 @@ describe('onPage, whether the focus is still on the element approved', () => {
     const on = onPage({ do: 'focusOn', identity });
 
     // Assert
-    expect(on).toBe(expected);
+    expect(on).toBe(expected === 'element' ? document.querySelector('input') : expected);
   });
 
   it.each<[string, () => Element]>([
@@ -2844,43 +2844,59 @@ describe('onPage, whether the focus is still on the element approved', () => {
     const on = onPage({ do: 'focusOn', identity });
 
     // Assert
-    expect(on).toBe(true);
+    expect(on).toBe(target);
   });
 });
 
-describe('onPage, whether the focus is still on a frame', () => {
-  it.each(['iframe', 'frame'])('goes by the focused element alone for an %s', (kind) => {
+describe('onPage, an element read to act on that holds a document of its own', () => {
+  it.each<[string, true | undefined]>([
+    ['iframe', true],
+    ['object', true],
+    ['embed', true],
+    ['textarea', undefined],
+  ])('says so of an %s: %s', (kind, embeds) => {
     // Arrange
+    show(`<${kind} data-xpo-ref="1" role="textbox"></${kind}>`);
+
+    // Act
+    const read = Object(onPage({ do: 'point', ref: 1, act: true }));
+
+    // Assert
+    expect([read.found, read.embeds]).toEqual([true, embeds]);
+  });
+});
+
+describe('onPage, whether the focus is still on an element with a document of its own', () => {
+  /** An element of the kind with the focus, and the look at it. */
+  const look = (kind: string, hasFocus: boolean, frame?: true) => {
     show('');
     const element = document.createElement(kind);
     vi.spyOn(document, 'activeElement', 'get').mockReturnValue(element);
     Reflect.set(globalThis, 'cuboKnown', new WeakMap([[element, 'shown']]));
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(hasFocus);
+    vi.spyOn(element, 'matches').mockReturnValue(true);
+    const on = onPage({ do: 'focusOn', identity: 'shown', ...(frame ? { frame } : {}) });
+    return on === element ? 'element' : on;
+  };
 
+  it.each(['iframe', 'frame'])('gives an %s only when a frame was approved', (kind) => {
     // Act
-    const on = onPage({ do: 'focusOn', identity: 'shown' });
+    const sights = [true, false].flatMap((focus) => [look(kind, focus, true), look(kind, focus)]);
 
     // Assert
-    expect(on).toBe(true);
+    expect(sights).toEqual(['element', 'inside', 'element', 'inside']);
   });
-});
 
-describe('onPage, the body a key would be sent through', () => {
-  it.each<[string, { page: true } | { identity: string }, boolean]>([
-    ['the page itself', { page: true }, true],
-    ['the body by its name', { identity: 'body' }, true],
-    ['another element', { identity: 'button' }, false],
-  ])('gives it for %s: %j', (_case, target, given) => {
-    // Arrange
-    show('');
-    Reflect.set(globalThis, 'cuboKnown', new WeakMap([[document.body, 'body']]));
+  it.each(['object', 'embed'])(
+    'gives an %s only where the page can tell it has the focus itself',
+    (kind) => {
+      // Act
+      const sights = [look(kind, true), look(kind, false)];
 
-    // Act
-    const body = onPage({ do: 'body', ...target });
-
-    // Assert
-    expect(body).toBe(given ? document.body : null);
-  });
+      // Assert
+      expect(sights).toEqual(['element', 'inside']);
+    },
+  );
 });
 
 describe('onPage, whether the focus is still on the page itself', () => {
@@ -2894,7 +2910,7 @@ describe('onPage, whether the focus is still on the page itself', () => {
     const moved = onPage({ do: 'focusOn', page: true });
 
     // Assert
-    expect([nothing, moved]).toEqual([true, false]);
+    expect([nothing === document.body, moved]).toEqual([true, false]);
   });
 
   it.each<[string, () => Element | null]>([
@@ -2908,8 +2924,8 @@ describe('onPage, whether the focus is still on the page itself', () => {
     // Act
     const on = onPage({ do: 'focusOn', page: true });
 
-    // Assert
-    expect(on).toBe(true);
+    // Assert: with no element, a key goes through the body.
+    expect(on).toBe(element() ?? document.body);
   });
 });
 

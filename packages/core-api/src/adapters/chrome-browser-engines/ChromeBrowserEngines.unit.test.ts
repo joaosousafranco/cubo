@@ -2632,43 +2632,142 @@ describe('ChromeBrowserEngines', () => {
       expect([shown, failure]).toEqual([address, undefined]);
     });
 
-    it.each<[string, Replies, boolean]>([
+    /** A node that holds a closed root. */
+    const ROOTED = {
+      node: { localName: 'div', shadowRoots: [{ shadowRootType: 'closed', backendNodeId: 7 }] },
+    };
+    /**
+     * A look at an element with closed roots inside one another: `inside` is what each answers of its focus, the
+     * outermost first. An element found holds a root of its own while more answers follow.
+     */
+    const roots = (inside: readonly { result: object; node?: object }[]): Replies => {
+      let asked = 0;
+      return {
+        'Runtime.evaluate': { result: { type: 'object', objectId: 'at-0' } },
+        'DOM.describeNode': ({ objectId }) => {
+          const depth = Number(String(objectId).slice(3));
+          const node = depth ? inside[depth - 1]?.node : undefined;
+          if (node) return { node };
+          return depth < inside.length ? ROOTED : { node: { localName: 'input' } };
+        },
+        'DOM.resolveNode': { object: { objectId: 'root' } },
+        'Runtime.callFunctionOn': () => ({ result: inside[asked++]?.result }),
+      };
+    };
+    const found = (depth: number) => ({ result: { type: 'object', objectId: `at-${depth}` } });
+
+    it.each<[string, Replies, string]>([
+      ['there, on an element with no root', roots([]), 'there'],
       [
-        'yes, of one with a closed root',
-        { 'DOM.describeNode': { node: { shadowRoots: [{ shadowRootType: 'closed' }] } } },
-        true,
+        'there, on an element whose roots are the browser’s own or open',
+        {
+          'Runtime.evaluate': { result: { objectId: 'at-0' } },
+          'DOM.describeNode': {
+            node: { shadowRoots: [{ shadowRootType: 'user-agent' }, { shadowRootType: 'open' }] },
+          },
+        },
+        'there',
+      ],
+      ['there, on a field in its closed root', roots([found(1)]), 'there'],
+      [
+        'there, on the element with nothing in its closed root focused',
+        roots([{ result: { value: true } }]),
+        'there',
       ],
       [
-        'no, of one whose root is open',
-        { 'DOM.describeNode': { node: { shadowRoots: [{ shadowRootType: 'open' }] } } },
-        false,
+        'elsewhere, once it left the closed root',
+        roots([{ result: { value: false } }]),
+        'elsewhere',
       ],
-      ['no, of one with no root', {}, false],
-      ['no, when the script gives no element', { 'Runtime.evaluate': { result: {} } }, false],
-    ])('says whether an element holds a closed root: %s', async (_case, replies, expected) => {
+      [
+        'inside, on a frame in its closed root',
+        roots([{ ...found(1), node: { localName: 'iframe' } }]),
+        'inside',
+      ],
+      [
+        'inside, on an object two roots deep',
+        roots([found(1), { ...found(2), node: { localName: 'object' } }]),
+        'inside',
+      ],
+      [
+        'inside, as the script says',
+        { 'Runtime.evaluate': { result: { value: 'inside' } } },
+        'inside',
+      ],
+      [
+        'elsewhere, as the script says',
+        { 'Runtime.evaluate': { result: { value: false } } },
+        'elsewhere',
+      ],
+    ])('says the focus is %s', async (_case, replies, expected) => {
       // Arrange
       const { page } = await aPage(framed(replies));
 
       // Act
-      const [holds, failure] = await page.holdsClosedRoot('ELEMENT');
+      const [sight, failure] = await page.focusSight('ELEMENT');
 
       // Assert
-      expect([holds, failure]).toEqual([expected, undefined]);
+      expect([sight, failure]).toEqual([expected, undefined]);
     });
 
     it.each<[string, Replies]>([
-      ['the element cannot be described', { 'DOM.describeNode': { error: 'gone' } }],
       ['the script cannot be run', { 'Runtime.evaluate': { error: 'gone' } }],
       ['no world can be made to read it in', { 'Page.createIsolatedWorld': { error: 'gone' } }],
-    ])('does not say of a closed root when %s', async (_case, replies) => {
+      ['the element cannot be described', { ...roots([]), 'DOM.describeNode': { error: 'gone' } }],
+      [
+        'the root cannot be reached',
+        { ...roots([found(1)]), 'DOM.resolveNode': { error: 'gone' } },
+      ],
+      [
+        'the root cannot be asked',
+        { ...roots([found(1)]), 'Runtime.callFunctionOn': { error: 'gone' } },
+      ],
+      ['the root does not answer', roots([{ result: {} }])],
+      [
+        'roots go on past what is looked through',
+        roots(Array.from({ length: 20 }, (_, at) => found(at + 1))),
+      ],
+    ])('does not say where the focus is when %s', async (_case, replies) => {
       // Arrange
       const { page } = await aPage(framed(replies));
 
       // Act
-      const [holds, failure] = await page.holdsClosedRoot('ELEMENT');
+      const [sight, failure] = await page.focusSight('ELEMENT');
 
       // Assert
-      expect([holds, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+      expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    it('does not say where the focus is when no world can be made to ask a root in', async () => {
+      // Arrange: the first world asked for is the one the look itself is read in.
+      let worlds = 0;
+      const { page } = await aPage(
+        framed({
+          ...roots([found(1)]),
+          'Page.createIsolatedWorld': () =>
+            ++worlds > 1 ? { error: 'gone' } : { executionContextId: 1 },
+        }),
+      );
+
+      // Act
+      const [sight, failure] = await page.focusSight('ELEMENT');
+
+      // Assert
+      expect([sight, failure]).toEqual([undefined, expect.any(BrowserFailure)]);
+    });
+
+    it('asks each root in the office’s world, by the node the browser names', async () => {
+      // Arrange
+      const socket = framed(roots([found(1)]));
+      const { page } = await aPage(socket);
+
+      // Act
+      await page.focusSight('ELEMENT');
+
+      // Assert
+      expect(onSession(socket, 'DOM.resolveNode').map(({ params }) => params)).toEqual([
+        expect.objectContaining({ backendNodeId: 7, executionContextId: expect.any(Number) }),
+      ]);
     });
 
     it.each<[string, Replies, object]>([

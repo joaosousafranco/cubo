@@ -7,6 +7,7 @@ import type {
   FrameScripts,
   PageBeneath,
   PageDialog,
+  PageFocus,
   PageHold,
 } from '../src/domain/models/Browser';
 import { BrowserFailure } from '../src/domain/models/BrowserFailure';
@@ -136,12 +137,11 @@ export class FakeBrowserPage implements BrowserPage {
     return Ok(typeof this.framed === 'string' ? { address: this.framed } : this.framed);
   }
 
-  /** Whether the element a script gives holds a closed shadow root of its own. */
-  closedRoot: boolean | BrowserFailure = false;
-
-  async holdsClosedRoot(expression: string): Promise<Result<boolean, BrowserFailure>> {
-    this.calls.push(`holdsClosedRoot ${expression}`);
-    return this.closedRoot instanceof BrowserFailure ? Fail(this.closedRoot) : Ok(this.closedRoot);
+  /** As the page answers a look at its focus: true is on it, 'inside' inside it, anything else elsewhere. */
+  async focusSight(expression: string): Promise<Result<PageFocus, BrowserFailure>> {
+    const [seen, failure] = await this.ran('focusSight', expression);
+    if (failure) return Fail(failure);
+    return Ok(seen === true ? 'there' : seen === 'inside' ? 'inside' : 'elsewhere');
   }
 
   async holdFocus() {

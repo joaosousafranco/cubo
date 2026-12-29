@@ -40,6 +40,8 @@ export type Point = Read & {
   readonly identity?: string | undefined;
   /** What has the focus inside the element, when that is not the element. */
   readonly holder?: string | undefined;
+  /** The element holds a document of its own, as a frame does. */
+  readonly embeds?: boolean | undefined;
   readonly content?: string | undefined;
   readonly holds?: boolean | undefined;
 };

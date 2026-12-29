@@ -68,8 +68,8 @@ const UNREAD =
 const NO_ADDRESS =
   "Nothing was sent to the page: the focus is in a frame, and Cubo can't tell what it shows, so it sends it no key.";
 
-const CLOSED_BODY =
-  "Cubo can't see where the focus is, as the body of this page holds part of itself that Cubo can't look into";
+/** Named when the focus is inside the page's body and no element of it can be. */
+const BODY_PART = 'a part of the page that it keeps to itself';
 
 /** The most of a dialog's words that are passed on. */
 const DIALOG_WORDS = 500;
@@ -164,6 +164,8 @@ const pointShape = z.union([
     /** Given with the fingerprint: the same element answers the same, and no other does. */
     identity: z.string().optional(),
     holder: z.string().optional(),
+    /** Given with the fingerprint: the element holds a document of its own, as a frame does. */
+    embeds: z.boolean().optional(),
     /** Given with the fingerprint: the same while the element holds the same. */
     content: z.string().optional(),
     /** After the browser typed: the element holds what it was asked to put there. */
@@ -521,6 +523,7 @@ export class WebTools extends ToolFamily {
           if (refusal) return Fail(refusal);
           const [point, missing] = await this.pointed(open, at, { act: true });
           if (missing) return Fail(missing);
+          if (point.embeds) return Fail(this.unentered(this.embedding(point.label), submit));
           const card = (on: Point, title: string) =>
             this.allowed(taskId, title, `${on.label}: ${text}`, {
               tool: 'web_type',
@@ -1270,6 +1273,14 @@ export class WebTools extends ToolFamily {
     );
   }
 
+  /** A card would not name what a frame shows, and whatever is typed goes into that. */
+  private embedding(label: string): ToolRefusal {
+    return new ToolRefusal(
+      `Nothing was typed into ${label}: it holds a document of its own, which web_type does not type into. To type ` +
+        'there, move the focus into it with web_press, as with Tab, then type with web_press, one key at a time.',
+    );
+  }
+
   private notAField(label: string): ToolRefusal {
     return new ToolRefusal(`${label} is not a field to type in.`);
   }
@@ -1399,7 +1410,12 @@ export class WebTools extends ToolFamily {
     const { message } = why;
     if (isFailure(DialogRefusal)(why) || !isFailure(BrowserFailure)(failure))
       return new SendFailure(why, message, false);
-    return this.unsent(`Nothing was sent to the page. ${message} Try again.`, message);
+    return this.unsent(`Nothing was sent to the page. ${this.ended(message)} Try again.`, message);
+  }
+
+  /** A message as a sentence, so that another may follow it. */
+  private ended(message: string): string {
+    return /[.!?]$/.test(message) ? message : `${message}.`;
   }
 
   /** What is said when Enter after typing did not go as asked. */
@@ -1410,7 +1426,7 @@ export class WebTools extends ToolFamily {
     return new ToolRefusal(
       sent
         ? `${done}, and sent Enter. ${why.message}`
-        : `${done}, but Enter was not pressed. ${cause}${cause.endsWith('.') ? '' : '.'} Do not type it again. ` +
+        : `${done}, but Enter was not pressed. ${this.ended(cause)} Do not type it again. ` +
             'If Enter is still wanted, put the focus back on the field first if it has left it, then press Enter ' +
             'with web_press.',
     );
@@ -1468,24 +1484,21 @@ export class WebTools extends ToolFamily {
     target: ElementTarget | { readonly page: true },
     lost: (unseen: string | undefined, where: string) => SendFailure,
   ): Promise<SendFailure | undefined> {
-    // A frame in a closed root of the body has the focus while the page tells of the body as focused.
-    const [closed, unasked] = await this.browsers.holdsClosedRoot(
-      open.id,
-      this.scripts.script({ do: 'body', ...target }),
-    );
-    if (unasked) return this.unheld(unasked);
-    if (closed) return lost(CLOSED_BODY, '');
-    const [on, failure] = await this.lookAt(open, target);
+    const [sight, failure] = await this.lookAt(open, target);
     if (failure) return this.unheld(failure);
-    // Anything but a yes is a no.
-    if (on === true) return undefined;
-    if (on !== 'inside') return lost(undefined, await this.focusedNow(open));
+    if (sight === 'there') return undefined;
+    if (sight === 'elsewhere') return lost(undefined, await this.focusedNow(open));
     const [now] = await this.keyTarget(open);
-    return lost(`the focus is inside ${now?.focused.label ?? APPROVED}, where Cubo can't see`, '');
+    // Read as on nothing, what has it is inside the page's own body.
+    const within = now ? (now.focused.page ? BODY_PART : now.focused.label) : APPROVED;
+    return lost(`the focus is inside ${within}, where Cubo can't see`, '');
   }
 
-  private lookAt(open: BrowserTab, target: ElementTarget | { readonly page: true }) {
-    return this.browsers.inspect(open.id, this.scripts.script({ do: 'focusOn', ...target }));
+  private lookAt(
+    open: BrowserTab,
+    target: (ElementTarget & { readonly frame?: true }) | { readonly page: true },
+  ) {
+    return this.browsers.focusSight(open.id, this.scripts.script({ do: 'focusOn', ...target }));
   }
 
   /** Why a key held back never reached what it was asked for. */
@@ -1546,20 +1559,25 @@ export class WebTools extends ToolFamily {
   /**
    * Why a frame is sent nothing: it no longer shows the document that was approved, or lost the focus. Read with the page
    * held, when a document loaded from then on is held back from the key by its own guard. The focus is looked at last:
-   * reading the address takes long enough for another frame to take it.
+   * reading the address takes long enough for another frame to take it. What is said of an address goes only for a
+   * frame that still has the focus.
    */
   private async movedOn(open: BrowserTab, approved: Focused): Promise<SendFailure | undefined> {
     const [framed, failure] = await this.framedBy(open, approved);
     if (failure) return this.unheld(failure);
-    // With no address there is nothing to tell it is the same frame by.
-    if (!framed?.address) {
-      return this.unsent(`${NO_ADDRESS}${await this.focusedNow(open)} Take a web_snapshot.`, MOVED);
-    }
     const { shows, loader, identity = '' } = approved;
-    if (framed.address === shows && (loader === undefined || framed.loader === loader)) {
-      const [on, unlooked] = await this.lookAt(open, { identity });
-      if (unlooked) return this.unheld(unlooked);
-      if (on === true) return undefined;
+    const [sight, unlooked] = await this.lookAt(open, { identity, frame: true });
+    if (unlooked) return this.unheld(unlooked);
+    if (sight === 'there') {
+      // With no address there is nothing to tell it is the same frame by.
+      if (!framed?.address) {
+        return this.unsent(
+          `${NO_ADDRESS}${await this.focusedNow(open)} Take a web_snapshot.`,
+          MOVED,
+        );
+      }
+      if (framed.address === shows && (loader === undefined || framed.loader === loader))
+        return undefined;
     }
     const cause = 'The focus is no longer in a frame showing what was approved.';
     return this.unsent(
@@ -1762,9 +1780,7 @@ export class WebTools extends ToolFamily {
   /** As typing that was to be followed by Enter fails: the agent is told Enter was not pressed. */
   private unentered(why: ToolRefusal, submit: boolean | undefined): ToolRefusal {
     const { message } = why;
-    return submit
-      ? new ToolRefusal(`${message}${/[.!?]$/.test(message) ? '' : '.'} Enter was not pressed.`)
-      : why;
+    return submit ? new ToolRefusal(`${this.ended(message)} Enter was not pressed.`) : why;
   }
 
   private async inputs(

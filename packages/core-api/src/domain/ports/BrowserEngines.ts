@@ -7,6 +7,7 @@ import type {
   FrameScripts,
   PageBeneath,
   PageDialog,
+  PageFocus,
   PageHold,
 } from '../models/Browser';
 import type { BrowserFailure } from '../models/BrowserFailure';
@@ -48,10 +49,11 @@ export abstract class BrowserPage {
    */
   abstract framedAddress(expression: string): Promise<Result<Framed | undefined, BrowserFailure>>;
   /**
-   * Whether the element `expression` gives in the office's own world holds a closed shadow root of its own, which only
-   * the browser can tell; no when it gives no element.
+   * Where the focus is, from a script run in the office's own world that gives the element a key would go through,
+   * 'inside', or anything else when the focus is elsewhere. Only the browser can look into a closed shadow root of that
+   * element's: it is asked, as the last thing, what has the focus in there.
    */
-  abstract holdsClosedRoot(expression: string): Promise<Result<boolean, BrowserFailure>>;
+  abstract focusSight(expression: string): Promise<Result<PageFocus, BrowserFailure>>;
   /**
    * From now on the page has the focus, as one a person is using does: a page without it hears of no field getting the
    * focus from a script. Nothing changes in a browser that is only followed.

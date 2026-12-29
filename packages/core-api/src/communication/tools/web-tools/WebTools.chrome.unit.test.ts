@@ -44,6 +44,20 @@ const FORM = `<title>Form</title>
 <button onclick="document.getElementById('out').textContent = 'Hello ' + n.value + ' ' + s.value">Greet</button>
 <p id="out"></p>`;
 
+/**
+ * A Chrome whose hidden tabs are not put at the back of the queue for the processor: some tests act in a tab behind
+ * another, which on a busy machine would take seconds to answer. The tab is behind, without the focus, all the same.
+ */
+class EagerChrome extends ChromeProcess {
+  override args(profileDir: string): string[] {
+    return [
+      ...super.args(profileDir),
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+    ];
+  }
+}
+
 describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   // One Chrome launch for the file: the page is opened once and every test reads or drives it.
   let folder: string;
@@ -57,6 +71,8 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
   let refusing: RegExp | undefined;
   /** A script a test asked to run before the act, that has not run. */
   let unrun: string | undefined;
+  /** Told each script the engine is about to have a page run; a promise holds it back until it settles. */
+  let sending: ((expression: string) => Promise<unknown> | undefined) | undefined;
   /** Zooms the page as a pinch does, over the socket the engine uses. */
   let zoom: (scale: number) => void = () => undefined;
   /** Told each message of a browser once the engine has had it. */
@@ -168,7 +184,11 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
       let id = 0;
       let tab: string | undefined;
       socket.send = (text) => {
-        const { method, sessionId } = JSON.parse(text) as { method: string; sessionId?: string };
+        const { method, sessionId, params } = JSON.parse(text) as {
+          method: string;
+          sessionId?: string;
+          params?: { expression?: string };
+        };
         // The session of the file's one tab: the first one the engine reads a page on.
         if (method === 'Runtime.enable' && !tab) {
           tab = sessionId;
@@ -182,7 +202,9 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
               }),
             );
         }
-        send(text);
+        const first = sending?.(params?.expression ?? '');
+        if (first) void first.then(() => send(text));
+        else send(text);
       };
       return Ok(socket);
     };
@@ -190,7 +212,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
       new InMemoryRepository<Floor>([aFloor()]),
       new ChromeBrowserEngines(
         new ChromeLocations(),
-        new ChromeProcess(new ProfileHolders(new NodeProcesses())),
+        new EagerChrome(new ProfileHolders(new NodeProcesses())),
         sockets,
         new QuietRemover(),
         new CdpFields(),
@@ -2899,7 +2921,7 @@ onmessage = ({ data }) => data === 'reached' && (out.textContent += 'reached ');
       beforeAll(async () => {
         served.set('/leaf', LEAF);
         served.set('/idle', IDLE);
-        const processes = new ChromeProcess(new ProfileHolders(new NodeProcesses()));
+        const processes = new EagerChrome(new ProfileHolders(new NodeProcesses()));
         const [launched, unlaunched] = await processes.launch(chrome!, join(folder, 'loading'));
         if (unlaunched) throw new Error(unlaunched.message);
         launch = launched;
@@ -3231,6 +3253,142 @@ onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent 
         },
       );
 
+      /** Opens another tab in front in the followed browser, as its owner would; returns what closes it. */
+      const inFront = async () => {
+        const [socket, unopened] = await new CdpSockets().open(launch.endpoint);
+        if (unopened) throw new Error(unopened.message);
+        let id = 0;
+        const answers = new Map<number, (result: { targetId?: string }) => void>();
+        socket.onMessage((text) => {
+          const message = JSON.parse(text) as { id: number; result: { targetId?: string } };
+          answers.get(message.id)?.(message.result);
+        });
+        const ask = (method: string, params: object) =>
+          new Promise<{ targetId?: string }>((resolve) => {
+            answers.set(++id, resolve);
+            socket.send(JSON.stringify({ id, method, params }));
+          });
+        const { targetId } = await ask('Target.createTarget', { url: 'about:blank' });
+        return async () => {
+          await ask('Target.closeTarget', { targetId });
+          socket.close();
+        };
+      };
+
+      it('sends no text from a followed tab behind another to a frame a field passes its focus to', async () => {
+        // Arrange
+        served.set('/rewriting', rewriting(true));
+        await openThere(passing(here('/rewriting')));
+        await inTab('rewritten');
+        const ref = await refOf('Note');
+        let close: (() => Promise<void>) | undefined;
+        onceHeld(async () => {
+          close = await inFront();
+        });
+        const input = vi.spyOn(browsers, 'input');
+
+        try {
+          // Act
+          const typed = await call('web_type', { ref, text: 'secret', tab: tab.number });
+
+          // Assert
+          expect([typed, input.mock.calls]).toEqual([
+            expect.stringContaining('Cubo sent no text'),
+            [],
+          ]);
+        } finally {
+          await close?.();
+        }
+      });
+
+      /** What a closed root holds, in an element of the page or in its body, each with the script that focuses it. */
+      const inRoot = (host: string, holds: string) => `<script>
+const root = ${host}.attachShadow({ mode: 'closed' });
+root.innerHTML = '${holds}';
+</script>`;
+      const NOTE_BOX = '<div id="d" role="textbox" tabindex="0" aria-label="Note"></div>';
+      const framed = (src: string) => `<iframe src="${src}"></iframe>`;
+      const beside = (src: string) => `<input id="q">${framed(src)}`;
+      /** A closed root inside another; the page keeps the inner one to focus what it holds. */
+      const nested = (src: string) => `${NOTE_BOX}<script>
+const outer = d.attachShadow({ mode: 'closed' });
+outer.innerHTML = '<p></p>';
+const root = outer.querySelector('p').attachShadow({ mode: 'closed' });
+root.innerHTML = '${framed(src)}';
+</script>`;
+
+      type Rooted = readonly [string, (src: string) => string, 'frame' | 'field'];
+      const ROOTED: readonly Rooted[] = [
+        ['a frame in a closed root', (src) => `${NOTE_BOX}${inRoot('d', framed(src))}`, 'frame'],
+        ['a frame in closed roots two deep', nested, 'frame'],
+        [
+          'a frame in a closed root of the body',
+          (src) => `<p>hi</p>${inRoot('document.body', `<slot></slot>${framed(src)}`)}`,
+          'frame',
+        ],
+        [
+          'a field in a closed root with a frame beside it',
+          (src) => `${NOTE_BOX}${inRoot('d', beside(src))}`,
+          'field',
+        ],
+        [
+          'a field in a closed root of the body with a frame beside it',
+          (src) => `<p>hi</p>${inRoot('document.body', `<slot></slot>${beside(src)}`)}`,
+          'field',
+        ],
+      ];
+
+      it.each(
+        ['the office’s', 'a followed'].flatMap((browser) =>
+          ['in front', 'behind another'].flatMap((where) =>
+            ROOTED.map(([name, html, holds]) => [name, browser, where, html, holds] as const),
+          ),
+        ),
+      )(
+        'presses a key on %s only if it is a field: %s tab, %s',
+        async (_name, browser, where, html, holds) => {
+          // Arrange
+          served.set('/rewriting', rewriting(false));
+          const page = `${html(there('/rewriting'))}${TELLS('root.querySelector("iframe").contentWindow')}`;
+          const own = browser === 'the office’s';
+          const closing: (() => Promise<unknown>)[] = [];
+          // The office’s first tab, the one the other tests of the file drive, or the followed one.
+          const open = own ? browsers.list('floor-1')[0]! : tab;
+          served.set('/page', `<title>Keys</title>${page}`);
+          await call('web_go', { url: here('/page'), tab: open.number });
+          await call('web_snapshot', { tab: open.number });
+          const run = async (script: string) => (await browsers.evaluate(open.id, script))[0];
+          await run('rewritten');
+          await run(holds === 'frame' ? `told('focus')` : `root.querySelector('input').focus()`);
+          if (where === 'behind another') {
+            if (own) {
+              served.set('/front', '<title>Front</title>');
+              await call('web_open', { url: here('/front') });
+              const front = browsers
+                .list('floor-1')
+                .reduce((a, b) => (b.number > a.number ? b : a));
+              closing.push(() => call('web_close', { tab: front.number }));
+            } else closing.push(await inFront());
+          }
+
+          try {
+            // Act
+            const pressed = await call('web_press', { key: 'x', tab: open.number });
+            const heard = await run(`told('holds')`);
+            const typed = await run(`root.querySelector('input')?.value ?? ''`);
+
+            // Assert
+            expect([pressed, heard, typed]).toEqual(
+              holds === 'frame'
+                ? [expect.stringContaining('Cubo sent no key'), 'holds:x', '']
+                : [{ isError: false, text: expect.stringMatching(/^Pressed x/) }, 'holds:x', 'x'],
+            );
+          } finally {
+            for (const close of closing.reverse()) await close();
+          }
+        },
+      );
+
       it('sends no key once the focus moved, and says where it is', async () => {
         // Arrange
         await openThere(`<button id="a">Pay</button><button id="o">Other</button>`);
@@ -3362,7 +3520,7 @@ onmessage = ({ data }) => data === 'focus' && (focus(), i.focus(), top.postMessa
 
     it('presses nothing elsewhere on a followed page with an element named as the guard’s world', async () => {
       // Arrange: a followed browser has no script of the office’s at the start of its documents.
-      const process = new ChromeProcess(new ProfileHolders(new NodeProcesses()));
+      const process = new EagerChrome(new ProfileHolders(new NodeProcesses()));
       const [launch, unlaunched] = await process.launch(chrome!, join(folder, 'followed'));
       if (unlaunched) throw new Error(unlaunched.message);
       try {
@@ -3564,7 +3722,11 @@ customElements.define('closed-note', class extends HTMLElement {
       const pressed = await call('web_press', { key: 'x' });
 
       // Assert
-      expect(pressed).toEqual(expect.stringContaining('Focus is now on - button "Other"'));
+      expect(pressed).toEqual(
+        expect.stringMatching(
+          /^ERROR Nothing was sent to the page\. The focus is no longer in a frame showing what was approved\. Focus is now on - button "Other"/,
+        ),
+      );
     });
 
     it('presses no Enter once the focus moved after typing, and says the text is in', async () => {
@@ -3792,6 +3954,10 @@ const root = d.attachShadow({ mode: 'closed' });
 root.innerHTML = '<iframe src="${frame}"></iframe>';
 </script>${TELLS("root.querySelector('iframe').contentWindow")}`;
     const told = async (what: string) => (await change(`told('${what}')`)())[0];
+    /** A field that hands the focus it gets on to the frame it holds. */
+    const passing = (frame: string) =>
+      `<div id="w" role="textbox" tabindex="0" aria-label="Note"><iframe contenteditable src="${frame}"></iframe></div>
+<script>w.addEventListener('focus', () => w.firstElementChild.focus())</script>${TELLS('window[0]')}`;
 
     it('sends no key approved for the page to a frame in a closed root of its body', async () => {
       // Arrange
@@ -3807,7 +3973,9 @@ root.innerHTML = '<iframe src="${frame}"></iframe>';
 
       // Assert
       expect([pressed, input.mock.calls, heard]).toEqual([
-        expect.stringMatching(/^ERROR x was not pressed: Cubo can't see where the focus is/),
+        expect.stringMatching(
+          /^ERROR x was not pressed: the focus is inside .*, where Cubo can't see, so Cubo sent no key/,
+        ),
         [],
         'holds:x',
       ]);
@@ -3835,7 +4003,7 @@ root.innerHTML = '<iframe src="${frame}"></iframe>';
         // Assert
         expect([typed, input.mock.calls, heard]).toEqual([
           expect.stringMatching(
-            /^ERROR Nothing was typed into .*Cubo can't see where the focus is/,
+            /^ERROR Nothing was typed into .*the focus is inside .*, where Cubo can't see/,
           ),
           [],
           'holds:x',
@@ -3943,6 +4111,87 @@ root.innerHTML = '<iframe src="${frame}"></iframe>';
           /the focus is inside - textbox "Note" \[ref=\d+\], where Cubo can't see/,
         ),
       );
+    });
+
+    /** Runs `run` just before the page is looked at for the focus, the last thing before a send. */
+    const beforeLook = (run: () => Promise<unknown>) => {
+      sending = (expression) => {
+        if (!expression.includes('"do":"focusOn"')) return undefined;
+        sending = undefined;
+        return run();
+      };
+    };
+
+    it.each<[string, (src: string) => string]>([
+      [
+        'a frame that takes text',
+        (src) => `<iframe contenteditable aria-label="Note" src="${src}">`,
+      ],
+      [
+        'a frame with the role of a field',
+        (src) => `<iframe role="textbox" aria-label="Note" src="${src}">`,
+      ],
+      ['an object', (src) => `<object contenteditable aria-label="Note" data="${src}">`],
+      ['an embed', (src) => `<embed role="textbox" aria-label="Note" src="${src}">`],
+    ])('asks nothing and types nothing into %s', async (_case, element) => {
+      // Arrange
+      served.set('/rewriting', rewriting(true));
+      await open(`${element(there('/rewriting'))}${TELLS('window[0]')}`);
+      await change('rewritten')();
+      const input = vi.spyOn(browsers, 'input');
+
+      // Act: a frame is numbered by the outline alone.
+      const typed = await call('web_type', { ref: 1, text: 'secret', submit: true });
+
+      // Assert
+      expect([typed, asked, input.mock.calls]).toEqual([
+        expect.stringMatching(
+          /^ERROR Nothing was typed into .*document of its own.*Enter was not pressed/,
+        ),
+        [],
+        [],
+      ]);
+    });
+
+    it('sends no text to a frame that the field approved passes its focus to', async () => {
+      // Arrange
+      // A frame of the page's own site takes the focus as it is handed to it, so it is what has it when read.
+      served.set('/rewriting', rewriting(true));
+      await open(passing(here('/rewriting')));
+      await change('rewritten')();
+      const ref = await refOf('Note');
+      const input = vi.spyOn(browsers, 'input');
+
+      // Act
+      const typed = await call('web_type', { ref, text: 'secret' });
+
+      // Assert
+      expect([typed, input.mock.calls]).toEqual([expect.stringContaining('Cubo sent no text'), []]);
+    });
+
+    it('sends no key to a frame in a closed root of the body that comes back after the question', async () => {
+      // Arrange: a plain body is put in front of the real one, and taken away again before the look.
+      served.set('/rewriting', rewriting(false));
+      await open(
+        `${inBody(there('/rewriting'))}<script>
+const real = document.body, plain = document.createElement('body');
+window.cover = () => document.documentElement.insertBefore(plain, real);
+window.uncover = () => plain.remove();
+</script>`,
+      );
+      await change('rewritten')();
+      onceHeld(async () => {
+        await change(`told('focus')`)();
+        await change('cover() && 1')();
+        beforeLook(() => change('uncover()')());
+      });
+
+      // Act
+      const pressed = await call('web_press', { key: 'x' });
+      const heard = await told('holds');
+
+      // Assert
+      expect([pressed, heard]).toEqual([expect.stringContaining('Cubo sent no key'), 'holds:x']);
     });
 
     it('names a frame of another site by the address it shows now', async () => {
