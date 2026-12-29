@@ -1565,6 +1565,111 @@ other.addEventListener('focus', () => { other.removeAttribute('data-xpo-ref'); f
       expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
     });
 
+    it.each<[string, string]>([
+      ['right to left', '<html dir="rtl">'],
+      ['written in vertical lines from the right', '<html style="writing-mode:vertical-rl">'],
+    ])(
+      'clicks nothing under a hidden frame on a page %s that scrolls sideways',
+      async (_case, html) => {
+        // Arrange
+        await show(
+          `${html}<style>button { position: absolute; top: 0; left: 0 }</style><div style="width:3000px;height:10px"></div>` +
+            over('<iframe style="width:300px;height:100px;border:0"></iframe>'),
+        );
+        await change('scrollTo(-150, 0)')();
+        const ref = await refOf('Pay');
+
+        // Act
+        const clicked = await call('web_click', { ref });
+
+        // Assert
+        expect([clicked, asked]).toEqual([expect.stringContaining('covered by a frame'), []]);
+      },
+    );
+
+    it('clicks a button far along a right-to-left page', async () => {
+      // Arrange
+      await show(`<html dir="rtl"><div style="width:4000px;height:10px"></div>
+<div style="display:flex;width:4000px;justify-content:flex-end">
+<button style="width:200px;height:60px" onclick="this.textContent = 'Paid'">Pay</button></div>`);
+      const ref = await refOf('Pay');
+
+      // Act
+      const clicked = await call('web_click', { ref });
+      const [text] = await change(`document.querySelector('button').textContent`)();
+
+      // Assert
+      expect([clicked, text]).toEqual([expect.objectContaining({ isError: false }), 'Paid']);
+    });
+
+    /** A closed root that shows the page's own element through a slot, inside what it keeps to itself. */
+    const around = (light: string, inside: string, after = '') =>
+      `<div id="h">${light}</div><script>h.attachShadow({ mode: 'closed' }).innerHTML = ${JSON.stringify(inside)};${after}</script>`;
+    const SAVE = '<div role="button" style="width:200px;height:60px">Save</div>';
+
+    it.each<[string, string]>([
+      ['a link', around(SAVE, '<a href="#away"><slot></slot></a>')],
+      [
+        'a link, the button a real one',
+        around(
+          '<button type="button" style="width:200px;height:60px">Save</button>',
+          '<a href="#away"><slot></slot></a>',
+        ),
+      ],
+      [
+        'a link, with an open root in between',
+        around(
+          `<section id="i">${SAVE}</section>`,
+          '<a href="#away"><slot></slot></a>',
+          `i.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>';`,
+        ),
+      ],
+      ['a submit button', around(SAVE, '<form action="#away"><button><slot></slot></button></form>')],
+      ['a label', around(SAVE, '<input type="checkbox" id="c"><label for="c"><slot></slot></label>')],
+      [
+        'a link around an open link',
+        around('<a href="#near">Save</a>', '<a href="#away"><slot></slot></a>'),
+      ],
+      [
+        'a drawing’s link',
+        `<svg width="0" height="0"><defs><a id="l" href="#away"><rect width="200" height="60"/></a></defs></svg>
+<div role="button" style="width:200px;height:60px"><svg width="200" height="60"><use href="#l"/></svg>Save</div>`,
+      ],
+    ])('says part was not read of what is shown inside %s', async (_case, html) => {
+      // Arrange
+      await show(html);
+      const ref = await refOf('Save');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([true]);
+    });
+
+    it.each<[string, string]>([
+      ['deep in the page', `${'<div>'.repeat(30)}${SAVE}${'</div>'.repeat(30)}`],
+      [
+        'with a drawing that holds no link',
+        `<svg width="0" height="0"><defs><rect id="r" width="200" height="60"/></defs></svg>
+<div role="button" style="width:200px;height:60px"><svg width="200" height="60"><use href="#r"/></svg>Save</div>`,
+      ],
+      [
+        'in an open root’s slot',
+        `<div id="h">${SAVE}</div><script>h.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>';</script>`,
+      ],
+    ])('reads in full a button %s', async (_case, html) => {
+      // Arrange
+      await show(html);
+      const ref = await refOf('Save');
+
+      // Act
+      await call('web_click', { ref });
+
+      // Assert
+      expect(asked.map(({ live }) => live?.unread)).toEqual([undefined]);
+    });
+
     it('clicks nothing where nothing of the page is found', async () => {
       // Arrange
       await show(`<button style="position:fixed;left:-500px;top:10px;width:100px">Away</button>`);

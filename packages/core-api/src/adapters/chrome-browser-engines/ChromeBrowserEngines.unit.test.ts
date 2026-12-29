@@ -51,14 +51,15 @@ function enginesWith({
   return new ChromeBrowserEngines(locations, chrome, sockets, remover, new CdpFields(), office);
 }
 
-type Replies = Record<string, Record<string, unknown> | { error: string }>;
+type Scripted = Record<string, unknown> | { error: string };
+type Replies = Record<string, Scripted | ((params: Record<string, unknown>) => Scripted)>;
 
 function fakeChrome(replies: Replies = {}) {
   let targets = 0;
   let sessions = 0;
   const socket = new FakeCdpSocket((call) => {
     const scripted = replies[call.method];
-    if (scripted) return scripted;
+    if (scripted) return typeof scripted === 'function' ? scripted(call.params) : scripted;
     if (call.method === 'Target.getTargets') {
       return {
         targetInfos: [
@@ -210,77 +211,6 @@ describe('ChromeBrowserEngines', () => {
       params: { accept: false },
       sessionId: 'session-1',
     });
-  });
-
-  const NODE = {
-    'Page.getLayoutMetrics': { cssLayoutViewport: { pageX: 5, pageY: 100 } },
-    'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'target-1' },
-    'Page.createIsolatedWorld': { executionContextId: 3 },
-    'DOM.resolveNode': { object: { objectId: 'node-7' } },
-    'Runtime.callFunctionOn': { result: { value: 'closed' } },
-  };
-
-  it.each<[string, Replies, unknown]>([
-    ['what the office’s world sees of the node there', {}, Ok('closed')],
-    [
-      'a node the office’s world reads whole',
-      { 'Runtime.callFunctionOn': { result: { value: 'seen' } } },
-      Ok('seen'),
-    ],
-    ['a frame', { 'Runtime.callFunctionOn': { result: { value: 'frame' } } }, Ok('frame')],
-    [
-      'a node of another frame’s page',
-      { 'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'inner' } },
-      Ok('frame'),
-    ],
-    ['a node that cannot be looked at', { 'DOM.resolveNode': { error: 'No node' } }, Ok('closed')],
-    ['a node that answers nothing', { 'Runtime.callFunctionOn': { error: 'Gone' } }, Ok('closed')],
-    [
-      'no node',
-      { 'DOM.getNodeForLocation': { error: 'No node found at given location' } },
-      Ok('nothing'),
-    ],
-    [
-      'a page that cannot be asked',
-      { 'DOM.getNodeForLocation': { error: 'Target closed' } },
-      Fail(new BrowserFailure('Target closed')),
-    ],
-    [
-      'a page with no size',
-      { 'Page.getLayoutMetrics': { error: 'No' } },
-      Fail(new BrowserFailure('No')),
-    ],
-    [
-      'a page with no world',
-      { 'Page.createIsolatedWorld': { error: 'No world' } },
-      Fail(new BrowserFailure('No world')),
-    ],
-  ])('says, of the point in the page, %s', async (_case, replies, expected) => {
-    // Arrange
-    const { page } = await aPage(fakeChrome({ ...NODE, ...replies }));
-
-    // Act
-    const beneath = await page.beneath(10, 20);
-
-    // Assert
-    expect(beneath).toEqual(expected);
-  });
-
-  it('asks for the node where the point is in the whole page, and lets go of it', async () => {
-    // Arrange
-    const { socket, page } = await aPage(fakeChrome(NODE));
-
-    // Act
-    await page.beneath(10, 20);
-
-    // Assert
-    expect([
-      onSession(socket, 'DOM.getNodeForLocation')[0]?.params,
-      onSession(socket, 'Runtime.releaseObject')[0]?.params,
-    ]).toEqual([
-      { x: 15, y: 120, includeUserAgentShadowDOM: false, ignorePointerEventsNone: false },
-      { objectId: 'node-7' },
-    ]);
   });
 
   it.each(['Target.createTarget', 'Target.attachToTarget'])(
@@ -700,6 +630,169 @@ describe('ChromeBrowserEngines', () => {
 
       // Assert
       expect(value).toEqual([undefined, new BrowserFailure(message)]);
+    });
+
+    /** What a fake page holds at a point: what each node is, and the slot that shows each, by the node's number. */
+    type Holds = {
+      readonly kinds?: Readonly<Record<string, string>>;
+      readonly slots?: Readonly<Record<string, number>>;
+    };
+
+    /** A browser whose point holds node 7, scrolled by -150 and 100, with node 8 drawn inside it. */
+    const lookingAt = ({ kinds = {}, slots = {} }: Holds = {}, replies: Replies = {}) =>
+      withWorld({
+        'Runtime.evaluate': { result: { value: [-150, 100] } },
+        'Page.createIsolatedWorld': { executionContextId: 7 },
+        'DOM.getNodeForLocation': (params) => ({
+          backendNodeId: params.includeUserAgentShadowDOM ? 8 : 7,
+          frameId: 'target-1',
+        }),
+        'DOM.resolveNode': (params) => ({ object: { objectId: `${params.backendNodeId}` } }),
+        'Runtime.callFunctionOn': (params) =>
+          params.returnByValue
+            ? { result: { value: kinds[`${params.objectId}`] ?? 'seen' } }
+            : { result: { objectId: `chain-${params.objectId}` } },
+        'Runtime.getProperties': (params) => ({
+          result: [
+            { name: '0', value: { objectId: `${params.objectId}`.slice('chain-'.length) } },
+            { name: 'length', value: { value: 1 } },
+          ],
+        }),
+        'DOM.describeNode': (params) => {
+          const slot = slots[`${params.objectId}`];
+          return { node: slot ? { assignedSlot: { backendNodeId: slot } } : {} };
+        },
+        ...replies,
+      });
+
+    it.each<[string, Holds, Replies, unknown]>([
+      ['a node the office’s world reads whole', {}, {}, Ok('seen')],
+      ['a node a closed root keeps', { kinds: { 7: 'closed' } }, {}, Ok('closed')],
+      ['a frame', { kinds: { 7: 'frame' } }, {}, Ok('frame')],
+      [
+        'a node of another frame’s page',
+        {},
+        { 'DOM.getNodeForLocation': { backendNodeId: 7, frameId: 'inner' } },
+        Ok('frame'),
+      ],
+      [
+        'a node that cannot be looked at',
+        {},
+        { 'DOM.resolveNode': { error: 'No' } },
+        Ok('closed'),
+      ],
+      [
+        'a node that answers nothing',
+        {},
+        { 'Runtime.callFunctionOn': { error: 'Gone' } },
+        Ok('closed'),
+      ],
+      [
+        'a node shown through a slot a closed root keeps',
+        { slots: { 7: 9 }, kinds: { 9: 'closed' } },
+        {},
+        Ok('closed'),
+      ],
+      ['a node shown through an open root’s slot', { slots: { 7: 9 } }, {}, Ok('seen')],
+      [
+        'a node shown through an open slot that a closed one shows',
+        { slots: { 7: 9, 9: 11 }, kinds: { 11: 'closed' } },
+        {},
+        Ok('closed'),
+      ],
+      [
+        'a node with nothing to look through',
+        {},
+        { 'Runtime.getProperties': { error: 'Gone' } },
+        Ok('closed'),
+      ],
+      [
+        'a node that cannot be described',
+        {},
+        { 'DOM.describeNode': { error: 'Gone' } },
+        Ok('closed'),
+      ],
+      ['a drawing that draws a link', { kinds: { 7: 'use', 8: 'link' } }, {}, Ok('closed')],
+      ['a drawing that draws none', { kinds: { 7: 'use', 8: 'none' } }, {}, Ok('seen')],
+      [
+        'a drawing that cannot be looked into',
+        { kinds: { 7: 'use', 8: '' } },
+        {},
+        Ok('closed'),
+      ],
+      [
+        'no node',
+        {},
+        { 'DOM.getNodeForLocation': { error: 'No node found at given location' } },
+        Ok('nothing'),
+      ],
+      [
+        'a page that cannot be asked',
+        {},
+        { 'DOM.getNodeForLocation': { error: 'Target closed' } },
+        Fail(new BrowserFailure('Target closed')),
+      ],
+      [
+        'a page that cannot be read',
+        {},
+        { 'Runtime.evaluate': { error: 'No' } },
+        Fail(new BrowserFailure('No')),
+      ],
+      [
+        'a page that does not say how far it is scrolled',
+        {},
+        { 'Runtime.evaluate': { result: {} } },
+        Fail(new BrowserFailure('The page could not be measured.')),
+      ],
+    ])('says, of the point in the page, %s', async (_case, holds, replies, expected) => {
+      // Arrange
+      const { page } = await aPage(lookingAt(holds, replies));
+
+      // Act
+      const beneath = await page.beneath(200, 20);
+
+      // Assert
+      expect(beneath).toEqual(expected);
+    });
+
+    it('says why it could not look: no world can be made to look from', async () => {
+      // Arrange
+      let worlds = 0;
+      const { page } = await aPage(
+        lookingAt(
+          {},
+          {
+            'Page.createIsolatedWorld': () =>
+              ++worlds === 1 ? { executionContextId: 7 } : { error: 'No world' },
+          },
+        ),
+      );
+
+      // Act
+      const beneath = await page.beneath(200, 20);
+
+      // Assert
+      expect(beneath).toEqual(Fail(new BrowserFailure('No world')));
+    });
+
+    it('asks for the node by where it is from the scroll origin, and lets go of all it took', async () => {
+      // Arrange
+      const socket = lookingAt();
+      const { page } = await aPage(socket);
+
+      // Act
+      await page.beneath(200, 20);
+
+      // Assert
+      expect([
+        onSession(socket, 'DOM.getNodeForLocation')[0]?.params,
+        onSession(socket, 'DOM.resolveNode')[0]?.params,
+        onSession(socket, 'Runtime.releaseObjectGroup')[0]?.params,
+      ]).toEqual([
+        { x: 50, y: 120, includeUserAgentShadowDOM: false, ignorePointerEventsNone: false },
+        { backendNodeId: 7, executionContextId: 7, objectGroup: 'cubo-beneath-1' },
+        { objectGroup: 'cubo-beneath-1' },
+      ]);
     });
 
     it.each([

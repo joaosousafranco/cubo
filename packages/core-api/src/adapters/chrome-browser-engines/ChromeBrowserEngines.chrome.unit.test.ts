@@ -77,6 +77,66 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     });
   });
 
+  it('looks at the point clicked in a pinch-zoomed page', async () => {
+    // Arrange: a session of the test's own zooms the page, over the socket the engine uses.
+    const folder = mkdtempSync(join(tmpdir(), 'xpo-real-chrome-'));
+    const sockets = new CdpSockets();
+    let zoom: () => void = () => undefined;
+    const open = sockets.open.bind(sockets);
+    vi.spyOn(sockets, 'open').mockImplementation(async (endpoint) => {
+      const [socket, failure] = await open(endpoint);
+      if (failure) return Fail(failure);
+      const send = socket.send.bind(socket);
+      socket.send = (text) => {
+        const { method, sessionId } = JSON.parse(text) as { method: string; sessionId?: string };
+        // The page's own session, not a worker's or a guard's.
+        if (method === 'Page.enable')
+          zoom = () => {
+            // Numbers no call of the engine's has.
+            let id = 0;
+            const call = (method: string, params: object) =>
+              send(JSON.stringify({ id: --id, sessionId, method, params }));
+            call('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+          };
+        send(text);
+      };
+      return Ok(socket);
+    });
+    const engines = new ChromeBrowserEngines(
+      new ChromeLocations(),
+      new ChromeProcess(new ProfileHolders(new NodeProcesses())),
+      sockets,
+      new QuietRemover(),
+      new CdpFields(),
+      listeningOffice(),
+    );
+    const [engine, failure] = await engines.launch(join(folder, 'profile'), {
+      changed: () => undefined,
+      opened: () => undefined,
+      closed: () => undefined,
+      ended: () => undefined,
+    });
+    if (!engine) throw new Error(String(failure?.message));
+    const html = `<meta name="viewport" content="width=device-width"><button style="position:absolute;left:100px;top:100px;width:100px;height:40px">Pay</button>
+<div id="h" style="position:absolute;left:300px;top:100px;width:100px;height:40px"></div>
+<script>h.attachShadow({ mode: 'closed' }).innerHTML = '<b style="display:block;height:40px">x</b>';</script>`;
+    const [page] = await engine.newPage(`data:text/html,${encodeURIComponent(html)}`);
+    if (!page) throw new Error('no page');
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => done()))');
+
+    // Act
+    zoom();
+    const [scale] = await page.evaluate(
+      'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(visualViewport.scale))))',
+    );
+    const found = [await page.beneath(150, 120), await page.beneath(350, 120)];
+    await engine.close();
+    rmSync(folder, { recursive: true, force: true });
+
+    // Assert
+    expect([scale, found]).toEqual([2, [Ok('seen'), Ok('closed')]]);
+  });
+
   it('leaves a dialog open in a browser it only follows, and does not hang on it', async () => {
     // Arrange: a browser that runs already, as an agent's own does.
     const folder = mkdtempSync(join(tmpdir(), 'xpo-real-chrome-'));
