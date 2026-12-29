@@ -458,9 +458,32 @@ describe('RuleMatching', () => {
       ['only a change to show', other({ path: '.env' }, { content: [{ type: 'diff' }] })],
       ['text the office could not read', other(undefined, { unread: true })],
       ['text too long to read', other(undefined, { tooLong: true })],
+      ['an empty text to write', other({ path: '.env', content: '' })],
+      ['a switch that deletes', other({ path: '.env', delete: true })],
+      [
+        'a new name for a file it locates too',
+        other({ path: 'a', new_path: '.env' }, { locations: [{ path: 'a' }, { path: '.env' }] }),
+      ],
+      ['text under a file field', other({ file: { path: '.env', content: 'x' } })],
+      ['text in a list of paths', other({ paths: [{ path: '.env', content: 'x' }] })],
     ])('holds a path limit for a request of no particular kind with %s', (_, request) => {
       // Act
       const broken = models.ruleMatching.brokenLimit(rules, request, '/work/app');
+
+      // Assert
+      expect(broken?.id).toBe('secrets');
+    });
+
+    it.each([
+      ['new text', other({ path: '.env', content: 'x' })],
+      ['a change to show', other({ path: '.env' }, { content: [{ type: 'diff' }] })],
+    ])('holds a path limit for a request that names no kind, with %s', (_, request) => {
+      // Act
+      const broken = models.ruleMatching.brokenLimit(
+        rules,
+        { ...request, toolKind: undefined },
+        '/work/app',
+      );
 
       // Assert
       expect(broken?.id).toBe('secrets');
@@ -473,6 +496,9 @@ describe('RuleMatching', () => {
         'a path the request locates too',
         other('/work/app/.env', { locations: [{ path: '/work/app/.env' }] }),
       ],
+      ['a list of paths', other({ paths: ['.env', 'a.ts'] })],
+      ['a field with nothing in it', other({ path: '.env', content: null })],
+      ['no kind and only a path', { ...other({ path: '.env' }), toolKind: undefined }],
       ['no input', other(undefined)],
       ['no full text', { ...other({}), reviewInput: undefined }],
       ['another file', { ...other({ text: 'x' }), paths: ['/work/app/a.ts'] }],

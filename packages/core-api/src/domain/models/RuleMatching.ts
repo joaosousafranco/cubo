@@ -120,8 +120,8 @@ export class RuleMatching {
   /**
    * The limit a request breaks, if any: an edit, delete or move of a path, or a move to one, that matches a path limit
    * (relative to the task's folder when inside it, else to the second one given, or as written), or a command that matches
-   * a command limit. A request of no particular kind is held to path limits too where its full text gives more than which
-   * files. Command limits apply to every request that names its command, whatever its kind.
+   * a command limit. A request of no particular kind, or that names none, is held to path limits too where its full text
+   * gives more than which files. Command limits apply to every request that names its command, whatever its kind.
    */
   brokenLimit(
     rules: readonly Rule[],
@@ -134,7 +134,7 @@ export class RuleMatching {
     const limits = rules.filter((rule) => rule.kind === 'limit');
     const kind = request.toolKind;
     const changing =
-      kind === 'other' &&
+      (kind === undefined || kind === 'other') &&
       request.reviewInput !== undefined &&
       this.ruleReviewing.holdsMoreThanPaths(request.reviewInput);
     if (changing || (kind !== undefined && EDIT_KINDS.includes(kind))) {

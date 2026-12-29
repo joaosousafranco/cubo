@@ -152,13 +152,23 @@ export class RuleReviewing {
   }
 
   /**
-   * Whether a request gives more than which files it is about: a change to show, or something in its input besides paths
-   * and words about the call. One not read in full is taken to.
+   * Whether a request gives more than which files it is about: a change to show, or any field of its input besides paths
+   * and what is about the call, whatever it holds. One not read in full is taken to.
    */
   holdsMoreThanPaths({ input, content, locations, unread, tooLong }: ReviewInput): boolean {
     if (unread || tooLong) return true;
     const changes = (content ?? []).some((item) => this.isRecord(item) && this.isDiff(item));
-    return changes || this.saysWhatChanges(input, locations);
+    if (changes) return true;
+    if (!this.isRecord(input)) return this.saysWhatChanges(input, locations);
+    return Object.entries(input).some(([name, value]) => this.isMoreThanAPath(name, value));
+  }
+
+  /** A field with something in it that is neither about the call nor paths under a path's name. */
+  private isMoreThanAPath(name: string, value: unknown): boolean {
+    const around = [...DESCRIPTION_KEYS, ...PLACE_KEYS, ...REACH_KEYS, ...SERVER_KEYS];
+    if (value === null || value === undefined) return false;
+    if (around.includes(name) || this.isSetting(name, value)) return false;
+    return !(PATH_KEYS.includes(name) && [value].flat().every((path) => typeof path === 'string'));
   }
 
   /** A command, under its own key or as the whole input. */

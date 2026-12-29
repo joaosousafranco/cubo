@@ -366,9 +366,13 @@ export class ACPTranslation {
     return [...new Set(named)];
   }
 
-  /** Whether an edit holds more than is searched for the files it names, so some file it touches may be missed. */
+  /**
+   * Whether what may be an edit holds more than is searched for the files it names, so some file it touches may be
+   * missed.
+   */
   private namesUnread(kind: acp.ToolKind | null | undefined, rawInput: unknown): boolean {
-    const edits = !kind || kind === 'edit' || kind === 'delete' || kind === 'move';
+    const edits =
+      !kind || kind === 'other' || kind === 'edit' || kind === 'delete' || kind === 'move';
     return edits && new NestedInput(rawInput).tooMany();
   }
 

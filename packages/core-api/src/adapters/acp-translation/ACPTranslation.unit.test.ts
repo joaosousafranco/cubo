@@ -690,6 +690,7 @@ describe('ACPTranslation', () => {
       ['move', MAX_NAMED_VALUES, true],
       ['edit', MAX_NAMED_VALUES - 3, undefined],
       ['execute', MAX_NAMED_VALUES, undefined],
+      ['other', MAX_NAMED_VALUES, true],
     ] as const)(
       'marks an %s request whose input holds %i more values than the paths it names: %s',
       (kind, more, partlyUnread) => {
@@ -2200,5 +2201,44 @@ describe('ACPTranslation, a card asked by its id alone', () => {
 
     // Assert
     expect([typeof digests[0], digests[1]]).toEqual(['string', digests[0]]);
+  });
+});
+
+describe('ACPTranslation, a request that says no kind, under a path limit', () => {
+  const matching = new TestModels().ruleMatching;
+  const limit: Rule = {
+    id: 'secrets',
+    kind: 'limit',
+    title: 'Secrets',
+    text: '**/.env',
+    limitOn: 'path',
+    builtIn: false,
+    createdAt: '2026-12-12T10:00:00.000Z',
+  };
+  const withInput = { rawInput: { path: '/work/.env', content: 'x' } };
+  const withDiff = {
+    content: [{ type: 'diff' as const, path: '/work/.env', oldText: 'a', newText: 'b' }],
+  };
+
+  it.each<[string, Partial<acp.ToolCallUpdate>]>([
+    ['no kind and an input', withInput],
+    ['no kind and a diff', withDiff],
+    ['a null kind and an input', { kind: null, ...withInput }],
+    ['a null kind and a diff', { kind: null, ...withDiff }],
+  ])('is refused with %s', (_, toolCall) => {
+    // Arrange
+    const params = {
+      sessionId: 's1',
+      toolCall: { toolCallId: 't1', locations: [{ path: '/work/.env' }], ...toolCall },
+      options: [],
+    };
+    const request = translation.permissionRequestFrom(params);
+    const reviewInput = translation.reviewInputFrom(params);
+
+    // Act
+    const broken = matching.brokenLimit([limit], { ...request, reviewInput }, '/work');
+
+    // Assert
+    expect(broken?.id).toBe('secrets');
   });
 });
