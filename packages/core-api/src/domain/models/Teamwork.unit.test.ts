@@ -223,13 +223,30 @@ describe('Teamwork', () => {
           .includes('Size the task first. One person can build it in one sitting'),
       }).toEqual({
         rules: [
-          `- A large or unclear request → start with the requirements: give analyst (Business analyst) a sub-task to write them (${what}), and build every other part on their report.`,
-          `- A large or unclear request → start with the requirements: give writer (Writer) a sub-task to write them (${what}), and build every other part on their report.`,
+          `- A large or unclear request → start with the requirements: before any other part, give analyst (Business analyst) a sub-task to write them (${what}), and build every other part on their report.`,
+          `- A large or unclear request → start with the requirements: before any other part, give writer (Writer) a sub-task to write them (${what}), and build every other part on their report.`,
           `- A large or unclear request → start with the requirements: write them yourself first (${what}), then give the parts out.`,
           `- A large or unclear request → start with the requirements: write them yourself first (${what}), then give the parts out.`,
         ],
         small: true,
       });
+    });
+
+    it('spells out to a lead how to size, share, check and staff a task', () => {
+      // Act
+      const section = models.teamwork.colleaguesSection(developer, [developer, tester])!;
+
+      // Assert
+      const wordings = [
+        'do it yourself, start to finish: a question, a look, a fix, a small feature, or a new self-contained piece such ' +
+          'as a script, page or single-file app.',
+        'independent parts (send them to several colleagues at once)',
+        'to the agent type most specialised for it',
+        'check a small or self-contained one yourself (run it, and its tests when it has them).',
+        'Unsure who works here → call colleagues_list first.',
+        'start each with colleagues_start_task, never with colleagues_delegate',
+      ];
+      expect(wordings.filter((wording) => !section.includes(wording))).toEqual([]);
     });
 
     it('leaves a hidden type out of the colleagues and out of the requirements', () => {
