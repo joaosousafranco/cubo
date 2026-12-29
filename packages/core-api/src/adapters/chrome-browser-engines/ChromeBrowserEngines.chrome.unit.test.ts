@@ -8,6 +8,7 @@ import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { listeningOffice } from '../../../test/ListeningOffice';
 import type { BrowserFrame } from '../../domain/models/Browser';
 import { PageHeldByDialogFailure } from '../../domain/models/PageHeldByDialogFailure';
+import type { BrowserPage } from '../../domain/ports/BrowserEngines';
 import type { CdpSocket } from '../cdp-connection/CdpConnection';
 import { CdpFields } from '../cdp-fields/CdpFields';
 import { CdpSockets } from '../cdp-sockets/CdpSockets';
@@ -216,6 +217,84 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       held,
       [{ kind: 'confirm', message: 'Delete?', dismissed: false }],
     ]);
+  });
+
+  it('attaches to no worker of a browser it only follows while a page is held', async () => {
+    // Arrange: a browser that runs already, with a page that registers a worker of its own.
+    const folder = mkdtempSync(join(tmpdir(), 'xpo-real-chrome-'));
+    const site = createServer((request, response) => {
+      const script = request.url === '/worker.js';
+      response
+        .writeHead(200, { 'content-type': script ? 'text/javascript' : 'text/html' })
+        .end(script ? '' : '<title>Worker</title>');
+    });
+    await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+    const { port } = site.address() as { port: number };
+    const processes = new ChromeProcess(new ProfileHolders(new NodeProcesses()));
+    const [running, unlaunched] = await processes.launch(chrome!, join(folder, 'profile'));
+    if (!running) throw new Error(String(unlaunched?.message));
+    const sockets = new CdpSockets();
+    const attached: string[] = [];
+    const open = sockets.open.bind(sockets);
+    vi.spyOn(sockets, 'open').mockImplementation(async (endpoint) => {
+      const [socket, failure] = await open(endpoint);
+      if (failure) return Fail(failure);
+      const onMessage = socket.onMessage.bind(socket);
+      socket.onMessage = (listener) =>
+        onMessage((text) => {
+          const { method, params } = JSON.parse(text) as {
+            method?: string;
+            params?: { targetInfo?: { type: string } };
+          };
+          if (method === 'Target.attachedToTarget') attached.push(params!.targetInfo!.type);
+          listener(text);
+        });
+      return Ok(socket);
+    });
+    const engines = new ChromeBrowserEngines(
+      new ChromeLocations(),
+      processes,
+      sockets,
+      new QuietRemover(),
+      new CdpFields(),
+      listeningOffice(),
+      { atStart: '' },
+    );
+    let show: (page: BrowserPage) => void = () => undefined;
+    const shown = new Promise<BrowserPage>((resolve) => (show = resolve));
+    const [engine, failure] = await engines.connect(running.endpoint, {
+      changed: () => undefined,
+      opened: (page) => show(page),
+      closed: () => undefined,
+      ended: () => undefined,
+    });
+    if (!engine) throw new Error(String(failure?.message));
+    const page = await shown;
+    await page.navigate(`http://127.0.0.1:${port}/`);
+    await page.evaluate(
+      `new Promise((done) => document.readyState === 'complete' ? done() : (onload = done))`,
+    );
+    const [held, unheld] = await page.hold(
+      { says: 'cuboSaid', top: '1', other: '1', release: '1' },
+      () => undefined,
+    );
+    if (!held) throw new Error(String(unheld?.message));
+    attached.length = 0;
+
+    // Act
+    const [ready] = await page.evaluate(
+      `navigator.serviceWorker.register('/worker.js').then(() => navigator.serviceWorker.ready).then(() => true)`,
+    );
+    await held.release();
+    await engine.close();
+    running.stop();
+    await running.exited;
+    site.closeAllConnections();
+    await new Promise((resolve) => site.close(resolve));
+    rmSync(folder, { recursive: true, force: true });
+
+    // Assert
+    expect([ready, attached.filter((type) => type !== 'page')]).toEqual([true, []]);
   });
 
   it('keeps pages, redirects, frames and scripts off the office’s own address, and not off other local servers', async () => {

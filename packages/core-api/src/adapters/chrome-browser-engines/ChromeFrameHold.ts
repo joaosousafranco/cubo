@@ -245,7 +245,13 @@ export class ChromeFrameHold {
     return send(
       'Target.setAutoAttach',
       // One that joins waits at its start until it is let go on, so its script is in before its document runs.
-      { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+      // Frames alone: a worker that waited could be left so by a tab that closes before it is let go on.
+      {
+        autoAttach: true,
+        waitForDebuggerOnStart: true,
+        flatten: true,
+        filter: [{ type: 'iframe' }],
+      },
       sessionId,
     );
   }

@@ -536,6 +536,7 @@ describe('ChromeFrameHold', () => {
       autoAttach: true,
       waitForDebuggerOnStart: true,
       flatten: true,
+      filter: [{ type: 'iframe' }],
     });
   });
 
