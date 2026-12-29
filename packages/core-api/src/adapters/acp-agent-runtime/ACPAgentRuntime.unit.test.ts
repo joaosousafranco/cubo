@@ -17,6 +17,7 @@ import { SkillFiles } from '../../domain/models/SkillFiles';
 import type { AgentPermissionRequest, PermissionRequest } from '../../domain/models/Task';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
 import { TerminalNotFoundFailure } from '../../domain/models/TerminalNotFoundFailure';
+import { ToollessRefusedFailure } from '../../domain/models/ToollessRefusedFailure';
 import type { AgentTerminals, SessionRequest } from '../../domain/ports/AgentRuntime';
 import { ACPConnector } from '../acp-connector/ACPConnector';
 import { ACPErrors } from '../acp-errors/ACPErrors';
@@ -1268,30 +1269,46 @@ describe('ACPAgentRuntime', () => {
       resolve: () => ({ command: process.execPath, args: [FIXTURE], env: {} }),
     });
 
-    it.each<[string, Harness, boolean | undefined, object | null]>([
+    const own = { settingSources: ['user'] };
+
+    it.each<[string, Harness, Pick<SessionRequest, 'toolless' | 'ownSettingsOnly'>, object | null]>(
       [
-        'turns off the bundled adapter’s built-in tools, other MCP servers and hooks',
-        bundled,
-        true,
-        {
-          claudeCode: {
-            options: {
-              tools: [],
-              strictMcpConfig: true,
-              settings: { disableAllHooks: true },
-              persistSession: false,
+        [
+          'turns off the bundled adapter’s built-in tools, other MCP servers and hooks, and reads no project settings',
+          bundled,
+          { toolless: true },
+          {
+            claudeCode: {
+              options: {
+                ...own,
+                tools: [],
+                strictMcpConfig: true,
+                settings: { disableAllHooks: true },
+                persistSession: false,
+              },
             },
           },
-        },
+        ],
+        [
+          'asks it for the person’s own settings alone, with tools, when only that is asked',
+          bundled,
+          { ownSettingsOnly: true },
+          { claudeCode: { options: own } },
+        ],
+        ['sends the bundled adapter nothing for any other session', bundled, {}, null],
+        [
+          'sends another harness nothing, as it knows no such options',
+          fakeHarness(),
+          { toolless: true, ownSettingsOnly: true },
+          null,
+        ],
       ],
-      ['sends the bundled adapter nothing for a session with tools', bundled, undefined, null],
-      ['sends another harness nothing, as it knows no such options', fakeHarness(), true, null],
-    ])('%s', async (_case, harness, toolless, meta) => {
+    )('%s', async (_case, harness, asked, meta) => {
       // Arrange
       const { session, recorder } = await opened(
         newRuntime(undefined, ACPAgentRuntime, launches),
         harness,
-        toolless ? { toolless: true } : {},
+        asked,
       );
 
       // Act
@@ -1299,6 +1316,98 @@ describe('ACPAgentRuntime', () => {
 
       // Assert
       expect(JSON.parse(messages(recorder)[0]!)).toEqual(meta);
+    });
+  });
+
+  describe('a session without tools on a computer whose managed settings refuse it', () => {
+    const bundled = fakeHarness({ FAKE_ACP_MANAGED_MCP: '1' });
+    const launches = Object.assign(new LaunchResolver(new NodeRuntime()), {
+      resolve: () => ({
+        command: process.execPath,
+        args: [FIXTURE],
+        env: { FAKE_ACP_MANAGED_MCP: '1' },
+      }),
+    });
+    const harness: Harness = { ...bundled, launch: { kind: 'bundled', entry: 'claude-agent-acp' } };
+
+    it('says the managed settings refused it', async () => {
+      // Arrange
+      const runtime = newRuntime(undefined, ACPAgentRuntime, launches);
+      const { sessionRequest } = request(harness);
+
+      // Act
+      const [, failure] = await runtime.openSession({ ...sessionRequest, toolless: true });
+
+      // Assert
+      expect(failure).toEqual(new ToollessRefusedFailure('harness-1'));
+    });
+
+    it('opens a session with tools and the person’s own settings alone there', async () => {
+      // Arrange
+      const runtime = newRuntime(undefined, ACPAgentRuntime, launches);
+
+      // Act
+      const [session] = await runtime.openSession({
+        ...request(harness).sessionRequest,
+        ownSettingsOnly: true,
+      });
+
+      // Assert
+      expect(session).toBeDefined();
+    });
+
+    it('opens a session with tools there', async () => {
+      // Arrange
+      const runtime = newRuntime(undefined, ACPAgentRuntime, launches);
+
+      // Act
+      const [session] = await runtime.openSession(request(harness).sessionRequest);
+
+      // Assert
+      expect(session).toBeDefined();
+    });
+
+    it.each([
+      ['its managed settings refusal', { FAKE_ACP_MANAGED_MCP: 'always' }, undefined],
+      [
+        'a settings error whose key is named as the refusal',
+        {
+          FAKE_ACP_SETTINGS_ERROR:
+            'You cannot use --strict-mcp-config when an enterprise MCP config is present',
+        },
+        true,
+      ],
+    ])('reports %s as the harness being unavailable', async (_case, env, toolless) => {
+      // Arrange
+      const answering = Object.assign(new LaunchResolver(new NodeRuntime()), {
+        resolve: () => ({ command: process.execPath, args: [FIXTURE], env }),
+      });
+      const runtime = newRuntime(undefined, ACPAgentRuntime, answering);
+      const { sessionRequest } = request(harness);
+
+      // Act
+      const [, failure] = await runtime.openSession({
+        ...sessionRequest,
+        ...(toolless ? { toolless } : {}),
+      });
+
+      // Assert
+      // A refusal of a session without tools is a kind of unavailability, so the name tells them apart.
+      expect(failure?.name).toBe('HarnessUnavailableFailure');
+    });
+
+    it('reports any other refusal of a session without tools as the harness being unavailable', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      const { sessionRequest } = request(fakeHarness({ FAKE_ACP_NEW_FAILS: '1' }));
+
+      // Act
+      const [, failure] = await runtime.openSession({ ...sessionRequest, toolless: true });
+
+      // Assert
+      expect(failure).toEqual(
+        new HarnessUnavailableFailure('harness-1', 'Internal error: No sessions today'),
+      );
     });
   });
 

@@ -457,6 +457,15 @@ export const docsPt: typeof docsEn = {
           s4: 'Inicie sessão se o pedir.',
           t1: 'Pode misturar harnesses num só piso.',
         },
+        officeQuestions: {
+          q: 'As perguntas do próprio escritório podem usar ferramentas?',
+          a: 'Além das suas tarefas, o escritório faz a um modelo perguntas curtas, como quem deve ficar com uma tarefa ou que nome lhe dar. Com o Claude Code, essas perguntas não têm ferramentas, nem os seus servidores MCP, nem os seus hooks: os hooks que configurou no Claude Code não são executados para elas. Nestas perguntas, o Claude Code recebe as suas próprias definições e as geridas pela sua organização, e nada das definições do projeto é executado, embora a lista de modelos e o modelo e o modo com que uma pergunta começa possam ainda vir delas. Por isso, falham quando só inicia sessão através das definições do projeto.',
+          s1: 'Abra {nav.settings}.',
+          s2: 'Em {settings.officeHarness}, escolha o agente que responde a essas perguntas.',
+          t1: 'Com o OpenCode e o Goose, as perguntas do próprio escritório seguem as permissões definidas no próprio agente, pelo que as ferramentas podem ser executadas sem pedir autorização. Para o evitar, escolha outro agente para o escritório ou um modo mais restrito nas definições desse agente.',
+          t2: 'Com os outros agentes, o escritório escolhe o modo que pede autorização antes de usar ferramentas ou, no Codex, o modo só de leitura, quando existe, e recusa o que for pedido. A leitura de ficheiros e o que as suas definições já permitem continuam a poder acontecer.',
+          t3: 'Se as definições geridas pela sua organização recusarem uma sessão sem ferramentas, o Claude Code é consultado como os outros agentes, com os seus próprios servidores MCP e hooks, nunca os do projeto.',
+        },
         usage: {
           q: 'Como vejo o que os meus agentes gastam?',
           a: 'O consumo mostra os tokens por tarefa, pessoa, tipo de agente e origem, com a parte que veio da cache de pedidos.',

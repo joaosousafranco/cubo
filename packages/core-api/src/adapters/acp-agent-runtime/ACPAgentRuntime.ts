@@ -8,6 +8,7 @@ import { Injectable } from '@nestjs/common';
 import type { Harness, HarnessProbe } from '../../domain/models/Harness';
 import { HarnessAuthenticationFailure } from '../../domain/models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailableFailure';
+import { ToollessRefusedFailure } from '../../domain/models/ToollessRefusedFailure';
 import type {
   AgentRuntime,
   AgentSession,
@@ -51,16 +52,19 @@ const MAX_LIST_PAGES = 5;
 /** How long a probe waits for the commands a new session offers; an agent that offers none costs this much. */
 const COMMANDS_WAIT_MS = 500;
 
-/** What the bundled Claude Code adapter reads from a new session to open it without tools, kept out of the person's history. Sign-in is not touched. */
-const TOOLLESS_META = {
-  claudeCode: {
-    options: {
-      tools: [],
-      strictMcpConfig: true,
-      settings: { disableAllHooks: true },
-      persistSession: false,
-    },
-  },
+/**
+ * What the bundled Claude Code adapter reads from a new session to leave the folder's own settings unread: its settings
+ * files, their sign-in command, hooks and environment values, its MCP servers and its CLAUDE.md. The person's settings
+ * and the computer's managed settings still apply.
+ */
+const OWN_SETTINGS_OPTIONS = { settingSources: ['user'] };
+
+/** What it reads to open a session without tools, kept out of the person's history. */
+const TOOLLESS_OPTIONS = {
+  tools: [],
+  strictMcpConfig: true,
+  settings: { disableAllHooks: true },
+  persistSession: false,
 };
 
 /** Agents of any ACP harness: a process per harness, shared by its sessions, and one of their own for the rest. */
@@ -101,7 +105,12 @@ export class ACPAgentRuntime implements AgentRuntime {
     if (failure) {
       release();
       this.releaseIfIdle(connection);
-      return Fail(this.connectionFailure(harness, failure));
+      // Only a session asked to be without tools can be refused for that.
+      return Fail(
+        request.toolless && base._meta && this.errors.isToollessRefusal(failure.error)
+          ? new ToollessRefusedFailure(harness.id)
+          : this.connectionFailure(harness, failure),
+      );
     }
     const toolCalls = new ACPToolCalls();
     connection.attach(opened.sessionId, {
@@ -301,11 +310,17 @@ export class ACPAgentRuntime implements AgentRuntime {
       : Ok({ sessionId: response.sessionId, response, resumed: false });
   }
 
-  /** How a session without tools is asked for: only the bundled adapter has a way. */
-  private limitsOf({ harness, toolless }: SessionRequest): Pick<acp.NewSessionRequest, '_meta'> {
+  /** How a session's limits are asked for: only the bundled adapter has a way. */
+  private limitsOf({
+    harness,
+    toolless,
+    ownSettingsOnly,
+  }: SessionRequest): Pick<acp.NewSessionRequest, '_meta'> {
     const bundled =
       harness.launch.kind === 'bundled' && harness.launch.entry === 'claude-agent-acp';
-    return toolless && bundled ? { _meta: TOOLLESS_META } : {};
+    if (!bundled || !(toolless || ownSettingsOnly)) return {};
+    const options = { ...OWN_SETTINGS_OPTIONS, ...(toolless ? TOOLLESS_OPTIONS : {}) };
+    return { _meta: { claudeCode: { options } } };
   }
 
   /** What a harness without system prompts is told before its next prompt: the instructions of a new session, or the changed ones of a resumed one. */

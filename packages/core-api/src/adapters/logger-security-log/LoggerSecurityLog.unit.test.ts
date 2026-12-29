@@ -38,4 +38,21 @@ describe('LoggerSecurityLog', () => {
       expect(warn.mock.calls).toEqual([['Approval command rules.add: refused (token-only)']]);
     });
   });
+
+  describe('#toollessRefused', () => {
+    it('warns what the office does instead, and names no project, path or failure', () => {
+      // Arrange
+      const warn = vi.spyOn(CustomLogger.prototype, 'warn').mockImplementation(() => undefined);
+
+      // Act
+      new LoggerSecurityLog().toollessRefused();
+
+      // Assert
+      expect(warn.mock.calls).toEqual([
+        [
+          'The managed settings of this computer refuse a session without tools: until the office restarts, its own questions are asked in a session that asks first, and what it asks for is declined. Rule checks are left to you.',
+        ],
+      ]);
+    });
+  });
 });

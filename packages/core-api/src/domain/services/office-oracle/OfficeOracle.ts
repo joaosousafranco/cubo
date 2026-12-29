@@ -15,15 +15,20 @@ import { HarnessRules } from '../../models/HarnessRules';
 import { OracleFailure } from '../../models/OracleFailure';
 import type { PermissionDecision } from '../../models/PermissionPolicy';
 import type { PermissionRequest } from '../../models/Task';
+import { ToollessRefusedFailure } from '../../models/ToollessRefusedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   AgentRuntime,
   type AgentSession,
+  type ConnectionFailure,
+  type SessionRequest,
   type TurnEnd,
   type TurnFailure,
 } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ScratchSpace } from '../../ports/ScratchSpace';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SecurityLog } from '../../ports/SecurityLog';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, FolderInspector } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -47,10 +52,11 @@ export type OracleQuestion = {
   /** The harness's model for this tier answers, where the harness maps one and takes it; else its default model. */
   readonly tier?: ModelTier;
   /**
-   * The answer counts only if its model used no tool. Every question's session is set to the mode in which the harness
-   * asks before it uses a tool, or else to its plan mode, where it has one. With this, a harness that has neither, or
-   * will not be set to it, is sent nothing; the session is opened without tools where the harness can be; and a tool it
-   * uses or asks for, or a change to another mode, cancels it and fails the question.
+   * The answer counts only if its model used no tool. Every question's session is opened without tools where the harness
+   * can be, and set to the mode in which the harness asks before it uses a tool, or else to its plan mode, where it has
+   * one. With this, a harness that has neither, or will not be set to it, is sent nothing; a computer whose managed
+   * settings refuse the session without tools gets no other; and a tool it uses or asks for, or a change to another mode,
+   * cancels it and fails the question.
    */
   readonly askingMode?: true;
 };
@@ -110,10 +116,10 @@ type Deadline = {
 /**
  * One-shot model calls the office makes for itself (naming, triage, advice): a session on the office's harness, in the
  * folder of the task or floor it is about or else in a scratch folder of its own, one prompt and one turn. The session
- * is set to ask before it uses a tool where the harness has such a mode and takes it in time, and what it asks for is
- * refused; otherwise the question is asked all the same. A harness may still run some tools without asking: a question
- * asked with `askingMode` then fails. Questions the user waits for run at once,
- * apart from each other; background ones (task names) run one at a time.
+ * has no tools where the harness can be opened so. It is also set to ask before it uses a tool where the harness has such
+ * a mode and takes it in time, and what it asks for is refused; otherwise the question is asked all the same. A harness
+ * may still run some tools without asking: a question asked with `askingMode` then fails. Questions the user waits for
+ * run at once, apart from each other; background ones (task names) run one at a time.
  */
 @Injectable()
 export class OfficeOracle {
@@ -130,6 +136,8 @@ export class OfficeOracle {
   private readonly tidying = new Set<Promise<unknown>>();
   /** Aborted on shutdown: no question is asked after it, and those being asked are cancelled. */
   private readonly closing = new AbortController();
+  /** Set once the computer's managed settings have refused a session without tools; only rule checks still ask for one. */
+  private toollessRefused = false;
 
   constructor(
     private readonly runtime: AgentRuntime,
@@ -140,6 +148,7 @@ export class OfficeOracle {
     private readonly folders: FolderInspector,
     private readonly clock: Clock,
     private readonly harnessRules: HarnessRules,
+    private readonly securityLog: SecurityLog,
   ) {}
 
   ask(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
@@ -355,11 +364,10 @@ export class OfficeOracle {
       reached = true;
       stop?.();
     };
-    const opening = this.runtime.openSession({
+    const opening = this.open(question, {
       harness,
       cwd,
       instructions: ORACLE_INSTRUCTIONS,
-      ...(question.askingMode ? { toolless: true as const } : {}),
       listener: {
         onActivity: (activity) => {
           if (activity.type === 'controls') reported = activity.controls.currentModeId ?? reported;
@@ -416,6 +424,25 @@ export class OfficeOracle {
       ...(end.tokens ? { tokens: end.tokens } : {}),
       ...(modelId ? { modelId } : {}),
     });
+  }
+
+  /**
+   * A session without tools that leaves the folder's settings unread, where the harness can be opened so. Where the
+   * computer's managed settings refuse one without tools, a rule check fails, and any other question gets a session with
+   * tools, still without the folder's settings, which `turn` sets to ask first.
+   */
+  private async open(
+    question: OracleQuestion,
+    asked: SessionRequest,
+  ): Promise<Result<AgentSession, ConnectionFailure>> {
+    const request: SessionRequest = { ...asked, ownSettingsOnly: true };
+    if (!question.askingMode && this.toollessRefused) return this.runtime.openSession(request);
+    const opened = await this.runtime.openSession({ ...request, toolless: true });
+    const [, failure] = opened;
+    if (!isFailure(ToollessRefusedFailure)(failure)) return opened;
+    if (!this.toollessRefused) this.securityLog.toollessRefused();
+    this.toollessRefused = true;
+    return question.askingMode ? opened : this.runtime.openSession(request);
   }
 
   /** Waits for the work, its failure included, for no longer than `ms`: by default the time a session has to close. */

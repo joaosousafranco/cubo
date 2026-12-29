@@ -117,6 +117,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     icon: Settings,
     topics: [
       { id: 'harness', steps: 4, tips: 1 },
+      { id: 'officeQuestions', steps: 2, tips: 3 },
       { id: 'usage', steps: 2, tips: 1 },
       { id: 'themeLanguage', steps: 2, tips: 1 },
       { id: 'eventSources', steps: 8, tips: 6 },
