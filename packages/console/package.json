@@ -9,7 +9,7 @@
     "build": "npm run lint && tsc -p tsconfig.json --noEmit && vite build",
     "clean": "rm -rf dist coverage",
     "dev": "vite",
-    "lint": "biome check --write src test",
+    "lint": "biome check --write src test vite",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
