@@ -63,7 +63,8 @@ const ITS_NODE = `let node = this;
  */
 const NODE_KIND = `function () {
   ${ITS_NODE}
-  if (['IFRAME', 'FRAME', 'FENCEDFRAME', 'OBJECT', 'EMBED'].includes(node.nodeName)) return 'frame';
+  // By its local name: an element made under a prefix is called by both.
+  if (['iframe', 'frame', 'fencedframe', 'object', 'embed'].includes(node.localName)) return 'frame';
   for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode())
     if (root.mode === 'closed') return 'closed';
   return node instanceof SVGUseElement ? 'use' : 'seen';
@@ -88,10 +89,10 @@ const CHAIN_IN_ROOT = chainScript(false);
 /** Run on a node of what a drawing draws: whether a link there is what a click would follow. */
 const DRAWN_LINK = `function () {
   ${ITS_NODE}
-  for (let root = node.getRootNode(); root instanceof ShadowRoot && root.host.nodeName === 'use';
+  for (let root = node.getRootNode(); root instanceof ShadowRoot && root.host.localName === 'use';
       node = root.host, root = node.getRootNode())
     for (let each = node; each && each !== root; each = each.parentNode)
-      if (each.nodeName.toLowerCase() === 'a') return 'link';
+      if (each.localName === 'a') return 'link';
   return 'none';
 }`;
 
