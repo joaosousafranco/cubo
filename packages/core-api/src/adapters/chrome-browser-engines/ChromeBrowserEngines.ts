@@ -180,6 +180,8 @@ class ChromePage implements BrowserPage {
     method: string,
     params: Fields = {},
     sessionId = this.sessionId,
+    /** It takes back what was put in the page. */
+    takesBack = false,
   ): Promise<Result<Fields, BrowserFailure>> {
     if (!this.followed) return this.cdp.send(method, params, sessionId);
     const held = this.shown !== undefined || this.unanswering;
@@ -187,6 +189,7 @@ class ChromePage implements BrowserPage {
     const unheard = () => (this.shown ? new PageHeldByDialogFailure() : new PageSilentFailure());
     // A script left registered would run in every document the person's page shows from then on.
     const undoes =
+      takesBack ||
       method === 'Runtime.disable' ||
       method === 'Page.removeScriptToEvaluateOnNewDocument' ||
       (method === 'Target.setAutoAttach' && params.autoAttach === false);
@@ -495,7 +498,7 @@ class ChromePage implements BrowserPage {
     return {
       pageId: this.id,
       followed: this.followed,
-      send: (method, params, sessionId) => this.send(method, params, sessionId),
+      send: (method, params, sessionId, undoes) => this.send(method, params, sessionId, undoes),
       sessions: () => [this.sessionId, ...this.frameSessions()],
       worldOf: (frameId) => this.frameWorlds.get(frameId),
       othersHold: (hold) => [...this.holds].some((each) => each !== hold),

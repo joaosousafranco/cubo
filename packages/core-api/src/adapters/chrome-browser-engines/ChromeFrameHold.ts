@@ -23,7 +23,13 @@ export type FrameHost = {
   readonly pageId: string;
   /** In a browser that is only followed, the frames of other sites are attached to only for a hold. */
   readonly followed: boolean;
-  send(method: string, params: Fields, sessionId: string): Promise<Result<Fields, BrowserFailure>>;
+  send(
+    method: string,
+    params: Fields,
+    sessionId: string,
+    /** It takes back what a hold put in: sent though the page takes nothing else. */
+    undoes?: boolean,
+  ): Promise<Result<Fields, BrowserFailure>>;
   /** The page's own session first, then those of its frames from other sites. */
   sessions(): readonly string[];
   /** The unique id of the office's world in a frame, as Chrome last told of it. */
@@ -47,6 +53,8 @@ export class ChromeFrameHold {
   private readonly unregistered = new Set<string>();
   /** The sessions whose registering is not answered yet. */
   private readonly unanswered = new Set<string>();
+  /** Where the hold's script was sent, by frame. */
+  private readonly scripted = new Map<string, { sessionId: string; uniqueContextId: string }>();
   /** The sessions a look has set up. */
   private readonly swept = new Set<string>();
   private over = false;
@@ -206,11 +214,32 @@ export class ChromeFrameHold {
     await Promise.all(
       this.host.sessions().map((sessionId) => this.listening(sessionId, this.releasing)),
     );
-    const frames = await this.frames();
-    await Promise.all(frames.map((frame) => this.run(frame, this.scripts.release, this.releasing)));
+    await this.releaseFrames();
     await this.closed(this.releasing);
     await this.detached();
     return Ok(undefined);
+  }
+
+  /**
+   * Releases every frame there is, and then, where the script was sent, those that could not be: a page that shows a
+   * dialog is neither listed nor entered, and runs what it was sent once the dialog is closed.
+   */
+  private async releaseFrames(): Promise<void> {
+    const expression = this.scripts.release;
+    const released = new Set<string>();
+    await Promise.all(
+      (await this.frames()).map(async (frame) => {
+        const [, failure] = await this.run(frame, expression, this.releasing);
+        if (!failure) released.add(frame.id);
+      }),
+    );
+    await Promise.all(
+      [...this.scripted]
+        .filter(([frameId]) => !released.has(frameId))
+        .map(([, { sessionId, uniqueContextId }]) =>
+          this.host.send('Runtime.evaluate', { expression, uniqueContextId }, sessionId, true),
+        ),
+    );
   }
 
   private async unregister(sessionId: string, identifier: string): Promise<void> {
@@ -356,6 +385,9 @@ export class ChromeFrameHold {
     if (unmade) return Fail(unmade);
     const uniqueContextId = this.host.worldOf(frame.id);
     if (!uniqueContextId) return Fail(new BrowserFailure('The page changed while it was held.'));
+    // Noted as it is sent: one a dialog leaves unanswered runs all the same once it is closed.
+    if (script !== this.scripts.release)
+      this.scripted.set(frame.id, { sessionId: frame.sessionId, uniqueContextId });
     const [answer, failure] = await send(
       'Runtime.evaluate',
       { expression: script, uniqueContextId },

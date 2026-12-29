@@ -14,7 +14,12 @@ const SCRIPTS: FrameScripts = {
 };
 
 type Frame = { readonly id: string; readonly parentId?: string; readonly children?: Frame[] };
-type Sent = { readonly method: string; readonly params: Fields; readonly sessionId: string };
+type Sent = {
+  readonly method: string;
+  readonly params: Fields;
+  readonly sessionId: string;
+  readonly undoes?: boolean;
+};
 
 /** A page's sessions and frame trees, answering as Chrome does; a test scripts what differs. */
 class FakeHost implements FrameHost {
@@ -38,8 +43,8 @@ class FakeHost implements FrameHost {
     return frameId === 'worldless' ? undefined : `world-${frameId}`;
   }
 
-  async send(method: string, params: Fields, sessionId: string) {
-    const call = { method, params, sessionId };
+  async send(method: string, params: Fields, sessionId: string, undoes?: boolean) {
+    const call = { method, params, sessionId, ...(undoes ? { undoes } : {}) };
     this.sent.push(call);
     const scripted = this.reply(call);
     if (scripted === 'never') return new Promise<never>(() => {});
@@ -530,6 +535,51 @@ describe('ChromeFrameHold', () => {
       new PageNotAnsweringFailure(),
       'main world-page RELEASE',
     ]);
+  });
+
+  it.each<[string, string]>([
+    ['cannot be listed', 'Page.getFrameTree'],
+    ['cannot be reached', 'Page.createIsolatedWorld'],
+  ])(
+    'releases a frame it held where it held it, when the frame %s by then',
+    async (_case, broken) => {
+      // Arrange
+      const host = new FakeHost();
+      host.trees = { main: [{ id: 'page', children: [{ id: 'child', parentId: 'page' }] }] };
+      const [held] = await holding(host).arm();
+      host.reply = ({ method }) =>
+        method === broken ? Fail(new BrowserFailure('A dialog is open.')) : undefined;
+      host.sent.length = 0;
+
+      // Act
+      await held!.release();
+
+      // Assert
+      expect([
+        host.ran(),
+        host.sent.filter((call) => call.undoes).map((call) => call.method),
+      ]).toEqual([
+        ['main world-page RELEASE', 'main world-child RELEASE'],
+        ['Runtime.evaluate', 'Runtime.evaluate'],
+      ]);
+    },
+  );
+
+  it('releases where a script was sent, though it was not answered', async () => {
+    // Arrange: a dialog that opens as the frame is held keeps its answer, not the script.
+    const host = new FakeHost();
+    host.reply = ({ method, params }) => {
+      if (method !== 'Runtime.evaluate' || params.expression !== 'TOP') return undefined;
+      host.reply = (call) =>
+        call.method === 'Page.getFrameTree' ? Fail(new BrowserFailure('A dialog.')) : undefined;
+      return Fail(new BrowserFailure('A dialog.'));
+    };
+
+    // Act
+    await holding(host).arm();
+
+    // Assert
+    expect(host.ran()).toEqual(['main world-page TOP', 'main world-page RELEASE']);
   });
 
   it('does not wait for good on a release the page does not answer', async () => {

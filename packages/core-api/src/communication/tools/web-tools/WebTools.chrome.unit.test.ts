@@ -3095,6 +3095,17 @@ onmessage = ({ data }) => {
         await connection.send('Page.enable', {}, sessionId);
         return {
           asked,
+          /** Types as they would at the keyboard, and reads back what `script` finds. */
+          type: async (focus: string, script: string) => {
+            await connection.send('Runtime.evaluate', { expression: focus }, sessionId);
+            await connection.send('Input.insertText', { text: 'mine' }, sessionId);
+            const [read] = await connection.send(
+              'Runtime.evaluate',
+              { expression: script, returnByValue: true, awaitPromise: true },
+              sessionId,
+            );
+            return Object(Reflect.get(read ?? {}, 'result')).value;
+          },
           /** What has been answered so far, by anyone. */
           answered,
           accept: async () => {
@@ -3110,6 +3121,27 @@ onmessage = ({ data }) => {
   const look = () => (out.textContent ? done(out.textContent) : setTimeout(look));
   look();
 })`);
+
+      it('takes the hold off though a dialog is open, so the owner types once it is closed', async () => {
+        // Arrange
+        await openThere(
+          `<button id="a">Pay</button><input id="free"><script>a.addEventListener('keydown', () => alert('Paid'))</script>`,
+        );
+        await inTab(`document.getElementById('a').focus()`);
+        const theirs = await owner();
+
+        // Act
+        const pressed = await call('web_press', { key: 'x', tab: tab.number });
+        await theirs.asked;
+        await theirs.accept();
+        const typed = await theirs.type(
+          `document.getElementById('free').focus()`,
+          `document.getElementById('free').value`,
+        );
+
+        // Assert
+        expect([pressed, typed]).toEqual([expect.stringMatching(/dialog/), 'mine']);
+      });
 
       const ASKING = `<button id="a">Pay</button><p id="out"></p><script>
 onmessage = ({ data }) => String(data).startsWith('answer') && (out.textContent += data);

@@ -2257,6 +2257,26 @@ describe('ChromeBrowserEngines', () => {
       );
     });
 
+    it('in a followed browser, takes the hold off what it was put in though a dialog is open at the release', async () => {
+      // Arrange
+      const { socket, page } = await theirs();
+      const [held] = await page.hold(SCRIPTS, () => undefined);
+      socket.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'hi' }, 'session-1');
+
+      // Act
+      await held!.release();
+
+      // Assert
+      expect(
+        sentOn(socket, 'session-1')
+          .filter(([method]) => method === 'Runtime.evaluate')
+          .at(-1),
+      ).toEqual([
+        'Runtime.evaluate',
+        { expression: SCRIPTS.release, uniqueContextId: 'unique-theirs' },
+      ]);
+    });
+
     /** A followed browser with one page, on `session-1`. */
     async function theirs(
       unanswered: (call: { method: string; sessionId?: string }) => boolean = () => false,
