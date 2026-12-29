@@ -1,6 +1,6 @@
-# Reruns a Release run whose "Package (macOS arm64)" job got no hosted runner, so the release is not left unpublished.
-# GitHub sometimes has no macOS arm64 runner: the job is cancelled after about 15 minutes, with no runner and no steps,
-# and "Publish the release" and "Update the Homebrew tap" are skipped. Only that signature is retried: a real failure is not.
+# Reruns a Release run whose packaging job got no hosted runner, so the release is not left unpublished.
+# GitHub sometimes has no runner, mostly a macOS one: the job is cancelled after about 15 minutes, with no runner and no
+# steps, and "Publish the release" and "Update the Homebrew tap" are skipped. Only that signature is retried: a real failure is not.
 # At most 2 automatic retries (a run is retried only while its attempt is below 3). See docs/decisions/0001-desktop-distribution.md.
 name: Release retry
 
