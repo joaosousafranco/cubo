@@ -3213,7 +3213,7 @@ export const pt: Dictionary = {
       '{{count}} destes pedidos são demasiado longos para serem mostrados por inteiro, por isso não podem ser autorizados.',
     allow: 'Autorizar',
     partlyUnread:
-      'Parte deste pedido não foi lida: era demasiado longa ou tinha demasiados níveis. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
+      'Parte deste pedido não foi lida: era demasiado longa, tinha demasiados níveis ou tinha demasiados valores. O que vê aqui não é tudo o que ele faria. É sempre perguntado e não pode ser guardado com “Sempre neste piso”.',
     otherTitle:
       'Uma das suas regras tem este título, mas o agente fez o pedido com outro, por isso a regra não abrange este pedido.',
     always: 'Sempre neste piso',

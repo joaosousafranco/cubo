@@ -3146,7 +3146,7 @@ export const en = {
       '{{count}} of these requests are too long to show in full, so they cannot be allowed.',
     allow: 'Allow',
     partlyUnread:
-      'Part of this request was not read: it was too long or nested too deeply. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
+      'Part of this request was not read: it was too long, nested too deeply or held too many values. What you see here is not all it would do. It is always asked about, and cannot be saved with “Always on this floor”.',
     otherTitle:
       'One of your rules has this title, but the agent asked under another one, so the rule does not cover this request.',
     always: 'Always on this floor',
