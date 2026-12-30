@@ -36,7 +36,7 @@ On track, Behind, Ahead.
 
 | Goal | Status | Why | Next |
 | --- | --- | --- | --- |
-| People find Cubo | On track | Launch post: 784 LinkedIn impressions and 333 video views; Reel 47 views; series post 1 live 29 Dec; GitHub unique visitors (14 days) 117, up from 27, with LinkedIn now the top referrer; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
+| People find Cubo | On track | Launch post: 793 LinkedIn impressions and 336 video views; Reel 49 views; series post 1 (29 Dec, posted 18:15): 49 impressions and 13 video views on LinkedIn, 23 Reel views after about 15 hours; GitHub unique visitors (14 days) 126, up from 27, with LinkedIn now the top referrer; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
 | Visitors try it | Behind | 27 unique GitHub visitors in 14 days, almost unchanged since the launch: the LinkedIn link sits in the first comment and few click it | Put a stronger reason to click in each series post; v0.2.0 release with notes on 12 Jan |
 | A community forms | Started | Seven stars by 27 Dec (four of them in the 21 hours to 26 Dec 08:30, while the launch post kept growing); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
 | The maintainer's reputation grows | On track | 20 engagements and 8 comments on the launch post, 1 follower gained, 2 profile views; replies sent to every commenter | Keep replying; the series puts the maintainer's name on two posts a week |

@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-30 · metrics · Daily snapshot: 7 stars, 126 unique visitors and 392 views in 14 days, 815 downloads; series post 1 after about 15 hours: 49 LinkedIn impressions, 13 video views, 1 reaction, Reel 23 views and 1 like (far below the launch post; the evening slot is one suspect, compare with post 2 at 09:00 on 31 Dec); launch post 793 impressions. No new comments anywhere
 - 2026-12-29 · delivered · Series post 5 (race attempts at one task, 12 Jan) for LinkedIn and Instagram, by the Content Writer; claims checked against docs/FEATURES.md and the code (the other attempts are dropped with their branches when you keep one)
 - 2026-12-29 · published · Series post 1 (a marketing team in Cubo runs this launch) on LinkedIn and as an Instagram Reel, at about 18:15 instead of 09:00 because the morning run was interrupted; first comment with the repo link added on LinkedIn
 - 2026-12-29 · metrics · Daily snapshot: 7 stars, 117 unique visitors and 398 views in 14 days, 785 downloads; LinkedIn still the top referrer; launch post 784 impressions, 333 video views; Reel 47 views. No new comments on LinkedIn, Instagram or the Reddit comment
