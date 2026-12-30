@@ -1,6 +1,6 @@
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
-import { aFloor, aHarness, anAgentType, aPerson, aRule, aSnapshot } from '../../../test/fixtures';
+import { aFloor, aHarness, anAgentType, aPerson, aSnapshot } from '../../../test/fixtures';
 import { OfficeSelectors } from './OfficeSelectors';
 import { MAX_SENTENCE, MIN_SENTENCE, SentenceRules } from './SentenceRules';
 
@@ -27,36 +27,6 @@ const floorWith = (planFirst: boolean) =>
   });
 
 describe('SentenceRules', () => {
-  it.each([
-    [true, true],
-    [undefined, false],
-  ] as const)('are in force only when the office says so (%s)', (sentenceRules, expected) => {
-    // Arrange
-    const snapshot = aSnapshot(sentenceRules ? { sentenceRules } : {});
-
-    // Act
-    const inForce = rules.inForce(snapshot);
-
-    // Assert
-    expect(inForce).toBe(expected);
-  });
-
-  it.each([
-    ['a suggested sentence rule, not in force', 'sentence', true, undefined, false],
-    ['a suggested sentence rule, in force', 'sentence', true, true, true],
-    ['a suggested instruction', 'instruction', true, undefined, true],
-    ['a kept rule', 'instruction', false, true, false],
-  ] as const)('waits for your OK: %s', (_name, kind, suggested, sentenceRules, expected) => {
-    // Arrange
-    const snapshot = aSnapshot(sentenceRules ? { sentenceRules } : {});
-
-    // Act
-    const waits = rules.waits(snapshot, aRule({ kind, suggested }));
-
-    // Assert
-    expect(waits).toBe(expected);
-  });
-
   it.each([
     ['x'.repeat(MIN_SENTENCE - 1), 'short'],
     [`  ${'x'.repeat(MIN_SENTENCE - 1)}   `, 'short'],

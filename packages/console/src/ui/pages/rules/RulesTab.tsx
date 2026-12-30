@@ -6,7 +6,6 @@ import { Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
@@ -376,12 +375,11 @@ function SuggestedRule({ rule }: { rule: RuleView }) {
 export function RulesTab({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
-  const sentences = useInjection(SentenceRules);
   const [adding, setAdding] = useState<RuleKind | undefined>(undefined);
   const here = snapshot.rules.filter(
     (rule) => rule.floorId === undefined || rule.floorId === floor.id,
   );
-  const suggested = here.filter((rule) => sentences.waits(snapshot, rule));
+  const suggested = here.filter((rule) => rule.suggested);
   const { openDialog } = useDialogs();
   // A link may ask for one section (`?section=check`, from "Add checks"): the page opens scrolled to it.
   const [params] = useSearchParams();

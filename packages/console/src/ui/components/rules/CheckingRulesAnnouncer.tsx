@@ -1,8 +1,6 @@
-import { useInjection } from '@jsfsi-core/ts-react';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { useOfficeSelector } from '../../app/OfficeHooks';
 
 /** How long after the last check the announcement stays, so that requests close together are announced once. */
@@ -23,9 +21,9 @@ export function useAnnounceChecking(shown: boolean) {
  */
 export function CheckingRulesAnnouncer({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const rules = useInjection(SentenceRules);
-  const inForce = useOfficeSelector(
-    ({ snapshot }) => snapshot !== undefined && rules.inForce(snapshot),
+  // With no rule in your own words there is nothing to check, so nothing to say.
+  const ruled = useOfficeSelector(
+    ({ snapshot }) => snapshot?.rules.some((rule) => rule.kind === 'sentence') === true,
   );
   const [showing, setShowing] = useState(0);
   const show = useCallback(() => {
@@ -43,7 +41,7 @@ export function CheckingRulesAnnouncer({ children }: { children: ReactNode }) {
   return (
     <ShowingContext.Provider value={show}>
       {/* There before it has anything to say, so that a screen reader hears it. */}
-      {inForce && (
+      {ruled && (
         <p role="status" aria-live="polite" className="sr-only">
           {(checking || settling) && t('ruleReview.checking')}
         </p>

@@ -12,7 +12,7 @@ import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { act, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 
-import { aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { aPerson, aRule, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
 import { RequestCard } from '../drawer/PermissionCard';
@@ -22,7 +22,7 @@ import { Sheet, SheetContent, SheetTitle } from '../primitives/sheet';
 import { CheckingRules } from './CheckingRules';
 import { CHECKING_SETTLE_MS } from './CheckingRulesAnnouncer';
 
-const ON = aSnapshot({ sentenceRules: true });
+const ON = aSnapshot();
 const RULE = 'Ask me before anything is pushed or published';
 
 const aReview = (overrides: Partial<PermissionReview> = {}): PermissionReview => ({
@@ -469,15 +469,6 @@ describe('what the rule reviewer said', () => {
       // Assert
       expect(screen.getByText(/Your rule says to ask you/)).toBeInTheDocument();
     });
-
-    it('shows nothing of it while the switch is off', () => {
-      // Act
-      renderCard(aRequest(), aSnapshot());
-
-      // Assert
-      expect(card()).not.toHaveTextContent('Rule reviewer');
-      expect(card()).not.toHaveTextContent(RULE);
-    });
   });
 
   describe('in the transcript', () => {
@@ -573,12 +564,9 @@ describe('what the rule reviewer said', () => {
       expect(container).not.toHaveTextContent('Allow: npm test');
     });
 
-    it.each([
-      ['the switch is off', anEntry(aReview(), RULE), aSnapshot()],
-      ['nothing was checked', anEntry(undefined), ON],
-    ])('says nothing of the reviewer when %s', (_when, entry, snapshot) => {
+    it('says nothing of the reviewer when nothing was checked', () => {
       // Act
-      const { container } = renderEntry(entry, snapshot);
+      const { container } = renderEntry(anEntry(undefined));
 
       // Assert
       expect(container).not.toHaveTextContent('Rule reviewer');
@@ -588,16 +576,18 @@ describe('what the rule reviewer said', () => {
   describe('while it checks', () => {
     const CHECKING = 'Checking your rules…';
     const checking = aTask({ checkingRules: true });
-    const render = (snapshot: Partial<OfficeSnapshot>) =>
+    const rules = [aRule({ kind: 'sentence', text: RULE })];
+    const ruled = (tasks: readonly TaskView[]) => aSnapshot({ rules, tasks });
+    const render = (snapshot: Partial<OfficeSnapshot> = {}) =>
       renderWithOffice(<PersonCard person={aPerson()} />, {
-        snapshot: aSnapshot({ tasks: [checking], ...snapshot }),
+        snapshot: { ...ruled([checking]), ...snapshot },
       });
     const announced = () =>
       screen.queryAllByRole('status').filter((each) => each.textContent === CHECKING);
 
     it('says so where a permission card would show', () => {
       // Act
-      render({ sentenceRules: true });
+      render();
 
       // Assert
       expect(
@@ -612,7 +602,7 @@ describe('what the rule reviewer said', () => {
           <CheckingRules task={checking} />
           <CheckingRules task={checking} />
         </>,
-        { snapshot: aSnapshot({ sentenceRules: true, tasks: [checking] }) },
+        { snapshot: ruled([checking]) },
       );
 
       // Assert
@@ -622,13 +612,10 @@ describe('what the rule reviewer said', () => {
     it('keeps the announcement over requests that follow closely, and drops it after', () => {
       // Arrange
       vi.useFakeTimers();
-      const { client } = render({ sentenceRules: true });
+      const { client } = render();
       const emit = (task: TaskView) =>
         act(() => {
-          client.emit({
-            type: 'snapshot',
-            snapshot: aSnapshot({ sentenceRules: true, tasks: [task] }),
-          });
+          client.emit({ type: 'snapshot', snapshot: ruled([task]) });
         });
 
       // Act
@@ -648,7 +635,7 @@ describe('what the rule reviewer said', () => {
     it('announces nothing of a check that no part of the page shows', () => {
       // Act
       renderWithOffice(<p>Another page</p>, {
-        snapshot: aSnapshot({ sentenceRules: true, tasks: [checking] }),
+        snapshot: ruled([checking]),
       });
 
       // Assert
@@ -668,19 +655,19 @@ describe('what the rule reviewer said', () => {
 
       // Act
       renderWithOffice(drawer, {
-        snapshot: aSnapshot({ sentenceRules: true, tasks: [checking] }),
+        snapshot: ruled([checking]),
       });
 
       // Assert
       expect(announced()).toHaveLength(1);
     });
 
-    it('says nothing while the switch is off', () => {
+    it('has no announcer where the office has no rule in your own words', () => {
       // Act
-      render({});
+      render({ rules: [] });
 
       // Assert
-      expect(screen.queryByText(CHECKING)).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
   });
 });

@@ -28,9 +28,7 @@ import { useTranslation } from 'react-i18next';
 import { ColleagueMessages } from '../../../domain/models/ColleagueMessages';
 import { LineDiff } from '../../../domain/models/LineDiff';
 import { Repeats } from '../../../domain/models/Repeats';
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
-import { useOfficeView } from '../../app/OfficeHooks';
 import { SentAttachments } from '../attachments/AttachmentChips';
 import { Markdown } from '../Markdown';
 import { cn } from '../primitives/utils';
@@ -256,8 +254,6 @@ function CompactionLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'co
 function DecidedLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'permission' }> }) {
   const texts = useInjection(WrittenOutTexts);
   const { t } = useTranslation();
-  const rules = useInjection(SentenceRules);
-  const inForce = useOfficeView((snapshot) => rules.inForce(snapshot));
   const answer = entry.outcome.endsWith('allowed') ? 'allow' : 'deny';
   const name = entry.optionName ?? '';
   // The floor director only answers questions, so their name marks one an older entry did not.
@@ -282,7 +278,7 @@ function DecidedLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'permi
       </span>
     </p>
   );
-  if (!inForce || !entry.review) return line;
+  if (!entry.review) return line;
   return (
     <div className="flex flex-col gap-1">
       {line}

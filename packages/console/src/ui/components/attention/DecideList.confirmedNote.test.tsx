@@ -5,13 +5,11 @@ import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { Attention } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { DecideList } from './DecideList';
 
 const ATTENTION = new Attention(
   new OfficeSelectors(new TaskStates()),
   new Review(new TaskStates()),
-  new SentenceRules(new OfficeSelectors(new TaskStates())),
 );
 
 const notChecked = (id: string) =>
@@ -29,7 +27,7 @@ const notChecked = (id: string) =>
   });
 
 const render = (...ids: string[]) => {
-  const snapshot = aSnapshot({ sentenceRules: true, tasks: ids.map(notChecked) });
+  const snapshot = aSnapshot({ tasks: ids.map(notChecked) });
   return renderWithOffice(
     <DecideList decisions={ATTENTION.decisions(snapshot)} ready={[]} onOpened={() => undefined} />,
     { snapshot },

@@ -98,8 +98,7 @@ export function RequestCard({
   const texts = useInjection(WrittenOutTexts);
   const note = useId();
   const rules = useInjection(SentenceRules);
-  const inForce = useOfficeView((snapshot) => rules.inForce(snapshot));
-  const unchecked = useOfficeView((snapshot) => rules.uncheckedBlocks(snapshot, [request]));
+  const unchecked = rules.uncheckedBlocks([request]);
   // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
   const careful = unchecked.length > 0;
   // Where it cannot be read in full and rules went unchecked, the office takes no Allow for it.
@@ -112,7 +111,7 @@ export function RequestCard({
     if (careful && option.kind.startsWith('allow')) confirmFirst(() => onAnswer(option.id), button);
     else onAnswer(option.id);
   };
-  const review = inForce && request.review && (
+  const review = request.review && (
     <div className="rounded-md border-l-4 border-warning bg-background p-2 text-sm">
       <p className="text-xs font-semibold text-muted-foreground">{t('ruleReview.name')}</p>
       <RuleReviewNote review={request.review} rule={request.review.rule} onCard />

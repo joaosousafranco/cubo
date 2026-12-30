@@ -14,7 +14,6 @@ import type {
 
 import type { OfficeSelectors } from './OfficeSelectors';
 import type { Review } from './Review';
-import type { SentenceRules } from './SentenceRules';
 
 /** One person's request inside a group of identical ones. */
 export type Ask = { readonly task: TaskView; readonly request: PermissionRequestView };
@@ -106,7 +105,6 @@ export class Attention {
   constructor(
     private readonly selectors: OfficeSelectors,
     private readonly review: Review,
-    private readonly sentences: SentenceRules,
   ) {}
 
   /**
@@ -128,10 +126,7 @@ export class Attention {
    * propose. Closed tasks never block anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
   decisions(
-    snapshot: Pick<
-      OfficeSnapshot,
-      'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals' | 'sentenceRules'
-    >,
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals'>,
   ): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
     const groups = new Map<string, Ask[]>();
@@ -176,7 +171,7 @@ export class Attention {
       .map((task) => ({ kind: 'failed', key: `failed:${task.id}`, task, since: task.updatedAt }));
     const rules: Decision[] = snapshot.rules
       // One the office would refuse waits for nothing: a sentence rule while such rules are not in force.
-      .filter((rule) => this.sentences.waits(snapshot, rule))
+      .filter((rule) => rule.suggested)
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
     const proposals: Decision[] = snapshot.eventTriggerProposals.flatMap((proposal) => {
       const task = open.find((each) => each.id === proposal.taskId);
@@ -226,10 +221,7 @@ export class Attention {
    * tasks. Proposed rules and tools wait in the bell alone.
    */
   floorDecisions(
-    snapshot: Pick<
-      OfficeSnapshot,
-      'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals' | 'sentenceRules'
-    >,
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules' | 'eventTriggerProposals' | 'toolProposals'>,
     floorId: string,
   ): readonly Decision[] {
     return this.newestFirst(

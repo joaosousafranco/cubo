@@ -2,7 +2,6 @@ import type {
   FloorView,
   OfficeSnapshot,
   PermissionRequestView,
-  RuleView,
   StaffMemberView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 
@@ -18,21 +17,8 @@ export type SentenceProblem = 'short' | 'long';
 export class SentenceRules {
   constructor(private readonly selectors: OfficeSelectors) {}
 
-  inForce(snapshot: Pick<OfficeSnapshot, 'sentenceRules'>): boolean {
-    return snapshot.sentenceRules === true;
-  }
-
-  /** Whether a proposed rule is the user's to accept: not one the office would refuse. */
-  waits(snapshot: Pick<OfficeSnapshot, 'sentenceRules'>, rule: RuleView): boolean {
-    return !!rule.suggested && (rule.kind !== 'sentence' || this.inForce(snapshot));
-  }
-
   /** The rules that block which a waiting request was not fully checked against, each said once. */
-  uncheckedBlocks(
-    snapshot: Pick<OfficeSnapshot, 'sentenceRules'>,
-    requests: readonly Pick<PermissionRequestView, 'review'>[],
-  ): readonly string[] {
-    if (!this.inForce(snapshot)) return [];
+  uncheckedBlocks(requests: readonly Pick<PermissionRequestView, 'review'>[]): readonly string[] {
     return [...new Set(requests.flatMap((request) => request.review?.unchecked ?? []))];
   }
 

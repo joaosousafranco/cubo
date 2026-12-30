@@ -657,11 +657,6 @@ export type OfficeSnapshot = {
    * itself, or offers to.
    */
   readonly buildId?: string;
-  /**
-   * The office checks requests against rules written as sentences, so the console shows them and what the rule reviewer
-   * said. Left out, they are not in force.
-   */
-  readonly sentenceRules?: true;
   /** The office's connections, oldest first; never their sign-ins. */
   readonly connectors: readonly ConnectorView[];
   /** Where programs on this computer post events for the office, oldest first; never their secrets. */

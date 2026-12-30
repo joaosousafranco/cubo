@@ -2315,8 +2315,6 @@ export const en = {
     tooShort: 'Write the rule as a full sentence.',
     tooLong: 'A rule in your own words has at most {{max}} characters.',
     empty: 'No rules yet. The run mode decides alone.',
-    notInForce: 'Not in force',
-    notInForceHint: 'The office doesn’t check these rules. You can remove them.',
   },
   ruleReview: {
     name: 'Rule reviewer',

@@ -7,7 +7,6 @@ import { settle } from '../../../../test/settle';
 import { Attention } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import i18n from '../../i18n/i18n';
 import { DecideList } from '../attention/DecideList';
 import { RequestCard } from './PermissionCard';
@@ -15,7 +14,6 @@ import { RequestCard } from './PermissionCard';
 const ATTENTION = new Attention(
   new OfficeSelectors(new TaskStates()),
   new Review(new TaskStates()),
-  new SentenceRules(new OfficeSelectors(new TaskStates())),
 );
 
 const request: PermissionRequestView = {
@@ -30,7 +28,6 @@ const request: PermissionRequestView = {
   review: { verdict: 'failed', cause: 'too-long', ms: 0, unchecked: ['Block spending money'] },
 };
 const snapshot = aSnapshot({
-  sentenceRules: true,
   tasks: [aTask({ id: 'task-1', status: 'waiting', pendingPermission: request })],
 });
 

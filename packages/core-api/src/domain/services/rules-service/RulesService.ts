@@ -90,12 +90,6 @@ type RuleFailure = RuleNotFoundFailure | InvalidRuleFailure;
 export class RulesService implements LimitKeeper {
   private readonly records = new Map<string, Rule>();
   private changes = 0;
-  /**
-   * The switch for rules written as sentences. Off, none is saved, no request is checked against one a rules file holds,
-   * and the console shows nothing of them but how to remove it. Turning them on removes this and `unchecked`.
-   */
-  protected readonly sentenceRulesEnforced: boolean = false;
-
   constructor(
     private readonly repository: RulesRepository,
     private readonly floors: FloorsRepository,
@@ -180,14 +174,8 @@ export class RulesService implements LimitKeeper {
     return this.list().filter((rule) => this.ruleMatching.appliesTo(rule, place));
   }
 
-  /** Whether rules written as sentences are in force: the console shows them only then. */
-  checksSentences(): boolean {
-    return this.sentenceRulesEnforced;
-  }
-
   /** The sentence rules a task's requests are checked against. */
   sentenceRulesFor(place: RulePlace): readonly Rule[] {
-    if (!this.sentenceRulesEnforced) return [];
     return this.forPlace(place).filter((rule) => rule.kind === 'sentence');
   }
 
@@ -276,8 +264,6 @@ export class RulesService implements LimitKeeper {
   async add(
     input: NewRule,
   ): Promise<Result<Rule, InvalidRuleFailure | FloorNotFoundFailure | StorageFailure>> {
-    const unchecked = this.unchecked(input.kind);
-    if (unchecked) return Fail(unchecked);
     if (input.kind === 'exact' && !input.digest) {
       return Fail(
         new InvalidRuleFailure('Only “Always” on a card makes a rule for one exact request.'),
@@ -351,8 +337,6 @@ export class RulesService implements LimitKeeper {
     }
     const rule = this.records.get(ruleId);
     if (!rule) return Fail(new RuleNotFoundFailure(ruleId));
-    const unchecked = this.unchecked(rule.kind);
-    if (unchecked) return Fail(unchecked);
     if (rule.kind === 'exact' && changes.text !== undefined && changes.text !== rule.text) {
       return Fail(new InvalidRuleFailure('A rule for one exact request cannot be rewritten.'));
     }
@@ -400,8 +384,6 @@ export class RulesService implements LimitKeeper {
   accept(ruleId: string): Result<void, RuleFailure> {
     const rule = this.records.get(ruleId);
     if (!rule?.suggested) return Fail(new RuleNotFoundFailure(ruleId));
-    const unchecked = this.unchecked(rule.kind);
-    if (unchecked) return Fail(unchecked);
     const { suggested: _suggested, ...rest } = rule;
     this.keep(rest);
     return Ok(undefined);
@@ -420,13 +402,6 @@ export class RulesService implements LimitKeeper {
   closeFloor(floorId: string): void {
     for (const record of [...this.records.values()])
       if (record.floorId === floorId) this.forget(record.id);
-  }
-
-  private unchecked(kind: RuleKind): InvalidRuleFailure | undefined {
-    if (kind !== 'sentence' || this.sentenceRulesEnforced) return undefined;
-    return new InvalidRuleFailure(
-      'The office can’t check rules written in your own words yet, so it doesn’t save them.',
-    );
   }
 
   /**

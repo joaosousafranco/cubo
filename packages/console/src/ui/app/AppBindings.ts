@@ -215,12 +215,7 @@ export const AppBindings: BindingType<unknown>[] = [
   {
     type: Attention,
     dynamicValue: once(
-      (context) =>
-        new Attention(
-          context.get(OfficeSelectors),
-          context.get(Review),
-          context.get(SentenceRules),
-        ),
+      (context) => new Attention(context.get(OfficeSelectors), context.get(Review)),
     ),
   },
   {

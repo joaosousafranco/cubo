@@ -52,11 +52,6 @@ import { RuleReviewer } from './RuleReviewer';
 /** A full text the office can judge. */
 const LS: ReviewInput = { title: 'List', input: { command: 'ls' } };
 
-/** An office that checks rules written as sentences, so it takes them. */
-class EnforcingRulesService extends RulesService {
-  protected override readonly sentenceRulesEnforced = true;
-}
-
 const models = new TestModels();
 const START = '2026-12-27T10:00:00.000Z';
 const LATER = '2026-12-27T10:00:02.400Z';
@@ -131,7 +126,7 @@ async function setup({
   const events = new RecordingEvents();
   const clock = new FixedClock(START);
   const ids = new SequentialIds();
-  const rules = new EnforcingRulesService(
+  const rules = new RulesService(
     new InMemoryRepository<Rule>(),
     new InMemoryRepository<Floor>([aFloor()]),
     events,

@@ -4,9 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { DocsService } from '../../../domain/services/docs-service/DocsService';
-import { useSnapshot } from '../../app/OfficeHooks';
 import { Button } from '../../components/primitives/button';
 import { Card } from '../../components/primitives/card';
 import { Input } from '../../components/primitives/input';
@@ -56,7 +54,6 @@ function DocsContent() {
   const { t } = useTranslation();
   const service = useInjection(DocsService);
   const copy = useDocsCopy();
-  const ruleChecks = useInjection(SentenceRules).inForce(useSnapshot());
   const { hash, key } = useLocation();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState('');
@@ -73,17 +70,15 @@ function DocsContent() {
 
   const shown = useMemo(() => {
     const texts = DOCS_SECTIONS.flatMap((section) =>
-      section.topics
-        .filter((topic) => ruleChecks || !topic.sentenceRules)
-        .map((topic) => ({
-          anchor: `${section.id}-${topic.id}`,
-          text: copy.searchable(copy.topic(section.id, topic)),
-        })),
+      section.topics.map((topic) => ({
+        anchor: `${section.id}-${topic.id}`,
+        text: copy.searchable(copy.topic(section.id, topic)),
+      })),
     );
     return new Set(
       texts.filter(({ text }) => service.matches(query, text)).map(({ anchor }) => anchor),
     );
-  }, [copy, query, ruleChecks, service]);
+  }, [copy, query, service]);
   const searching = query.trim() !== '';
   const firstMatch = QUESTIONS.find((anchor) => shown.has(anchor)) ?? '';
   // While searching, the answer you chose stays open if it still matches; otherwise the first match opens.

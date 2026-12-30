@@ -27,7 +27,7 @@ function aSentence(overrides: Partial<RuleView> = {}): RuleView {
 function renderRules(overrides: Partial<OfficeSnapshot> = {}, client = new FakeOfficeClient()) {
   return renderWithOffice(<RulesSection floor={aFloor()} />, {
     client,
-    snapshot: aSnapshot({ sentenceRules: true, ...overrides }),
+    snapshot: aSnapshot({ ...overrides }),
     route: '/library?tab=rules',
     path: '/library',
   });
@@ -287,45 +287,6 @@ describe('rules in your own words', () => {
           ['rules.remove', { ruleId: 's1' }],
         ]),
       );
-    });
-  });
-
-  describe('switched off', () => {
-    it('shows nothing where a floor has no such rule', () => {
-      // Act
-      renderRules({ sentenceRules: undefined });
-
-      // Assert
-      expect(screen.queryByText('Rules in your own words')).not.toBeInTheDocument();
-      expect(screen.queryByRole('textbox', { name: 'Rule' })).not.toBeInTheDocument();
-    });
-
-    it('lists a kept one as not in force, only to be removed', async () => {
-      // Arrange
-      const client = new FakeOfficeClient();
-      const { user } = renderRules(
-        {
-          sentenceRules: undefined,
-          rules: [
-            aSentence(),
-            aSentence({ id: 's2', suggested: true, text: 'Proposed sentence' }),
-            aSentence({ id: 's3', floorId: 'floor-2', text: 'Another floor’s' }),
-          ],
-        },
-        client,
-      );
-
-      // Act
-      await user.click(within(section()).getByRole('button', { name: `Remove ${EMAIL}` }));
-
-      // Assert
-      expect(within(section()).getAllByRole('listitem')).toHaveLength(2);
-      expect(within(section()).getAllByText('Not in force')).toHaveLength(2);
-      expect(within(section()).queryByRole('switch')).not.toBeInTheDocument();
-      expect(within(section()).queryByRole('radio')).not.toBeInTheDocument();
-      expect(within(section()).queryByRole('textbox')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument();
-      await eventually(() => expect(sent(client)).toEqual([['rules.remove', { ruleId: 's1' }]]));
     });
   });
 });
