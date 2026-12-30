@@ -17,7 +17,6 @@ import { Attention } from '../../../domain/models/Attention';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import i18n from '../../i18n/i18n';
 import { DecideList } from './DecideList';
 
@@ -26,7 +25,6 @@ const EARLIER = '2026-12-11T09:55:00.000Z';
 const ATTENTION = new Attention(
   new OfficeSelectors(new TaskStates()),
   new Review(new TaskStates()),
-  new SentenceRules(new OfficeSelectors(new TaskStates())),
 );
 
 function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
@@ -96,7 +94,6 @@ describe('DecideList', () => {
   ] as const)('shows a proposed rule in your own words with what it would do', (outcome, label) => {
     // Act
     render({
-      sentenceRules: true,
       rules: [aRule({ kind: 'sentence', text: 'Ask before **that**\nhappens', outcome })],
     });
 
@@ -1498,7 +1495,7 @@ describe('DecideList · block rules not fully checked', () => {
 
   it('says so above the answers, shows the whole command and leads with Deny', () => {
     // Act
-    render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+    render({ tasks: [notChecked('task-1')] });
 
     // Assert
     const list = screen.getByRole('list', { name: HEADING });
@@ -1514,7 +1511,6 @@ describe('DecideList · block rules not fully checked', () => {
   it('does not highlight Allow on the rows answered one by one', async () => {
     // Arrange
     const { user } = render({
-      sentenceRules: true,
       tasks: [notChecked('task-1'), notChecked('task-2')],
     });
 
@@ -1534,7 +1530,7 @@ describe('DecideList · block rules not fully checked', () => {
 
   it('asks a second time before it allows, and sends nothing until then', async () => {
     // Arrange
-    const { user, client } = render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+    const { user, client } = render({ tasks: [notChecked('task-1')] });
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Allow' }));
@@ -1550,7 +1546,7 @@ describe('DecideList · block rules not fully checked', () => {
 
   it('sends nothing on Cancel, and goes back to Allow', async () => {
     // Arrange
-    const { user, client } = render({ sentenceRules: true, tasks: [notChecked('task-1')] });
+    const { user, client } = render({ tasks: [notChecked('task-1')] });
     await user.click(screen.getByRole('button', { name: 'Allow' }));
 
     // Act
@@ -1565,7 +1561,6 @@ describe('DecideList · block rules not fully checked', () => {
   it('asks a second time on a row answered one by one', async () => {
     // Arrange
     const { user, client } = render({
-      sentenceRules: true,
       tasks: [notChecked('task-1'), notChecked('task-2')],
     });
     await user.click(screen.getByRole('button', { pressed: false }));
@@ -1600,7 +1595,7 @@ describe('DecideList · block rules not fully checked', () => {
 
   it('offers only Deny for a cut command, says why, and lets no key allow it', () => {
     // Arrange
-    const { client } = render({ sentenceRules: true, tasks: [cut('task-1')] });
+    const { client } = render({ tasks: [cut('task-1')] });
 
     // Act
     const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
@@ -1615,7 +1610,7 @@ describe('DecideList · block rules not fully checked', () => {
   it('allows the others of a group that holds a cut command, and leaves that one waiting', async () => {
     // Arrange
     const tasks = [cut('task-1'), checked('task-2')];
-    const { user, client } = render({ sentenceRules: true, tasks });
+    const { user, client } = render({ tasks });
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Allow the others' }));
@@ -1633,7 +1628,7 @@ describe('DecideList · block rules not fully checked', () => {
 
   it('offers no Allow on the row of a cut command answered one by one', async () => {
     // Arrange
-    const { user } = render({ sentenceRules: true, tasks: [cut('task-1'), checked('task-2')] });
+    const { user } = render({ tasks: [cut('task-1'), checked('task-2')] });
 
     // Act
     await user.click(screen.getByRole('button', { pressed: false }));
@@ -1651,7 +1646,7 @@ describe('DecideList · block rules not fully checked', () => {
 
   it('says how many cut commands a group holds, and offers Deny all alone', () => {
     // Act
-    render({ sentenceRules: true, tasks: [cut('task-1'), cut('task-2')] });
+    render({ tasks: [cut('task-1'), cut('task-2')] });
 
     // Assert
     expect(buttons()).toEqual(['Deny all', 'One by one']);
@@ -1684,7 +1679,7 @@ describe('DecideList · block rules not fully checked', () => {
     await act(() => i18n.changeLanguage(language));
 
     // Act
-    render({ sentenceRules: true, tasks });
+    render({ tasks });
 
     // Assert
     expect(screen.getByText(says)).toBeInTheDocument();
@@ -1695,7 +1690,6 @@ describe('DecideList · block rules not fully checked', () => {
     const task = notChecked('task-1');
     const request = { ...task.pendingPermission!, partlyUnread: true as const };
     const { client } = render({
-      sentenceRules: true,
       tasks: [{ ...task, pendingPermission: request }],
     });
 
@@ -1709,15 +1703,6 @@ describe('DecideList · block rules not fully checked', () => {
       screen.getByText('This request was not read in full, so it cannot be allowed.'),
     ).toBeInTheDocument();
     expect(answered(client)).toEqual([]);
-  });
-
-  it('says nothing of it while the switch is off', () => {
-    // Act
-    render({ tasks: [notChecked('task-1')] });
-
-    // Assert
-    expect(screen.queryByRole('list', { name: HEADING })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Allow' })).toHaveClass('bg-primary');
   });
 });
 

@@ -96,7 +96,7 @@ describe('RulesSection', () => {
       });
     });
 
-    it('shows the rules that reach the floor in four kinds, built-in ones in your language', () => {
+    it('shows the rules that reach the floor in five kinds, built-in ones in your language', () => {
       // Act
       renderSection({
         rules: [
@@ -171,6 +171,7 @@ describe('RulesSection', () => {
           .getAttribute('aria-checked'),
       }).toEqual({
         sections: [
+          ['Rules in your own words', []],
           ['Limits · enforced', ['Never force-push', 'Secrets']],
           ['Checks · gate a step', ['Build', 'Lint']],
           [
@@ -284,7 +285,10 @@ describe('RulesSection', () => {
       await user.click(within(check).getByRole('button', { name: 'Save rule' }));
 
       // Assert
-      expect({ sent: sent(client), open: screen.queryByRole('form') }).toEqual({
+      expect({
+        sent: sent(client),
+        open: screen.queryByRole('form', { name: /^Add (limit|check|instruction)$/ }),
+      }).toEqual({
         sent: [
           [
             'rules.add',
@@ -455,7 +459,10 @@ describe('RulesSection', () => {
       await user.click(within(form).getByRole('button', { name: 'Cancel' }));
 
       // Assert
-      expect({ stillOpen, open: screen.queryByRole('form') }).toEqual({
+      expect({
+        stillOpen,
+        open: screen.queryByRole('form', { name: /^Add (limit|check|instruction)$/ }),
+      }).toEqual({
         stillOpen: true,
         open: null,
       });

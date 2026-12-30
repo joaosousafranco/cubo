@@ -167,7 +167,6 @@ export class OfficeQueries {
       floorChats: this.chats.list().map(({ sessionId: _session, ...chat }) => chat),
       // What an "Always" rule keeps of its request stays in the office.
       rules: this.rules.list().map(({ digest: _digest, ...rule }) => rule),
-      ...(this.rules.checksSentences() ? { sentenceRules: true as const } : {}),
       acting: this.acting.list(),
       leadLog: this.lead.list(),
       ...this.buildOf(this.consoleBuild.id()),

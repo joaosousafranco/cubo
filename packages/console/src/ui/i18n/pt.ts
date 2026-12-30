@@ -2362,8 +2362,6 @@ export const pt: Dictionary = {
     tooShort: 'Escreva a regra como uma frase completa.',
     tooLong: 'Uma regra nas suas palavras tem no máximo {{max}} caracteres.',
     empty: 'Ainda não há regras. O modo de execução decide sozinho.',
-    notInForce: 'Sem efeito',
-    notInForceHint: 'O escritório não verifica estas regras. Pode removê-las.',
   },
   ruleReview: {
     name: 'Revisor de regras',

@@ -7,7 +7,6 @@ import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice
 import { Attention } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { AttentionCenter, AttentionProvider } from './AttentionCenter';
 
 const EARLIER = '2026-12-11T09:00:00.000Z';
@@ -234,7 +233,6 @@ describe('AttentionCenter', () => {
     const attention = new Attention(
       new OfficeSelectors(new TaskStates()),
       new Review(new TaskStates()),
-      new SentenceRules(new OfficeSelectors(new TaskStates())),
     );
     const ready = vi.spyOn(attention, 'readyForReview');
     const { user } = renderWithOffice(

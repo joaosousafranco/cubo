@@ -1,10 +1,7 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
-import { useInjection } from '@jsfsi-core/ts-react';
 import { LoaderCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { SentenceRules } from '../../../domain/models/SentenceRules';
-import { useOfficeView } from '../../app/OfficeHooks';
 import { useAnnounceChecking } from './CheckingRulesAnnouncer';
 
 /**
@@ -13,9 +10,7 @@ import { useAnnounceChecking } from './CheckingRulesAnnouncer';
  */
 export function CheckingRules({ task }: { task: TaskView }) {
   const { t } = useTranslation();
-  const rules = useInjection(SentenceRules);
-  const inForce = useOfficeView((snapshot) => rules.inForce(snapshot));
-  const shown = inForce && task.checkingRules === true;
+  const shown = task.checkingRules === true;
   useAnnounceChecking(shown);
   if (!shown) return null;
   return (

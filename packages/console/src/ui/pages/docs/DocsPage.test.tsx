@@ -205,23 +205,20 @@ describe('DocsPage', () => {
     it.each([
       ['en', RULE_QUESTIONS.en],
       ['pt-PT', RULE_QUESTIONS.pt],
-    ])(
-      'answers about rules in your own words when they are in force, in %s',
-      async (language, questions) => {
-        // Arrange
-        await act(() => i18n.changeLanguage(language));
+    ])('answers about rules in your own words, in %s', async (language, questions) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
 
-        // Act
-        renderDocs('/docs', { sentenceRules: true });
+      // Act
+      renderDocs('/docs');
 
-        // Assert
-        for (const name of questions) expect(screen.getByRole('button', { name })).toBeVisible();
-      },
-    );
+      // Assert
+      for (const name of questions) expect(screen.getByRole('button', { name })).toBeVisible();
+    });
 
     it('opens the rule reviewer question a link names', () => {
       // Act
-      renderDocs('/docs#library-reviewer', { sentenceRules: true });
+      renderDocs('/docs#library-reviewer');
 
       // Assert
       expect(screen.getByRole('button', { name: RULE_QUESTIONS.en[1] })).toHaveAttribute(
@@ -229,26 +226,6 @@ describe('DocsPage', () => {
         'true',
       );
       expect(screen.getByText(/Hard limits come first/)).toBeVisible();
-    });
-
-    it('leaves out the questions about rules in your own words while they are not in force', () => {
-      // Act
-      renderDocs('/docs#library-reviewer');
-
-      // Assert
-      for (const name of RULE_QUESTIONS.en)
-        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    });
-
-    it('does not find them by searching while they are not in force', async () => {
-      // Arrange
-      const { user } = renderDocs();
-
-      // Act
-      await user.type(screen.getByRole('searchbox'), 'rule reviewer');
-
-      // Assert
-      expect(screen.getByText('Nothing matches “rule reviewer”.')).toBeInTheDocument();
     });
 
     it('ignores a link to something that is not on the page', () => {

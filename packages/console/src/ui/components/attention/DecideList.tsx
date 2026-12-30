@@ -239,12 +239,7 @@ function PermissionRow({
   const nameOf = (ask: Ask) => names[decision.asks.indexOf(ask)] ?? t('toast.someone');
   const shownTitle = cutText(t, decision.title, decision.titleCut);
   const rules = useInjection(SentenceRules);
-  const unchecked = useOfficeView((snapshot) =>
-    rules.uncheckedBlocks(
-      snapshot,
-      decision.asks.map((ask) => ask.request),
-    ),
-  );
+  const unchecked = rules.uncheckedBlocks(decision.asks.map((ask) => ask.request));
   // Where rules that block were not fully checked, the person is the only check: nothing leads them to Allow.
   const careful = unchecked.length > 0;
   const { confirmFirst, confirmation } = useAllowConfirmation(

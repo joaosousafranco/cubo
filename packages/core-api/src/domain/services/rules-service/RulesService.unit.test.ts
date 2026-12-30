@@ -67,11 +67,6 @@ function setup(rules: Rule[] = [], floors: Floor[] = [aFloor()], windows = false
 
 const own = (service: RulesService) => service.list().filter((rule) => !rule.builtIn);
 
-/** An office that checks rules written as sentences, so it takes them. */
-class EnforcingRulesService extends RulesService {
-  protected override readonly sentenceRulesEnforced = true;
-}
-
 const SENTENCE = 'Ask me before anything is published';
 
 function aSentence(overrides: Partial<Rule> = {}): Rule {
@@ -85,7 +80,7 @@ function sentences(count: number, overrides: Partial<Rule> = {}, prefix = 's'): 
 async function enforcing(rules: Rule[] = []) {
   const repository = new InMemoryRepository<Rule>(rules);
   const floors = new InMemoryRepository<Floor>([aFloor(), aFloor({ id: 'floor-2' })]);
-  const service = new EnforcingRulesService(
+  const service = new RulesService(
     repository,
     floors,
     new RecordingEvents(),
@@ -842,71 +837,7 @@ describe('RulesService', () => {
     });
   });
 
-  describe('rules written as sentences, before the office checks them', () => {
-    it('says it does not check them, and gives no task one, so a kept one is not in force', async () => {
-      // Arrange
-      const { service } = setup([aSentence({ id: 'on' })]);
-      await service.load();
-
-      // Act
-      const given = service.sentenceRulesFor({
-        floorId: 'floor-1',
-        agentTypeId: 'software-engineer',
-      });
-
-      // Assert
-      expect({ checks: service.checksSentences(), given }).toEqual({ checks: false, given: [] });
-    });
-
-    const unchecked = new InvalidRuleFailure(
-      'The office can’t check rules written in your own words yet, so it doesn’t save them.',
-    );
-
-    it('refuses to add, change or accept one, and keeps nothing', async () => {
-      // Arrange
-      const kept = [aSentence({ id: 'on' }), aSentence({ id: 'waiting', suggested: true })];
-      const { service } = setup(kept);
-      await service.load();
-
-      // Act
-      const failures = [
-        (await service.add({ kind: 'sentence', title: '', text: SENTENCE, outcome: 'ask' }))[1],
-        service.update('on', { outcome: 'block' })[1],
-        service.accept('waiting')[1],
-      ];
-
-      // Assert
-      expect({ failures, rules: own(service) }).toEqual({
-        failures: [unchecked, unchecked, unchecked],
-        rules: kept,
-      });
-    });
-
-    it('still removes one', async () => {
-      // Arrange
-      const { service } = setup([aSentence({ id: 'on' })]);
-      await service.load();
-
-      // Act
-      const [, failure] = service.remove('on');
-
-      // Assert
-      expect({ failure, rules: own(service) }).toEqual({ failure: undefined, rules: [] });
-    });
-  });
-
   describe('rules written as sentences', () => {
-    it('says it checks them', async () => {
-      // Arrange
-      const { service } = await enforcing();
-
-      // Act
-      const checks = service.checksSentences();
-
-      // Assert
-      expect(checks).toBe(true);
-    });
-
     it('keeps the outcome of a rule it adds and changes', async () => {
       // Arrange
       const { service, repository } = await enforcing();

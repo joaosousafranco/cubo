@@ -1,9 +1,7 @@
-import { useInjection } from '@jsfsi-core/ts-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
-import { SentenceRules } from '../../../domain/models/SentenceRules';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
 import { LazyPart } from '../../components/LazyPart';
@@ -44,16 +42,13 @@ export function LibraryPage() {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const floor = useCurrentFloor();
-  const sentences = useInjection(SentenceRules);
   const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState<AppAdding>(false);
   const asked = params.get('tab');
   const tab: Tab = isTab(asked) ? asked : 'playbooks';
   const suggested = floor
     ? snapshot.rules.filter(
-        (rule) =>
-          sentences.waits(snapshot, rule) &&
-          (rule.floorId === undefined || rule.floorId === floor.id),
+        (rule) => rule.suggested && (rule.floorId === undefined || rule.floorId === floor.id),
       ).length
     : 0;
   const choose = (value: string) => {

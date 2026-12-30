@@ -11,7 +11,6 @@ import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { oneLine } from '../../components/drawer/cutText';
 import { IconButton } from '../../components/IconButton';
-import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 import { Input } from '../../components/primitives/input';
 import { Switch } from '../../components/primitives/switch';
@@ -177,33 +176,6 @@ function SentenceRuleForm({ floor }: { floor: FloorView }) {
   );
 }
 
-/** Rules a rules file holds that the office does not check: there to be removed, and nothing else. */
-function NotInForce({ kept }: { kept: readonly RuleView[] }) {
-  const { t } = useTranslation();
-  if (kept.length === 0) return null;
-  return (
-    <section aria-labelledby="rules-sentence" className="flex flex-col gap-3">
-      <div>
-        <h2 id="rules-sentence" className="text-base font-semibold">
-          {t('sentenceRules.heading')}
-        </h2>
-        <p className="text-sm text-muted-foreground">{t('sentenceRules.notInForceHint')}</p>
-      </div>
-      <ul className="flex flex-col gap-2">
-        {kept.map((rule) => (
-          <li key={rule.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-4">
-            <p className="min-w-40 flex-1 text-sm">
-              <Quoted text={rule.text} />
-            </p>
-            <Badge variant="outline">{t('sentenceRules.notInForce')}</Badge>
-            <RemoveRule rule={rule} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 /** The rules of a floor written in your own words, which a reviewer reads each request against. */
 export function SentenceRulesSection({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
@@ -212,7 +184,6 @@ export function SentenceRulesSection({ floor }: { floor: FloorView }) {
   const here = snapshot.rules.filter(
     (rule) => rule.kind === 'sentence' && (rule.floorId === undefined || rule.floorId === floor.id),
   );
-  if (!rules.inForce(snapshot)) return <NotInForce kept={here} />;
   const kept = here.filter((rule) => !rule.suggested);
   return (
     <section aria-labelledby="rules-sentence" className="flex flex-col gap-3">

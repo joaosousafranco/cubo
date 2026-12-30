@@ -217,7 +217,6 @@ export class Palette {
       ),
       ...snapshot.rules
         // A sentence rule the office does not check is not one to find.
-        .filter((rule) => rule.kind !== 'sentence' || snapshot.sentenceRules)
         .map(
           (rule): PaletteEntry<never> => ({
             kind: 'rule',

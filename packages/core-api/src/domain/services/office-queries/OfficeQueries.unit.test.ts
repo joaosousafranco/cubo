@@ -1038,17 +1038,4 @@ describe('OfficeQueries', () => {
       expect(error).toEqual(failure);
     },
   );
-
-  it('says rules written as sentences are in force only when the office checks them', async () => {
-    // Arrange
-    const office = testOffice();
-    const before = await queriesFor(office).snapshot();
-    vi.spyOn(office.rules, 'checksSentences').mockReturnValue(true);
-
-    // Act
-    const [snapshot] = await queriesFor(office).snapshot();
-
-    // Assert
-    expect([before[0]?.sentenceRules, snapshot?.sentenceRules]).toEqual([undefined, true]);
-  });
 });
