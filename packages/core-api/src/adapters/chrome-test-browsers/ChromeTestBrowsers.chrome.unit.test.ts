@@ -20,6 +20,11 @@ import { QuietRemover } from '../quiet-remover/QuietRemover';
 import { ChromeTestBrowsers } from './ChromeTestBrowsers';
 import { PlaywrightRun } from './PlaywrightRun';
 
+// Chrome's helper processes can outlive the browser and still write into its profile for a moment after it has
+// ended, so the removal tries again on a folder that filled up meanwhile (ENOTEMPTY, EBUSY) rather than fail. The
+// waits grow by 50 ms a try, about 1 s at most, well inside the test's own time.
+const REMOVE_AGAIN = { recursive: true, force: true, maxRetries: 6, retryDelay: 50 };
+
 const chrome = new ChromeLocations().find();
 
 /** Test browsers under `root`, with this computer's own Chrome and Playwright. */
@@ -96,7 +101,7 @@ describe.skipIf(!chrome)('ChromeTestBrowsers with this computer’s Chrome', () 
   afterAll(async () => {
     client.stop();
     await browsers.closeAll();
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, REMOVE_AGAIN);
   });
 
   it('gives a Playwright MCP server that drives the task’s own Chrome', async () => {

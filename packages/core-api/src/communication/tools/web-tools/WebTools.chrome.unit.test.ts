@@ -34,6 +34,11 @@ import { PageScripts } from './PageScripts';
 import { WebKeys } from './WebKeys';
 import { WebTools } from './WebTools';
 
+// Chrome's helper processes can outlive the browser and still write into its profile for a moment after it has
+// ended, so the removal tries again on a folder that filled up meanwhile (ENOTEMPTY, EBUSY) rather than fail. The
+// waits grow by 50 ms a try, about 1 s at most, well inside the test's own time.
+const REMOVE_AGAIN = { recursive: true, force: true, maxRetries: 6, retryDelay: 50 };
+
 const models = new TestModels();
 
 const chrome = new ChromeLocations().find();
@@ -286,7 +291,7 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
 
   afterAll(async () => {
     await browsers.shutdown();
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
   });
 
   it('outlines the page with its form fields', async () => {

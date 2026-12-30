@@ -19,6 +19,11 @@ import { NodeProcesses } from '../node-processes/NodeProcesses';
 import { QuietRemover } from '../quiet-remover/QuietRemover';
 import { ChromeBrowserEngines } from './ChromeBrowserEngines';
 
+// Chrome's helper processes can outlive the browser and still write into its profile for a moment after it has
+// ended, so the removal tries again on a folder that filled up meanwhile (ENOTEMPTY, EBUSY) rather than fail. The
+// waits grow by 50 ms a try, about 1 s at most, well inside the test's own time.
+const REMOVE_AGAIN = { recursive: true, force: true, maxRetries: 6, retryDelay: 50 };
+
 const chrome = new ChromeLocations().find();
 
 describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', () => {
@@ -63,7 +68,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     const [shot] = await page.screenshot();
     await page.unwatch();
     await engine.close();
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
 
     // Assert
     expect({
@@ -109,7 +114,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     await page.close();
     const [, ended] = await running;
     await engine.close();
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
 
     // Assert
     expect(ended).toBeDefined();
@@ -170,7 +175,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     );
     const found = [await page.beneath(150, 120), await page.beneath(350, 120)];
     await engine.close();
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
 
     // Assert
     expect([scale, found]).toEqual([2, [Ok('seen'), Ok('closed')]]);
@@ -208,7 +213,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     await engine.close();
     running.stop();
     await running.exited;
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
 
     // Assert
     const held = Fail(new PageHeldByDialogFailure());
@@ -291,7 +296,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     await running.exited;
     site.closeAllConnections();
     await new Promise((resolve) => site.close(resolve));
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
 
     // Assert
     expect([ready, attached.filter((type) => type !== 'page')]).toEqual([true, []]);
@@ -370,7 +375,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     await engine.close();
     await new Promise((resolve) => office.close(resolve));
     await new Promise((resolve) => site.close(resolve));
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
 
     // Assert
     expect({
@@ -475,7 +480,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     await engine.close();
     site.closeAllConnections();
     await new Promise((resolve) => site.close(resolve));
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
 
     // Assert
     expect([sandboxed, plain, late[0]]).toEqual([
@@ -540,7 +545,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     const [, navigation] = await page.navigate(`${origin}/json/version`);
     await engine.close();
     await new Promise((resolve) => site.close(resolve));
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, REMOVE_AGAIN);
 
     // Assert
     expect({
