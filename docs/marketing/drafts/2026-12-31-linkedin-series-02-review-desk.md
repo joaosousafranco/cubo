@@ -3,7 +3,7 @@ title: "One thing Cubo does #2: the review desk"
 channel: LinkedIn
 proposed: 2026-12-31 09:00 Europe/Lisbon
 status: approved
-approved: 622e58959905
+approved: d5d390549923
 approved-by: standing
 link: https://github.com/joaosousafranco/cubo
 media: docs/marketing/videos/the-review-desk.mp4
@@ -13,11 +13,11 @@ When four agents finish at the same time, how do you review it all?
 
 In Cubo, finished work arrives at a review desk as one packet: a summary of what was done, the checks the floor ran, and the diff with line comments.
 
-Then you choose: merge, open a pull request, or keep the branch for later. If a check fails, the work goes back to the agent before it ever reaches you.
+Then you choose: merge, open a pull request, or keep the branch for later. If a check fails, you see it in the packet, and the work never ships on its own.
 
 What do you look at first when you review an agent's work?
 
-Link in the first comment 👇
+Link in the first comment.
 
 <!-- next -->
 
