@@ -5,6 +5,10 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-31 · fixed · The LinkedIn comment checker reported every Like on the launch post as missing after LinkedIn changed its markup; it now reads the reaction label directly and reports an unknown state rather than "not liked", so a Like is never clicked off. All five comments by others are liked and answered.
+- 2026-12-31 · metrics · Daily snapshot: 7 stars, 128 unique visitors and 383 views in 14 days, 841 downloads; series post 1 after two days: 63 LinkedIn impressions, 19 video views, Reel 28 views; series post 2 just out. No new comments on LinkedIn, Reddit or the Reels.
+- 2026-12-31 · published · Series post 2 (review desk) on LinkedIn and as a Reel, at about 10:25 instead of 09:00 (the morning run started late).
+
 - 2026-12-30 · fixed · Series post 2 (LinkedIn) said a failing check sends work back to the agent; that only holds for playbook gates, so it now says a failing check shows in the packet and the work never ships on its own (FEATURES.md R1, S1). Dropped the pointing emoji to match the other series posts. Both series 2 posts dry-run clean
 - 2026-12-30 · metrics · Daily snapshot: 7 stars, 126 unique visitors and 392 views in 14 days, 815 downloads; series post 1 after about 15 hours: 49 LinkedIn impressions, 13 video views, 1 reaction, Reel 23 views and 1 like (far below the launch post; the evening slot is one suspect, compare with post 2 at 09:00 on 31 Dec); launch post 793 impressions. No new comments anywhere
 - 2026-12-29 · delivered · Series post 5 (race attempts at one task, 12 Jan) for LinkedIn and Instagram, by the Content Writer; claims checked against docs/FEATURES.md and the code (the other attempts are dropped with their branches when you keep one)
@@ -80,6 +84,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Published
 
+- 2026-12-31 · Instagram (Reel) · https://www.instagram.com/reel/DhnAV9GIdKK/ · drafts/2026-12-31-instagram-series-02-review-desk.md
+- 2026-12-31 · LinkedIn · https://www.linkedin.com/feed/update/urn:li:activity:7544347427303092225/ · drafts/2026-12-31-linkedin-series-02-review-desk.md
 - 2026-12-29 · Instagram (Reel) · https://www.instagram.com/reel/DhildjQIhu7/ · drafts/2026-12-29-instagram-series-01-marketing-team.md
 - 2026-12-29 · LinkedIn · https://www.linkedin.com/feed/update/urn:li:activity:7543725182713098240/ · drafts/2026-12-29-linkedin-series-01-marketing-team.md
 - 2026-12-24 · Reddit r/ClaudeAI (weekly showcase thread comment) · https://www.reddit.com/r/ClaudeAI/comments/1ys5bg5/show_us_what_youve_created_with_claude/19ukyn2plab8g/ · text in the Activity entry; moderators' answer to the modmail: "We are going with the bot's determination for your post. Feel free to comment in the relevant megathread."

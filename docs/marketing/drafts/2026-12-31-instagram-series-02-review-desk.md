@@ -2,7 +2,8 @@
 title: "One thing Cubo does #2 (Reel): the review desk"
 channel: Instagram (Reel)
 proposed: 2026-12-31 09:05 Europe/Lisbon
-status: approved
+status: published
+published: 2026-12-31 https://www.instagram.com/reel/DhnAV9GIdKK/
 approved: 10855e247be3
 approved-by: standing
 media: docs/marketing/videos/series/series-02-review-desk-9x16.mp4

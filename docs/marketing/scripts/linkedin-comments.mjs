@@ -91,13 +91,13 @@ try {
           const box = findBoxIn(b);
           const state =
             box
-              ?.querySelector(
-                '[data-view-name$="reaction-button"] svg[aria-label^="Reaction button state"]',
-              )
+              ?.querySelector('svg[aria-label^="Reaction button state"]')
               ?.getAttribute('aria-label') ?? '';
           return {
             name,
-            found: box !== null,
+            // No state label means the markup changed: say so rather than report "not liked", as a Like there would
+            // toggle off a reaction we already gave.
+            found: box !== null && state !== '',
             mine: postAuthor !== '' && name === postAuthor,
             reacted: state !== '' && !/no reaction/.test(state),
             text: box ? box.innerText.trim() : '(could not isolate this comment)',
@@ -115,12 +115,12 @@ try {
       const answered = c.mine || list[i + 1]?.mine;
       const flags = c.mine
         ? 'OURS'
-        : `${c.reacted ? 'liked' : 'NOT LIKED'}${answered ? '' : ', UNANSWERED'}`;
+        : `${c.reacted ? 'liked' : c.found ? 'NOT LIKED' : 'LIKE STATE UNKNOWN'}${answered ? '' : ', UNANSWERED'}`;
       console.log(`\n#${i + 1} ${c.name} [${flags}]\n${c.text}`);
     });
     const others = list.filter((c) => !c.mine);
     console.log(
-      `\n--- ${list.length} comments; ${others.length} by others, ${others.filter((c) => !c.reacted).length} not liked ---`,
+      `\n--- ${list.length} comments; ${others.length} by others, ${others.filter((c) => c.found && !c.reacted).length} not liked, ${others.filter((c) => !c.found).length} unknown ---`,
     );
   } else if (command === 'like') {
     const list = await comments();
@@ -135,7 +135,9 @@ try {
             ...document.querySelectorAll('button[aria-label^="View more options for "]'),
           ].filter((x) => /’s comment\.$/.test(x.getAttribute('aria-label')))[index];
           const like = b
-            ? findBoxIn(b)?.querySelector('[data-view-name$="reaction-button"]')
+            ? findBoxIn(b)
+                ?.querySelector('svg[aria-label="Reaction button state: no reaction"]')
+                ?.closest('[role="button"], button')
             : null;
           if (!like) return false;
           like.scrollIntoView({ block: 'center' });
@@ -153,7 +155,7 @@ try {
       console.log(`Liked #${i + 1} by ${c.name}`);
     }
     const after = await comments();
-    const missing = after.filter((c) => !c.mine && !c.reacted).length;
+    const missing = after.filter((c) => !c.mine && !c.reacted).length; // unknown counts as missing
     console.log(`${liked} liked; ${missing} comments by others still without our reaction.`);
     if (missing > 0) process.exitCode = 2;
   } else {
