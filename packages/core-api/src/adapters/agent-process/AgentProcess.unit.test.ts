@@ -1,4 +1,9 @@
-import { AGENT_EXIT_WAIT_MS, AGENT_STDERR_WAIT_MS, AgentProcess } from './AgentProcess';
+import {
+  AGENT_EXIT_WAIT_MS,
+  AGENT_STDERR_WAIT_MS,
+  AgentProcess,
+  type ProcessExit,
+} from './AgentProcess';
 
 function nodeRunning(script: string): AgentProcess {
   return AgentProcess.start(
@@ -90,15 +95,21 @@ describe('AgentProcess', () => {
     const agent = nodeRunning(
       `const held = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'ignore', 'inherit'] }); process.stderr.write(String(held.pid), () => process.exit(3));`,
     );
-    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+    let exit: ProcessExit | undefined;
+    void agent.exited.then((ended) => {
+      exit = ended;
+    });
 
     // Act
-    await vi.advanceTimersByTimeAsync(AGENT_STDERR_WAIT_MS);
-    const exit = await agent.exited;
+    // The wait starts only once the real process has exited, so time is moved until it has been sat out.
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(AGENT_STDERR_WAIT_MS);
+      expect(exit).toBeDefined();
+    });
 
     // Assert
-    process.kill(Number(exit.stderr));
+    process.kill(Number(exit?.stderr));
     vi.useRealTimers();
-    expect(exit.code).toBe(3);
+    expect(exit?.code).toBe(3);
   });
 });
