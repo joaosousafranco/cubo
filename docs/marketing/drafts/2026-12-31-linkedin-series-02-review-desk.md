@@ -2,7 +2,8 @@
 title: "One thing Cubo does #2: the review desk"
 channel: LinkedIn
 proposed: 2026-12-31 09:00 Europe/Lisbon
-status: approved
+status: published
+published: 2026-12-31 https://www.linkedin.com/feed/update/urn:li:activity:7544347427303092225/
 approved: d5d390549923
 approved-by: standing
 link: https://github.com/joaosousafranco/cubo
