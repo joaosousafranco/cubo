@@ -161,7 +161,7 @@ scripting language, no vendor services.
    - Versions are shown.
    - Shipped as PR #86 (S1): agents propose scripts on their own.
 8. **Connector events (opening 6):** they come in through A, a local event endpoint on this computer.
-9. **After the security reviews** (09- and 06-threat-model.md, both private):
+9. **After the security reviews** (09- and 06-threat-model.md):
    - **The approval key:** approvals need a key that only the console holds, paired with a one-time code. Agent tools
      refuse the office's own address.
    - **Opening 9:** every recommendation is accepted.
