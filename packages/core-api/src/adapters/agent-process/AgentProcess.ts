@@ -1,5 +1,6 @@
 import type { ChildProcessByStdio } from 'node:child_process';
 import { type Readable, Writable } from 'node:stream';
+import { finished } from 'node:stream/promises';
 
 import * as acp from '@agentclientprotocol/sdk';
 import { spawn } from 'cross-spawn';
@@ -25,6 +26,12 @@ const STDERR_TAIL = 4000;
  */
 export const AGENT_EXIT_WAIT_MS = 2_000;
 
+/**
+ * How long the error output of a process that has exited is still read. A process the agent started can hold that pipe
+ * open for good, so the wait ends here; it stays well under AGENT_EXIT_WAIT_MS.
+ */
+export const AGENT_STDERR_WAIT_MS = 500;
+
 type AgentChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
 export class AgentProcess {
@@ -41,7 +48,10 @@ export class AgentProcess {
       child.once('error', (error) =>
         resolve({ code: null, error: error.message, stderr: this.stderr }),
       );
-      child.once('exit', (code) => resolve({ code, stderr: this.stderr }));
+      // 'exit' can come before the last of the error output has been read.
+      child.once('exit', (code) => {
+        void this.errorOutputRead().then(() => resolve({ code, stderr: this.stderr }));
+      });
     });
   }
 
@@ -65,6 +75,17 @@ export class AgentProcess {
     if (await this.exitsInTime()) return;
     this.child.kill('SIGKILL');
     await this.exitsInTime();
+  }
+
+  private errorOutputRead(): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, AGENT_STDERR_WAIT_MS);
+      const read = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      void finished(this.child.stderr).then(read, read);
+    });
   }
 
   private exitsInTime(): Promise<boolean> {

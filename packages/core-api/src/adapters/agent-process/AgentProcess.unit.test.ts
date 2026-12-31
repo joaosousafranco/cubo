@@ -1,4 +1,4 @@
-import { AGENT_EXIT_WAIT_MS, AgentProcess } from './AgentProcess';
+import { AGENT_EXIT_WAIT_MS, AGENT_STDERR_WAIT_MS, AgentProcess } from './AgentProcess';
 
 function nodeRunning(script: string): AgentProcess {
   return AgentProcess.start(
@@ -68,5 +68,37 @@ describe('AgentProcess', () => {
 
     // Assert
     expect(exit).toEqual({ code: 3, stderr: 'boom' });
+  });
+
+  it('reads the error output that is still arriving when the agent has exited', async () => {
+    // Arrange
+    // A child of the agent shares its error output and writes after the agent is gone.
+    const agent = nodeRunning(
+      `require('node:child_process').spawn(process.execPath, ['-e', "process.stderr.write('late')"], { stdio: ['ignore', 'ignore', 'inherit'] }); process.exit(3);`,
+    );
+
+    // Act
+    const exit = await agent.exited;
+
+    // Assert
+    expect(exit).toEqual({ code: 3, stderr: 'late' });
+  });
+
+  it('stops waiting for an error output that something else holds open', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const agent = nodeRunning(
+      `const held = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'ignore', 'inherit'] }); process.stderr.write(String(held.pid), () => process.exit(3));`,
+    );
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+
+    // Act
+    await vi.advanceTimersByTimeAsync(AGENT_STDERR_WAIT_MS);
+    const exit = await agent.exited;
+
+    // Assert
+    process.kill(Number(exit.stderr));
+    vi.useRealTimers();
+    expect(exit.code).toBe(3);
   });
 });
