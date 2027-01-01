@@ -209,6 +209,12 @@ async function linkedin(page) {
 async function instagram(page) {
   await page.goto('https://www.instagram.com/', { waitUntil: 'domcontentloaded' });
   await pause(page, 5000);
+  // A "Turn on notifications" prompt can cover the page and swallow the Post click: dismiss it first.
+  const notNow = visible(page.getByRole('button', { name: 'Not Now', exact: true }));
+  if (await notNow.count()) {
+    await notNow.first().click();
+    await pause(page, 1000);
+  }
   await visible(page.locator('svg[aria-label="Post"]')).first().click({ force: true });
   await pause(page, 2000);
   const postItem = visible(page.getByText('Post', { exact: true }));

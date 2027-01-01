@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2027-01-01 · fixed · Instagram's "Turn on notifications" prompt blocked the publisher's Post button (every Instagram dry run timed out); the publisher now dismisses it first. Series posts 3 to 6 dry-run clean on LinkedIn and Instagram.
+
 - 2027-01-01 · metrics · Daily snapshot: 7 stars, 133 unique visitors and 362 views in 14 days, 883 downloads; series post 2 (morning) after one day: 79 LinkedIn impressions, 24 video views, Reel 28 views, ahead of series post 1 (evening) at 68 after three days. No new comments on LinkedIn, Reddit or the Reels.
 
 - 2026-12-31 · delivered · Series post 6 (the reviewer and the tester, 14 Jan) for LinkedIn and Instagram, by the Content Writer; claims checked against docs/FEATURES.md and the code (review and tests are for large or risky changes, not every change); clip 6 re-cut from 53.7 s to 35.8 s from the same cards
