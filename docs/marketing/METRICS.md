@@ -42,6 +42,7 @@ Targets are for 2027-03-31.
 | 2026-12-29 | 7 | 1 | 398 | 117 | 785 | 0 | 0 | 0 | 15 |
 | 2026-12-30 | 7 | 1 | 392 | 126 | 815 | 0 | 0 | 0 | 15 |
 | 2026-12-31 | 7 | 1 | 383 | 128 | 841 | 0 | 0 | 0 | 15 |
+| 2027-01-01 | 7 | 1 | 362 | 133 | 883 | 0 | 0 | 0 | 15 |
 
 ## Social snapshots
 
@@ -57,6 +58,7 @@ Totals over every published post, from `node docs/marketing/scripts/collect-soci
 | 2026-12-29 | 787 | 333 | 35 | 2 | 47 | 1 | 0 |
 | 2026-12-30 | 842 | 349 | 36 | 2 | 72 | 2 | 0 |
 | 2026-12-31 | 894 | 367 | 40 | 2 | 78 | 2 | 0 |
+| 2027-01-01 | 975 | 392 | 40 | 2 | 106 | 2 | 0 |
 
 ## Manual
 
@@ -75,9 +77,9 @@ Values that have no API we can use yet. Each row is the running total on that da
 
 ## Referrers (latest 14 days)
 
-As of 2026-12-31:
+As of 2027-01-01:
 
 - linkedin.com: 12 unique
-- github.com: 11 unique
+- github.com: 13 unique
+- com.linkedin.android: 2 unique
 - teams.public.onecdn.static.microsoft: 2 unique
-- com.linkedin.android: 1 unique

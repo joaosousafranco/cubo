@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2027-01-01 · metrics · Daily snapshot: 7 stars, 133 unique visitors and 362 views in 14 days, 883 downloads; series post 2 (morning) after one day: 79 LinkedIn impressions, 24 video views, Reel 28 views, ahead of series post 1 (evening) at 68 after three days. No new comments on LinkedIn, Reddit or the Reels.
+
 - 2026-12-31 · delivered · Series post 6 (the reviewer and the tester, 14 Jan) for LinkedIn and Instagram, by the Content Writer; claims checked against docs/FEATURES.md and the code (review and tests are for large or risky changes, not every change); clip 6 re-cut from 53.7 s to 35.8 s from the same cards
 - 2026-12-31 · fixed · The LinkedIn comment checker reported every Like on the launch post as missing after LinkedIn changed its markup; it now reads the reaction label directly and reports an unknown state rather than "not liked", so a Like is never clicked off. All five comments by others are liked and answered.
 - 2026-12-31 · metrics · Daily snapshot: 7 stars, 128 unique visitors and 383 views in 14 days, 841 downloads; series post 1 after two days: 63 LinkedIn impressions, 19 video views, Reel 28 views; series post 2 just out. No new comments on LinkedIn, Reddit or the Reels.
