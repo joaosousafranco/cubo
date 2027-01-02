@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2027-01-02 · metrics · Daily snapshot: 7 stars, 123 unique visitors and 301 views in 14 days (launch days leaving the window), 902 downloads; series post 2 after two days: 101 LinkedIn impressions, 32 video views, Reel 35 views (post 1 had 63 impressions at two days). No new comments on LinkedIn, Reddit or the Reels.
+
 - 2027-01-01 · fixed · Instagram's "Turn on notifications" prompt blocked the publisher's Post button (every Instagram dry run timed out); the publisher now dismisses it first. Series posts 3 to 6 dry-run clean on LinkedIn and Instagram.
 
 - 2027-01-01 · metrics · Daily snapshot: 7 stars, 133 unique visitors and 362 views in 14 days, 883 downloads; series post 2 (morning) after one day: 79 LinkedIn impressions, 24 video views, Reel 28 views, ahead of series post 1 (evening) at 68 after three days. No new comments on LinkedIn, Reddit or the Reels.
